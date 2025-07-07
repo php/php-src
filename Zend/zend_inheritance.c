@@ -3378,7 +3378,7 @@ static void check_unrecoverable_load_failure(const zend_class_entry *ce) {
 	 * a dependence on the inheritance hierarchy of this specific class. Instead we fall back to
 	 * a fatal error, as would happen if we did not allow exceptions in the first place. */
 	if (CG(unlinked_uses)
-			&& zend_hash_index_del(CG(unlinked_uses), (zend_ulong)(uintptr_t)ce) == SUCCESS) {
+			&& zend_hash_index_del(CG(unlinked_uses), ZEND_PTR_TO_ZEND_ULONG(ce)) == SUCCESS) {
 		zend_exception_uncaught_error(
 			"During inheritance of %pS with variance dependencies", ce->name);
 	}
@@ -3673,7 +3673,7 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 		}
 
 		if (CG(unlinked_uses)) {
-			zend_hash_index_del(CG(unlinked_uses), (zend_ulong)(uintptr_t) ce);
+			zend_hash_index_del(CG(unlinked_uses), ZEND_PTR_TO_ZEND_ULONG(ce));
 		}
 
 		orig_linking_class = CG(current_linking_class);
