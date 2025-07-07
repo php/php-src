@@ -955,16 +955,16 @@ PHP_FUNCTION(socket_read)
 	ENSURE_SOCKET_VALID(php_sock);
 
 	/* overflow check */
-	if (length <= 0 || length == ZEND_LONG_MAX) {
+	if (length <= 0 || length == ZEND_LONG_MAX || ZEND_LONG_ZSTR_LEN_OVFL(length)) {
 		RETURN_FALSE;
 	}
 
-	tmpbuf = zend_string_alloc(length, 0);
+	tmpbuf = zend_string_alloc((size_t) length, 0);
 
 	if (type == PHP_NORMAL_READ) {
-		retval = php_read(php_sock, ZSTR_VAL(tmpbuf), length, 0);
+		retval = php_read(php_sock, ZSTR_VAL(tmpbuf), (size_t) length, 0);
 	} else {
-		retval = recv(php_sock->bsd_socket, ZSTR_VAL(tmpbuf), length, 0);
+		retval = recv(php_sock->bsd_socket, ZSTR_VAL(tmpbuf), (size_t) length, 0);
 	}
 
 	if (retval == -1) {
@@ -1461,13 +1461,13 @@ PHP_FUNCTION(socket_recv)
 	ENSURE_SOCKET_VALID(php_sock);
 
 	/* overflow check */
-	if (len <= 0 || len == ZEND_LONG_MAX) {
+	if (len <= 0 || len == ZEND_LONG_MAX || ZEND_LONG_ZSTR_LEN_OVFL(len)) {
 		RETURN_FALSE;
 	}
 
-	recv_buf = zend_string_alloc(len, 0);
+	recv_buf = zend_string_alloc((size_t) len, 0);
 
-	if ((retval = recv(php_sock->bsd_socket, ZSTR_VAL(recv_buf), len, flags)) < 1) {
+	if ((retval = recv(php_sock->bsd_socket, ZSTR_VAL(recv_buf), (size_t) len, flags)) < 1) {
 		zend_string_efree(recv_buf);
 		ZEND_TRY_ASSIGN_REF_NULL(buf);
 	} else {
@@ -1589,11 +1589,11 @@ PHP_FUNCTION(socket_recvfrom)
 	/* overflow check */
 	/* Shouldthrow ? */
 
-	if (length <= 0 || length > ZEND_LONG_MAX - 1) {
+	if (length <= 0 || length > ZEND_LONG_MAX - 1 || ZEND_LONG_ZSTR_LEN_OVFL(length + 1)) {
 		RETURN_FALSE;
 	}
 
-	recv_buf = zend_string_alloc(length + 1, 0);
+	recv_buf = zend_string_alloc((size_t) length + 1, 0);
 
 	switch (php_sock->type) {
 		case AF_UNIX:
@@ -1601,7 +1601,7 @@ PHP_FUNCTION(socket_recvfrom)
 			memset(&s_un, 0, slen);
 			s_un.sun_family = AF_UNIX;
 
-			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), length, flags, (struct sockaddr *)&s_un, (socklen_t *)&slen);
+			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), (size_t) length, flags, (struct sockaddr *)&s_un, (socklen_t *)&slen);
 
 			if (retval < 0) {
 				PHP_SOCKET_ERROR(php_sock, "Unable to recvfrom", errno);
@@ -1629,7 +1629,7 @@ PHP_FUNCTION(socket_recvfrom)
 				RETURN_THROWS();
 			}
 
-			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), length, flags, (struct sockaddr *)&sin, (socklen_t *)&slen);
+			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), (size_t) length, flags, (struct sockaddr *)&sin, (socklen_t *)&slen);
 
 			if (retval < 0) {
 				PHP_SOCKET_ERROR(php_sock, "Unable to recvfrom", errno);
@@ -1660,7 +1660,7 @@ PHP_FUNCTION(socket_recvfrom)
 				RETURN_THROWS();
 			}
 
-			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), length, flags, (struct sockaddr *)&sin6, (socklen_t *)&slen);
+			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), (size_t) length, flags, (struct sockaddr *)&sin6, (socklen_t *)&slen);
 
 			if (retval < 0) {
 				PHP_SOCKET_ERROR(php_sock, "unable to recvfrom", errno);
@@ -1684,7 +1684,7 @@ PHP_FUNCTION(socket_recvfrom)
 			slen = sizeof(sll);
 			memset(&sll, 0, slen);
 
-			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), length, flags, (struct sockaddr *)&sll, (socklen_t *)&slen);
+			retval = recvfrom(php_sock->bsd_socket, ZSTR_VAL(recv_buf), (size_t) length, flags, (struct sockaddr *)&sll, (socklen_t *)&slen);
 
 			if (retval < 0) {
 				PHP_SOCKET_ERROR(php_sock, "unable to recvfrom", errno);
