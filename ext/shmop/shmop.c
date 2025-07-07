@@ -182,6 +182,9 @@ PHP_FUNCTION(shmop_open)
 	if (shmop->shmflg & IPC_CREAT && shmop->size < 1) {
 		zend_argument_value_error(4, "must be greater than 0 for the \"c\" and \"n\" access modes");
 		goto err;
+	} else if (shmop->size > 0 && !ZEND_IN_RANGE_OF(shmop->size, size_t)) {
+		zend_argument_value_error(4, "must be less than or equal to %zu", SIZE_MAX);
+		goto err;
 	}
 
 	shmop->shmid = shmget(shmop->key, shmop->size, shmop->shmflg);
@@ -196,7 +199,7 @@ PHP_FUNCTION(shmop_open)
 		goto err;
 	}
 
-	if (shm.shm_segsz > ZEND_LONG_MAX) {
+	if (!ZEND_IN_RANGE_OF(shm.shm_segsz, zend_long)) {
 		zend_argument_value_error(4, "is too large");
 		goto err;
 	}
