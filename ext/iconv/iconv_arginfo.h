@@ -1,5 +1,5 @@
 /* This is a generated file, edit iconv.stub.php instead.
- * Stub hash: d4c97a2c1122fea44207c8e0dd7a4e2e3b662229 */
+ * Stub hash: bab63f28274e95176ffd30e39094436dc0c8b0fc */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
