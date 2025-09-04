@@ -1,5 +1,5 @@
 /* This is a generated file, edit iconv.stub.php instead.
- * Stub hash: bab63f28274e95176ffd30e39094436dc0c8b0fc */
+ * Stub hash: 6c012db53d233bd5ac4413ad207bcac7410013df */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -96,7 +96,7 @@ static void register_iconv_symbols(int module_number)
 
 
 	zend_attribute *attribute_Deprecated_func_iconv_set_encoding_0 = zend_add_function_attribute(zend_hash_str_find_ptr(CG(function_table), "iconv_set_encoding", sizeof("iconv_set_encoding") - 1), ZSTR_KNOWN(ZEND_STR_DEPRECATED_CAPITALIZED), 2);
-	zend_string *attribute_Deprecated_func_iconv_set_encoding_0_arg0_str = zend_string_init("5.6", strlen("5.6"), 1);
+	zend_string *attribute_Deprecated_func_iconv_set_encoding_0_arg0_str = zend_string_init("8.7", strlen("8.7"), 1);
 	ZVAL_STR(&attribute_Deprecated_func_iconv_set_encoding_0->args[0].value, attribute_Deprecated_func_iconv_set_encoding_0_arg0_str);
 	attribute_Deprecated_func_iconv_set_encoding_0->args[0].name = ZSTR_KNOWN(ZEND_STR_SINCE);
 	zend_string *attribute_Deprecated_func_iconv_set_encoding_0_arg1_str = zend_string_init("use internal_encoding, input_encoding, and output_encoding INI settings instead", strlen("use internal_encoding, input_encoding, and output_encoding INI settings instead"), 1);
