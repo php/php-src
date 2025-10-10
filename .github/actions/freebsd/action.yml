@@ -58,7 +58,6 @@ runs:
             --enable-option-checking=fatal \
             --enable-fpm \
             --with-pdo-sqlite \
-            --without-pear \
             --with-bz2 \
             --with-avif \
             --with-jpeg \

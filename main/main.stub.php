@@ -74,11 +74,8 @@ const PHP_OS_FAMILY = UNKNOWN;
  * @cvalue PHP_INCLUDE_PATH
  */
 const DEFAULT_INCLUDE_PATH = UNKNOWN;
-/**
- * @var string
- * @cvalue PEAR_INSTALLDIR
- */
-const PEAR_INSTALL_DIR = UNKNOWN;
+/** @var string */
+const PEAR_INSTALL_DIR = "";
 /**
  * @var string
  * @cvalue PHP_EXTENSION_DIR
