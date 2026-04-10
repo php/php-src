@@ -31,6 +31,10 @@ PHP                                                                        NEWS
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 
+- Streams:
+  . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
+    offset). (David Carlier)
+
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
