@@ -152,6 +152,7 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     MYSQLND_DEC_STATISTIC() macros update them with relaxed atomic additions.
   . The MYSQLND_STATS_LOCK() and MYSQLND_STATS_UNLOCK() macros were removed.
     MYSQLND_STATS_UPDATE_VALUE() is now an expression instead of a block.
+  . Dropped unused protocol element from st_mysqlnd_session_options.
 
 - Session:
   . The module_number member of php_ps_globals was removed.
