@@ -790,6 +790,7 @@ PHPAPI const php_stream_wrapper_ops php_stream_rfc2397_wops = {
 	NULL, /* mkdir */
 	NULL, /* rmdir */
 	NULL, /* stream_metadata */
+	NULL,
 };
 
 PHPAPI const php_stream_wrapper php_stream_rfc2397_wrapper =	{

@@ -221,6 +221,8 @@ PHP                                                                        NEWS
     (David Carlier)
 
 - Phar:
+  . Fixed bug GH-14481 (realpath() and SplFileInfo::getRealPath() return false
+    for entries in Phar archives). (Ilia Alshanetsky)
   . Fixed bug GH-25093 (Phar::webPhar() redirect reads past the request URI).
     (lazerg)
   . Fixed bug GH-22556 (OOM DoS via oversized ././@LongLink entry in TAR phar).

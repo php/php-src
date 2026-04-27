@@ -2224,9 +2224,12 @@ PHP_FUNCTION(realpath)
 		}
 
 		RETURN_STRING(resolved_path_buff);
-	} else {
-		RETURN_FALSE;
 	}
+	zend_string *path = php_stream_wrapper_realpath(filename);
+	if (path) {
+		RETURN_STR(path);
+	}
+	RETURN_FALSE;
 }
 /* }}} */
 
