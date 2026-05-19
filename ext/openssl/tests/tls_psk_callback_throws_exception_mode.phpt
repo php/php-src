@@ -74,7 +74,7 @@ $clientThrows = <<<'CODE'
     }
 CODE;
 
-include __DIR__ . '/ServerClientTestCase.inc';
+include dirname(__DIR__, 2) . '/standard/tests/ServerClientTestCase.inc';
 foreach (['TLSv1_2', 'TLSv1_3'] as $version) {
     foreach (['Error', 'Exception'] as $mode) {
         echo "$version $mode:\n";

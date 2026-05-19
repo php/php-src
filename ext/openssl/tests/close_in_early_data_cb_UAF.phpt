@@ -86,7 +86,7 @@ require 'CertificateGenerator.inc';
 $certificateGenerator = new CertificateGenerator();
 $certificateGenerator->saveNewCertAsFileWithKey('audit_early_data', $certFile);
 
-require 'ServerClientTestCase.inc';
+include dirname(__DIR__, 2) . '/standard/tests/ServerClientTestCase.inc';
 ServerClientTestCase::getInstance()->run($clientCode, $serverCode);
 
 ?>
