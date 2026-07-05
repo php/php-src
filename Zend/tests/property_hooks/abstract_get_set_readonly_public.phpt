@@ -1,13 +1,16 @@
 --TEST--
-Public readonly property has restricted set visibility for public get/set abstract property
+Readonly property cannot implement set hook of public get/set abstract property
 --FILE--
 <?php
-abstract class P {
+abstract class A {
     public abstract int $prop { get; set; }
 }
-class C extends P {
-    public function __construct(public readonly int $prop) {}
+class C extends A {
+    public readonly int $prop;
+    public function __construct(int $prop) {
+        $this->prop = $prop;
+    }
 }
 ?>
 --EXPECTF--
-Fatal error: Set access level of readonly property C::$prop is protected(set), but must be public(set) (as in class P) in %s on line %d
+Fatal error: Readonly property C::$prop cannot implement set hook required by class A::$prop in %s on line %d
