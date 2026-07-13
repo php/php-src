@@ -55,6 +55,9 @@ PHP                                                                        NEWS
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
 
+- Posix:
+  . Enabled posix_pathconf() and posix_fpathconf() on musl. (Michael Orlitzky)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
