@@ -27,6 +27,10 @@ ADD_FLAG("CFLAGS_LEXBOR", "/D LEXBOR_BUILDING /utf-8");
 // Initial sizes of the tokenizer pools and of the mraw cache, see patch 0027.
 ADD_FLAG("CFLAGS_LEXBOR", "/D LXB_HTML_TKZ_TOKEN_POOL_SIZE=16 /D LXB_HTML_TKZ_ATTR_POOL_SIZE=256 /D LEXBOR_MRAW_CACHE_SIZE=64");
 
+if (PHP_SANITIZER == "yes") {
+    ADD_FLAG("CFLAGS_LEXBOR", "/D LEXBOR_HAVE_ADDRESS_SANITIZER=1");
+}
+
 AC_DEFINE("HAVE_LEXBOR", 1, "Define to 1 if the PHP extension 'lexbor' is available.");
 
 PHP_INSTALL_HEADERS("ext/lexbor", "php_lexbor.h lexbor/");
