@@ -159,6 +159,8 @@ PHP                                                                        NEWS
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
     offset). (David Carlier)
+  . Fixed bug GH-22845 (Use-after-free when a user filter stashes its bucket
+    brigade resource). (Klimenok Vadim, Ilia Alshanetsky)
 
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
