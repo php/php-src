@@ -324,6 +324,15 @@ PDO_API void php_pdo_internal_construct_driver(INTERNAL_FUNCTION_PARAMETERS, zen
 		Z_PARAM_ARRAY_OR_NULL(options)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (current_object != NULL) {
+		pdo_dbh_t *existing_dbh = php_pdo_dbh_fetch_inner(current_object);
+		if (existing_dbh->driver != NULL || existing_dbh->is_constructing) {
+			zend_throw_error(NULL, "%s object is already constructed", ZSTR_VAL(called_scope->name));
+			RETURN_THROWS();
+		}
+		existing_dbh->is_constructing = true;
+	}
+
 	/* parse the data source name */
 	colon = strchr(data_source, ':');
 
@@ -382,6 +391,7 @@ PDO_API void php_pdo_internal_construct_driver(INTERNAL_FUNCTION_PARAMETERS, zen
 
 	if (new_zval_object) {
 		dbh = Z_PDO_DBH_P(new_zval_object);
+		dbh->is_constructing = true;
 	} else {
 		dbh = php_pdo_dbh_fetch_inner(current_object);
 	}
@@ -437,6 +447,7 @@ PDO_API void php_pdo_internal_construct_driver(INTERNAL_FUNCTION_PARAMETERS, zen
 
 				pdbh->refcount = 1;
 				pdbh->is_persistent = 1;
+				pdbh->is_constructing = dbh->is_constructing;
 				pdbh->persistent_id = pemalloc(ZSTR_LEN(hash_key) + 1, true);
 				memcpy((char *)pdbh->persistent_id, ZSTR_VAL(hash_key), ZSTR_LEN(hash_key) + 1);
 				pdbh->persistent_id_len = ZSTR_LEN(hash_key);
@@ -503,6 +514,7 @@ PDO_API void php_pdo_internal_construct_driver(INTERNAL_FUNCTION_PARAMETERS, zen
 		}
 
 		dbh->driver = driver;
+		dbh->is_constructing = false;
 options:
 		if (options) {
 			zval *attr_value;
