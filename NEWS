@@ -337,6 +337,10 @@ PHP                                                                        NEWS
   . Fixed xml_set_element_handler() blaming the wrong argument for an invalid
     end handler and emitting a false null deprecation. (lacatoire)
 
+- XMLWriter:
+  . Report the right argument number for an invalid name in method calls.
+    (lacatoire)
+
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
