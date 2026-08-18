@@ -43,6 +43,7 @@ PHP                                                                        NEWS
 
 - GD:
   . Fixed imagecolormatch() and imagejpeg() ValueError messages. (lacatoire)
+  . The imagedashedline() function has been deprecated. (lacatoire)
 
 - Hash:
   . Fixed mhash_keygen_s2k() truncating a $length above INT_MAX instead of

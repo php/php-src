@@ -8,6 +8,8 @@ if (!(imagetypes() & IMG_PNG)) {
     die("skip No PNG support");
 }
 ?>
+--INI--
+error_reporting=E_ALL & ~E_DEPRECATED
 --FILE--
 <?php
 $im = imagecreate(1200, 800);

@@ -9,6 +9,8 @@ gd
         die("skip No PNG support");
     }
 ?>
+--INI--
+error_reporting=E_ALL & ~E_DEPRECATED
 --FILE--
 <?php
 

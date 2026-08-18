@@ -147,6 +147,10 @@ PHP 8.7 UPGRADE NOTES
 4. Deprecated Functionality
 ========================================
 
+- GD:
+  . The imagedashedline() function has been deprecated. Use imagesetstyle()
+    together with imageline() instead.
+
 ========================================
 5. Changed Functions
 ========================================
