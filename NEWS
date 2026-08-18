@@ -288,6 +288,8 @@ PHP                                                                        NEWS
     component descriptors). (kid-lxy)
   . Improved performance of the string.toupper and string.tolower stream
     filters. (Alexander Danilov)
+  . Fixed fseek() accepting $whence values that do not fit in an int, which
+    were silently truncated onto a valid seek constant. (lacatoire)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
