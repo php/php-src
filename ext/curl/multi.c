@@ -380,7 +380,6 @@ static int _php_server_push_callback(CURL *parent_ch, CURL *easy, size_t num_hea
 	php_curl 				*ch;
 	php_curl 				*parent;
 	php_curlm 				*mh 			= (php_curlm *)userp;
-	size_t 					rval 			= CURL_PUSH_DENY;
 	zval					*pz_parent_ch 	= NULL;
 	zval 					pz_ch;
 	zval 					headers;
@@ -388,7 +387,7 @@ static int _php_server_push_callback(CURL *parent_ch, CURL *easy, size_t num_hea
 
 	pz_parent_ch = _php_curl_multi_find_easy_handle(mh, parent_ch);
 	if (pz_parent_ch == NULL) {
-		return rval;
+		return CURL_PUSH_DENY;
 	}
 
 	parent = Z_CURL_P(pz_parent_ch);
@@ -409,17 +408,22 @@ static int _php_server_push_callback(CURL *parent_ch, CURL *easy, size_t num_hea
 	zend_call_known_fcc(&mh->handlers.server_push, &retval, /* param_count */ 3, call_args, /* named_params */ NULL);
 	zval_ptr_dtor_nogc(&headers);
 
-	if (!Z_ISUNDEF(retval)) {
-		if (CURL_PUSH_DENY != php_curl_get_long(&retval)) {
-		    rval = CURL_PUSH_OK;
-			zend_llist_add_element(&mh->easyh, &pz_ch);
-		} else {
-			/* libcurl will free this easy handle, avoid double free */
-			ch->cp = NULL;
-		}
+	if (!Z_ISUNDEF(retval) && CURL_PUSH_DENY != php_curl_get_long(&retval)) {
+		zend_llist_add_element(&mh->easyh, &pz_ch);
+		return CURL_PUSH_OK;
 	}
 
-	return rval;
+	_php_curl_clear_easy_handlers(easy);
+	if (ch->share) {
+		curl_easy_setopt(easy, CURLOPT_SHARE, NULL);
+	}
+	ch->cp = NULL;
+	if (Z_REFCOUNT(pz_ch) > 1) {
+		_php_curl_reinit_handle(ch);
+	}
+	zval_ptr_dtor(&pz_ch);
+
+	return CURL_PUSH_DENY;
 }
 /* }}} */
 
