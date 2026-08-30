@@ -177,6 +177,8 @@ PHP                                                                        NEWS
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
   . Fixed bug GH-26305 (Use-after-free when a re-executed statement omits a
     bound parameter). (Yun Dou)
+  . Fixed an infinite loop when a copy method is called on a connection left in
+    a COPY. (KentarouTakeda)
 
 - PGSQL:
   . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
