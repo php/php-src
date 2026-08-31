@@ -242,6 +242,10 @@ PHP                                                                        NEWS
     its constructor, destructor or __set() during unlink(), rename(), mkdir(),
     rmdir(), touch(), chmod() or stat(). (Ilia Alshanetsky)
 
+- SPL:
+  . Fixed SplFileObject::fseek() accepting $whence values that do not fit in an
+    int, which were silently truncated onto a valid seek constant. (lacatoire)
+
 - Standard:
   . Made extension names in ini_get_all() case-insensitive. (Weilin Du)
   . Fixed bug GH-25387 (Uploaded files leak in request_parse_body()).
