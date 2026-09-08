@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Tokenizer:
+  . Fixed GH-23552 (token_get_all() does not retag a reserved keyword used as a
+    class constant name when the same keyword appears in the initializer).
+    (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
