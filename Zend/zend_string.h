@@ -219,6 +219,7 @@ static zend_always_inline uint32_t zend_string_delref(zend_string *s)
 /* Fallible variant of zend_string_alloc */
 static zend_always_inline zend_string *zend_string_falloc(size_t len, bool persistent, bool fallible)
 {
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	zend_string *ret = (zend_string *)fpemalloc(ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(len)), persistent, fallible);
 	if (ZEND_CONST_COND(fallible, true) && UNEXPECTED(ret == NULL)) {
 		return ret;
@@ -329,6 +330,7 @@ static zend_always_inline zend_string *zend_string_frealloc(zend_string *s, size
 {
 	zend_string *ret;
 
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	if (!ZSTR_IS_INTERNED(s)) {
 		if (EXPECTED(GC_REFCOUNT(s) == 1)) {
 			ret = (zend_string *)safe_fperealloc(s, len, sizeof(char), ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(0)), persistent, fallible);
@@ -361,6 +363,7 @@ static zend_always_inline zend_string *zend_string_fextend(zend_string *s, size_
 	zend_string *ret;
 
 	ZEND_ASSERT(len >= ZSTR_LEN(s));
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	if (!ZSTR_IS_INTERNED(s)) {
 		if (EXPECTED(GC_REFCOUNT(s) == 1)) {
 			ret = (zend_string *)safe_fperealloc(s, len, sizeof(char), ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(0)), persistent, fallible);
