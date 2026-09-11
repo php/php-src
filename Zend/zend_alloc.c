@@ -176,7 +176,7 @@ static size_t _real_page_size = ZEND_MM_PAGE_SIZE;
 #endif
 
 typedef uint32_t   zend_mm_page_info; /* 4-byte integer */
-typedef zend_ulong zend_mm_bitset;    /* 4-byte or 8-byte integer */
+typedef size_t     zend_mm_bitset;    /* 4-byte or 8-byte integer */
 
 #define ZEND_MM_ALIGNED_OFFSET(size, alignment) \
 	(((size_t)(size)) & ((alignment) - 1))
@@ -220,7 +220,7 @@ typedef zend_mm_bitset zend_mm_page_map[ZEND_MM_PAGE_MAP_LEN];     /* 64B */
 #define ZEND_MM_BINS 30
 
 #if ZEND_MM_LIMIT
-#   define ZEND_MM_LIMIT_MAX           ((size_t)Z_L(-1) >> 1)
+#   define ZEND_MM_LIMIT_MAX           ((size_t)-1 >> 1)
 #endif
 
 #if UINTPTR_MAX == UINT64_MAX
@@ -719,20 +719,20 @@ static void *zend_mm_mmap(size_t size)
 /* Bitmask */
 /***********/
 
-/* number of trailing set (1) bits */
-ZEND_ATTRIBUTE_CONST static zend_always_inline int zend_mm_bitset_nts(zend_mm_bitset bitset)
+/* number of trailing zero (0) bits */
+ZEND_ATTRIBUTE_CONST static zend_always_inline int zend_mm_bitset_ntz(zend_mm_bitset bitset)
 {
-#if (defined(__GNUC__) || __has_builtin(__builtin_ctzl)) && SIZEOF_ZEND_LONG == SIZEOF_LONG && defined(PHP_HAVE_BUILTIN_CTZL)
-	return __builtin_ctzl(~bitset);
+#if (defined(__GNUC__) || __has_builtin(__builtin_ctzl)) && SIZEOF_SIZE_T == SIZEOF_LONG && defined(PHP_HAVE_BUILTIN_CTZL)
+	return __builtin_ctzl(bitset);
 #elif (defined(__GNUC__) || __has_builtin(__builtin_ctzll)) && defined(PHP_HAVE_BUILTIN_CTZLL)
-	return __builtin_ctzll(~bitset);
+	return __builtin_ctzll(bitset);
 #elif defined(_WIN32)
 	unsigned long index;
 
 #if defined(_WIN64)
-	if (!BitScanForward64(&index, ~bitset)) {
+	if (!BitScanForward64(&index, bitset)) {
 #else
-	if (!BitScanForward(&index, ~bitset)) {
+	if (!BitScanForward(&index, bitset)) {
 #endif
 		/* undefined behavior */
 		return 32;
@@ -742,20 +742,24 @@ ZEND_ATTRIBUTE_CONST static zend_always_inline int zend_mm_bitset_nts(zend_mm_bi
 #else
 	int n;
 
-	if (bitset == (zend_mm_bitset)-1) return ZEND_MM_BITSET_LEN;
+	if (bitset == 0) return ZEND_MM_BITSET_LEN;
 
 	n = 0;
-#if SIZEOF_ZEND_LONG == 8
-	if (sizeof(zend_mm_bitset) == 8) {
-		if ((bitset & 0xffffffff) == 0xffffffff) {n += 32; bitset = bitset >> Z_UL(32);}
-	}
+#if SIZEOF_SIZE_T == 8
+	if ((bitset & 0xffffffff) == 0) {n += 32; bitset = bitset >> 32;}
 #endif
-	if ((bitset & 0x0000ffff) == 0x0000ffff) {n += 16; bitset = bitset >> 16;}
-	if ((bitset & 0x000000ff) == 0x000000ff) {n +=  8; bitset = bitset >>  8;}
-	if ((bitset & 0x0000000f) == 0x0000000f) {n +=  4; bitset = bitset >>  4;}
-	if ((bitset & 0x00000003) == 0x00000003) {n +=  2; bitset = bitset >>  2;}
-	return n + (bitset & 1);
+	if ((bitset & 0x0000ffff) == 0) {n += 16; bitset = bitset >> 16;}
+	if ((bitset & 0x000000ff) == 0) {n +=  8; bitset = bitset >>  8;}
+	if ((bitset & 0x0000000f) == 0) {n +=  4; bitset = bitset >>  4;}
+	if ((bitset & 0x00000003) == 0) {n +=  2; bitset = bitset >>  2;}
+	return n + !(bitset & 1);
 #endif
+}
+
+/* number of trailing set (1) bits */
+ZEND_ATTRIBUTE_CONST static zend_always_inline int zend_mm_bitset_nts(zend_mm_bitset bitset)
+{
+	return zend_mm_bitset_ntz(~bitset);
 }
 
 static zend_always_inline int zend_mm_bitset_is_set(zend_mm_bitset *bitset, int bit)
@@ -765,12 +769,12 @@ static zend_always_inline int zend_mm_bitset_is_set(zend_mm_bitset *bitset, int 
 
 static zend_always_inline void zend_mm_bitset_set_bit(zend_mm_bitset *bitset, int bit)
 {
-	bitset[bit / ZEND_MM_BITSET_LEN] |= (Z_UL(1) << (bit & (ZEND_MM_BITSET_LEN-1)));
+	bitset[bit / ZEND_MM_BITSET_LEN] |= ((zend_mm_bitset)1 << (bit & (ZEND_MM_BITSET_LEN-1)));
 }
 
 static zend_always_inline void zend_mm_bitset_reset_bit(zend_mm_bitset *bitset, int bit)
 {
-	bitset[bit / ZEND_MM_BITSET_LEN] &= ~(Z_UL(1) << (bit & (ZEND_MM_BITSET_LEN-1)));
+	bitset[bit / ZEND_MM_BITSET_LEN] &= ~((zend_mm_bitset)1 << (bit & (ZEND_MM_BITSET_LEN-1)));
 }
 
 static zend_always_inline void zend_mm_bitset_set_range(zend_mm_bitset *bitset, int start, int len)
@@ -817,7 +821,7 @@ static zend_always_inline void zend_mm_bitset_reset_range(zend_mm_bitset *bitset
 
 		if (pos != end) {
 			/* reset bits from "bit" to ZEND_MM_BITSET_LEN-1 */
-			tmp = ~((Z_UL(1) << bit) - 1);
+			tmp = ~(((zend_mm_bitset)1 << bit) - 1);
 			bitset[pos++] &= ~tmp;
 			while (pos != end) {
 				/* set all bits */
@@ -1167,7 +1171,7 @@ static void *zend_mm_alloc_pages(zend_mm_heap *heap, uint32_t pages_count ZEND_F
 					tmp = *(bitset++);
 				}
 				/* find first 1 bit */
-				len = (i + zend_ulong_ntz(tmp)) - page_num;
+				len = (i + zend_mm_bitset_ntz(tmp)) - page_num;
 				if (len >= pages_count) {
 					goto found;
 				}
@@ -1224,7 +1228,7 @@ static void *zend_mm_alloc_pages(zend_mm_heap *heap, uint32_t pages_count ZEND_F
 					tmp = *(bitset++);
 				}
 				/* find first 1 bit */
-				len = i + zend_ulong_ntz(tmp) - page_num;
+				len = i + zend_mm_bitset_ntz(tmp) - page_num;
 				if (len >= pages_count) {
 					if (len == pages_count) {
 						goto found;
@@ -2334,7 +2338,7 @@ static zend_mm_heap *zend_mm_init(void)
 	chunk->free_pages = ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE;
 	chunk->free_tail = ZEND_MM_FIRST_PAGE;
 	chunk->num = 0;
-	chunk->free_map[0] = (Z_L(1) << ZEND_MM_FIRST_PAGE) - 1;
+	chunk->free_map[0] = (1L << ZEND_MM_FIRST_PAGE) - 1;
 	chunk->map[0] = ZEND_MM_LRUN(ZEND_MM_FIRST_PAGE);
 	heap->main_chunk = chunk;
 	heap->cached_chunks = NULL;
@@ -3989,7 +3993,7 @@ ZEND_API zend_mm_heap *zend_mm_startup_ex(const zend_mm_handlers *handlers, void
 	chunk->free_pages = ZEND_MM_PAGES - ZEND_MM_FIRST_PAGE;
 	chunk->free_tail = ZEND_MM_FIRST_PAGE;
 	chunk->num = 0;
-	chunk->free_map[0] = (Z_L(1) << ZEND_MM_FIRST_PAGE) - 1;
+	chunk->free_map[0] = (1L << ZEND_MM_FIRST_PAGE) - 1;
 	chunk->map[0] = ZEND_MM_LRUN(ZEND_MM_FIRST_PAGE);
 	heap->main_chunk = chunk;
 	heap->cached_chunks = NULL;
