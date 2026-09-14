@@ -154,7 +154,11 @@ PHP_FUNCTION(msg_set_queue)
 		if ((item = zend_hash_str_find(data, ZEND_STRL("msg_qbytes"))) != NULL) {
 			zend_long qbytes = zval_get_long(item);
 
-			if (qbytes > 0 && !ZEND_IN_RANGE_OF(qbytes, unsigned long)) {
+			if (qbytes < 0) {
+				zend_argument_value_error(2, "\"msg_qbytes\" must be greater than or equal to 0");
+				RETURN_THROWS();
+			}
+			if (!ZEND_IN_RANGE_OF(qbytes, unsigned long)) {
 				zend_argument_value_error(2, "\"msg_qbytes\" must be less than or equal to %lu", ULONG_MAX);
 				RETURN_THROWS();
 			}
