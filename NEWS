@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- SQLite:
+  . Fixed a crash when SQLite3::close() is called from a destructor that runs
+    while a callback's values are released. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
