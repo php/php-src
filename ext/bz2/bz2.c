@@ -339,9 +339,12 @@ PHP_FUNCTION(bzread)
 	if (len  < 0) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");
 		RETURN_THROWS();
+	} else if (ZEND_LONG_ZSTR_LEN_OVFL(len)) {
+		zend_argument_value_error(2, "must be less than or equal to %zu", ZSTR_MAX_LEN);
+		RETURN_THROWS();
 	}
 
-	data = php_stream_read_to_str(stream, len);
+	data = php_stream_read_to_str(stream, (size_t) len);
 	if (!data) {
 		RETURN_FALSE;
 	}
