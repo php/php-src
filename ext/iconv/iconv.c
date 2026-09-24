@@ -2093,6 +2093,10 @@ PHP_FUNCTION(iconv_mime_encode)
 			line_len = zval_get_long(pzval);
 			if (line_len < 0) {
 				line_len = 0;
+			} else if (!ZEND_IN_RANGE_OF(line_len, ssize_t)) {
+				/* Not SIZE_MAX: the line buffer size (line-length + scratch space)
+				 * would overflow instead of exceeding the memory limit like on 64-bit */
+				line_len = (zend_long) SSIZE_MAX;
 			}
 		}
 
@@ -2110,7 +2114,7 @@ PHP_FUNCTION(iconv_mime_encode)
 	}
 
 	err = _php_iconv_mime_encode(&retval, ZSTR_VAL(field_name), ZSTR_LEN(field_name),
-		ZSTR_VAL(field_value), ZSTR_LEN(field_value), line_len, lfchars, scheme_id,
+		ZSTR_VAL(field_value), ZSTR_LEN(field_value), (size_t) line_len, lfchars, scheme_id,
 		out_charset, in_charset);
 	_php_iconv_show_error(err, out_charset, in_charset);
 
