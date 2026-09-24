@@ -1971,9 +1971,11 @@ PHP_FUNCTION(iconv_strpos)
 		RETURN_FALSE;
 	}
 
+	/* zend_long may be wider than size_t (64-bit integers on 32-bit platforms).
+	 * An offset beyond size_t is out of bounds as well, so clamp it to SIZE_MAX. */
 	err = _php_iconv_strpos(
 		&retval, ZSTR_VAL(haystk), ZSTR_LEN(haystk), ZSTR_VAL(ndl), ZSTR_LEN(ndl),
-		offset, charset, /* reverse */ false);
+		ZEND_IN_RANGE_OF(offset, size_t) ? (size_t) offset : SIZE_MAX, charset, /* reverse */ false);
 	_php_iconv_show_error(err, GENERIC_SUPERSET_NAME, charset);
 
 	if (err == PHP_ICONV_ERR_SUCCESS && retval != (size_t)-1) {
