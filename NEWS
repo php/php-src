@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Standard:
+  . Fixed stream filters remaining attached when onCreate() throws.
+    (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
