@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- DBA:
+  . Fixed a crash with persistent flatfile, inifile, and cdb_make handles.
+    (Ilia Alshanetsky)
 
 14 Jan 2027, PHP 8.5.15
 
