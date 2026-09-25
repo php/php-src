@@ -141,6 +141,8 @@ PHP                                                                        NEWS
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
+  . Added "groups" SSL stream context option to select TLS key exchange
+    groups. (Alexander Danilov)
 
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid
