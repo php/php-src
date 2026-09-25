@@ -1578,12 +1578,12 @@ PHP_FUNCTION(mb_ereg_search_setpos)
 		position += Z_STRLEN(MBREX(search_str));
 	}
 
-	if (position < 0 || (!Z_ISUNDEF(MBREX(search_str)) && Z_TYPE(MBREX(search_str)) == IS_STRING && (size_t)position > Z_STRLEN(MBREX(search_str)))) {
+	if (!ZEND_IN_RANGE_OF(position, size_t) || (!Z_ISUNDEF(MBREX(search_str)) && Z_TYPE(MBREX(search_str)) == IS_STRING && (size_t)position > Z_STRLEN(MBREX(search_str)))) {
 		zend_argument_value_error(1, "is out of range");
 		RETURN_THROWS();
 	}
 
-	MBREX(search_pos) = position;
+	MBREX(search_pos) = (size_t) position;
 	// TODO Return void
 	RETURN_TRUE;
 }
