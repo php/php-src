@@ -6217,6 +6217,11 @@ PHP_FUNCTION(mb_str_pad)
 		Z_PARAM_STR_OR_NULL(encoding_str)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (ZEND_LONG_ZSTR_LEN_OVFL(pad_to_length)) {
+		zend_argument_value_error(2, "must be less than or equal to %zu", ZSTR_MAX_LEN);
+		RETURN_THROWS();
+	}
+
 	const mbfl_encoding *encoding = php_mb_get_encoding(encoding_str, 5);
 	if (!encoding) {
 		RETURN_THROWS();
@@ -6247,7 +6252,7 @@ PHP_FUNCTION(mb_str_pad)
 		RETURN_THROWS();
 	}
 
-	size_t num_mb_pad_chars = pad_to_length - input_length;
+	size_t num_mb_pad_chars = (size_t) pad_to_length - input_length;
 
 	/* We need to figure out the left/right padding lengths. */
 	size_t left_pad = 0, right_pad = 0; /* Initialize here to silence compiler warnings. */
