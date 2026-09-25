@@ -2805,7 +2805,10 @@ PHP_FUNCTION(mb_strimwidth)
 		}
 	}
 
-	zend_string *ret = mb_trim_string(str, trimmarker, enc, from, width);
+	/* zend_long may be wider than size_t (64-bit integers on 32-bit platforms).
+	 * No string is wider than SIZE_MAX, so a larger width doesn't trim either. */
+	zend_string *ret = mb_trim_string(str, trimmarker, enc, (size_t) from,
+		ZEND_IN_RANGE_OF(width, size_t) ? (size_t) width : SIZE_MAX);
 	if (UNEXPECTED(ret == NULL)) {
 		RETURN_OOM();
 	}
