@@ -2727,6 +2727,34 @@ static zend_result php_openssl_create_server_ctx(php_stream *stream,
 #endif
 	}
 
+	char *groups = NULL;
+	GET_VER_OPT_STRING("groups", groups);
+	if (groups) {
+		if (*groups == '\0') {
+			php_stream_warn(stream, InvalidParam, "Failed setting TLS groups, the group list must not be empty");
+			SSL_CTX_free(sslsock->ctx);
+			sslsock->ctx = NULL;
+			return FAILURE;
+		}
+		if (SSL_CTX_set1_groups_list(sslsock->ctx, groups) != 1) {
+			unsigned long err_code = ERR_get_error();
+
+			if (err_code) {
+				char err_buf[256];
+
+				ERR_error_string_n(err_code, err_buf, sizeof(err_buf));
+				php_stream_warn(stream, InvalidParam,
+					"Failed setting TLS groups \"%s\": %s", groups, err_buf);
+			} else {
+				php_stream_warn(stream, InvalidParam, "Failed setting TLS groups \"%s\"", groups);
+			}
+			ERR_clear_error();
+			SSL_CTX_free(sslsock->ctx);
+			sslsock->ctx = NULL;
+			return FAILURE;
+		}
+	}
+
 	char *alpn_protocols = NULL;
 	GET_VER_OPT_STRING("alpn_protocols", alpn_protocols);
 	if (alpn_protocols) {
