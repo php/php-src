@@ -177,6 +177,10 @@ PHP                                                                        NEWS
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
 
+- OpenSSL:
+  . openssl_get_md_methods() now lists only the digest algorithms available
+    in the configured library context. (Alexander Danilov)
+
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid
     column index. (Ilia Alshanetsky)
