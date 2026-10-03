@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Standard:
+  . Fixed copy() truncating its source when the destination resolves to the
+    same open file. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
