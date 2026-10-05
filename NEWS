@@ -116,6 +116,8 @@ PHP                                                                        NEWS
     deeply nested arrays. (Eyüp Can Akman)
   . Fixed mbstring.regex_retry_limit above UINT_MAX being ignored.
     (Marc Bennewitz)
+  . Fixed mb_encode_mimeheader() accepting BASE64, UUENCODE, HTML-ENTITIES,
+    7bit and 8bit as $charset. (lacatoire)
 
 - MySQLi:
   . Fix GH-22854: Fixed failed assertion when accessing mysqli property after

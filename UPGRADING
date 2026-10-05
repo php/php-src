@@ -53,6 +53,12 @@ PHP 8.7 UPGRADE NOTES
     127 bytes. Previously, the length could be truncated and only a prefix of
     the string used for substitution.
 
+- MBString:
+  . mb_encode_mimeheader() now throws a ValueError when $charset is BASE64,
+    UUENCODE, HTML-ENTITIES, 7bit or 8bit. Previously, only Quoted-Printable
+    was rejected, and the others produced encoded words with a charset that
+    mail readers cannot decode.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
