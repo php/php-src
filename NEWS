@@ -146,6 +146,8 @@ PHP                                                                        NEWS
     TLS stream after a later read succeeded). (Graham Campbell)
   . Fixed bug GH-21545 (openssl_x509_parse() validTo_time_t after the year
     3000). (Jakub Zelenka)
+  . Fixed bug GH-24220 (Failed listen() on a tcp:// server reported as
+    success with ext/openssl). (Ryosuke Ishibashi)
 
 - PDO:
   . Fixed destroying a persistent PDO instance clearing the error information
