@@ -140,6 +140,16 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- JSON:
+  . json_decode() and json_validate() can now accept comments and trailing
+    commas. JSON_ALLOW_COMMENTS accepts "//" line comments and "/* */"
+    block comments wherever whitespace is allowed. Block comments do not
+    nest. A line comment ends at LF, CR, CRLF, or the end of the input.
+    A NUL byte in a comment is a control character error.
+    JSON_ALLOW_TRAILING_COMMAS accepts one comma after the last element of
+    a non-empty array or the last member of a non-empty object. Without
+    these flags, parsing does not change.
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.
@@ -155,6 +165,13 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 5. Changed Functions
 ========================================
+
+- JSON:
+  . json_decode() now accepts the JSON_ALLOW_COMMENTS and
+    JSON_ALLOW_TRAILING_COMMAS flags.
+  . json_validate() now accepts the JSON_ALLOW_COMMENTS and
+    JSON_ALLOW_TRAILING_COMMAS flags, in addition to
+    JSON_INVALID_UTF8_IGNORE.
 
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that
@@ -234,6 +251,10 @@ PHP 8.7 UPGRADE NOTES
     CURLOPT_SERVER_RESPONSE_TIMEOUT_MS.
   . CURLOPT_MAIL_RCPT_ALLOWFAILS is the correctly spelled alternative to
     CURLOPT_MAIL_RCPT_ALLLOWFAILS.
+
+- JSON:
+  . JSON_ALLOW_COMMENTS.
+  . JSON_ALLOW_TRAILING_COMMAS.
 
 ========================================
 11. Changes to INI File Handling
