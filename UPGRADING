@@ -266,6 +266,10 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of in_array() and array_search() in strict mode when
     searching for a string.
 
+- JSON:
+  . Improved performance of json_encode() for strings with non-ASCII
+    characters.
+
 - MBString:
   . Improved performance of mb_strlen for UTF-8 strings.
   . Improved performance of mb_substr and mb_strpos for UTF-8 strings.

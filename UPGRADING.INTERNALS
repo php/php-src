@@ -161,6 +161,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     an exception and returns FAILURE if the input contains invalid characters
     for the given base.
   . php_dl() has been removed, use php_load_extension() instead.
+  . Added php_next_utf8_char_fast() to ext/standard/html.h. It has the same
+    contract as php_next_utf8_char() and decodes valid UTF-8 at the call
+    site.
 
 ========================
 4. OpCode changes

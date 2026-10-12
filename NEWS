@@ -62,6 +62,10 @@ PHP                                                                        NEWS
   . Fixed UConverter::setSubstChars() truncating the substitution string
     length. (Weilin Du)
 
+- JSON:
+  . Improved performance of json_encode() for strings with non-ASCII
+    characters. (Artem Ukrainskiy)
+
 - Lexbor:
   . Merge patches lexbor/lexbor@8a14bc0 and lexbor/lexbor@f67ce4b, fixing a
     heap buffer overflow in :lexbor-contains() parsing and buffer overflows
