@@ -274,6 +274,9 @@ PHP                                                                        NEWS
   . SoapClient no longer bails out on WSDL and XML schema errors and on
     invalid constructor options, which kept the cycle collector disabled for
     the rest of the request (GH-10026). (Valery Ivashchanka)
+  . SoapClient no longer bails out on errors in encoding a request or decoding
+    a response, which kept the cycle collector disabled for the rest of the
+    request (GH-10026). (Valery Ivashchanka)
 
 - Sockets:
   . Fixed socket_accept() storing its error on the discarded socket instead of
