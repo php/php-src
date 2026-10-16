@@ -48,6 +48,11 @@ PHP 8.7 UPGRADE NOTES
     processor copies the document (cloneDocument set to true before
     importStylesheet() is called).
 
+- GD:
+  . imagettftext(), imagefttext(), imagettfbbox() and imageftbbox() now throw
+    a ValueError when $angle is not finite (NAN, INF or -INF). Previously, the
+    value was passed to FreeType and the result was meaningless.
+
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of

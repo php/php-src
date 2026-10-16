@@ -43,6 +43,8 @@ PHP                                                                        NEWS
 
 - GD:
   . Fixed imagecolormatch() and imagejpeg() ValueError messages. (lacatoire)
+  . Fixed imagettftext(), imagefttext(), imagettfbbox() and imageftbbox()
+    accepting a non-finite angle. (lacatoire)
 
 - Hash:
   . Fixed mhash_keygen_s2k() truncating a $length above INT_MAX instead of
