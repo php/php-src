@@ -52,6 +52,8 @@ PHP 8.7 UPGRADE NOTES
   . imagettftext(), imagefttext(), imagettfbbox() and imageftbbox() now throw
     a ValueError when $angle is not finite (NAN, INF or -INF). Previously, the
     value was passed to FreeType and the result was meaningless.
+  . imagelayereffect() now throws a ValueError when $effect is not one of the
+    IMG_EFFECT_* constants. Previously, any value was accepted without error.
 
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than

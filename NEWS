@@ -45,6 +45,8 @@ PHP                                                                        NEWS
   . Fixed imagecolormatch() and imagejpeg() ValueError messages. (lacatoire)
   . Fixed imagettftext(), imagefttext(), imagettfbbox() and imageftbbox()
     accepting a non-finite angle. (lacatoire)
+  . Fixed imagelayereffect() accepting a value that is not an IMG_EFFECT_*
+    constant. (lacatoire)
 
 - Hash:
   . Fixed mhash_keygen_s2k() truncating a $length above INT_MAX instead of
