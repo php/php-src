@@ -196,6 +196,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-24315 (Harden SoapClient cross-origin redirect handling).
     (Ilia Alshanetsky)
 
+- Sockets:
+  . Fixed socket_accept() storing its error on the discarded socket instead of
+    the listening one. (lacatoire)
+
 - SPL:
   . Fixed bug GH-23385 (SplDoublyLinkedList::serialize() use-after-free when
     __serialize() removes an element). (David Carlier)
