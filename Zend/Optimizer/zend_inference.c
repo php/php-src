@@ -2399,7 +2399,14 @@ static uint32_t zend_convert_type(
 			 * we use a plain object type for class unions. */
 			if (ZEND_TYPE_HAS_NAME(type)) {
 				zend_string *lcname = zend_string_tolower(ZEND_TYPE_NAME(type));
-				*pce = zend_optimizer_get_class_entry(script, op_array, lcname);
+				*pce = zend_optimizer_get_class_entry(script, NULL, lcname);
+				/* JIT code outlives the request, but the class table and a linked scope's parents may change. */
+				if (!*pce && op_array && op_array->scope
+				 && !(op_array->fn_flags & ZEND_ACC_TRAIT_CLONE)
+				 && (!(op_array->scope->ce_flags & ZEND_ACC_LINKED) || !op_array->scope->parent)
+				 && zend_string_equals_ci(op_array->scope->name, lcname)) {
+					*pce = op_array->scope;
+				}
 				zend_string_release_ex(lcname, 0);
 			}
 		}
@@ -4539,7 +4546,7 @@ uint32_t zend_get_return_info_from_signature_only(
 		(use_tentative_return_info || !ZEND_ARG_TYPE_IS_TENTATIVE(func->common.arg_info - 1))
 	) {
 		const zend_arg_info *ret_info = func->common.arg_info - 1;
-		const zend_op_array *op_array = (func->common.type != ZEND_INTERNAL_FUNCTION) ? (const zend_op_array *) func : NULL;
+		const zend_op_array *op_array = ZEND_USER_CODE(func->type) ? &func->op_array : NULL;
 		type = zend_fetch_arg_info_type(script, op_array, ret_info, ce);
 		*ce_is_instanceof = ce != NULL;
 	} else {

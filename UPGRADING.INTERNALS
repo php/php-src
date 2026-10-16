@@ -109,6 +109,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     from zend_is_callable(const zval *callable, uint32_t check_flags, zend_string **callable_name).
     This new signature covers the most common parameters used with
     zend_is_callable_ex().
+  . zend_fetch_arg_info_type() now takes an additional const zend_op_array*
+    parameter after the script. It is used to resolve class names against the
+    op_array's scope. NULL may be passed if no op_array is available.
 
 - Added:
   . The zend_object_copy() function was added to increases the refcount of a
