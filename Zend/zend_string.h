@@ -47,6 +47,8 @@ ZEND_API zend_string* ZEND_FASTCALL zend_string_finit_existing_interned(const ch
 ZEND_API void ZEND_FASTCALL zend_bin2hex(char *out, const unsigned char *in, size_t in_len);
 ZEND_API zend_string *zend_bin2hex_str(const unsigned char *in, size_t in_len);
 
+ZEND_API bool zend_levenshtein(const char *s1, size_t l1, const char *s2, size_t l2, zend_long cost_ins, zend_long cost_rep, zend_long cost_del, zend_long *result);
+
 ZEND_API zend_string *zend_string_concat2(
 	const char *str1, size_t str1_len,
 	const char *str2, size_t str2_len);
