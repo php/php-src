@@ -79,6 +79,10 @@ PHP                                                                        NEWS
   . Fixed NumberFormatter::getAttribute() and numfmt_get_attribute() returning
     false when the multiplier is -1. (Xuyang Zhang)
 
+- LDAP:
+  . Fixed use-after-free when using an LDAP\ResultEntry after its result was
+    freed with ldap_free_result(). (lacatoire)
+
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
     safety issues in the HTML parser, the CSS selectors parser, the encoders
