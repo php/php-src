@@ -111,6 +111,7 @@ PHP                                                                        NEWS
     names with open_basedir). (lazerg, br1p4v3s1)
 
 - Standard:
+  . Fixed URL rewriting dropping an explicit port 0. (Ilia Alshanetsky)
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
