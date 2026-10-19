@@ -16,6 +16,8 @@ PHP                                                                        NEWS
 - Curl:
   . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
     the previous CurlShareHandle). (Yun Dou)
+  . Fixed curl_setopt() ignoring errors while building multipart POST fields.
+    (Ilia Alshanetsky)
 
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
