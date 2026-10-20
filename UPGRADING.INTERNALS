@@ -129,6 +129,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
+  . zend_hash_next_index_insert_copies() was added. It inserts several values
+    like repeated zend_hash_next_index_insert() calls and adds a reference to
+    each inserted value. Values appended right after the last used slot of a
+    packed array are stored in one go.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
