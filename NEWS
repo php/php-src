@@ -308,6 +308,8 @@ PHP                                                                        NEWS
   . Improved performance of the string.toupper and string.tolower stream
     filters. (Alexander Danilov)
   . Improved performance of array_key_last(). (Weilin Du)
+  . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
+    (Lazizbek Ergashev)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
