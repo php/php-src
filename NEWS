@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Standard:
+  . Fixed file_put_contents() with LOCK_EX ignoring truncation failures on
+    regular files. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
