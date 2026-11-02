@@ -105,6 +105,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		&& IS_OBJ_VALID(EG(objects_store).object_buckets[Z_OBJ_HANDLE(stmt->database_object_handle)])
 		&& !(OBJ_FLAGS(Z_OBJ(stmt->database_object_handle)) & IS_OBJ_FREE_CALLED);
 
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 1;
+	}
+
 	if (S->result) {
 		/* free the resource */
 		PQclear(S->result);
@@ -167,6 +171,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		}
 		efree(S->cursor_name);
 		S->cursor_name = NULL;
+	}
+
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 0;
 	}
 
 	if(S->cols) {
