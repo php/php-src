@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:soap="http://schemas.xmlsoap.org/wsdl/soap/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:ref" targetNamespace="urn:ref">
+ <types>
+  <xsd:schema targetNamespace="urn:ref">
+   <xsd:attribute name="lang" type="xsd:string"/>
+   <xsd:attributeGroup name="g">
+    <xsd:attribute ref="tns:lang"/>
+   </xsd:attributeGroup>
+   <xsd:complexType name="first">
+    <xsd:attribute ref="tns:lang"/>
+   </xsd:complexType>
+   <xsd:complexType name="second">
+    <xsd:attribute ref="tns:lang"/>
+   </xsd:complexType>
+   <xsd:complexType name="grouped">
+    <xsd:attributeGroup ref="tns:g"/>
+   </xsd:complexType>
+  </xsd:schema>
+ </types>
+ <message name="m"><part name="p" type="tns:first"/></message>
+ <portType name="pt"><operation name="op"><input message="tns:m"/></operation></portType>
+ <binding name="b" type="tns:pt">
+  <soap:binding style="rpc" transport="http://schemas.xmlsoap.org/soap/http"/>
+  <operation name="op">
+   <soap:operation soapAction="op"/>
+   <input><soap:body use="literal" namespace="urn:ref"/></input>
+  </operation>
+ </binding>
+ <service name="s"><port name="p" binding="tns:b"><soap:address location="http://localhost/"/></port></service>
+</definitions>
