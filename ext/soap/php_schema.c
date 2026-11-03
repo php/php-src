@@ -2124,7 +2124,12 @@ static void schema_attribute_fixup(sdlCtx *ctx, sdlAttributePtr attr)
 		if (ctx->attributes != NULL) {
 			tmp = (sdlAttributePtr)schema_find_by_ref(ctx->attributes, attr->ref);
 			if (tmp) {
+				if (zend_hash_index_find_ptr(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp) != NULL) {
+					soap_error1(E_ERROR, "Parsing Schema: recursive attribute 'ref' attribute '%s'", attr->ref);
+				}
+				zend_hash_index_add_ptr(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp, tmp);
 				schema_attribute_fixup(ctx, tmp);
+				zend_hash_index_del(&ctx->fixupInProgress, (zend_ulong)(uintptr_t)tmp);
 				if (tmp->name != NULL && attr->name == NULL) {
 					attr->name = estrdup(tmp->name);
 				}
