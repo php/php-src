@@ -4091,12 +4091,20 @@ PHP_FUNCTION(timezone_transitions_get)
 		}
 	}
 	if (tzobj->tzi.tz->posix_info && tzobj->tzi.tz->posix_info->dst_end) {
-		int i, j;
-		timelib_sll start_y, end_y, dummy_m, dummy_d;
+		timelib_sll i, j;
+		timelib_sll begin_y, start_y, end_y, dummy_m, dummy_d;
 		timelib_sll last_transition_ts = tzobj->tzi.tz->trans[tzobj->tzi.tz->bit64.timecnt - 1];
+
+		/* Find out the year for given starting timestamp */
+		timelib_unixtime2date(timestamp_begin, &begin_y, &dummy_m, &dummy_d);
 
 		/* Find out year for last transition */
 		timelib_unixtime2date(last_transition_ts, &start_y, &dummy_m, &dummy_d);
+
+		/* If the begin_y is after the last transition start_y, set start_y to begin_y */
+		if (begin_y > start_y) {
+			start_y = begin_y;
+		}
 
 		/* Find out year for final boundary timestamp */
 		timelib_unixtime2date(timestamp_end, &end_y, &dummy_m, &dummy_d);
@@ -4117,6 +4125,9 @@ PHP_FUNCTION(timezone_transitions_get)
 					return;
 				}
 				add_by_index(transitions.types[j], transitions.times[j]);
+				if (ZEND_HAS_OOM()) {
+					return;
+				}
 			}
 		}
 	}
