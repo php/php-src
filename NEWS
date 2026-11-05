@@ -245,6 +245,8 @@ PHP                                                                        NEWS
   . Fixed host names being truncated at NUL bytes in socket_addrinfo_lookup(),
     socket_bind(), socket_connect(), socket_sendto() and socket_sendmsg().
     (Jorg Sowa)
+  . Fixed the TypeError of socket_set_option() naming the wrong option for
+    the MCAST_* multicast options. (lacatoire)
 
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
