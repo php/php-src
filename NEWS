@@ -293,6 +293,8 @@ PHP                                                                        NEWS
     Lazizbek Ergashev)
   . Fixed getimagesize() reporting wrapped dimensions for XBM images with
     out-of-range width or height. (Ilia Alshanetsky)
+  . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
+    its user filter). (Jakub Zelenka)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
