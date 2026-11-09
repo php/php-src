@@ -43,7 +43,6 @@ struct _php_stream_context {
 
 BEGIN_EXTERN_C()
 PHPAPI int php_le_stream_context(void);
-PHPAPI void php_stream_context_free(php_stream_context *context);
 PHPAPI php_stream_context *php_stream_context_alloc(void);
 PHPAPI zval *php_stream_context_get_option(const php_stream_context *context,
 		const char *wrappername, const char *optionname);
@@ -59,10 +58,9 @@ PHPAPI php_stream_notifier *php_stream_notification_alloc(void);
 PHPAPI void php_stream_notification_free(php_stream_notifier *notifier);
 END_EXTERN_C()
 
-/* TODO: Remove dependence on ext/standard/file.h for the default context global */
-//#include "ext/standard/file.h"
+//#include "php_globals.h"
 #define php_stream_context_get_default() \
-	FG(default_context) ? FG(default_context) : (FG(default_context) = php_stream_context_alloc())
+	PG(default_context) ? PG(default_context) : (PG(default_context) = php_stream_context_alloc())
 
 /* Attempt to fetch context from the zval passed,
    If no context was passed, use the default context
