@@ -120,6 +120,11 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
+  . The zend_setlocale() function was added. During a request it only changes
+    the locale of the current thread, which is what the setlocale() function
+    of PHP now does. Extensions should use it instead of the setlocale()
+    function of the C library, which still changes the locale of the whole
+    process and doesn't return the locale of the current thread.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
