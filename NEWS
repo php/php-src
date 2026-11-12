@@ -122,6 +122,7 @@ PHP                                                                        NEWS
     comparison callback. (lacatoire)
   . Fixed exec() and system() truncating a long final line without a newline
     after an earlier long line (GH-26148). (lacatoire)
+  . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
 
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
