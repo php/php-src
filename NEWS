@@ -86,6 +86,7 @@ PHP                                                                        NEWS
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
+  . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
 
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
