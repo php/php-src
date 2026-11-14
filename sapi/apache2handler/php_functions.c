@@ -17,6 +17,7 @@
 #define ZEND_INCLUDE_FULL_WINDOWS_HEADERS
 
 #include "php.h"
+#include "php_main.h"
 #ifdef strcasecmp
 # undef strcasecmp
 #endif
@@ -76,9 +77,14 @@ PHP_FUNCTION(virtual)
 	char *filename;
 	size_t filename_len;
 	request_rec *rr;
+	php_struct *ctx = SG(server_context);
+	int flush_status = 0;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "p", &filename, &filename_len) == FAILURE) {
 		RETURN_THROWS();
+	}
+	if (php_apache_request_interrupted(ctx)) {
+		RETURN_FALSE;
 	}
 
 	if (!(rr = php_apache_lookup_uri(filename))) {
@@ -98,7 +104,24 @@ PHP_FUNCTION(virtual)
 
 	/* Ensure that the ap_r* layer for the main request is flushed, to
 	 * work around http://issues.apache.org/bugzilla/show_bug.cgi?id=17629 */
-	ap_rflush(rr->main);
+	if (!php_apache_request_interrupted(ctx)) {
+		flush_status = ap_rflush(rr->main);
+	}
+	if (php_apache_request_interrupted(ctx)) {
+		ap_destroy_sub_req(rr);
+		if (flush_status < 0) {
+			php_handle_aborted_connection();
+		}
+		RETURN_FALSE;
+	}
+	if (flush_status < 0) {
+		if (!PG(ignore_user_abort)) {
+			ap_destroy_sub_req(rr);
+			php_handle_aborted_connection();
+			RETURN_FALSE;
+		}
+		php_handle_aborted_connection();
+	}
 
 	if (ap_run_sub_req(rr)) {
 		php_error_docref(NULL, E_WARNING, "Unable to include '%s' - request execution failed", filename);
