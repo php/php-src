@@ -92,6 +92,9 @@ PHP 8.7 UPGRADE NOTES
   . The number of filters that can be chained in a php://filter URL is limited
     to 16 by default. Set the stream context option max_filter_count to change
     this.
+  . stream_socket_enable_crypto() with $enable set to false now returns true
+    after a successful TLS shutdown, instead of false, and returns false on a
+    stream that does not support crypto, instead of true.
 
 ========================================
 2. New Features
