@@ -107,7 +107,7 @@ ZEND_ATTRIBUTE_NONNULL static char *ps_files_path_create(char *buf, size_t bufle
 	int i;
 	size_t n;
 
-	if (ZSTR_LEN(key) <= data->dirdepth ||
+	if (ZSTR_LEN(key) <= data->dirdepth || php_session_valid_key_ex(key) == FAILURE ||
 		buflen < (ZSTR_LEN(data->basedir) + 2 * data->dirdepth + ZSTR_LEN(key) + 5 + sizeof(FILE_PREFIX))) {
 		return NULL;
 	}
