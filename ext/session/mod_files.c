@@ -110,7 +110,7 @@ static char *ps_files_path_create(char *buf, size_t buflen, ps_files *data, cons
 	int i;
 	size_t n;
 
-	if (!data || ZSTR_LEN(key) <= data->dirdepth ||
+	if (!data || ZSTR_LEN(key) <= data->dirdepth || php_session_valid_key(ZSTR_VAL(key)) == FAILURE ||
 		buflen < (ZSTR_LEN(data->basedir) + 2 * data->dirdepth + ZSTR_LEN(key) + 5 + sizeof(FILE_PREFIX))) {
 		return NULL;
 	}
