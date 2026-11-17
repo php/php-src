@@ -89,6 +89,10 @@ PHP                                                                        NEWS
     declaration. (Ian Mattas)
   . Fixed bug GH-25998 (Dom\Element::setIdAttributeNS() rejects null for
     $namespace). (Tomasz Kowalczyk)
+  . Fixed CSS selectors checking only the nearest element for a descendant or
+    subsequent-sibling combinator after a compound selector that starts with
+    :is(), :where(), :not(), :has() or :nth-child(An+B of S), by merging
+    lexbor/lexbor@f6c1d06. (phcorp)
 
 - FFI:
   . Fixed bug GH-25558 (struct with an enum field passed by value is described
