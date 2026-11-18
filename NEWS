@@ -47,6 +47,8 @@ PHP                                                                        NEWS
     opcache preload). (sanklamm, lazerg)
   . Fixed NULL dereference at startup when the ini file found in the search
     path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
+  . Fixed null dereference in ZEND_CLONE when the clone handler throws and
+    returns NULL. (David Carlier)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
