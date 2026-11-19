@@ -1,5 +1,5 @@
 /* This is a generated file, edit the .stub.php file instead.
- * Stub hash: 8edb08faa803292b450ab11b2bb2c4f134aa37d3 */
+ * Stub hash: 7d4a2e85cbcd52cdd0bcef2e1ce0d1249a8ffe90 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_array_return, 0, 0, IS_ARRAY, 0)
 ZEND_END_ARG_INFO()
@@ -164,6 +164,9 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_abort_on_foreign_threa
 ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_start_foreign_thread arginfo_zend_test_abort_on_foreign_thread
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_timeout_signal, 0, 0, IS_LONG, 1)
+ZEND_END_ARG_INFO()
 #endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_fill_packed_array, 0, 1, IS_VOID, 0)
@@ -351,6 +354,7 @@ static ZEND_FUNCTION(zend_test_raise_and_throw);
 static ZEND_FUNCTION(zend_test_raise_on_foreign_thread);
 static ZEND_FUNCTION(zend_test_abort_on_foreign_thread);
 static ZEND_FUNCTION(zend_test_start_foreign_thread);
+static ZEND_FUNCTION(zend_test_timeout_signal);
 #endif
 static ZEND_FUNCTION(zend_test_fill_packed_array);
 static ZEND_FUNCTION(zend_test_create_throwing_resource);
@@ -472,6 +476,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_raise_on_foreign_thread, arginfo_zend_test_raise_on_foreign_thread)
 	ZEND_FE(zend_test_abort_on_foreign_thread, arginfo_zend_test_abort_on_foreign_thread)
 	ZEND_FE(zend_test_start_foreign_thread, arginfo_zend_test_start_foreign_thread)
+	ZEND_FE(zend_test_timeout_signal, arginfo_zend_test_timeout_signal)
 #endif
 	ZEND_FE(zend_test_fill_packed_array, arginfo_zend_test_fill_packed_array)
 	ZEND_FE(zend_test_create_throwing_resource, arginfo_zend_test_create_throwing_resource)
