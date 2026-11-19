@@ -51,6 +51,8 @@ PHP                                                                        NEWS
     an output-buffer callback). (David Carlier)
   . Fixed leak when exception is thrown from a destructor during GC.
     (realFlowControl)
+  . Fixed bug GH-25548 (Execution timeout delivered to a thread that never ran
+    PHP is lost and kills the process under ZTS). (phcorp)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
