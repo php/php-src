@@ -24,6 +24,13 @@ PHP 8.7 UPGRADE NOTES
     did not function properly.
   . Float to string conversion no longer leaves a trailing zero when rounding
     an exact tie down: sprintf('%.3G', 370500.0) now returns "3.7E+5".
+  . Zend Signals has been removed, along with the --disable-zend-signals
+    configure option and the "Zend Signal Handling" phpinfo() entry. Signals
+    are no longer deferred while the engine runs, including while OPcache
+    writes to shared memory. pcntl_signal() handlers are replaced at request
+    shutdown by the handler installed before the request, instead of SIG_DFL.
+    pcntl_signal() no longer unblocks the signal: a signal blocked with
+    pcntl_sigprocmask() stays blocked.
 
 - Curl:
   . curl_multi_exec() now throws a TypeError when $still_running cannot be
@@ -284,6 +291,9 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 11. Changes to INI File Handling
 ========================================
+
+- Core:
+  . The zend.signal_check INI setting has been removed.
 
 - Opcache:
   . opcache.max_accelerated_files now defaults to 16229 (previously 10000),
