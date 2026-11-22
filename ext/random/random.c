@@ -577,6 +577,7 @@ PHP_FUNCTION(rand)
 PHP_FUNCTION(random_bytes)
 {
 	zend_long size;
+	size_t len;
 	zend_string *bytes;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
@@ -586,16 +587,20 @@ PHP_FUNCTION(random_bytes)
 	if (size < 1) {
 		zend_argument_value_error(1, "must be greater than 0");
 		RETURN_THROWS();
+	} else if (ZEND_LONG_ZSTR_LEN_OVFL(size)) {
+		zend_argument_value_error(1, "must be less than or equal to %zu", ZSTR_MAX_LEN);
+		RETURN_THROWS();
 	}
 
-	bytes = zend_string_alloc(size, 0);
+	len = (size_t) size;
+	bytes = zend_string_alloc(len, 0);
 
-	if (php_random_bytes_throw(ZSTR_VAL(bytes), size) == FAILURE) {
+	if (php_random_bytes_throw(ZSTR_VAL(bytes), len) == FAILURE) {
 		zend_string_release_ex(bytes, 0);
 		RETURN_THROWS();
 	}
 
-	ZSTR_VAL(bytes)[size] = '\0';
+	ZSTR_VAL(bytes)[len] = '\0';
 
 	RETURN_STR(bytes);
 }
