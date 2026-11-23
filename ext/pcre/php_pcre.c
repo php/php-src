@@ -2330,10 +2330,12 @@ static size_t php_preg_replace_func_impl(zval *return_value,
 {
 	zend_string	*result;
 	size_t replace_count = 0;
+	/* A negative limit as well as one beyond size_t means no limit */
+	size_t limit = ZEND_IN_RANGE_OF(limit_val, size_t) ? (size_t) limit_val : SIZE_MAX;
 
 	if (subject_str) {
 		result = php_replace_in_subject_func(
-			regex_str, regex_ht, fcc, subject_str, limit_val, &replace_count, flags);
+			regex_str, regex_ht, fcc, subject_str, limit, &replace_count, flags);
 		if (result != NULL) {
 			RETVAL_STR(result);
 		} else {
@@ -2356,7 +2358,7 @@ static size_t php_preg_replace_func_impl(zval *return_value,
 			}
 
 			result = php_replace_in_subject_func(
-				regex_str, regex_ht, fcc, subject_entry_str, limit_val, &replace_count, flags);
+				regex_str, regex_ht, fcc, subject_entry_str, limit, &replace_count, flags);
 			if (result != NULL) {
 				/* Add to return array */
 				zval zv;
@@ -2379,11 +2381,13 @@ static void _preg_replace_common(
 	HashTable *regex_ht, zend_string *regex_str,
 	const HashTable *replace_ht, zend_string *replace_str,
 	const HashTable *subject_ht, zend_string *subject_str,
-	zend_long limit,
+	zend_long limit_val,
 	zval *zcount,
 	bool is_filter
 ) {
 	size_t replace_count = 0;
+	/* A negative limit as well as one beyond size_t means no limit */
+	size_t limit = ZEND_IN_RANGE_OF(limit_val, size_t) ? (size_t) limit_val : SIZE_MAX;
 	zend_string	*result;
 	size_t old_replace_count;
 
