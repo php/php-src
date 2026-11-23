@@ -179,8 +179,7 @@ static zend_ast *zend_persist_ast(zend_ast *ast)
 		node = (zend_ast *) copy;
 	} else if (zend_ast_is_list(ast)) {
 		zend_ast_list *list = zend_ast_get_list(ast);
-		zend_ast_list *copy = zend_shared_memdup(ast,
-			sizeof(zend_ast_list) - sizeof(zend_ast *) + sizeof(zend_ast *) * list->children);
+		zend_ast_list *copy = zend_shared_memdup(ast, zend_ast_list_size(list->children));
 		for (i = 0; i < list->children; i++) {
 			if (copy->child[i]) {
 				copy->child[i] = zend_persist_ast(copy->child[i]);
@@ -1174,7 +1173,7 @@ zend_class_entry *zend_persist_class_entry(zend_class_entry *orig_ce)
 						zend_accel_store_interned_string(ce->trait_precedences[i]->exclude_class_names[j]);
 					}
 
-					ce->trait_precedences[i] = zend_shared_memdup_free(ce->trait_precedences[i], sizeof(zend_trait_precedence) + (ce->trait_precedences[i]->num_excludes - 1) * sizeof(zend_string*));
+					ce->trait_precedences[i] = zend_shared_memdup_free(ce->trait_precedences[i], offsetof(zend_trait_precedence, exclude_class_names) + ce->trait_precedences[i]->num_excludes * sizeof(zend_string*));
 					i++;
 				}
 				ce->trait_precedences = zend_shared_memdup_free(

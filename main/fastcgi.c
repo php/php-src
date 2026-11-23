@@ -245,7 +245,7 @@ static void fcgi_hash_init(fcgi_hash *h)
 	h->buckets = (fcgi_hash_buckets*)malloc(sizeof(fcgi_hash_buckets));
 	h->buckets->idx = 0;
 	h->buckets->next = NULL;
-	h->data = (fcgi_data_seg*)malloc(sizeof(fcgi_data_seg) - 1 + FCGI_HASH_SEG_SIZE);
+	h->data = (fcgi_data_seg*)malloc(offsetof(fcgi_data_seg, data) + FCGI_HASH_SEG_SIZE);
 	h->data->pos = h->data->data;
 	h->data->end = h->data->pos + FCGI_HASH_SEG_SIZE;
 	h->data->next = NULL;
@@ -298,7 +298,7 @@ static inline char* fcgi_hash_strndup(fcgi_hash *h, char *str, unsigned int str_
 
 	if (UNEXPECTED(h->data->pos + str_len + 1 >= h->data->end)) {
 		unsigned int seg_size = (str_len + 1 > FCGI_HASH_SEG_SIZE) ? str_len + 1 : FCGI_HASH_SEG_SIZE;
-		fcgi_data_seg *p = (fcgi_data_seg*)malloc(sizeof(fcgi_data_seg) - 1 + seg_size);
+		fcgi_data_seg *p = (fcgi_data_seg*)malloc(offsetof(fcgi_data_seg, data) + seg_size);
 
 		p->pos = p->data;
 		p->end = p->pos + seg_size;

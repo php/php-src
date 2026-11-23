@@ -190,7 +190,7 @@ typedef struct {
 	((zend_type_list *) (t).ptr)
 
 #define ZEND_TYPE_LIST_SIZE(num_types) \
-	(sizeof(zend_type_list) + ((num_types) - 1) * sizeof(zend_type))
+	(offsetof(zend_type_list, types) + (num_types) * sizeof(zend_type))
 
 /* This iterates over a zend_type_list. */
 #define ZEND_TYPE_LIST_FOREACH(list, type_ptr) do { \

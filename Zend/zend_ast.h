@@ -366,6 +366,10 @@ static zend_always_inline size_t zend_ast_size(uint32_t children) {
 	return offsetof(zend_ast, child) + (sizeof(zend_ast *) * children);
 }
 
+static zend_always_inline size_t zend_ast_list_size(uint32_t children) {
+	return offsetof(zend_ast_list, child) + (sizeof(zend_ast *) * children);
+}
+
 static zend_always_inline bool zend_ast_is_special(const zend_ast *ast) {
 	return (ast->kind >> ZEND_AST_SPECIAL_SHIFT) & 1;
 }

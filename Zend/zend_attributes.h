@@ -38,7 +38,7 @@
 #define ZEND_ATTRIBUTE_STRICT_TYPES (1<<1)
 
 #define ZEND_ATTRIBUTE_SIZE(argc) \
-	(sizeof(zend_attribute) + sizeof(zend_attribute_arg) * (argc) - sizeof(zend_attribute_arg))
+	(offsetof(zend_attribute, args) + sizeof(zend_attribute_arg) * (argc))
 
 BEGIN_EXTERN_C()
 
