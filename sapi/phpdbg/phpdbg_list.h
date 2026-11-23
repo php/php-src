@@ -45,4 +45,9 @@ typedef struct {
 	uint32_t line[1];
 } phpdbg_file_source;
 
+/* Size of a phpdbg_file_source that has room for the start offset of each of
+ * the given number of lines and for the end offset of the last one. */
+#define PHPDBG_FILE_SOURCE_SIZE(lines) \
+	(offsetof(phpdbg_file_source, line) + sizeof(uint32_t) * ((lines) + 1))
+
 #endif /* PHPDBG_LIST_H */
