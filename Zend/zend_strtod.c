@@ -1517,7 +1517,7 @@ static unsigned int maxthreads = 0;
 Bigint {
 	struct Bigint *next;
 	int k, maxwds, sign, wds;
-	ULong x[1];
+	ULong x[];
 	};
 
  typedef struct Bigint Bigint;

@@ -42,7 +42,7 @@ typedef struct {
 	size_t len;
 	zend_op_array op_array;
 	uint32_t lines;
-	uint32_t line[1];
+	uint32_t line[];
 } phpdbg_file_source;
 
 /* Size of a phpdbg_file_source that has room for the start offset of each of
