@@ -50,6 +50,39 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The flock_compat.h header has been moved from the ext/standard/ folder to
     the main/ folder. The motivation for this change is to remove cyclic
     dependencies from PHP.
+  . The variable-length trailing arrays of the following structures are now
+    declared as C99 flexible array members instead of as arrays with one
+    element:
+    * zend_string (val)
+    * zend_type_list (types)
+    * zend_property_info_list (ptr)
+    * zend_ast (child)
+    * zend_ast_list (child)
+    * zend_attribute (args)
+    * zend_trait_precedence (exclude_class_names)
+    * zend_inheritance_cache_entry (traits_and_interfaces)
+    * zend_llist_element (data)
+    * zend_call_info (arg_info)
+    The offsets of the members are unchanged, but sizeof() of these structures
+    no longer includes the first element of the array. Code that computes an
+    allocation size as sizeof(T) - sizeof(element) + n * sizeof(element) or as
+    sizeof(T) + (n - 1) * sizeof(element) still compiles, but the allocation
+    is now one element too small. This is a buffer overflow that the compiler
+    does not report. Such code must be changed to use _ZSTR_STRUCT_SIZE(),
+    ZEND_TYPE_LIST_SIZE(), zend_ast_size(), zend_ast_list_size() (which is now
+    declared in zend_ast.h), ZEND_ATTRIBUTE_SIZE(), or offsetof() of the
+    trailing array plus the size of its elements. Variables with static or
+    automatic storage duration, members of other structures, and elements of
+    arrays that have one of these types no longer provide room for the first
+    element of the trailing array. GCC and Clang accept such members and
+    array elements as an extension, but a member that is not the last one is
+    rejected by g++ and reported by Clang. sizeof() can no longer be applied
+    to the trailing arrays themselves. This includes ZSTR_VAL(), the
+    Z_STRVAL() macros, and macros that apply sizeof() to their argument, such
+    as libcurl's curl_easy_setopt(): assign the string to a pointer first.
+    Flexible array members are not part of ISO C++, so C++ compilers may
+    report them when asked for pedantic diagnostics.
+    zend_object.properties_table is unchanged.
 
 - Removed:
   . The ZEND_LOG_XOR() macro was removed.
