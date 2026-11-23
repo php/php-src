@@ -1615,12 +1615,12 @@ Balloc(int k MTd)
 	else {
 		x = 1 << k;
 #ifdef Omit_Private_Memory
-		rv = (Bigint *)MALLOC(sizeof(Bigint) + (x-1)*sizeof(ULong));
+		rv = (Bigint *)MALLOC(offsetof(Bigint, x) + x*sizeof(ULong));
 		if (!rv) {
 			zend_mm_unrecoverable_error("Balloc() failed to allocate memory");
 		}
 #else
-		len = (sizeof(Bigint) + (x-1)*sizeof(ULong) + sizeof(double) - 1)
+		len = (offsetof(Bigint, x) + x*sizeof(ULong) + sizeof(double) - 1)
 			/sizeof(double);
 		if (k <= Kmax && pmem_next - private_mem + len <= PRIVATE_mem
 #ifdef MULTIPLE_THREADS
@@ -4937,7 +4937,7 @@ rv_alloc(int i MTd)
 	int j, k, *r;
 	size_t rem;
 
-	rem = sizeof(Bigint) - sizeof(ULong) - sizeof(int);
+	rem = offsetof(Bigint, x) - sizeof(int);
 
 
 	j = sizeof(ULong);
@@ -5358,7 +5358,7 @@ dtoa_r(double dd, int mode, int ndigits, int *decpt, bool *sign, char **rve, cha
 		}
 	if (!buf) {
 		buf = rv_alloc(i MTb);
-		blen = sizeof(Bigint) + ((1 << ((int*)buf)[-1]) - 1)*sizeof(ULong) - sizeof(int);
+		blen = offsetof(Bigint, x) + (sizeof(ULong) << ((int*)buf)[-1]) - sizeof(int);
 		}
 	else if (blen <= i) {
 		buf = 0;

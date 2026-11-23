@@ -3393,7 +3393,7 @@ static int zend_jit_setup_hot_counters(zend_op_array *op_array)
 		return FAILURE;
 	}
 
-	jit_extension = (zend_jit_op_array_hot_extension*)zend_shared_alloc(sizeof(zend_jit_op_array_hot_extension) + (op_array->last - 1) * sizeof(void*));
+	jit_extension = (zend_jit_op_array_hot_extension*)zend_shared_alloc(offsetof(zend_jit_op_array_hot_extension, orig_handlers) + op_array->last * sizeof(void*));
 	if (!jit_extension) {
 		return FAILURE;
 	}
