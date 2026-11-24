@@ -325,6 +325,8 @@ PHP                                                                        NEWS
     RDATA). (lazerg)
   . Fixed bug GH-25989 (Unix socket peer name of an unnamed client is read from
     uninitialized memory). (Matyapiro31)
+  . Fixed bug GH-25693 (Use-after-free of the last response headers in a
+    stream wrapper closed at shutdown). (lazerg)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
