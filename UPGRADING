@@ -53,6 +53,11 @@ PHP 8.7 UPGRADE NOTES
     a ValueError when $angle is not finite (NAN, INF or -INF). Previously, the
     value was passed to FreeType and the result was meaningless.
 
+- Gettext:
+  . bindtextdomain() now throws a ValueError when $directory is "0", like
+    textdomain() does for its $domain. It previously treated it as an empty
+    string and bound the domain to the current directory.
+
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of
