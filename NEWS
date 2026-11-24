@@ -11,6 +11,8 @@ PHP                                                                        NEWS
   . Fixed a memory leak when parsing doc comments in attribute arguments.
     (Yudai Takada)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
+  . Fixed bug GH-25688 (C++ sources of intl and pdo_firebird are built without
+    optimization when CXXFLAGS isn't set). (Artem Ukrainskiy)
 
 - Curl:
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
