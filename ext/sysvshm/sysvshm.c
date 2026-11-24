@@ -407,7 +407,8 @@ static int php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const char *
 		php_remove_shm_data(ptr, shm_varpos);
 	}
 
-	if (ptr->free < total_size) {
+	/* A writer killed between its two stores leaves free too low, end stays exact */
+	if (ptr->total - ptr->end < total_size) {
 		return -1; /* not enough memory */
 	}
 
@@ -416,8 +417,10 @@ static int php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const char *
 	shm_var->length = len;
 	shm_var->next = total_size;
 	memcpy(&(shm_var->mem), data, len);
-	ptr->end += total_size;
+	/* Never let free overstate the space left, older versions still trust it */
 	ptr->free -= total_size;
+	ZEND_ATOMIC_FENCE_RELEASE();
+	ptr->end += total_size;
 	return 0;
 }
 /* }}} */
@@ -454,7 +457,7 @@ static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key)
 static int php_remove_shm_data(sysvshm_chunk_head *ptr, zend_long shm_varpos)
 {
 	sysvshm_chunk *chunk_ptr, *next_chunk_ptr;
-	zend_long memcpy_len;
+	zend_long memcpy_len, chunk_size, new_end;
 
 	ZEND_ASSERT(ptr);
 
@@ -462,11 +465,18 @@ static int php_remove_shm_data(sysvshm_chunk_head *ptr, zend_long shm_varpos)
 	next_chunk_ptr = (sysvshm_chunk *) ((char *) ptr + shm_varpos + chunk_ptr->next);
 
 	memcpy_len = ptr->end-shm_varpos - chunk_ptr->next;
-	ptr->free += chunk_ptr->next;
-	ptr->end -= chunk_ptr->next;
+	chunk_size = chunk_ptr->next;
+	new_end = ptr->end - chunk_size;
 	if (memcpy_len > 0) {
+		/* Hide the chunks while they move, a killed writer loses them instead of exposing garbage */
+		ptr->end = shm_varpos;
+		ZEND_ATOMIC_FENCE_RELEASE();
 		memmove(chunk_ptr, next_chunk_ptr, memcpy_len);
+		ZEND_ATOMIC_FENCE_RELEASE();
 	}
+	ptr->end = new_end;
+	ZEND_ATOMIC_FENCE_RELEASE();
+	ptr->free += chunk_size;
 	return 0;
 }
 /* }}} */
