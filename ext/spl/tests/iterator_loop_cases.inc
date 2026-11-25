@@ -75,3 +75,4 @@ run('dtor into any', fn () => iterator_any(iterator_map([1, 2], fn ($x) => new D
 run('dtor into all', fn () => iterator_all(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 1));
 run('dtor into find', fn () => iterator_find(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2)?->v);
 run('dtor into find_key', fn () => iterator_find_key(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2));
+run('dtor key into find', fn () => iterator_find((function () { yield new Dtor(1, true) => 1; yield new Dtor(2) => 2; })(), fn ($v, $k) => $v === 2));
