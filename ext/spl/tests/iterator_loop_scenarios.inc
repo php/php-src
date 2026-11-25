@@ -22,6 +22,10 @@ class Dtor {
     public function __construct(public int $v, public bool $throw = false) {}
     public function __destruct() { Log::add("dtor{$this->v}"); if ($this->throw) { $this->throw = false; throw new Exception("dtor{$this->v}"); } }
 }
+class Typed {
+    public int $v = 0;
+    public int $k = 0;
+}
 function gen3() { yield 'a' => 1; yield 'b' => 2; yield 'c' => 3; }
 function run(string $label, callable $f): void {
     try {

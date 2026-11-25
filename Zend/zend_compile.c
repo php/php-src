@@ -5745,6 +5745,17 @@ static void zend_iter_copy(znode *result, znode *node) /* {{{ */
 }
 /* }}} */
 
+static void zend_iter_pass(znode *result, znode *node, bool last_use, bool freed_early) /* {{{ */
+{
+	if (last_use && !freed_early) {
+		*result = *node;
+		node->op_type = IS_UNUSED;
+	} else {
+		zend_iter_copy(result, node);
+	}
+}
+/* }}} */
+
 static void zend_iter_free(znode *node, bool on_return) /* {{{ */
 {
 	if (node->op_type == IS_TMP_VAR) {
@@ -5919,6 +5930,7 @@ static zend_result zend_compile_iterator_loop(
 	}
 
 	bool need_key = num_stages > 0 || terminal != ZEND_ITER_REDUCE;
+	bool value_freed_early = false, key_freed_early = false;
 
 	uint32_t opnum_reset = get_next_op_number();
 	znode reset_node;
@@ -5939,15 +5951,18 @@ static zend_result zend_compile_iterator_loop(
 
 	for (uint32_t i = num_stages; i-- > 0;) {
 		znode arg, retval;
-		zend_iter_copy(&arg, &value);
+		bool filter = stages[i].kind == ZEND_ITER_FILTER;
+		zend_iter_pass(&arg, &value, !filter, value_freed_early);
 		zend_iter_emit_call(&retval, &stages[i].callback, zend_iter_is_plain_closure(stages[i].callback_ast), 1, &arg, stages[i].lcname);
-		if (stages[i].kind == ZEND_ITER_FILTER) {
+		if (filter) {
 			uint32_t opnum_accept = zend_emit_cond_jump(ZEND_JMPNZ, &retval, 0);
 			zend_iter_emit_leave(&value, &key, need_key, opnum_fetch);
 			zend_update_jump_target_to_next(opnum_accept);
+			value_freed_early = key_freed_early = true;
 		} else {
 			zend_iter_free(&value, false);
 			value = retval;
+			value_freed_early = false;
 		}
 	}
 
@@ -5959,12 +5974,12 @@ static zend_result zend_compile_iterator_loop(
 			if (value_ast->kind == ZEND_AST_ARRAY) {
 				zend_compile_list_assign(NULL, value_ast, &value, value_ast->attr, BP_VAR_R);
 			} else {
-				zend_iter_copy(&copy, &value);
+				zend_iter_pass(&copy, &value, true, value_freed_early);
 				zend_emit_assign_znode(value_ast, &copy);
 				zend_iter_free(&value, false);
 			}
 			if (key_ast) {
-				zend_iter_copy(&copy, &key);
+				zend_iter_pass(&copy, &key, true, key_freed_early);
 				zend_emit_assign_znode(key_ast, &copy);
 			}
 			zend_iter_free(&key, false);
@@ -5976,7 +5991,7 @@ static zend_result zend_compile_iterator_loop(
 		case ZEND_ITER_REDUCE: {
 			znode args[2], retval;
 			args[0] = *result;
-			zend_iter_copy(&args[1], &value);
+			zend_iter_pass(&args[1], &value, true, value_freed_early);
 			zend_iter_emit_call(&retval, &callback, zend_iter_is_plain_closure(callback_ast), 2, args, terminal_lcname);
 			opline = &CG(active_op_array)->opcodes[get_next_op_number() - 1];
 			SET_NODE(opline->result, result);
@@ -5992,8 +6007,8 @@ static zend_result zend_compile_iterator_loop(
 		case ZEND_ITER_ANY:
 		case ZEND_ITER_ALL: {
 			znode args[2], retval;
-			zend_iter_copy(&args[0], &value);
-			zend_iter_copy(&args[1], &key);
+			zend_iter_pass(&args[0], &value, terminal != ZEND_ITER_FIND, value_freed_early);
+			zend_iter_pass(&args[1], &key, terminal != ZEND_ITER_FIND_KEY, key_freed_early);
 			zend_iter_emit_call(&retval, &callback, zend_iter_is_plain_closure(callback_ast), 2, args, terminal_lcname);
 			uint32_t opnum_next = zend_emit_cond_jump(
 				terminal == ZEND_ITER_ALL ? ZEND_JMPNZ : ZEND_JMPZ, &retval, 0);

@@ -62,3 +62,16 @@ run('foreach exception in cb', function () { try { foreach (iterator_map([1, 2],
 run('typed callbacks', fn () => iterator_reduce(iterator_map(['1', '2'], fn (int $x) => $x * 2), fn (int $c, int $x) => $c + $x, 0));
 run('typed terminal', fn () => iterator_any(['1'], fn (int $v, string|int $k) => $v === 1));
 run('typed foreach', function () { $o = []; foreach (iterator_filter(['1', '2'], fn (int $x) => $x > 1) as $v) { $o[] = $v; } return $o; });
+run('foreach typed target', function () { $o = new Typed; foreach (iterator_map([1, 'x'], fn ($x) => $x) as $o->v) { Log::add("body{$o->v}"); } });
+run('foreach typed key', function () { $o = new Typed; foreach (iterator_map(['a' => 1], fn ($x) => new Dtor($x)) as $o->k => $v) {} });
+run('filter typed key', function () { $o = new Typed; foreach (iterator_filter(['a' => 1], fn ($x) => true) as $o->k => $v) {} });
+run('dtor typed target', function () { $o = new Typed; foreach (iterator_map([1], fn ($x) => new Dtor($x, true)) as $o->v) {} });
+run('dtor key filtered', function () { $o = []; foreach (iterator_filter((function () { yield new Dtor(1, true) => 1; yield new Dtor(2) => 2; })(), fn ($x) => $x === 2) as $v) { $o[] = $v; } return $o; });
+run('dtor into foreach', function () { $o = []; foreach (iterator_map([1, 2], fn ($x) => new Dtor($x, true)) as $v) { $o[] = $v->v; } return $o; });
+run('dtor filtered', function () { $o = []; foreach (iterator_filter(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2) as $v) { $o[] = $v->v; } return $o; });
+run('dtor into map', function () { $o = []; foreach (iterator_map(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v) as $v) { $o[] = $v; } return $o; });
+run('dtor into reduce', fn () => iterator_reduce(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($c, $x) => $c + $x->v, 0));
+run('dtor into any', fn () => iterator_any(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2));
+run('dtor into all', fn () => iterator_all(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 1));
+run('dtor into find', fn () => iterator_find(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2)?->v);
+run('dtor into find_key', fn () => iterator_find_key(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($x) => $x->v === 2));
