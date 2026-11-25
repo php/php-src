@@ -69,7 +69,7 @@ test('return type', function () {
 ?>
 --EXPECTF--
 terminal functions:
-reduce: {closure:{closure:%s:18}:18}(): Argument #2 ($x) must be of type int, string given
+reduce: {closure:{closure:%s:18}:18}(): Argument #2 ($x) must be of type int, string given%S
 find: {closure:%s:15}(): Argument #1 ($x) must be of type int, string given
 find_key: {closure:%s:15}(): Argument #1 ($x) must be of type int, string given
 any: {closure:%s:15}(): Argument #1 ($x) must be of type int, string given
@@ -96,7 +96,7 @@ array(1) {
   [0]=>
   int(2)
 }
-strict terminal over weak map: {closure:{closure:%s:53}:53}(): Argument #1 ($x) must be of type string, int given
+strict terminal over weak map: {closure:{closure:%s:53}:53}(): Argument #1 ($x) must be of type string, int given%S
 stack trace of a callback called from a weak iterator in a strict file:
 #0 [internal function]: {closure:%s:56}('1')
 #1 %s(56): iterator_map()
