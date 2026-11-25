@@ -1,0 +1,64 @@
+<?php
+// Cases for iterator_loop_equivalence.phpt, compiled once with the iterator_*
+// calls resolved at compile time (rewritten into loops) and once resolved at
+// run time (calls into ext/spl). No namespace or strict_types declaration here:
+// the test prepends them.
+run('reduce array', fn () => iterator_reduce([1, 2, 3], fn ($c, $x) => $c + $x, 10));
+run('reduce no initial', fn () => iterator_reduce([1, 2, 3], fn ($c, $x) => $c . $x));
+run('reduce empty', fn () => iterator_reduce([], fn ($c, $x) => 1, 'init'));
+run('reduce gen', fn () => iterator_reduce(gen3(), fn ($c, $x) => $c + $x, 0));
+run('reduce logging', fn () => iterator_reduce(new LoggingIterator(['a' => 1, 'b' => 2]), function ($c, $x) { Log::add("cb$x"); return $c + $x; }, 0));
+run('find logging', fn () => iterator_find(new LoggingIterator(['a' => 1, 'b' => 2, 'c' => 3]), function ($v, $k) { Log::add("cb$k$v"); return $v === 2; }));
+run('find_key logging', fn () => iterator_find_key(new LoggingIterator(['a' => 1, 'b' => 2]), function ($v, $k) { Log::add("cb$k$v"); return $v === 2; }));
+run('find none', fn () => iterator_find([1, 2], fn ($v) => false));
+run('find_key none', fn () => iterator_find_key([1, 2], fn ($v) => false));
+run('any/all', fn () => [iterator_any([1, 2], fn ($v) => $v > 1), iterator_all([1, 2], fn ($v) => $v > 1), iterator_any([], fn ($v) => true), iterator_all([], fn ($v) => false), iterator_all([1, 2], fn ($v, $k) => $k < 2)]);
+run('truthiness', fn () => [iterator_any([1], fn ($v) => '0'), iterator_any([1], fn ($v) => 'a'), iterator_find([0, 1], fn ($v) => $v), iterator_all([1], fn ($v) => [])]);
+run('aggregate', fn () => iterator_reduce(new Agg, fn ($c, $x) => $c + $x, 0));
+run('aggregate find_key', fn () => iterator_find_key(new Agg, fn ($v) => $v === 3));
+run('chain logging', fn () => iterator_reduce(iterator_map(iterator_filter(new LoggingIterator(['a' => 1, 'b' => 2, 'c' => 3]), function ($x) { Log::add("f$x"); return $x !== 2; }), function ($x) { Log::add("m$x"); return $x * 10; }), function ($c, $x) { Log::add("r$x"); return $c + $x; }, 0));
+run('chain find_key', fn () => iterator_find_key(iterator_map(iterator_filter(gen3(), fn ($x) => $x > 1), fn ($x) => $x * 2), fn ($v, $k) => $v === 6));
+run('chain map map filter', fn () => iterator_reduce(iterator_filter(iterator_map(iterator_map([1, 2, 3, 4], fn ($x) => $x + 1), fn ($x) => $x * 3), fn ($x) => $x % 2 === 0), fn ($c, $x) => [...$c, $x], []));
+run('chain any', fn () => iterator_any(iterator_map(new LoggingIterator(['a' => 1, 'b' => 2, 'c' => 3]), function ($x) { Log::add("m$x"); return $x; }), fn ($v, $k) => $k === 'b'));
+run('chain all', fn () => iterator_all(iterator_filter([1, 2, 3], fn ($x) => $x > 1), fn ($v) => $v > 2));
+run('source TypeError', fn () => iterator_find(42, fn ($v) => true));
+run('source TypeError chain', fn () => iterator_reduce(iterator_map('x', fn ($v) => $v), fn ($c, $x) => 1));
+run('source TypeError order', fn () => iterator_reduce(iterator_map(null, (function () { Log::add('cb-eval'); return fn ($v) => $v; })()), fn ($c, $x) => 1));
+run('reduce init order', fn () => iterator_reduce(null, fn ($c, $x) => 1, (function () { Log::add('init-eval'); return 0; })()));
+run('fcc callback', fn () => iterator_reduce(iterator_map(['a', 'bb'], strlen(...)), max(...), 0));
+run('fcc static method', fn () => iterator_find(['b', 'a'], (new ArrayObject([]))->offsetExists(...)));
+run('undefined fcc', fn () => iterator_find([1], undefined_function_xyz(...)));
+run('internal cb extra args', fn () => iterator_any([123], strlen(...)));
+run('cb throws in filter', fn () => iterator_reduce(iterator_filter(new LoggingIterator(['a' => 1, 'b' => 2]), function ($x) { if ($x === 2) throw new Exception('f'); return true; }), fn ($c, $x) => $c + $x, 0));
+run('cb throws in map', fn () => iterator_find(iterator_map([1, 2], function ($x) { throw new Exception('m'); }), fn ($v) => true));
+run('cb throws in terminal', fn () => iterator_all(gen3(), function ($v) { throw new Exception('t'); }));
+run('iterator throws', fn () => iterator_reduce(new LoggingIterator(['a' => 1, 'b' => 2], 1), fn ($c, $x) => $c + $x, 0));
+run('objects', fn () => iterator_reduce(iterator_map([new Dtor(1), new Dtor(2)], fn ($o) => $o), fn ($c, $o) => $c + $o->v, 0));
+run('dtor throws on reject', fn () => iterator_reduce(iterator_filter(iterator_map([1, 2, 3], fn ($x) => new Dtor($x, $x === 2)), fn ($o) => $o->v !== 2), fn ($c, $o) => $c + $o->v, 0));
+run('dtor throws on found', fn () => iterator_find_key(iterator_map([1, 2], fn ($x) => new Dtor($x, true)), fn ($o) => true));
+run('dtor throws in tail', fn () => iterator_reduce(iterator_map([1, 2], fn ($x) => new Dtor($x, $x === 1)), fn ($c, $o) => $c + $o->v, 0));
+run('object keys', fn () => iterator_find_key((function () { yield new Dtor(7) => 1; yield new Dtor(8) => 2; })(), fn ($v) => $v === 2)?->v);
+run('by-ref param', fn () => iterator_reduce([1, 2], function ($c, &$x) { return $c + $x; }, 0));
+run('by-ref param map', fn () => iterator_reduce(iterator_map([1, 2], function (&$x) { return $x * 2; }), fn ($c, $x) => $c + $x, 0));
+run('started generator', function () { $g = gen3(); $g->next(); return iterator_find($g, fn ($v) => true); });
+run('array modified in cb', function () { $a = [1, 2, 3]; return iterator_reduce($a, function ($c, $x) use (&$a) { $a[] = 9; return $c + $x; }, 0); });
+run('foreach basic', function () { $o = []; foreach (iterator_map(iterator_filter(gen3(), fn ($x) => $x !== 2), fn ($x) => $x * 10) as $k => $v) { $o[] = "$k=$v"; } return $o; });
+run('foreach logging', function () { $o = []; foreach (iterator_map(new LoggingIterator(['a' => 1, 'b' => 2]), function ($x) { Log::add("m$x"); return $x; }) as $v) { Log::add("body$v"); } return null; });
+run('foreach break', function () { $o = []; foreach (iterator_filter(new LoggingIterator(['a' => 1, 'b' => 2, 'c' => 3]), fn ($x) => true) as $v) { Log::add("body$v"); if ($v === 2) break; } return null; });
+run('foreach continue', function () { $o = []; foreach (iterator_map([1, 2, 3], fn ($x) => $x * 2) as $v) { if ($v === 4) continue; $o[] = $v; } return $o; });
+run('foreach return', function () { foreach (iterator_map([new Dtor(1), new Dtor(2)], fn ($x) => $x) as $v) { return $v->v; } });
+run('foreach break 2', function () { $o = []; foreach ([1, 2] as $i) { foreach (iterator_map([1, 2, 3], fn ($x) => $x + $i * 10) as $v) { $o[] = $v; if ($v === 12) break 2; } } return $o; });
+run('foreach continue 2', function () { $o = []; foreach ([1, 2] as $i) { foreach (iterator_map([1, 2, 3], fn ($x) => $x + $i * 10) as $v) { $o[] = $v; continue 2; } } return $o; });
+run('foreach throw in body', function () { foreach (iterator_map([1, 2], fn ($x) => new Dtor($x)) as $v) { throw new Exception('body'); } });
+run('foreach list', function () { $o = []; foreach (iterator_map([[1, 2], [3, 4]], fn ($x) => array_reverse($x)) as [$a, $b]) { $o[] = "$a$b"; } return $o; });
+run('foreach keyed list', function () { $o = []; foreach (iterator_map([1, 2], fn ($x) => ['k' => $x]) as $i => ['k' => $k]) { $o[] = "$i:$k"; } return $o; });
+run('foreach property target', function () { $obj = new stdClass; foreach (iterator_map([1, 2], fn ($x) => $x * 3) as $obj->k => $obj->v) {} return [$obj->k, $obj->v]; });
+run('foreach nested fused', function () { $o = []; foreach (iterator_map([1, 2], fn ($x) => $x) as $a) { foreach (iterator_filter([1, 2, 3], fn ($y) => $y !== $a) as $b) { $o[] = "$a$b"; } } return $o; });
+run('foreach generator yield', function () { $g = (function () { foreach (iterator_map([new Dtor(1), new Dtor(2)], fn ($x) => $x) as $v) { yield $v->v; } })(); $o = $g->current(); unset($g); return $o; });
+run('foreach goto', function () { foreach (iterator_map([1, 2], fn ($x) => $x) as $v) { if ($v === 2) goto out; } out: return 'out'; });
+run('foreach finally', function () { foreach (iterator_map([1, 2], fn ($x) => new Dtor($x)) as $v) { try { return $v->v; } finally { Log::add('finally'); } } });
+run('foreach in match', fn () => match (true) { default => (function () { $s = 0; foreach (iterator_filter([1, 2, 3], fn ($x) => $x > 1) as $v) { $s += $v; } return $s; })() });
+run('foreach exception in cb', function () { try { foreach (iterator_map([1, 2], function ($x) { if ($x === 2) throw new Exception('cb'); return new Dtor($x); }) as $v) { Log::add("body{$v->v}"); } } finally { Log::add('fin'); } });
+run('typed callbacks', fn () => iterator_reduce(iterator_map(['1', '2'], fn (int $x) => $x * 2), fn (int $c, int $x) => $c + $x, 0));
+run('typed terminal', fn () => iterator_any(['1'], fn (int $v, string|int $k) => $v === 1));
+run('typed foreach', function () { $o = []; foreach (iterator_filter(['1', '2'], fn (int $x) => $x > 1) as $v) { $o[] = $v; } return $o; });
