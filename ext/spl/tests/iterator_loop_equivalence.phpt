@@ -1,5 +1,9 @@
 --TEST--
 iterator_* calls rewritten into loops behave like the calls into ext/spl
+--INI--
+; The arguments of the iterator_* frame in the trace of an exception keep them
+; alive, e.g. a generator, while a loop has no such frame.
+zend.exception_ignore_args=1
 --FILE--
 <?php
 require __DIR__ . '/iterator_loop_scenarios.inc';
@@ -125,3 +129,4 @@ dtor into any               Exception: dtor1  [dtor1]
 dtor into all               Exception: dtor1  [dtor1]
 dtor into find              Exception: dtor1  [dtor1]
 dtor into find_key          Exception: dtor1  [dtor1]
+dtor key into find          Exception: dtor1  [dtor1 dtor2]
