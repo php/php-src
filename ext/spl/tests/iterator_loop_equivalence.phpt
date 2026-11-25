@@ -13,7 +13,7 @@ function run_cases(string $cases, bool $strict, bool $rewrite): string {
     $file = __DIR__ . '/iterator_loop_equivalence_' . ($strict ? 'strict' : 'weak') . "_$ns.inc";
     $use = $rewrite ? 'use function iterator_reduce, iterator_find, iterator_find_key, iterator_any, iterator_all, iterator_map, iterator_filter;' : '';
     file_put_contents($file, '<?php ' . ($strict ? 'declare(strict_types=1); ' : '')
-        . "namespace $ns; use Log, LoggingIterator, Agg, Dtor, Exception, stdClass, ArrayObject; use function run, gen3; $use ?>"
+        . "namespace $ns; use Log, LoggingIterator, Agg, Dtor, Typed, Exception, stdClass, ArrayObject; use function run, gen3; $use ?>"
         . $cases);
     ob_start();
     require $file;
@@ -112,3 +112,16 @@ foreach exception in cb     Exception: cb  [body1 fin dtor1]
 typed callbacks             TypeError: {closure:{closure:FILE:62}:62}(): Argument #1 ($x) must be of type int, string given
 typed terminal              TypeError: {closure:{closure:FILE:63}:63}(): Argument #1 ($v) must be of type int, string given
 typed foreach               TypeError: {closure:{closure:FILE:64}:64}(): Argument #1 ($x) must be of type int, string given
+foreach typed target        TypeError: Cannot assign string to property Typed::$v of type int  [body1]
+foreach typed key           TypeError: Cannot assign string to property Typed::$k of type int  [dtor1]
+filter typed key            TypeError: Cannot assign string to property Typed::$k of type int
+dtor typed target           Exception: dtor1  [dtor1]
+dtor key filtered           Exception: dtor1  [dtor1 dtor2]
+dtor into foreach           Exception: dtor2  [dtor1 dtor2]
+dtor filtered               Exception: dtor1  [dtor1]
+dtor into map               Exception: dtor1  [dtor1]
+dtor into reduce            Exception: dtor1  [dtor1]
+dtor into any               Exception: dtor1  [dtor1]
+dtor into all               Exception: dtor1  [dtor1]
+dtor into find              Exception: dtor1  [dtor1]
+dtor into find_key          Exception: dtor1  [dtor1]
