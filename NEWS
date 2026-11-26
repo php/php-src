@@ -252,6 +252,8 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed bug GH-25094 (NULL dereference in get_doc_function() with missing
     parts). (lazerg)
+  . Fixed SOAP error handler dropping a custom HTTP status line on a non-fatal
+    error. (lacatoire)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
