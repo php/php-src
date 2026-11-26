@@ -5,7 +5,7 @@ gettext
 --FILE--
 <?php
     try {
-    	bind_textdomain_codeset(false,false);
+    	bind_textdomain_codeset("", null);
     } catch (Throwable $e) {
 	    echo $e::class, ': ', $e->getMessage(), "\n";
     }
