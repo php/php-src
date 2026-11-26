@@ -14,8 +14,22 @@ PHP                                                                        NEWS
   . Fixed a memory leak when parsing doc comments in attribute arguments.
     (Yudai Takada)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
+<<<<<<< HEAD
   . Fixed bug GH-25688 (C++ sources of intl and pdo_firebird are built without
     optimization when CXXFLAGS isn't set). (Artem Ukrainskiy)
+=======
+  . Fixed segfault when building a backtrace in a VM interrupt handled right
+    after an FFI call. (Daniil Gentili)
+  . Fixed bug GH-25700 (Use-after-free when a lazily created auto-global
+    replaces an existing global variable). (Roman Ondráček)
+  . Fixed bug GH-25706 (session_start() / session_decode() with php_serialize:
+    use-after-free when a value added by __unserialize() has a destructor).
+    (Roman Ondráček)
+
+- CLI:
+  . Fixed build on systems that change argv[0] to set the process title.
+    (Samuel Thibault)
+>>>>>>> 47d91ec223f (Zend: Fix GH-25700 and GH-25706 by storing new value before destroying old one in hash update)
 
 - Curl:
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
