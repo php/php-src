@@ -2178,9 +2178,18 @@ static zend_never_inline void zend_assign_to_string_offset(zval *str, zval *dim,
 			return;
 		}
 #endif
-		/* Extend string if needed */
+		/* Extend string if needed. The offset is user controlled, so allocate
+		 * fallibly: if the memory limit doesn't allow the new size, the string
+		 * is left untouched and an out of memory error is raised. */
 		size_t old_len = ZSTR_LEN(s);
-		ZVAL_NEW_STR(str, zend_string_extend(s, (size_t)offset + 1, 0));
+		zend_string *extended = zend_string_fextend(s, (size_t)offset + 1, 0, /* fallible */ true);
+		if (UNEXPECTED(!extended)) {
+			if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return;
+		}
+		ZVAL_NEW_STR(str, extended);
 		memset(Z_STRVAL_P(str) + old_len, ' ', (size_t)offset - old_len);
 		Z_STRVAL_P(str)[offset+1] = 0;
 	} else {
