@@ -14,6 +14,11 @@ PHP                                                                        NEWS
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
   . Fixed segfault when building a backtrace in a VM interrupt handled right
     after an FFI call. (Daniil Gentili)
+  . Fixed bug GH-25700 (Use-after-free when a lazily created auto-global
+    replaces an existing global variable). (Roman Ondráček)
+  . Fixed bug GH-25706 (session_start() / session_decode() with php_serialize:
+    use-after-free when a value added by __unserialize() has a destructor).
+    (Roman Ondráček)
 
 - Curl:
   . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
