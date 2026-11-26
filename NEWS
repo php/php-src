@@ -340,6 +340,8 @@ PHP                                                                        NEWS
 - Zlib:
   . Fixed gzwrite() and fwrite() on a compress.zlib:// stream reporting a
     failed write as a successful write of 0 bytes. (lacatoire)
+  . Fixed a file descriptor leak when opening a compress.zlib:// stream
+    fails. (lacatoire)
 
 19 Nov 2026, PHP 8.4.28
 
