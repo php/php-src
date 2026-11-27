@@ -22,8 +22,13 @@
 #ifdef __cplusplus
 #include <unicode/msgfmt.h>
 using icu::MessageFormat;
+U_NAMESPACE_BEGIN
+class TimeZone;
+U_NAMESPACE_END
+typedef icu::TimeZone MessageFormatTimeZone;
 #else
 typedef void MessageFormat;
+typedef void MessageFormatTimeZone;
 #endif
 
 typedef struct {
@@ -36,6 +41,8 @@ typedef struct {
 	zend_ulong		orig_format_len;
 	HashTable*		arg_types;
 	int				tz_set; /* if we've already the time zone in sub-formats */
+	MessageFormatTimeZone *tz; /* icu::TimeZone in use, owned; NULL means PHP's default time zone, taken on the next format() */
+	bool			tz_explicit; /* tz was set with setTimeZone(), rather than kept from the default */
 } msgformat_data;
 
 void msgformat_data_init( msgformat_data* mf_data );
