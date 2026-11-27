@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- PHPDBG:
+  . Fixed use-after-free with recursive watchpoints on arrays when the watch is
+    deleted or the script ends. (Ilia Alshanetsky)
 
 14 Jan 2027, PHP 8.5.15
 
