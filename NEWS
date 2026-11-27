@@ -143,6 +143,8 @@ PHP                                                                        NEWS
     after switching to JIS X 0213 plane 1. (Jorg Sowa)
   . Fixed integer overflow in the string count of mb_convert_variables()
     leading to a heap out-of-bounds write. (Jorg Sowa)
+  . Fixed bug GH-25832 (mb_encode_mimeheader() rejects null for $charset and
+    $transfer_encoding). (Tomasz Kowalczyk)
 
 - MySQLi:
   . Fixed bug GH-25779 (mysqli_fetch_object() crashes with JIT when the
