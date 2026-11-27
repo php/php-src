@@ -312,6 +312,8 @@ PHP                                                                        NEWS
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)
+  . Improved performance of array_merge() and array_merge_recursive() when
+    some arguments are empty arrays. (Ilia Alshanetsky)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
