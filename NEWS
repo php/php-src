@@ -2,6 +2,8 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.6.3
 
+- OpenSSL:
+  . Fixed bug GH-25667 (LibreSSL build broken since PHP 8.6). (Jakub Zelenka)
 
 14 Jan 2027, PHP 8.6.2
 
