@@ -3685,7 +3685,9 @@ static zend_result accel_post_startup(void)
 /********************************************/
 	file_cache_only = ZCG(accel_directives).file_cache_only;
 	if (!file_cache_only) {
-		size_t shm_size = ZCG(accel_directives).memory_consumption;
+		/* SIZE_MAX is beyond any shared memory that can be allocated, just like any size beyond size_t */
+		size_t shm_size = ZEND_IN_RANGE_OF(ZCG(accel_directives).memory_consumption, size_t)
+			? (size_t) ZCG(accel_directives).memory_consumption : SIZE_MAX;
 		size_t jit_size = 0;
 #ifdef HAVE_JIT
 		size_t jit_buffer_size = 0;
@@ -3700,7 +3702,8 @@ static zend_result accel_post_startup(void)
 				zend_accel_error_noreturn(ACCEL_LOG_FATAL, "Failure to initialize shared memory structures - can't get page size.");
 				abort();
 			}
-			jit_buffer_size = JIT_G(buffer_size);
+			/* Not truncated, zend_jit_check_support() fails with zend_long wider than size_t */
+			jit_buffer_size = (size_t) JIT_G(buffer_size);
 			jit_buffer_size = ZEND_MM_ALIGNED_SIZE_EX(jit_buffer_size, page_size);
 # ifndef ZEND_JIT_USE_APPLE_MAP_JIT
 			jit_size = jit_buffer_size;
