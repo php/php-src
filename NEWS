@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Core:
+  . Fixed declare(encoding=...) with zend.multibyte resuming at the wrong
+    position when the code before it converts to a different length.
+    (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
