@@ -35,6 +35,8 @@ PHP                                                                        NEWS
     stale global intl error after a successful call. (ChrisAbner)
   . Fixed NULL pointer dereference in IntlListFormatter::format() on an
     unconstructed object. (hohphu8)
+  . Fixed MessageFormatter ignoring PHP's default time zone for dates nested
+    inside choice, plural, select and selectordinal arguments. (ChrisAbner)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
