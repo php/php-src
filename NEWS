@@ -74,6 +74,8 @@ PHP                                                                        NEWS
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
+  . Fixed a memory leak when str_split() exhausts the memory limit.
+    (Ilia Alshanetsky)
 
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
