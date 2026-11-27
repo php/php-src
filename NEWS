@@ -300,6 +300,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25862 (Heap buffer overflow in _php_stream_fill_read_buffer()
     when a read filter increases the stream chunk size). (matyapiro31, lazerg)
 
+- XML:
+  . Fixed xml_error_string() returning the wrong message for libxml error
+    codes 1 to 4. (lacatoire)
+
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
