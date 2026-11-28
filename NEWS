@@ -303,6 +303,8 @@ PHP                                                                        NEWS
 - XML:
   . Fixed xml_error_string() returning the wrong message for libxml error
     codes 1 to 4. (lacatoire)
+  . Fixed xml_set_element_handler() blaming the wrong argument for an invalid
+    end handler and emitting a false null deprecation. (lacatoire)
 
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
