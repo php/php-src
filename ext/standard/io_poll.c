@@ -15,6 +15,7 @@
 #include "php.h"
 #include "zend_enum.h"
 #include "zend_exceptions.h"
+#include "php_main.h"
 #include "php_network.h"
 #include "php_poll.h"
 #include "io_poll.h"
@@ -70,7 +71,7 @@ struct php_io_poll_context_object {
 	php_poll_ctx *ctx;
 	HashTable *watchers; /* Maps fd -> watcher object */
 	bool buffered_readers; /* Some watcher can report buffered data */
-	pid_t owner_pid;
+	uint32_t genid;
 	zend_object std;
 };
 
@@ -366,9 +367,9 @@ static void php_io_poll_stream_unwatch(php_io_poll_watcher_object *watcher)
 
 static php_poll_error php_io_poll_context_rebuild_after_fork(php_io_poll_context_object *context)
 {
-	pid_t pid = getpid();
+	uint32_t genid = php_child_generate();
 
-	if (EXPECTED(context->owner_pid == pid)) {
+	if (EXPECTED(context->genid == genid)) {
 		return PHP_POLL_ERR_NONE;
 	}
 
@@ -390,7 +391,7 @@ static php_poll_error php_io_poll_context_rebuild_after_fork(php_io_poll_context
 
 	php_poll_destroy(context->ctx);
 	context->ctx = ctx;
-	context->owner_pid = pid;
+	context->genid = genid;
 
 	return PHP_POLL_ERR_NONE;
 
@@ -846,7 +847,7 @@ PHP_METHOD(Io_Poll_Context, __construct)
 
 	intern->watchers = emalloc(sizeof(HashTable));
 	zend_hash_init(intern->watchers, 8, NULL, ZVAL_PTR_DTOR, 0);
-	intern->owner_pid = getpid();
+	intern->genid = php_child_generate();
 }
 
 PHP_METHOD(Io_Poll_Context, add)
