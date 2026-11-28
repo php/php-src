@@ -30,10 +30,12 @@
 #ifdef ZEND_HAVE_UNSHARE_FS
 #include <sched.h>
 static TSRM_TLS TSRM_TLS_MODEL_ATTR bool native_cwd;
-static TSRM_TLS TSRM_TLS_MODEL_ATTR bool cwd_root_changed;
 static TSRM_TLS TSRM_TLS_MODEL_ATTR int saved_cwd_fd = -1;
 #else
 static const bool native_cwd = false;
+#endif
+#if defined(__linux__) && defined(ZTS)
+static TSRM_TLS TSRM_TLS_MODEL_ATTR bool virtual_cwd_changed;
 #endif
 
 #ifdef ZEND_WIN32
@@ -148,9 +150,11 @@ static int php_is_file_ok(const cwd_state *state)  /* {{{ */
 }
 /* }}} */
 
+static void cwd_state_init(cwd_state *state);
+
 static void cwd_globals_ctor(virtual_cwd_globals *cwd_g) /* {{{ */
 {
-	CWD_STATE_COPY(&cwd_g->cwd, &main_cwd_state);
+	cwd_state_init(&cwd_g->cwd);
 	cwd_g->realpath_cache_size = 0;
 	cwd_g->realpath_cache_size_limit = REALPATH_CACHE_SIZE;
 	cwd_g->realpath_cache_ttl = REALPATH_CACHE_TTL;
@@ -238,7 +242,7 @@ CWD_API void virtual_cwd_shutdown(void) /* {{{ */
 }
 /* }}} */
 
-#ifdef ZEND_HAVE_UNSHARE_FS
+#if defined(__linux__) && defined(ZTS)
 static char *native_getcwd(size_t *length)
 {
 	char *cwd = getcwd(NULL, 0);
@@ -249,20 +253,32 @@ static char *native_getcwd(size_t *length)
 }
 #endif
 
+static void cwd_state_init(cwd_state *state)
+{
+#if defined(__linux__) && defined(ZTS)
+	state->cwd = native_getcwd(&state->cwd_length);
+	if (!state->cwd) {
+		state->cwd = estrdup("");
+	}
+#else
+	CWD_STATE_COPY(state, &main_cwd_state);
+#endif
+}
+
 CWD_API void virtual_cwd_activate(void) /* {{{ */
 {
-	if (CWDG(cwd).cwd == NULL) {
-#ifdef ZEND_HAVE_UNSHARE_FS
-		if (cwd_root_changed) {
-			/* The startup directory belongs to the old root. */
-			CWDG(cwd).cwd = native_getcwd(&CWDG(cwd).cwd_length);
-			if (!CWDG(cwd).cwd) {
-				CWDG(cwd).cwd = estrdup("");
-			}
-			return;
-		}
+#if defined(__linux__) && defined(ZTS)
+	if (!native_cwd && !virtual_cwd_changed) {
+		/* The host may have changed directory since module startup. */
+		cwd_state state;
+		cwd_state_init(&state);
+		efree(CWDG(cwd).cwd);
+		CWDG(cwd) = state;
+		return;
+	}
 #endif
-		CWD_STATE_COPY(&CWDG(cwd), &main_cwd_state);
+	if (CWDG(cwd).cwd == NULL) {
+		cwd_state_init(&CWDG(cwd));
 	}
 }
 /* }}} */
@@ -281,7 +297,7 @@ CWD_API bool virtual_cwd_is_emulated(void)
 CWD_API void virtual_cwd_unshare(void)
 {
 #ifdef ZEND_HAVE_UNSHARE_FS
-	if (native_cwd || !CWDG(cwd).cwd_length || unshare(CLONE_FS) != 0) {
+	if (native_cwd || unshare(CLONE_FS) != 0) {
 		return;
 	}
 
@@ -289,7 +305,7 @@ CWD_API void virtual_cwd_unshare(void)
 	if (fd < 0) {
 		return;
 	}
-	if (chdir(CWDG(cwd).cwd) != 0) {
+	if (virtual_cwd_changed && chdir(CWDG(cwd).cwd) != 0) {
 		close(fd);
 		return;
 	}
@@ -310,7 +326,6 @@ CWD_API int virtual_cwd_chroot(const char *path)
 		return -1;
 	}
 	/* Do not restore a working directory outside the new root. */
-	cwd_root_changed = true;
 	if (saved_cwd_fd >= 0) {
 		close(saved_cwd_fd);
 		saved_cwd_fd = -1;
@@ -330,6 +345,9 @@ CWD_API void virtual_cwd_deactivate(void) /* {{{ */
 		saved_cwd_fd = -1;
 	}
 	native_cwd = false;
+#endif
+#if defined(__linux__) && defined(ZTS)
+	virtual_cwd_changed = false;
 #endif
 	if (CWDG(cwd).cwd != NULL) {
 		CWD_STATE_FREE(&CWDG(cwd));
@@ -1320,7 +1338,13 @@ CWD_API zend_result virtual_chdir(const char *path) /* {{{ */
 	if (native_cwd) {
 		return chdir(path) == 0 ? SUCCESS : FAILURE;
 	}
-	return virtual_file_ex(&CWDG(cwd), path, php_is_dir_ok, CWD_REALPATH) ? FAILURE : SUCCESS;
+	if (virtual_file_ex(&CWDG(cwd), path, php_is_dir_ok, CWD_REALPATH)) {
+		return FAILURE;
+	}
+#if defined(__linux__) && defined(ZTS)
+	virtual_cwd_changed = true;
+#endif
+	return SUCCESS;
 }
 /* }}} */
 
