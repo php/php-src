@@ -1110,7 +1110,12 @@ finish:
 
 			char *new_path = NULL;
 
-			if (header_info.location_len < 8 ||
+			if (header_info.location_len >= 2 && header_info.location[0] == '/' && header_info.location[1] == '/') {
+				/* Network-path reference (RFC 3986 section 4.2): keep the scheme, replace authority and path. */
+				spprintf(&new_path, 0, "%s:%s", ZSTR_VAL(resource->scheme), header_info.location);
+				efree(header_info.location);
+				header_info.location = NULL;
+			} else if (header_info.location_len < 8 ||
 					(strncasecmp(header_info.location, "http://", sizeof("http://")-1) &&
 							strncasecmp(header_info.location, "https://", sizeof("https://")-1) &&
 							strncasecmp(header_info.location, "ftp://", sizeof("ftp://")-1) &&

@@ -152,6 +152,9 @@ PHP                                                                        NEWS
     parsing fails after Transfer-Encoding). (bercedev)
   . Fixed bug GH-24509 (HTTP wrapper leaks Location buffer on empty
     Location header). (bercedev)
+  . Fixed bug GH-25880 (HTTP wrapper resolves a network-path reference
+    "//host/path" in the Location header against the original host).
+    (Matyapiro31)
 
 - Tidy:
   . Fixed tidy_repair_string(), tidy_repair_file(), tidy::repairString() and
