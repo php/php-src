@@ -6172,7 +6172,7 @@ function replaceMethodSynopses(
             $documentedFuncMap[$funcInfo->name->__toString()] = $funcInfo->name->__toString();
 
             // Hand-maintained synopses are never regenerated
-            if ($methodSynopsis->getAttribute("condition") === "manual") {
+            if ($methodSynopsis->getAttribute("condition") === "stub-override") {
                 continue;
             }
 
