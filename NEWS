@@ -120,6 +120,8 @@ PHP                                                                        NEWS
   . Fixed IntlCalendar::setTime() accepting non-finite timestamps. (Weilin Du)
   . Fixed MessageFormatter::setPattern() losing the previous pattern when
     the new pattern is invalid. (Weilin Du, David Carlier)
+  . Fixed a crash when Intl formatters receive an uninitialized DateTime
+    subclass (GH-25878). (Ho Hoang Phu)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
