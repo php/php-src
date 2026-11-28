@@ -338,6 +338,14 @@ PHP                                                                        NEWS
   . Fixed bug GH-25862 (Heap buffer overflow in _php_stream_fill_read_buffer()
     when a read filter increases the stream chunk size). (matyapiro31, lazerg)
 
+- Sysvmsg:
+  . Fixed msg_receive() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu, Ilia Alshanetsky)
+
+- Sysvshm:
+  . Fixed shm_get_var() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu)
+
 - XML:
   . Fixed xml_error_string() returning the wrong message for libxml error
     codes 1 to 4. (lacatoire)
