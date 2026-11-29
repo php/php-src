@@ -323,8 +323,11 @@ static void xml_parser_free_ltags(xml_parser *parser)
 {
 	if (parser->ltags) {
 		int inx;
-		for (inx = 0; ((inx < parser->level) && (inx < XML_MAXLEVEL)); inx++)
-			efree(parser->ltags[ inx ]);
+		for (inx = 0; ((inx < parser->level) && (inx < XML_MAXLEVEL)); inx++) {
+			if (parser->ltags[ inx ]) {
+				efree(parser->ltags[ inx ]);
+			}
+		}
 		efree(parser->ltags);
 	}
 }
@@ -614,6 +617,11 @@ static zval *xml_get_ctag(xml_parser *parser)
 	return NULL;
 }
 
+static zend_always_inline bool xml_handler_aborted(void)
+{
+	return EG(exception) != NULL || ZEND_HAS_OOM();
+}
+
 /* {{{ xml_startElementHandler() */
 void xml_startElementHandler(void *userData, const XML_Char *name, const XML_Char **attributes)
 {
@@ -622,6 +630,10 @@ void xml_startElementHandler(void *userData, const XML_Char *name, const XML_Cha
 	zend_string *att, *tag_name, *val;
 
 	if (!parser) {
+		return;
+	}
+
+	if (UNEXPECTED(xml_handler_aborted())) {
 		return;
 	}
 
@@ -647,6 +659,14 @@ void xml_startElementHandler(void *userData, const XML_Char *name, const XML_Cha
 			attributes += 2;
 
 			zend_string_release_ex(att, 0);
+
+			if (ZEND_HAS_OOM()) {
+				zend_string_release_ex(tag_name, false);
+				zval_ptr_dtor(&args[0]);
+				zval_ptr_dtor(&args[1]);
+				zval_ptr_dtor(&args[2]);
+				return;
+			}
 		}
 
 		zend_call_known_fcc(&parser->startElementHandler, /* retval */ NULL, /* param_count */ 3, args, /* named_params */ NULL);
@@ -689,6 +709,13 @@ void xml_startElementHandler(void *userData, const XML_Char *name, const XML_Cha
 				attributes += 2;
 
 				zend_string_release_ex(att, 0);
+
+				if (ZEND_HAS_OOM()) {
+					zend_string_release_ex(tag_name, false);
+					zval_ptr_dtor(&tag);
+					zval_ptr_dtor(&atr);
+					return;
+				}
 			}
 
 			if (atcnt) {
@@ -725,6 +752,10 @@ void xml_endElementHandler(void *userData, const XML_Char *name)
 	xml_parser *parser = (xml_parser *)userData;
 
 	if (!parser) {
+		return;
+	}
+	
+	if (UNEXPECTED(xml_handler_aborted())) {
 		return;
 	}
 
@@ -770,6 +801,7 @@ void xml_endElementHandler(void *userData, const XML_Char *name)
 
 	if ((parser->ltags) && (parser->level <= XML_MAXLEVEL)) {
 		efree(parser->ltags[parser->level-1]);
+		parser->ltags[parser->level-1] = NULL;
 	}
 
 	parser->level--;
@@ -782,6 +814,10 @@ void xml_characterDataHandler(void *userData, const XML_Char *s, int len)
 	xml_parser *parser = (xml_parser *)userData;
 
 	if (!parser) {
+		return;
+	}
+
+	if (UNEXPECTED(xml_handler_aborted())) {
 		return;
 	}
 
@@ -1259,7 +1295,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSF!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!F!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
 		parser = Z_XMLPARSER_P(pind);
 
 		php_error_docref(NULL, E_DEPRECATED, "Passing non-callable strings is deprecated since 8.4");
@@ -1275,7 +1311,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSS", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!S", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
 		zend_release_fcall_info_cache(&start_fcc);
 		zend_release_fcall_info_cache(&end_fcc);
 
@@ -1308,8 +1344,10 @@ PHP_FUNCTION(xml_set_element_handler)
 				case IS_STRING:
 					break;
 				default:
-					zend_argument_type_error(2, "must be of type callable|string|null");
-					RETURN_THROWS();
+					if (!zend_is_callable(dummy_start, 0, NULL)) {
+						zend_argument_type_error(2, "must be of type callable|string|null");
+						RETURN_THROWS();
+					}
 			}
 			zend_argument_type_error(3, "must be of type callable|string|null");
 			RETURN_THROWS();

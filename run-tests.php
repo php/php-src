@@ -1239,12 +1239,16 @@ function system_with_timeout(
         }
     }
 
-    $stat = proc_get_status($proc);
+    do {
+        $stat = proc_get_status($proc);
+        if ($stat['running']) {
+            usleep(1000);
+        }
+    } while ($stat['running']);
 
     if ($stat['signaled']) {
-        $data .= "\nTermsig=" . $stat['stopsig'] . "\n";
-    }
-    if ($stat["exitcode"] > 128 && $stat["exitcode"] < 160) {
+        $data .= "\nTermsig=" . $stat['termsig'] . "\n";
+    } else if ($stat["exitcode"] > 128 && $stat["exitcode"] < 160) {
         $data .= "\nTermsig=" . ($stat["exitcode"] - 128) . "\n";
     } else if (defined('PHP_WINDOWS_VERSION_MAJOR') && (($stat["exitcode"] >> 28) & 0b1111) === 0b1100) {
         // https://docs.microsoft.com/en-us/openspecs/windows_protocols/ms-erref/87fba13e-bf06-450e-83b1-9241dc81e781
@@ -2116,6 +2120,9 @@ TEST $file
         if (isset($ini_settings['opcache.opt_debug_level'])) {
             if ($num_repeats > 1) {
                 return skip_test($tested, $tested_file, $shortname, 'opt_debug_level tests are not repeatable');
+            }
+            if ($file_cache) {
+                return skip_test($tested, $tested_file, $shortname, 'opt_debug_level tests don\'t work with file cache');
             }
         }
     }
