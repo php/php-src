@@ -125,6 +125,9 @@ PHP                                                                        NEWS
   . Fixed NULL pointer dereference in Locale::parseLocale() and
     Locale::getAllVariants() with delimiter-only private or variant subtags.
     (Ho Hoang Phu)
+  . Fixed use-after-free in MessageFormatter::format() when the __toString()
+    of an argument calls MessageFormatter::setPattern(). (Ho Hoang Phu,
+    David Carlier)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
