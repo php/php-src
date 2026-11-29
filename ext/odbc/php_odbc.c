@@ -445,6 +445,24 @@ static PHP_INI_DISP(display_cursortype)
 
 /* }}} */
 
+/* {{{ OnUpdateLrl */
+static ZEND_INI_MH(OnUpdateLrl)
+{
+	zend_long val = zend_ini_parse_quantity_warn(new_value, entry->name);
+
+	/* The length is passed to SQLGetData() as SQLLEN, which may be narrower than zend_long */
+	if (val > 0 && !ZEND_IN_RANGE_OF(val, SQLLEN)) {
+		zend_error(E_WARNING, "Invalid \"%s\" setting. Should be less than or equal to " ZEND_LONG_FMT,
+			ZSTR_VAL(entry->name), (zend_long) ZEND_TYPE_MAX(SQLLEN));
+		return FAILURE;
+	}
+
+	zend_long *p = (zend_long *) ZEND_INI_GET_ADDR();
+	*p = val;
+	return SUCCESS;
+}
+/* }}} */
+
 /* {{{ PHP_INI_BEGIN */
 PHP_INI_BEGIN()
 	STD_PHP_INI_BOOLEAN("odbc.allow_persistent", "1", PHP_INI_SYSTEM, OnUpdateBool,
@@ -453,7 +471,7 @@ PHP_INI_BEGIN()
 			max_persistent, zend_odbc_globals, odbc_globals, display_link_nums)
 	STD_PHP_INI_ENTRY_EX("odbc.max_links", "-1", PHP_INI_SYSTEM, OnUpdateLong,
 			max_links, zend_odbc_globals, odbc_globals, display_link_nums)
-	STD_PHP_INI_ENTRY_EX("odbc.defaultlrl", "4096", PHP_INI_ALL, OnUpdateLong,
+	STD_PHP_INI_ENTRY_EX("odbc.defaultlrl", "4096", PHP_INI_ALL, OnUpdateLrl,
 			defaultlrl, zend_odbc_globals, odbc_globals, display_lrl)
 	STD_PHP_INI_ENTRY_EX("odbc.defaultbinmode", "1", PHP_INI_ALL, OnUpdateLong,
 			defaultbinmode, zend_odbc_globals, odbc_globals, display_binmode)
@@ -666,6 +684,11 @@ void php_odbc_fetch_attribs(INTERNAL_FUNCTION_PARAMETERS, int mode)
 	CHECK_ODBC_RESULT(result);
 
 	if (mode) {
+		/* The length is passed to SQLGetData() as SQLLEN, which may be narrower than zend_long */
+		if (flag > 0 && !ZEND_IN_RANGE_OF(flag, SQLLEN)) {
+			zend_argument_value_error(2, "must be less than or equal to " ZEND_LONG_FMT, (zend_long) ZEND_TYPE_MAX(SQLLEN));
+			RETURN_THROWS();
+		}
 		result->longreadlen = flag;
 	} else {
 		result->binmode = flag;
@@ -1447,10 +1470,10 @@ static void php_odbc_fetch(INTERNAL_FUNCTION_PARAMETERS, bool return_array, php_
 					break;
 				}
 				if (buf == NULL) {
-					buf = emalloc(result->longreadlen + 1);
+					buf = emalloc((size_t) result->longreadlen + 1);
 				}
 
-				rc = SQLGetData(result->stmt, (SQLUSMALLINT)(i + 1), sql_c_type, buf, result->longreadlen + 1, &result->values[i].vallen);
+				rc = SQLGetData(result->stmt, (SQLUSMALLINT)(i + 1), sql_c_type, buf, (SQLLEN) (result->longreadlen + 1), &result->values[i].vallen);
 
 				if (rc == SQL_ERROR) {
 					odbc_sql_error(result->conn_ptr, result->stmt, "SQLGetData");
@@ -1462,7 +1485,7 @@ static void php_odbc_fetch(INTERNAL_FUNCTION_PARAMETERS, bool return_array, php_
 				}
 
 				if (rc == SQL_SUCCESS_WITH_INFO) {
-					ZVAL_STRINGL(&tmp, buf, result->longreadlen);
+					ZVAL_STRINGL(&tmp, buf, (size_t) result->longreadlen);
 				} else if (rc != SQL_SUCCESS) {
 					php_error_docref(NULL, E_WARNING, "Cannot get data of column #%d (retcode %u)", i + 1, rc);
 					ZVAL_FALSE(&tmp);
@@ -1643,7 +1666,7 @@ PHP_FUNCTION(odbc_result)
 				if (result->longreadlen <= 0) {
 				   break;
 				} else {
-				   fieldsize = result->longreadlen;
+				   fieldsize = (SQLLEN) result->longreadlen;
 				}
 			} else {
 			   SQLColAttribute(result->stmt, (SQLUSMALLINT)(field_ind + 1),
@@ -1652,7 +1675,7 @@ PHP_FUNCTION(odbc_result)
 					   			NULL, 0, NULL, &fieldsize);
 			}
 			/* For char data, the length of the returned string will be longreadlen - 1 */
-			fieldsize = (result->longreadlen <= 0) ? 4096 : result->longreadlen;
+			fieldsize = (result->longreadlen <= 0) ? 4096 : (SQLLEN) result->longreadlen;
 			field_str = zend_string_alloc(fieldsize, 0);
 
 		/* SQLGetData will truncate CHAR data to fieldsize - 1 bytes and append \0.
@@ -1824,10 +1847,10 @@ PHP_FUNCTION(odbc_result_all)
 					}
 
 					if (buf == NULL) {
-						buf = emalloc(result->longreadlen);
+						buf = emalloc((size_t) result->longreadlen);
 					}
 
-					rc = SQLGetData(result->stmt, (SQLUSMALLINT)(i + 1),sql_c_type, buf, result->longreadlen, &result->values[i].vallen);
+					rc = SQLGetData(result->stmt, (SQLUSMALLINT)(i + 1),sql_c_type, buf, (SQLLEN) result->longreadlen, &result->values[i].vallen);
 
 					php_printf("<td>");
 
@@ -1844,7 +1867,7 @@ PHP_FUNCTION(odbc_result_all)
 							efree(buf);
 							RETURN_FALSE;
 						} else {
-							PHPWRITE(buf, result->longreadlen);
+							PHPWRITE(buf, (size_t) result->longreadlen);
 						}
 					} else if (rc != SQL_SUCCESS) {
 						php_printf("</td></tr></table>");
