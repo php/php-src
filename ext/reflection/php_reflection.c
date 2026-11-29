@@ -2011,7 +2011,7 @@ ZEND_METHOD(ReflectionFunctionAbstract, getAttributes)
 	const zend_function *fptr;
 
 	GET_REFLECTION_OBJECT_PTR(fptr);
-	
+
 	uint32_t target;
 	if (fptr->common.scope && (fptr->common.fn_flags & (ZEND_ACC_CLOSURE|ZEND_ACC_FAKE_CLOSURE)) != ZEND_ACC_CLOSURE) {
 		target = ZEND_ATTRIBUTE_TARGET_METHOD;
@@ -3321,6 +3321,13 @@ ZEND_METHOD(ReflectionMethod, getClosure)
 
 	GET_REFLECTION_OBJECT_PTR(mptr);
 
+	if (mptr->common.fn_flags & ZEND_ACC_ABSTRACT) {
+		zend_throw_exception_ex(reflection_exception_ptr, 0,
+			"Trying to create a closure from abstract method %pS::%pS()",
+			mptr->common.scope->name, mptr->common.function_name);
+		RETURN_THROWS();
+	}
+
 	if (mptr->common.fn_flags & ZEND_ACC_STATIC) {
 		zend_create_fake_closure(return_value, mptr, mptr->common.scope, mptr->common.scope, NULL);
 		return;
@@ -3396,7 +3403,7 @@ static void reflection_method_invoke(INTERNAL_FUNCTION_PARAMETERS, bool variadic
 				RETURN_THROWS();
 			}
 			object = NULL;
-		} 
+		}
 		obj_ce = mptr->common.scope;
 	} else {
 		if (!object) {
@@ -4994,6 +5001,7 @@ ZEND_METHOD(ReflectionClass, newInstance)
 	if (constructor) {
 		if (!(constructor->common.fn_flags & ZEND_ACC_PUBLIC)) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %pS", ce->name);
+			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 			zval_ptr_dtor(return_value);
 			RETURN_NULL();
 		}
@@ -5069,6 +5077,7 @@ ZEND_METHOD(ReflectionClass, newInstanceArgs)
 	if (constructor) {
 		if (!(constructor->common.fn_flags & ZEND_ACC_PUBLIC)) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %pS", ce->name);
+			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 			zval_ptr_dtor(return_value);
 			RETURN_NULL();
 		}
@@ -5149,6 +5158,7 @@ void reflection_class_new_lazy(INTERNAL_FUNCTION_PARAMETERS,
 			strategy | options);
 
 	if (!obj) {
+		zend_release_fcall_info_cache(&fcc);
 		RETURN_THROWS();
 	}
 
@@ -6308,7 +6318,9 @@ ZEND_METHOD(ReflectionProperty, isInitialized)
 
 		if (EXPECTED(IS_VALID_PROPERTY_OFFSET(prop_offset))) {
 			zval *value = OBJ_PROP(Z_OBJ_P(object), prop_offset);
-			RETURN_BOOL(!Z_ISUNDEF_P(value));
+			if (EXPECTED(!Z_ISUNDEF_P(value) || !zend_object_is_lazy(Z_OBJ_P(object)))) {
+				RETURN_BOOL(!Z_ISUNDEF_P(value));
+			}
 		}
 	}
 
@@ -6743,8 +6755,7 @@ handle_magic_get:
 	}
 
 	if (prop->flags & ZEND_ACC_VIRTUAL) {
-		ZEND_ASSERT(prop->hooks);
-		if (!prop->hooks[ZEND_PROPERTY_HOOK_GET]) {
+		if (prop->hooks && !prop->hooks[ZEND_PROPERTY_HOOK_GET]) {
 			RETURN_FALSE;
 		}
 	} else if (obj && (!prop->hooks || !prop->hooks[ZEND_PROPERTY_HOOK_GET])) {
@@ -6768,6 +6779,7 @@ retry_declared:;
 			zend_class_init_statics(ce);
 		}
 		zval *prop_val = CE_STATIC_MEMBERS(ce) + prop->offset;
+		ZVAL_DEINDIRECT(prop_val);
 		RETURN_BOOL(!Z_ISUNDEF_P(prop_val));
 	}
 
@@ -6835,26 +6847,31 @@ handle_magic_set:
 		RETURN_FALSE;
 	}
 
-	if (prop->flags & ZEND_ACC_VIRTUAL) {
-		ZEND_ASSERT(prop->hooks);
+	if ((prop->flags & ZEND_ACC_VIRTUAL) && prop->hooks) {
 		if (!prop->hooks[ZEND_PROPERTY_HOOK_SET]) {
 			RETURN_FALSE;
 		}
-	} else if (obj && (prop->flags & ZEND_ACC_READONLY)) {
-retry:;
-		zval *prop_val = OBJ_PROP(obj, prop->offset);
-		if (Z_TYPE_P(prop_val) == IS_UNDEF
-			&& zend_lazy_object_must_init(obj)
-			&& (Z_PROP_FLAG_P(prop_val) & IS_PROP_LAZY)
-		) {
-			obj = zend_lazy_object_init(obj);
-			if (!obj) {
-				RETURN_THROWS();
-			}
-			goto retry;
-		}
-		if (Z_TYPE_P(prop_val) != IS_UNDEF && !(Z_PROP_FLAG_P(prop_val) & IS_PROP_REINITABLE)) {
+	} else if (prop->flags & ZEND_ACC_VIRTUAL) {
+		if (prop->flags & ZEND_ACC_READONLY) {
 			RETURN_FALSE;
+		}
+	} else if ((prop->flags & ZEND_ACC_READONLY)) {
+		if (obj) {
+retry:;
+			zval *prop_val = OBJ_PROP(obj, prop->offset);
+			if (Z_TYPE_P(prop_val) == IS_UNDEF
+				&& zend_lazy_object_must_init(obj)
+				&& (Z_PROP_FLAG_P(prop_val) & IS_PROP_LAZY)
+			) {
+				obj = zend_lazy_object_init(obj);
+				if (!obj) {
+					RETURN_THROWS();
+				}
+				goto retry;
+			}
+			if (Z_TYPE_P(prop_val) != IS_UNDEF && !(Z_PROP_FLAG_P(prop_val) & IS_PROP_REINITABLE)) {
+				RETURN_FALSE;
+			}
 		}
 	}
 

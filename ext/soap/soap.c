@@ -3587,13 +3587,16 @@ ignore_header:
 		}
 	}
 
-	if (function && function->binding && function->binding->bindingType == BINDING_SOAP) {
-		sdlSoapBindingFunctionPtr fnb = (sdlSoapBindingFunctionPtr)function->bindingAttributes;
-		if (fnb->style == SOAP_RPC) {
+	/* func is NULL when the function was resolved via SOAPAction and the Body is empty */
+	if (func) {
+		if (function && function->binding && function->binding->bindingType == BINDING_SOAP) {
+			sdlSoapBindingFunctionPtr fnb = (sdlSoapBindingFunctionPtr)function->bindingAttributes;
+			if (fnb->style == SOAP_RPC) {
+				func = func->children;
+			}
+		} else {
 			func = func->children;
 		}
-	} else {
-		func = func->children;
 	}
 	deserialize_parameters(func, function, num_params, parameters);
 
@@ -4464,6 +4467,10 @@ static sdlFunctionPtr get_doc_function(sdlPtr sdl, xmlNodePtr params) /* {{{ */
 						xmlNodePtr node = params;
 
 						ZEND_HASH_FOREACH_PTR(tmp->requestParameters, param) {
+							if (node == NULL) {
+								ok = 0;
+								break;
+							}
 							if (param->element) {
 								if (strcmp(param->element->name, (char*)node->name) != 0) {
 									ok = 0;

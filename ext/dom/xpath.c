@@ -165,8 +165,8 @@ static void dom_xpath_construct(INTERNAL_FUNCTION_PARAMETERS, zend_class_entry *
 
 	dom_xpath_object *intern = Z_XPATHOBJ_P(ZEND_THIS);
 	if (UNEXPECTED(intern->evaluation_depth > 0)) {
-		zend_throw_error(NULL, "Cannot call %s::__construct() while an XPath evaluation is in progress",
-			ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+		zend_throw_error(NULL, "Cannot call %pS::__construct() while an XPath evaluation is in progress",
+			Z_OBJCE_P(ZEND_THIS)->name);
 		RETURN_THROWS();
 	}
 
@@ -399,7 +399,7 @@ static void php_xpath_eval(INTERNAL_FUNCTION_PARAMETERS, int type, bool modern) 
 
 						/* Make sure parent dom object exists, so we can take an extra reference. */
 						zval parent_zval; /* don't destroy me, my lifetime is transferred to the fake namespace decl */
-						php_dom_create_object(nsparent, &parent_zval, &intern->dom);
+						php_dom_create_object(nsparent, &parent_zval, dom_xpath_intern_for_doc(intern, nsparent->doc));
 						dom_object *parent_intern = Z_DOMOBJ_P(&parent_zval);
 
 						node = php_dom_create_fake_namespace_decl(nsparent, original, &child, parent_intern);

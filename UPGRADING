@@ -444,7 +444,7 @@ PHP 8.6 UPGRADE NOTES
     and num_tickets. This allows saving and restoring client sessions across
     requests, implementing custom server-side session storage, and controlling
     session cache behavior.
-    RFC: https://wiki.php.net/rfc/tls_session_resumption
+    RFC: https://wiki.php.net/rfc/tls_session_resumption_api
   . Added TLS external PSK support for streams with new stream context options:
     psk_client_cb and psk_server_cb. This allows setting and receiving PSK.
   . Added TLS 1.3 early data (0-RTT) support for streams. Clients send early
@@ -784,6 +784,12 @@ PHP 8.6 UPGRADE NOTES
   . fclose(), file_put_contents() and copy() now return false when flushing
     or closing the stream fails. Previously such failures were silently
     ignored.
+  . stream_select(), stream_copy_to_stream(), stream_socket_pair() and
+    stream_is_local() now have an additional optional argument $context.
+    RFC: https://wiki.php.net/rfc/stream_errors
+  . stream_context_set_default() now throws a ValueError if $options contains
+    the error_mode, error_store or error_handler stream context option.
+    RFC: https://wiki.php.net/rfc/stream_errors
 
 - Zip:
   . zip_entry_close() return type has been narrowed from bool to true. The
@@ -906,7 +912,7 @@ PHP 8.6 UPGRADE NOTES
 - OpenSSL:
   . Openssl\OpensslException
   . Openssl\Session
-    RFC: https://wiki.php.net/rfc/tls_session_resumption
+    RFC: https://wiki.php.net/rfc/tls_session_resumption_api
   . Openssl\Psk
 
 - SNMP:
@@ -914,6 +920,12 @@ PHP 8.6 UPGRADE NOTES
   . enum: Snmp\OidOutput
   . enum: Snmp\Output
   . enum: Snmp\StringOutput
+
+- Sodium:
+  . SodiumCryptoXofShake128State
+  . SodiumCryptoXofShake256State
+  . SodiumCryptoXofTurboshake128State
+  . SodiumCryptoXofTurboshake256State
 
 - Standard:
   . enum SortDirection
@@ -960,6 +972,7 @@ PHP 8.6 UPGRADE NOTES
 - Fileinfo:
   . Upgraded to file 5.48.
     Custom compiled magic databases from older file versions must be regenerated.
+  . TrueType fonts are now detected as font/ttf instead of font/sfnt.
 
 - Hash:
   . The bundled version of xxHash was upgraded to 0.8.2.
