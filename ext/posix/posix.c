@@ -1238,6 +1238,10 @@ PHP_FUNCTION(posix_getrlimit)
 # define POSIX_RLIM_VALID(v) ((v) >= -1)
 #endif
 
+/* rlim_t can be narrower than zend_long, e.g. on 32-bit glibc without _FILE_OFFSET_BITS=64.
+ * A limit beyond it means no limit, as getrlimit() reports such limits there. */
+#define POSIX_TO_RLIM(v) (((v) < 0 || ZEND_IN_RANGE_OF(v, rlim_t)) ? (rlim_t) (v) : RLIM_INFINITY)
+
 /* Set system resource consumption limits (POSIX.1-2001) */
 PHP_FUNCTION(posix_setrlimit)
 {
@@ -1260,13 +1264,13 @@ PHP_FUNCTION(posix_setrlimit)
 		RETURN_THROWS();
 	}
 
-	if (max > -1 && cur > max) {
+	if (max > -1 && max != (zend_long) RLIM_INFINITY && cur > max) {
 		zend_argument_value_error(2, "must be lower or equal to " ZEND_LONG_FMT, max);
 		RETURN_THROWS();
 	}
 
-	rl.rlim_cur = cur;
-	rl.rlim_max = max;
+	rl.rlim_cur = POSIX_TO_RLIM(cur);
+	rl.rlim_max = POSIX_TO_RLIM(max);
 
 	if (setrlimit(res, &rl) == -1) {
 		POSIX_G(last_error) = errno;
