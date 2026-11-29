@@ -122,6 +122,9 @@ PHP                                                                        NEWS
     the new pattern is invalid. (Weilin Du, David Carlier)
   . Fixed a crash when Intl formatters receive an uninitialized DateTime
     subclass (GH-25878). (Ho Hoang Phu)
+  . Fixed NULL pointer dereference in Locale::parseLocale() and
+    Locale::getAllVariants() with delimiter-only private or variant subtags.
+    (Ho Hoang Phu)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
