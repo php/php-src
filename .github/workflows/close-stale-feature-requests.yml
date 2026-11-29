@@ -9,7 +9,7 @@ jobs:
     if: github.repository_owner == 'php'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/stale@v4
+      - uses: actions/stale@v11
         with:
           days-before-close: 14
           days-before-stale: 90
