@@ -1048,15 +1048,20 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
-	if (EXPECTED(function->type == ZEND_INTERNAL_FUNCTION
+	/* See zend_pfa_function_is_cacheable() */
+	bool cacheable = zend_pfa_function_is_cacheable(function);
+
+	if (EXPECTED(cacheable && (function->type == ZEND_INTERNAL_FUNCTION
 					? cache_slot[0] == function
-					: cache_slot[0] == function->op_array.opcodes)) {
+					: cache_slot[0] == function->op_array.opcodes))) {
 		ZEND_ASSERT(!(function->common.fn_flags & ZEND_ACC_NEVER_CACHE));
 		return cache_slot[1];
 	}
 
-	const zend_op_array *op_array = zend_accel_pfa_cache_get(declaring_lineno_ptr, function,
-			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
+	const zend_op_array *op_array = cacheable
+		? zend_accel_pfa_cache_get(declaring_lineno_ptr, function,
+			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM)
+		: NULL;
 
 	if (UNEXPECTED(!op_array)) {
 		op_array = zp_compile(this_ptr, function, argc, argv,
@@ -1064,7 +1069,7 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 	}
 
-	if (EXPECTED(op_array) && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
+	if (EXPECTED(op_array) && cacheable && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
 		cache_slot[0] = function->type == ZEND_INTERNAL_FUNCTION
 			? (void*)function
 			: (void*)function->op_array.opcodes;

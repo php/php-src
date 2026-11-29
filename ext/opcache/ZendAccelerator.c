@@ -23,6 +23,7 @@
 #include "zend_extensions.h"
 #include "zend_compile.h"
 #include "ZendAccelerator.h"
+#include "zend_partial.h"
 #include "zend_modules.h"
 #include "zend_operators.h"
 #include "zend_persist.h"
@@ -2287,7 +2288,8 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 
 	/* Cache op_array only if the declaring op_array and the called function
 	 * are cached */
-	if (!ZCG(accelerator_enabled)
+	if (!zend_pfa_function_is_cacheable(called_function)
+			|| !ZCG(accelerator_enabled)
 			|| file_cache_only
 			|| !cacheable_in_shm /* declaring op_array is not in SHM */
 			|| (called_function->type == ZEND_USER_FUNCTION && called_function->op_array.refcount)
@@ -2329,7 +2331,13 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 			op_array->num_dynamic_func_defs = num_retained;
 		}
 
-		zend_hash_add_new_ptr(&EG(partial_function_application_cache), key, op_array);
+		if (zend_pfa_function_is_cacheable(called_function)) {
+			zend_hash_add_new_ptr(&EG(partial_function_application_cache), key, op_array);
+		} else {
+			/* The reference held for the cache is handed over to the caller
+			 * instead, which destroys the op_array when done with it. */
+			(*op_array->refcount)--;
+		}
 		zend_string_release(key);
 
 		zend_emit_recorded_errors();

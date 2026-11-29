@@ -27,6 +27,23 @@ BEGIN_EXTERN_C()
 #define ZEND_PARTIAL_CACHEABLE_IN_SHM          (1<<1)
 #define ZEND_PARTIAL_FLAGS                     (ZEND_PARTIAL_USES_VARIADIC_PLACEHOLDER|ZEND_PARTIAL_CACHEABLE_IN_SHM)
 
+/* Whether the called function's identity is stable enough to be used as a
+ * (part of a) PFA cache key.
+ *
+ * For user functions the opcodes pointer is shared by all closures wrapping
+ * the same function. For internal functions resolved from the function table
+ * the pointer is persistent. However, closures wrapping internal functions
+ * (including fake closures) as well as call trampolines embed a copy of the
+ * zend_function whose lifetime is limited to the closure or the call: the
+ * pointer must not be used as a key, as another closure or trampoline may be
+ * allocated at the same address later on. */
+static zend_always_inline bool zend_pfa_function_is_cacheable(const zend_function *function)
+{
+	return function->type == ZEND_INTERNAL_FUNCTION
+		? !(function->common.fn_flags & (ZEND_ACC_CLOSURE | ZEND_ACC_CALL_VIA_TRAMPOLINE))
+		: true;
+}
+
 /* Create a partial application of 'function'
  * 'declaring_lineno_ptr' should be a pointer the zend_op.lineno or
  * zend_ast.lineno that declares the PFA. The address is used to build a cache
