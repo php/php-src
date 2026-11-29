@@ -31,3 +31,10 @@ chmod 644 "$RESOLV_CONF"
 
 echo "$RESOLV_CONF now contains:"
 cat "$RESOLV_CONF"
+
+# systemd-resolved synthesizes the local hostname, without it the name must be in /etc/hosts
+host="$(hostname)"
+if [[ -n "$host" ]] && ! getent hosts "$host" >/dev/null; then
+  echo "127.0.1.1 $host $HOSTS_MARK" >> "$HOSTS_FILE"
+  echo "$host added to $HOSTS_FILE"
+fi
