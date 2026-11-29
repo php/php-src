@@ -25,6 +25,11 @@ PHP                                                                        NEWS
     passing an array of CURLFile or CURLStringFile objects to
     CURLOPT_POSTFIELDS. (Sjoerd Langkemper)
 
+- Date:
+  . Fixed bug GH-24235 (DateTime::createFromFormat() segfaults when "!"
+    follows a parsed time zone and the passed zone is an abbreviation or
+    offset). (shuhuNB515)
+
 - DOM:
   . Fixed use-after-free when a php:function() callback of DOMXPath or
     Dom\XPath modifies nodes that are still being evaluated; such
