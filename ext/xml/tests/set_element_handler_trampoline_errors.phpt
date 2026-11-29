@@ -42,4 +42,4 @@ try {
 2nd arg is rubbish:
 TypeError: xml_set_element_handler(): Argument #2 ($start_handler) must be of type callable|string|null
 3rd arg is rubbish:
-TypeError: xml_set_element_handler(): Argument #2 ($start_handler) must be of type callable|string|null
+TypeError: xml_set_element_handler(): Argument #3 ($end_handler) must be of type callable|string|null
