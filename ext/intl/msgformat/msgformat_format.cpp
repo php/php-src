@@ -36,6 +36,13 @@ static void msgfmt_do_format(MessageFormatter_object *mfo, zval *args, zval *ret
 
 	umsg_format_helper(mfo, Z_ARRVAL_P(args), &formatted, &formatted_len);
 
+	if (UNEXPECTED(EG(exception))) {
+		if (formatted) {
+			efree(formatted);
+		}
+		RETURN_THROWS();
+	}
+
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(mfo))) {
 		if (formatted) {
 			efree(formatted);
