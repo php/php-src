@@ -13,7 +13,7 @@ $sequences = [
     "\xC3\xA9\xA9", "\xE4\xB8", "\xF0\x9F",
 ];
 $fillers = ["a", "\xC3\xA9", "\xE4\xB8\xAD", "\xF0\x9F\x98\x80"];
-$short_lengths = [0, 1, 2, 3, 4, 15, 16, 17, 31, 32, 33, 63, 64, 65, 127, 128, 129, 140];
+$short_lengths = [0, 1, 2, 3, 4, 14, 15, 16, 17, 30, 31, 32, 33, 62, 63, 64, 65, 126, 127, 128, 129, 140];
 $checked = 0;
 $mismatches = 0;
 foreach ($fillers as $filler) {
