@@ -161,6 +161,11 @@ PHP 8.7 UPGRADE NOTES
   . Added Spoofchecker::getRestrictionLevel() to retrieve the configured
     restriction level as one of the Spoofchecker restriction level constants.
 
+- Standard:
+  . Added array_flatten() to flatten nested arrays into a list. The function
+    discards all keys. The optional $depth argument limits how many nesting
+    levels it flattens. By default, there is no limit.
+
 ========================================
 7. New Classes and Interfaces
 ========================================
