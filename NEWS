@@ -186,6 +186,8 @@ PHP                                                                        NEWS
 - SPL:
   . Fixed bug GH-23385 (SplDoublyLinkedList::serialize() use-after-free when
     __serialize() removes an element). (David Carlier)
+  . Fixed bug GH-25906 (Use-after-free when SplHeap::compare() reads the
+    heap during next()). (Tomasz Kowalczyk)
 
 - SQLite:
   . Fixed a crash when SQLite3::close() is called from a userland callback.
