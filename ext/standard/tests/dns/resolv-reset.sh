@@ -20,4 +20,6 @@ else
   rm -f "$RESOLV_CONF_BACKUP"
 fi
 
+sed -i "/ $HOSTS_MARK\$/d" "$HOSTS_FILE"
+
 echo "$RESOLV_CONF restored"

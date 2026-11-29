@@ -9,6 +9,8 @@ DNS_PORT="${PHP_DNS_TEST_PORT:-53}"
 
 RESOLV_CONF="/etc/resolv.conf"
 RESOLV_CONF_BACKUP="/etc/resolv.conf.php-dns-test.orig"
+HOSTS_FILE="/etc/hosts"
+HOSTS_MARK="# php-dns-test"
 
 AA_PROFILE="/etc/apparmor.d/usr.sbin.named"
 
