@@ -1281,7 +1281,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSF!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!F!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
 		parser = Z_XMLPARSER_P(pind);
 
 		php_error_docref(NULL, E_DEPRECATED, "Passing non-callable strings is deprecated since 8.4");
@@ -1297,7 +1297,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSS", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!S", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
 		zend_release_fcall_info_cache(&start_fcc);
 		zend_release_fcall_info_cache(&end_fcc);
 
@@ -1330,8 +1330,10 @@ PHP_FUNCTION(xml_set_element_handler)
 				case IS_STRING:
 					break;
 				default:
-					zend_argument_type_error(2, "must be of type callable|string|null");
-					RETURN_THROWS();
+					if (!zend_is_callable(dummy_start, 0, NULL)) {
+						zend_argument_type_error(2, "must be of type callable|string|null");
+						RETURN_THROWS();
+					}
 			}
 			zend_argument_type_error(3, "must be of type callable|string|null");
 			RETURN_THROWS();
