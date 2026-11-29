@@ -286,6 +286,8 @@ PHP                                                                        NEWS
     value is expected. (Jorg Sowa)
   . Fixed getimagesize() reporting wrapped dimensions for XBM images with
     out-of-range width or height. (Ilia Alshanetsky)
+  . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
+    its user filter). (Jakub Zelenka)
 
 - Streams:
   . Fixed in-place URL decoding of interned strings in the HTTP and FTP
