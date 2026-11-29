@@ -263,6 +263,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed session upload progress storing a stale bytes_processed when form
+    data follows the last file. (jorgsowa)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
