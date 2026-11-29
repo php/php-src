@@ -113,11 +113,11 @@ static zend_always_inline bool zend_arena_contains(zend_arena *arena, void *ptr)
 {
 	while (arena) {
 		if ((char*)ptr > (char*)arena && (char*)ptr <= arena->ptr) {
-			return 1;
+			return true;
 		}
 		arena = arena->prev;
 	}
-	return 0;
+	return false;
 }
 
 #else
@@ -215,7 +215,7 @@ static zend_always_inline void zend_arena_release(zend_arena **arena_ptr, void *
 static zend_always_inline bool zend_arena_contains(zend_arena *arena, void *ptr)
 {
 	/* TODO: Dummy */
-	return 1;
+	return true;
 }
 
 #endif
