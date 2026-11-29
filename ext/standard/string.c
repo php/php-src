@@ -3310,6 +3310,70 @@ static zend_string* php_char_to_str_ex(zend_string *str, char from, char *to, si
 }
 /* }}} */
 
+/* {{{ php_str_to_str_matches */
+/* Replaces every match of needle in haystack with str (str_len != needle_len) and adds the count to
+ * *replace_count. first_match and second_match are the first two matches. Returns NULL if the result
+ * size overflows. */
+static zend_never_inline zend_string *php_str_to_str_matches(zend_string *haystack, const char *first_match,
+	const char *second_match, const char *needle, size_t needle_len, const char *str, size_t str_len,
+	zend_long *replace_count)
+{
+	/* Start positions of the first 16 matches. */
+	const char *matches[16];
+	const size_t match_max = sizeof(matches) / sizeof(matches[0]);
+	const char *end = ZSTR_VAL(haystack) + ZSTR_LEN(haystack);
+	const char *last_match_end = second_match + needle_len;
+	const char *p, *r;
+	size_t count = 2;
+	zend_string *new_str;
+	char *e;
+
+	matches[0] = first_match;
+	matches[1] = second_match;
+	for (r = php_memnstr(last_match_end, needle, needle_len, end); r && count < match_max;
+			r = php_memnstr(last_match_end, needle, needle_len, end)) {
+		matches[count++] = r;
+		last_match_end = r + needle_len;
+	}
+	for (; r; r = php_memnstr(last_match_end, needle, needle_len, end)) {
+		last_match_end = r + needle_len;
+		count++;
+	}
+	if (str_len > needle_len) {
+		new_str = zend_string_safe_falloc(count, str_len - needle_len, ZSTR_LEN(haystack), 0, /* fallible */ true);
+		if (UNEXPECTED(!new_str)) {
+			return NULL;
+		}
+	} else {
+		new_str = zend_string_alloc(count * (str_len - needle_len) + ZSTR_LEN(haystack), 0);
+	}
+
+	e = ZSTR_VAL(new_str);
+	*replace_count += count;
+	p = ZSTR_VAL(haystack);
+	/* If all matches are adjacent, their positions are already known. */
+	bool adjacent = first_match + count * needle_len == last_match_end;
+	for (size_t i = 0; i < MIN(count, match_max); i++) {
+		e = zend_mempcpy(e, p, matches[i] - p);
+		e = zend_mempcpy(e, str, str_len);
+		p = matches[i] + needle_len;
+	}
+	while (p != last_match_end) {
+		r = adjacent ? p : php_memnstr(p, needle, needle_len, end);
+		e = zend_mempcpy(e, p, r - p);
+		e = zend_mempcpy(e, str, str_len);
+		p = r + needle_len;
+	}
+
+	if (p < end) {
+		e = zend_mempcpy(e, p, end - p);
+	}
+
+	*e = '\0';
+	return new_str;
+}
+/* }}} */
+
 /* {{{ php_str_to_str_ex */
 static zend_string *php_str_to_str_ex(zend_string *haystack,
 	const char *needle, size_t needle_len, const char *str, size_t str_len, zend_long *replace_count)
@@ -3336,46 +3400,31 @@ static zend_string *php_str_to_str_ex(zend_string *haystack,
 			}
 			return new_str;
 		} else {
-			size_t count = 0;
-			const char *last_match_end = ZSTR_VAL(haystack);
-			end = last_match_end + ZSTR_LEN(haystack);
-			const char *first_match = php_memnstr(last_match_end, needle, needle_len, end);
-
-			for (r = first_match; r; r = php_memnstr(last_match_end, needle, needle_len, end)) {
-				last_match_end = r + needle_len;
-				count++;
-			}
-			if (count == 0) {
+			end = ZSTR_VAL(haystack) + ZSTR_LEN(haystack);
+			const char *first_match = php_memnstr(ZSTR_VAL(haystack), needle, needle_len, end);
+			if (!first_match) {
 				/* Needle doesn't occur, shortcircuit the actual replacement. */
 				goto nothing_todo;
 			}
+			const char *second_match = php_memnstr(first_match + needle_len, needle, needle_len, end);
+			if (second_match) {
+				return php_str_to_str_matches(haystack, first_match, second_match, needle, needle_len, str, str_len,
+					replace_count);
+			}
+			/* Exactly one match. */
 			if (str_len > needle_len) {
-				new_str = zend_string_safe_falloc(count, str_len - needle_len, ZSTR_LEN(haystack), 0, /* fallible */ true);
+				new_str = zend_string_safe_falloc(1, str_len - needle_len, ZSTR_LEN(haystack), 0, /* fallible */ true);
 				if (UNEXPECTED(!new_str)) {
 					return NULL;
 				}
 			} else {
-				new_str = zend_string_alloc(count * (str_len - needle_len) + ZSTR_LEN(haystack), 0);
+				new_str = zend_string_alloc(ZSTR_LEN(haystack) - (needle_len - str_len), 0);
 			}
-
-			e = ZSTR_VAL(new_str);
-			*replace_count += count;
-			p = ZSTR_VAL(haystack);
-			/* If all matches are adjacent, their positions are already known. */
-			bool adjacent = first_match + count * needle_len == last_match_end;
-			for (r = first_match; ; r = adjacent ? p : php_memnstr(p, needle, needle_len, end)) {
-				e = zend_mempcpy(e, p, r - p);
-				e = zend_mempcpy(e, str, str_len);
-				p = r + needle_len;
-				if (p == last_match_end) {
-					break;
-				}
-			}
-
-			if (p < end) {
-				e = zend_mempcpy(e, p, end - p);
-			}
-
+			(*replace_count)++;
+			e = zend_mempcpy(ZSTR_VAL(new_str), ZSTR_VAL(haystack), first_match - ZSTR_VAL(haystack));
+			e = zend_mempcpy(e, str, str_len);
+			p = first_match + needle_len;
+			e = zend_mempcpy(e, p, end - p);
 			*e = '\0';
 			return new_str;
 		}
