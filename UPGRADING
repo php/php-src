@@ -97,6 +97,11 @@ PHP 8.7 UPGRADE NOTES
 2. New Features
 ========================================
 
+- Core:
+  . The "Unknown named parameter" error now includes the declared name when
+    the supplied name has a unique ASCII case-insensitive match and the
+    matching parameter has yet to receive an argument.
+
 - Curl:
   . Multiple files can now be uploaded with the same field name by passing an
     array of CURLFile or CURLStringFile objects to CURLOPT_POSTFIELDS.
