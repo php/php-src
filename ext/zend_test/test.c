@@ -111,16 +111,19 @@ static ZEND_FUNCTION(zend_test_request_boundary)
 {
 	zend_fcall_info fci = empty_fcall_info;
 	zend_fcall_info_cache fcc = empty_fcall_info_cache;
+	zend_long level = 1;
 
-	ZEND_PARSE_PARAMETERS_START(0, 1)
+	ZEND_PARSE_PARAMETERS_START(0, 2)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_FUNC_OR_NULL(fci, fcc)
+		Z_PARAM_LONG(level)
 	ZEND_PARSE_PARAMETERS_END();
 
 	bool ended = php_request_end() == SUCCESS;
 	if (ZEND_FCI_INITIALIZED(fci)) {
 		zend_call_known_fcc(&fcc, NULL, 0, NULL, NULL);
 	}
+	SG(request_level) = (uint32_t) level;
 	bool begun = php_request_begin() == SUCCESS;
 	RETURN_BOOL(ended && begun);
 }
@@ -2604,7 +2607,11 @@ PHP_RSHUTDOWN_FUNCTION(zend_test)
 static PHP_RBEGIN_FUNCTION(zend_test)
 {
 	if (ZT_G(print_request_hooks)) {
-		php_printf("request_begin\n");
+		if (SG(request_level) == 1) {
+			php_printf("request_begin\n");
+		} else {
+			php_printf("request_begin (level %" PRIu32 ")\n", SG(request_level));
+		}
 	}
 
 	return ZT_G(request_begin_fails) ? FAILURE : SUCCESS;
@@ -2613,7 +2620,11 @@ static PHP_RBEGIN_FUNCTION(zend_test)
 static PHP_REND_FUNCTION(zend_test)
 {
 	if (ZT_G(print_request_hooks)) {
-		php_printf("request_end\n");
+		if (SG(request_level) == 1) {
+			php_printf("request_end\n");
+		} else {
+			php_printf("request_end (level %" PRIu32 ")\n", SG(request_level));
+		}
 	}
 
 	return ZT_G(request_end_fails) ? FAILURE : SUCCESS;

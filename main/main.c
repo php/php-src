@@ -1928,6 +1928,8 @@ zend_result php_request_startup(void)
 		PG(header_is_being_sent) = 0;
 		PG(connection_status) = PHP_CONNECTION_NORMAL;
 		PG(in_user_include) = 0;
+		/* without a worker mode, the script serves a single logical request */
+		SG(request_level) = 1;
 
 		zend_activate();
 		php_basic_early_rinit();

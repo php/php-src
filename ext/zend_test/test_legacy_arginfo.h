@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 0d4aef6dc380491c756b7db128db865464bd22c9
+ * Stub hash: 70bc27e4953573f343d477ff1347ee6b96e2c4d8
  * Has decl header: yes */
 
 #include "zend_constants.h"
@@ -22,6 +22,7 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_request_boundary, 0, 0, 0)
 	ZEND_ARG_INFO(0, between)
+	ZEND_ARG_INFO(0, level)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_compile_string, 0, 0, 3)

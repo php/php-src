@@ -134,6 +134,8 @@ typedef struct _sapi_globals_struct {
 	bool post_read;
 	bool headers_sent;
 	bool sapi_started;
+	/* 0 while a worker script runs its own code, 1 in a logical request, higher in nested ones */
+	uint32_t request_level;
 	int options;
 	zend_stat_t global_stat;
 	char *default_mimetype;

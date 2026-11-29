@@ -136,6 +136,12 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   of the finished request until then. SAPIs running userland code between two
   requests can call it before waiting for the next one, so a destructor
   throwing there doesn't affect the next request.
+- Added SG(request_level). php_request_startup() sets it to 1: without a
+  worker mode, the script serves a single logical request. Worker SAPIs set it
+  to 0 while the worker script runs its own code and to 1 before calling
+  php_request_begin() for a logical request, so the request_begin_func and
+  request_end_func hooks can tell the two apart. Higher levels are reserved
+  for nested requests.
 - The size of the SAPI structure has changed.
   . The terminate_process method has been removed.
   . The force_http_10 method has been removed.
