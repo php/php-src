@@ -130,6 +130,9 @@ PHP                                                                        NEWS
   . Fixed use-after-free in MessageFormatter::format() when the __toString()
     of an argument calls MessageFormatter::setPattern(). (Ho Hoang Phu,
     David Carlier)
+  . Fixed use-after-free in UConverter::convert() when toUCallback() or
+    fromUCallback() changes the encodings or calls the constructor again.
+    (Ho Hoang Phu)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
