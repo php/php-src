@@ -123,6 +123,8 @@ PHP                                                                        NEWS
     between JIS X 0213 plane 1 and plane 2. (Jorg Sowa)
   . Fixed ISO-2022-JP-2004 output dropping a trailing combining base character
     after switching to JIS X 0213 plane 1. (Jorg Sowa)
+  . Fixed integer overflow in the string count of mb_convert_variables()
+    leading to a heap out-of-bounds write. (Jorg Sowa)
 
 - MySQLi:
   . Fixed bug GH-25779 (mysqli_fetch_object() crashes with JIT when the
