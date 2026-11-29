@@ -284,7 +284,16 @@ static HashTable *umsg_parse_format(MessageFormatter_object *mfo,
 static HashTable *umsg_get_types(MessageFormatter_object *mfo,
 								 intl_error& err)
 {
+	if (mfo->mf_data.arg_types) {
+		return mfo->mf_data.arg_types;
+	}
+
 	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
+	if (!mf) {
+		intl_errors_set(&err, U_INVALID_STATE_ERROR,
+			"MessageFormatter is not initialized");
+		return NULL;
+	}
 
 	const MessagePattern mp = MessageFormatAdapter::phpGetMessagePattern(mf);
 
@@ -367,7 +376,7 @@ U_CFUNC void umsg_format_helper(MessageFormatter_object *mfo,
 	int arg_count = zend_hash_num_elements(args);
 	std::vector<Formattable> fargs;
 	std::vector<UnicodeString> farg_names;
-	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
+	MessageFormat *mf;
 	HashTable *types;
 	intl_error& err = INTL_DATA_ERROR(mfo);
 
@@ -375,9 +384,9 @@ U_CFUNC void umsg_format_helper(MessageFormatter_object *mfo,
 		return;
 	}
 
-	types = umsg_get_types(mfo, err);
-
-	umsg_set_timezone(mfo, err);
+	if (!umsg_get_types(mfo, err)) {
+		return;
+	}
 
 	fargs.resize(arg_count);
 	farg_names.resize(arg_count);
@@ -395,7 +404,12 @@ U_CFUNC void umsg_format_helper(MessageFormatter_object *mfo,
 		UnicodeString& key = farg_names[argNum];
 		Formattable::Type argType = Formattable::kObject, //unknown
 						  *storedArgType = NULL;
-		if (!U_SUCCESS(err.code)) {
+		if (!U_SUCCESS(err.code) || UNEXPECTED(EG(exception))) {
+			break;
+		}
+		/* Re-fetch types in case a prior argument conversion mutated the formatter */
+		types = umsg_get_types(mfo, err);
+		if (!types) {
 			break;
 		}
 		/* Process key and retrieve type */
@@ -446,6 +460,10 @@ U_CFUNC void umsg_format_helper(MessageFormatter_object *mfo,
 					 * as a result of that.
 					 */
 					str = zval_get_tmp_string(elem, &tmp_str);
+					if (UNEXPECTED(EG(exception))) {
+						zend_tmp_string_release(tmp_str);
+						break;
+					}
 
 					UnicodeString *text = new UnicodeString();
 					intl_stringFromChar(*text,
@@ -587,7 +605,19 @@ U_CFUNC void umsg_format_helper(MessageFormatter_object *mfo,
 		argNum++;
 	} ZEND_HASH_FOREACH_END(); // visiting each argument
 
+	if (U_FAILURE(err.code) || UNEXPECTED(EG(exception))) {
+		return;
+	}
+
+	umsg_set_timezone(mfo, err);
 	if (U_FAILURE(err.code)) {
+		return;
+	}
+
+	mf = (MessageFormat *)mfo->mf_data.umsgf;
+	if (!mf) {
+		intl_errors_set(&err, U_INVALID_STATE_ERROR,
+			"MessageFormatter is not initialized");
 		return;
 	}
 
