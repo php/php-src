@@ -11,7 +11,12 @@ foreach ($addresses as $address) {
 }
 
 var_dump(gethostaddresses("127.0.0.1"));
-var_dump(gethostaddresses(str_repeat("a", 2000)));
+
+try {
+    gethostaddresses(str_repeat("a", 2000));
+} catch (ValueError $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
 
 try {
     gethostaddresses("local\0host");
@@ -25,7 +30,5 @@ array(1) {
   [0]=>
   string(9) "127.0.0.1"
 }
-
-Warning: gethostaddresses(): Host name cannot be longer than %d characters in %s on line %d
-bool(false)
+ValueError: gethostaddresses(): Argument #1 ($hostname) must not be longer than %d bytes
 ValueError: gethostaddresses(): Argument #1 ($hostname) must not contain any null bytes

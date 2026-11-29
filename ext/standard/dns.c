@@ -304,8 +304,8 @@ PHP_FUNCTION(gethostaddresses)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (hostname_len > MAXFQDNLEN) {
-		php_error_docref(NULL, E_WARNING, "Host name cannot be longer than %d characters", MAXFQDNLEN);
-		RETURN_FALSE;
+		zend_argument_value_error(1, "must not be longer than %d bytes", MAXFQDNLEN);
+		RETURN_THROWS();
 	}
 
 	if (!php_network_getaddresses(hostname, SOCK_STREAM, &sal, NULL)) {
@@ -326,6 +326,8 @@ PHP_FUNCTION(gethostaddresses)
 				ipaddr = inet_ntop(AF_INET6, &((struct sockaddr_in6 *) *sap)->sin6_addr, addr, sizeof(addr));
 				break;
 #endif
+			default:
+				continue;
 		}
 
 		if (ipaddr) {
