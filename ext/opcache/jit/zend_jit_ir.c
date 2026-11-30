@@ -6774,7 +6774,9 @@ static int zend_jit_assign_to_variable(zend_jit_ctx   *jit,
 		if (res_inputs->count == 1) {
 			phi = res_inputs->refs[0];
 		} else {
-			phi = ir_PHI_N((var_def_info & MAY_BE_LONG & MAY_BE_LONG) ? IR_LONG : IR_DOUBLE,
+			/* var_def_info may be ANY (e.g. ASSIGN_DIM) so use the fact that phi inputs must be the same type,
+			 * and therefore use the type of the incoming values. */
+			phi = ir_PHI_N(jit->ctx.ir_base[res_inputs->refs[0]].type,
 				res_inputs->count, res_inputs->refs);
 		}
 		if (Z_MODE(var_addr) == IS_REG) {
@@ -17297,6 +17299,13 @@ static int zend_jit_trace_handler(zend_jit_ctx *jit, const zend_op_array *op_arr
 
 			jit_STORE_IP(jit, ir_AND_A(ref, ir_CONST_ADDR(~ZEND_VM_ENTER_BIT)));
 		} else {
+			/* A handler that jumps checks for interrupts. Once the interrupt
+			 * function has run, it returns the next opline with
+			 * ZEND_VM_ENTER_BIT set, which would fail the opline guard below
+			 * and exit to the wrong branch. */
+			if (zend_interrupt_function) {
+				ref = ir_AND_A(ref, ir_CONST_ADDR(~ZEND_VM_ENTER_BIT));
+			}
 			jit_STORE_IP(jit, ref);
 		}
 	}

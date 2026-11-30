@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.6.1
 
+- BZ2:
+  . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
+    (Schwarzemann)
+
 - CLI:
   . Fixed built-in server rejecting long request paths, or paths received in
     several pieces, as malformed. (Ilia Alshanetsky)
@@ -41,6 +45,21 @@ PHP                                                                        NEWS
     (Nicolas Grekas)
   . Fixed bug GH-25571 (Incorrect null handlers when generating unspecialized
     Zend VMs). (Weilin Du)
+  . Fixed propagation of public(set) of readonly trait property. (ilutov)
+  . Fixed bug GH-25313 (Assertion !EG(exception) in ZEND_FE_FREE when unpacking
+    a generator into a by-ref parameter throws). (ndossche)
+  . Fixed float literals losing precision in AST export. (Jorg Sowa)
+  . Fixed arrow functions not capturing variables in partial application args.
+    (mihaliak)
+  . Fixed bug GH-25379 (array_map() foreach optimization changes callback
+    semantics). (prateekbhujel)
+  . Fix OSS-Fuzz #588264417. (ndossche)
+  . Fixed partial application treating methods named assert() as the global
+    assert(). (hohphu8)
+  . Fixed bug GH-25788 (clone() with properties corrupts memory with JIT when
+    __clone() keeps a reference and the result is discarded). (Tomasz Kowalczyk)
+  . Fixed bug GH-24701 (Use-after-free on typed trait constants during
+    opcache preload). (sanklamm, lazerg)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
@@ -64,6 +83,16 @@ PHP                                                                        NEWS
     evaluation Error instead. (Ilia Alshanetsky)
   . Fixed a crash and a use-after-free in key() of an attribute or DTD named
     node map iterator that has no current item. (Ilia Alshanetsky)
+  . Fixed use-after-free in getElementById() after a removed ID attribute is
+    freed. (Ilia Alshanetsky)
+  . Fixed bug GH-25750 (adoptNode() accepts DTD declaration nodes, which can
+    crash at document teardown). (Ian Mattas)
+
+- FFI:
+  . Fixed bug GH-25558 (struct with an enum field passed by value is described
+    to libffi with a void element). (Davide Peressoni)
+  . Fixed FFI::string() reading out of bounds for a negative size.
+    (Marc Bennewitz)
 
 - Fileinfo:
   . Fixed bug GH-25051 (TrueType fonts detected as application/octet-stream
@@ -74,9 +103,21 @@ PHP                                                                        NEWS
   . Fixed stack overflow in filter_var() and filter_var_array() with deeply
     nested arrays. (Eyüp Can Akman)
 
+- FPM:
+  . Fixed stack buffer overflow when logging an error with errno text and
+    log_limit above 2048. (Jorg Sowa)
+
 - Gettext:
   . Fixed bug GH-25584 (JIT frees the string returned by gettext(),
     dgettext() or dcgettext() while it is still in use). (Ilia Alshanetsky)
+
+- Hash:
+  . Fixed hash() and hash_file() hanging on invalid xxh3/xxh128 options.
+    (lacatoire)
+
+- Iconv:
+  . Fixed iconv_mime_encode() failing with an integer overflow error for a
+    negative line-length. (lacatoire)
 
 - Intl:
   . Fixed NumberFormatter::getSymbol(), setSymbol(), getAttribute() and
@@ -84,6 +125,9 @@ PHP                                                                        NEWS
     (Jorg Sowa)
   . Fixed Locale::lookup() ignoring the default locale when the language tag
     list is empty. (Weilin Du)
+  . Fixed IntlCalendar::setTime() accepting non-finite timestamps. (Weilin Du)
+  . Fixed MessageFormatter::setPattern() losing the previous pattern when
+    the new pattern is invalid. (Weilin Du, David Carlier)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
@@ -93,6 +137,13 @@ PHP                                                                        NEWS
     deeply nested arrays. (Eyüp Can Akman)
   . Fixed the JIT freeing the string returned by mb_encode_mimeheader() or
     mb_output_handler() while it is still in use. (Ilia Alshanetsky)
+  . Fixed bug GH-25737 (mb_send_mail() ignores $additional_params).
+    (Tomasz Kowalczyk)
+
+- MySQLi:
+  . Fixed bug GH-25779 (mysqli_fetch_object() crashes with JIT when the
+    constructor keeps a reference and the result is discarded).
+    (Tomasz Kowalczyk)
 
 - Opcache:
   . Fixed bug GH-22216 (spurious opcache.memory_consumption warning on each new
@@ -130,6 +181,9 @@ PHP                                                                        NEWS
     order, or when the VM does not, on non-array containers. (Jorg Sowa)
   . Fixed bug GH-25449 (Element of a by-reference function result passed as
     an argument arrives as null). (Ilia Alshanetsky)
+  . Fixed tracing JIT taking the wrong branch after a VM interrupt.
+    (Brian Marks)
+  . Fix JIT register allocation for ASSIGN to traced reference. (ndossche)
 
 - OpenSSL:
   . Fixed bug GH-25172 (TLS session reuse shares request-lifetime callback
@@ -139,6 +193,12 @@ PHP                                                                        NEWS
   . Fixed use-after-free when a stream is closed by the callback for
     `early_data_cb`, `psk_client_cb`, `psk_server_cb`, `session_get_cb`, or
     `session_new_cb`. (DanielEScherzer)
+  . Fixed bug GH-20920 (LibreSSL build regression with PHP 8.5).
+    (Eugene Gvozdetsky, Theo Buehler, Jakub Zelenka)
+
+- PDO:
+  . Fixed bug GH-25650 (PDO::query() reports the wrong argument numbers for
+    FETCH_CLASS constructor arguments). (Tomasz Kowalczyk)
 
 - PDO_Firebird:
   . Fixed stack buffer overflow with long connection user names, passwords,
@@ -157,6 +217,8 @@ PHP                                                                        NEWS
     execute() or rebound while fetching). (Ilia Alshanetsky)
 
 - Phar:
+  . Fixed Phar file stats using the string header instead of the entry
+    filename to compute the inode number. (Hohphu)
   . Fixed bug GH-25528 (Phar::setSignatureAlgorithm(): OpenSSL signing reads a
     freed private key). (Artem Ukrainskiy)
 
@@ -180,10 +242,14 @@ PHP                                                                        NEWS
   . Fixed ReflectionMethod::getClosure() returning a closure for abstract
     methods, which crashed when called for the ones of internal classes.
     (Nicolas Grekas)
+  . Don't call destructor when constructor is not public in newInstance(Args)().
+    (ndossche)
 
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed files save handler GC following symlinked subdirectories when
+    session.save_path sets a directory depth. (Jorg Sowa)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
@@ -197,10 +263,16 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed bug GH-25303 (NULL encoder dereference in to_xml_list() error
     message). (lazerg)
+  . Fixed NULL dereference in SoapServer::handle() with an empty Body and a
+    SOAPAction matching an RPC operation. (Jorg Sowa)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
     from a previous request). (Artem Ukrainskiy)
+
+- Sodium:
+  . Fixed sodium_add() and sodium_increment() retaining stale string hashes
+    and UTF-8 validity flags. (lacatoire)
 
 - Standard:
   . Fixed bug GH-25474 (version_compare() treats large numeric parts as equal
@@ -217,6 +289,8 @@ PHP                                                                        NEWS
     out-of-range width or height. (Ilia Alshanetsky)
   . Fixed JIT freeing the previous include_path returned by set_include_path()
     while it is still in use. (Ilia Alshanetsky)
+  . Fixed bug GH-25746 (array_column() crashes with JIT when the result for an
+    empty array is modified). (Tomasz Kowalczyk)
 
 - Streams:
   . Fixed in-place URL decoding of interned strings in the HTTP and FTP
@@ -236,6 +310,10 @@ PHP                                                                        NEWS
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
+
+- Zip:
+  . Fixed bug GH-25360 (ZipArchive assertion when an error handler throws
+    on implicit close at shutdown). (lazerg)
 
 19 Nov 2026, PHP 8.6.0
 
