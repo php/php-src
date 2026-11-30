@@ -24999,7 +24999,11 @@ static void timelib_time_reset_fields(timelib_time *time)
 	time->d = 1;
 	time->h = time->i = time->s = 0;
 	time->us = 0;
+	time->z = TIMELIB_UNSET;
+	time->dst = TIMELIB_UNSET;
+	TIMELIB_TIME_FREE(time->tz_abbr);
 	time->tz_info = NULL;
+	time->zone_type = 0;
 }
 
 static void timelib_time_reset_unset_fields(timelib_time *time)

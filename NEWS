@@ -3,6 +3,8 @@ PHP                                                                        NEWS
 ?? ??? ????, PHP 8.7.0alpha1
 
 - Core:
+  . Fixed bug GH-25855 (Partial application of an internal function via
+    Closure::fromCallable() reuses a stale cached signature). (shuhuNB515)
   . A flat unkeyed list assignment from an array literal with one value per
     target, such as [$a, $b] = [$b, $a], no longer builds the array when the
     result is unused (GH-23048). (Artem Ukrainskiy)
@@ -24,6 +26,11 @@ PHP                                                                        NEWS
   . Uploading multiple files with the same field name is now possible by
     passing an array of CURLFile or CURLStringFile objects to
     CURLOPT_POSTFIELDS. (Sjoerd Langkemper)
+
+- Date:
+  . Fixed bug GH-24235 (DateTime::createFromFormat() segfaults when "!"
+    follows a parsed time zone and the passed zone is an abbreviation or
+    offset). (shuhuNB515)
 
 - DOM:
   . Fixed use-after-free when a php:function() callback of DOMXPath or
