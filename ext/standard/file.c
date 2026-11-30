@@ -1230,6 +1230,11 @@ PHP_FUNCTION(umask)
 		Z_PARAM_LONG_OR_NULL(mask, mask_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (!mask_is_null && (mask < 0 || mask > 0777)) {
+		zend_argument_value_error(1, "must be between 0 and 0777");
+		RETURN_THROWS();
+	}
+
 	oldumask = umask(077);
 
 	if (BG(umask) == -1) {
