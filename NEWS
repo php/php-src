@@ -248,6 +248,8 @@ PHP                                                                        NEWS
     searching for a string. (Alexander Danilov)
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length. (Weilin Du)
+  . Fixed bug GH-25920 (Registering a shutdown function from a destructor during
+    shutdown-function cleanup could crash). (Ilia Alshanetsky)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
