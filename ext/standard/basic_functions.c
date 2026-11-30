@@ -1672,16 +1672,17 @@ PHPAPI void php_call_shutdown_functions(void) /* {{{ */
 
 PHPAPI void php_free_shutdown_functions(void) /* {{{ */
 {
-	if (BG(user_shutdown_function_names))
+	while (BG(user_shutdown_function_names)) {
+		HashTable *shutdown_functions = BG(user_shutdown_function_names);
+		BG(user_shutdown_function_names) = NULL;
+
 		zend_try {
-			zend_hash_destroy(BG(user_shutdown_function_names));
-			FREE_HASHTABLE(BG(user_shutdown_function_names));
-			BG(user_shutdown_function_names) = NULL;
+			zend_hash_destroy(shutdown_functions);
 		} zend_catch {
 			/* maybe shutdown method call exit, we just ignore it */
-			FREE_HASHTABLE(BG(user_shutdown_function_names));
-			BG(user_shutdown_function_names) = NULL;
 		} zend_end_try();
+		FREE_HASHTABLE(shutdown_functions);
+	}
 }
 /* }}} */
 
