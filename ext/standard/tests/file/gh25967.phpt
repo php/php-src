@@ -11,7 +11,8 @@ if (substr(PHP_OS, 0, 3) == 'WIN') {
 
 umask(077);
 
-foreach ([4294967296, -1] as $mask) {
+$largeMask = PHP_INT_SIZE >= 8 ? 4294967296 : PHP_INT_MAX;
+foreach ([$largeMask, -1] as $mask) {
     try {
         umask($mask);
         echo "No exception thrown\n";
