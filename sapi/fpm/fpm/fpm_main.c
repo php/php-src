@@ -1106,11 +1106,14 @@ static void init_request_info(void)
 			 * if the file doesn't exist, try to extract PATH_INFO out
 			 * of it by stat'ing back through the '/'
 			 * this fixes url's like /info.php/test
+			 * Before request startup, the emulated cwd may not reflect the worker's cwd.
 			 */
 			if (script_path_translated &&
 				(script_path_translated_len = strlen(script_path_translated)) > 0 &&
 				(script_path_translated[script_path_translated_len-1] == '/' ||
-				(real_path = tsrm_realpath(script_path_translated, NULL)) == NULL)
+				(!IS_ABSOLUTE_PATH(script_path_translated, script_path_translated_len) && virtual_cwd_is_emulated()
+					? stat(script_path_translated, &st) != 0
+					: (real_path = tsrm_realpath(script_path_translated, NULL)) == NULL))
 			) {
 				char *pt = estrndup(script_path_translated, script_path_translated_len);
 				int len = script_path_translated_len;
