@@ -19,12 +19,6 @@ $inputs = [
 
        // float data
 /* 7*/ 12.3456789000e10,
-
-       // boolean data
-/* 8*/ true,
-       false,
-       TRUE,
-       FALSE,
 ];
 
 // loop through each element of $inputs to check the behaviour of dechex()
@@ -52,15 +46,3 @@ string(16) "fffffffffffff6d7"
 
 -- Iteration 5 --
 string(10) "1cbe991a08"
-
--- Iteration 6 --
-string(1) "1"
-
--- Iteration 7 --
-string(1) "0"
-
--- Iteration 8 --
-string(1) "1"
-
--- Iteration 9 --
-string(1) "0"

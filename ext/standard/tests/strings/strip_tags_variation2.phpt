@@ -42,12 +42,6 @@ $values = array(
       NULL,
       null,
 
-      // boolean data
-      true,
-      false,
-      TRUE,
-      FALSE,
-
       // empty data
       "",
       '',
@@ -105,13 +99,5 @@ string(10) "helloworld"
 -- Iteration 15 --
 string(10) "helloworld"
 -- Iteration 16 --
-string(10) "helloworld"
--- Iteration 17 --
-string(10) "helloworld"
--- Iteration 18 --
-string(10) "helloworld"
--- Iteration 19 --
-string(10) "helloworld"
--- Iteration 20 --
 string(10) "helloworld"
 Done

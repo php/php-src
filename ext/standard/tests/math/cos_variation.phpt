@@ -21,8 +21,8 @@ $values = array(23,
         "23.45",
         "2.345e1",
         "1000",
-        true,
-        false);
+        1.0,
+        0.0);
 
 for ($i = 0; $i < count($values); $i++) {
     $res = cos($values[$i]);

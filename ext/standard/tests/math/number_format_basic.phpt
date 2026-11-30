@@ -15,8 +15,8 @@ $values = array(1234.5678,
                 "123456789",
                 "123.456789",
                 "12.3456789e1",
-                true,
-                false);
+                1.0,
+                0.0);
 
 echo "\n number_format tests.....default\n";
 for ($i = 0; $i < count($values); $i++) {

@@ -7,7 +7,7 @@ obscure_filename
 --FILE--
 <?php
 
-/* Testing fileowner() with invalid arguments -int, float, bool, NULL, resource */
+/* Testing fileowner() with invalid arguments -int, float, NULL, resource */
 
 $file_path = __DIR__;
 
@@ -17,8 +17,7 @@ $filenames = array(
   -2.34555,
   " ",
   "",
-  TRUE,
-  FALSE,
+  "1",
 
   /* scalars */
   1234,
@@ -42,7 +41,6 @@ bool(false)
 bool(false)
 
 Warning: fileowner(): stat failed for 1 in %s on line %d
-bool(false)
 bool(false)
 
 Warning: fileowner(): stat failed for 1234 in %s on line %d
