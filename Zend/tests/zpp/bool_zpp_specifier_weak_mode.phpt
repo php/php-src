@@ -90,67 +90,179 @@ bool(true)
 bool(true)
 bool(true)
 Using 42:
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from int 42 to bool in %s on line %d
 bool(true)
 Using 73.5:
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from float 73.5 to bool in %s on line %d
 bool(true)
 Using 'string':
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "string" to bool in %s on line %d
 bool(true)
 Using '15':
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "15" to bool in %s on line %d
 bool(true)
 Using '56.7':
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "56.7" to bool in %s on line %d
 bool(true)
 Using 'stdClass':
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "stdClass" to bool in %s on line %d
 bool(true)
 Using anon class name:
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
+
+Deprecated: Implicit conversion from string "class@anonymous%s" to bool in %s on line %d
 bool(true)
 Using []:
 TypeError: zend_bool(): Argument #1 ($param) must be of type bool, array given
