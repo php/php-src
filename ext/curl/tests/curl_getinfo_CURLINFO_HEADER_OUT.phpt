@@ -31,7 +31,7 @@ var_dump($headers);
 --EXPECTF--
 With CURLINFO_HEADER_OUT=1:
 GET /get.inc?test=method HTTP/1.1
-Host: localhost:%d
+Host: 127.0.0.1:%d
 %s
 Request-num: 1
 ---
