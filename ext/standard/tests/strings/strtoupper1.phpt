@@ -21,8 +21,7 @@ $strings = array (
   "1.233.344StrinG12333",
   "$$$$$$!!!!@@@@@@@ ABCDEF !!!***",
   "ABCD\0abcdABCD",
-  TRUE,
-  FALSE,
+  "1",
   /* Check for off-by-one errors in the SSE implementation */
   "aaaaaaaaaaaaaaaaaaaa",
   "zzzzzzzzzzzzzzzzzzzz",
@@ -338,33 +337,30 @@ string(13) "ABCD%0ABCDABCD"
 string(1) "1"
 
 -- Iteration 7 --
-string(0) ""
-
--- Iteration 8 --
 string(20) "AAAAAAAAAAAAAAAAAAAA"
 
--- Iteration 9 --
+-- Iteration 8 --
 string(20) "ZZZZZZZZZZZZZZZZZZZZ"
 
--- Iteration 10 --
+-- Iteration 9 --
 string(20) "````````````````````"
 
--- Iteration 11 --
+-- Iteration 10 --
 string(20) "{{{{{{{{{{{{{{{{{{{{"
 
--- Iteration 12 --
+-- Iteration 11 --
 string(40) "{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{{"
 
--- Iteration 13 --
+-- Iteration 12 --
 string(31) "ABCDEFGHIJKLMNOPQRSTUVWXYZ01234"
 
--- Iteration 14 --
+-- Iteration 13 --
 string(32) "ABCDEFGHIJKLMNOPQRSTUVWXYZ012345"
 
--- Iteration 15 --
+-- Iteration 14 --
 string(33) "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456"
 
--- Iteration 16 --
+-- Iteration 15 --
 string(62) "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
 
 *** Testing strtoupper() with two different case strings ***

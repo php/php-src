@@ -19,8 +19,7 @@ mkdir($file_path);
 $names_arr = array(
   /* Invalid args */
   -1,
-  TRUE,
-  FALSE,
+  "1",
   "",
   " ",
   /* prefix with path separator of a non existing directory*/
@@ -85,14 +84,10 @@ File name is => %s/%s
 File permissions are => 100600
 File created in => directory specified
 -- Iteration 4 --
-File name is => %s/%s
-File permissions are => 100600
-File created in => directory specified
--- Iteration 5 --
 File name is => %s/dir%s
 File permissions are => 100600
 File created in => directory specified
--- Iteration 6 --
+-- Iteration 5 --
 File name is => %s/php%s
 File permissions are => 100600
 File created in => directory specified

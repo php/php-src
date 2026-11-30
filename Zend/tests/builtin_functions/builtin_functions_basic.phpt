@@ -28,7 +28,7 @@ var_dump(count(get_defined_functions()));
 var_dump(gettype(get_declared_interfaces()));
 var_dump(count(get_declared_interfaces()));
 
-var_dump(get_extension_funcs(true));
+var_dump(get_extension_funcs("1"));
 var_dump(gettype(get_extension_funcs("standard")));
 var_dump(count(get_extension_funcs("standard")));
 var_dump(gettype(get_extension_funcs("zend")));

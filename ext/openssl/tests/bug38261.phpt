@@ -4,7 +4,7 @@ openssl key from zval leaks
 openssl
 --FILE--
 <?php
-$cert = false;
+$cert = '';
 class test {
     function __toString() {
         return "test object";

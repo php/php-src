@@ -21,8 +21,8 @@ $values = array(0x123abc,
                 31.1013e5,
                 011237,
                 '011237',
-                true,
-                false,
+                "1",
+                "",
                 );
 for ($i = 0; $i < count($values); $i++) {
     try {
