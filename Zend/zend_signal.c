@@ -43,6 +43,9 @@
 #if defined(ZTS) && !defined(ZEND_WIN32)
 #include <pthread.h>
 #endif
+#if defined(ZTS) && defined(__linux__)
+#include <sys/syscall.h>
+#endif
 
 #ifdef ZEND_SIGNALS
 
@@ -564,11 +567,12 @@ static zend_atomic_bool zend_signal_rerouted[ZEND_SIGNAL_TRACKED];
  * thread they hit. The same signals sent with kill() are ordinary signals.
  *
  * abort() raises SIGABRT on the calling thread, which Linux reports as
- * SI_TKILL and FreeBSD as SI_LWP, while kill(), also the one the re-route
- * sends, reports SI_USER. Re-routing it would leave it blocked on this thread:
- * glibc 2.39 and older then can't raise it again, and the process ends with
- * another signal. macOS reports both alike, but its abort() still ends with
- * SIGABRT, so it is re-routed there. */
+ * SI_TKILL and FreeBSD as SI_LWP, while kill() reports SI_USER. The re-route
+ * never sends these codes: it sends SI_USER, or on Linux the code of the
+ * signal it re-routes. Re-routing abort()'s SIGABRT would leave it blocked on
+ * this thread: glibc 2.39 and older then can't raise it again, and the
+ * process ends with another signal. macOS reports both alike, but its abort()
+ * still ends with SIGABRT, so it is re-routed there. */
 ZEND_API bool zend_signal_is_synchronous(int signo, const siginfo_t *siginfo)
 {
 	switch (signo) {
@@ -636,12 +640,18 @@ ZEND_API bool zend_signal_is_synchronous(int signo, const siginfo_t *siginfo)
  * that blocked it. Like zend_sigaction(), this also unblocks it where the
  * SAPI blocked it on purpose.
  *
- * Limits: the signal mask of a thread the embedder owns changes; the siginfo of
- * the re-sent signal names this process as the sender; the PHP thread that
- * receives it is not necessarily the one that registered the handler; macOS
- * attaches a process signal that every thread blocks to the main thread, so if
- * the main thread does not run PHP, a signal re-sent while all PHP threads
- * block it (e.g. during pcntl_signal_dispatch()) is not delivered.
+ * Linux keeps the original siginfo, such as the child of a SIGCHLD: a thread may
+ * send any siginfo to its own process with rt_sigqueueinfo() when it names
+ * itself, and the signal is still sent to the process.
+ *
+ * Limits: the signal mask of a thread the embedder owns changes; elsewhere the
+ * siginfo of the re-sent signal names this process as the sender; the PHP
+ * thread that receives it is not necessarily the one that registered the
+ * handler, and if it has none, the signal takes its default action there, as
+ * it does when sent to that thread without a re-route; macOS attaches a
+ * process signal that every thread blocks to the main thread, so if the main
+ * thread does not run PHP, a signal re-sent while all PHP threads block it
+ * (e.g. during pcntl_signal_dispatch()) is not delivered.
  *
  * Returns false when the caller must handle the signal itself: synchronous
  * signals, after TSRM shutdown, and on platforms not listed above. */
@@ -658,7 +668,12 @@ ZEND_API bool zend_signal_reroute_from_foreign_thread(int signo, const siginfo_t
 	errno_save = errno;
 	zend_atomic_bool_store_ex(&zend_signal_rerouted[signo], true);
 	sigaddset(&((ucontext_t *) context)->uc_sigmask, signo);
-	kill(getpid(), signo);
+#  if defined(__linux__) && defined(SYS_rt_sigqueueinfo) && defined(SYS_gettid)
+	if (!siginfo || syscall(SYS_rt_sigqueueinfo, (pid_t) syscall(SYS_gettid), signo, siginfo) != 0)
+#  endif
+	{
+		kill(getpid(), signo);
+	}
 	errno = errno_save;
 	return true;
 # else
