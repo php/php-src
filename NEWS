@@ -261,6 +261,8 @@ PHP                                                                        NEWS
   . Fixed host names being truncated at NUL bytes in socket_addrinfo_lookup(),
     socket_bind(), socket_connect(), socket_sendto() and socket_sendmsg().
     (Jorg Sowa)
+  . Fixed socket_close() leaking the stream resource of a Socket created by
+    socket_import_stream() or socket_export_stream(). (lacatoire)
 
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
