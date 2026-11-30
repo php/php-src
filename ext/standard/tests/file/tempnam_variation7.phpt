@@ -17,8 +17,7 @@ echo "*** Testing tempnam() with invalid/non-existing directory names ***\n";
 $names_arr = array(
   /* Invalid args */
   -1,
-  TRUE,
-  FALSE,
+  "1",
   "",
   " ",
   /* Non-existing dirs */
@@ -78,22 +77,18 @@ File name is => %s%etempnam_variation3.tmp%s
 File permissions are => 100600
 File created in => temp dir
 -- Iteration 3 --
+
+Notice: tempnam(): file created in the system's temporary directory in %stempnam_variation7.php on line %d
 File name is => %s%etempnam_variation3.tmp%s
 File permissions are => 100600
 File created in => temp dir
 -- Iteration 4 --
 
 Notice: tempnam(): file created in the system's temporary directory in %stempnam_variation7.php on line %d
-File name is => %s%etempnam_variation3.tmp%s
-File permissions are => 100600
-File created in => temp dir
--- Iteration 5 --
-
-Notice: tempnam(): file created in the system's temporary directory in %stempnam_variation7.php on line %d
 File name is => %s/tempnam_variation3.tmp%s
 File permissions are => 100600
 File created in => temp dir
--- Iteration 6 --
+-- Iteration 5 --
 
 Notice: tempnam(): file created in the system's temporary directory in %stempnam_variation7.php on line %d
 File name is => %s/tempnam_variation3.tmp%s

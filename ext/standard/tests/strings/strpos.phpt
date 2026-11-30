@@ -41,11 +41,10 @@ $needles = array(
   "NULL",
   "0",
   0,
-  TRUE,
   "TRUE",
   "1",
   1,
-  FALSE,
+  "",
   "FALSE",
   " ",
   "     ",
@@ -68,8 +67,6 @@ echo "\n*** Testing strpos() with possible variations in offset ***\n";
 $offset_values = array (
   1,  // offset = 1
   "0",
-  TRUE,
-  FALSE,
   -10, // Not found
   -15, // Found
   -strlen($string),
@@ -199,7 +196,6 @@ Position of '-3.344' is => int(19)
 Position of 'NULL' is => int(31)
 Position of '0' is => int(12)
 Position of '0' is => int(12)
-Position of '1' is => int(13)
 Position of 'TRUE' is => int(36)
 Position of '1' is => int(13)
 Position of '1' is => int(13)
@@ -220,8 +216,6 @@ abcd$:Hello world' is => int(0)
 *** Testing strpos() with possible variations in offset ***
 Position of 'Hello' with offset '1' is => int(74)
 Position of 'Hello' with offset '0' is => int(0)
-Position of 'Hello' with offset '1' is => int(74)
-Position of 'Hello' with offset '' is => int(0)
 Position of 'Hello' with offset '-10' is => bool(false)
 Position of 'Hello' with offset '-15' is => int(74)
 Position of 'Hello' with offset '-85' is => int(0)
