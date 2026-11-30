@@ -495,13 +495,13 @@ static void php_binary_init(void)
 /* {{{ PHP_INI_MH */
 static PHP_INI_MH(OnUpdateTimeout)
 {
+	zend_long seconds = ZEND_ATOL(ZSTR_VAL(new_value));
+	PG(max_execution_time) = seconds;
 	if (stage==PHP_INI_STAGE_STARTUP) {
 		/* Don't set a timeout on startup, only per-request */
-		EG(timeout_seconds) = ZEND_ATOL(ZSTR_VAL(new_value));
+		EG(timeout_seconds) = seconds;
 		return SUCCESS;
 	}
-	zend_unset_timeout();
-	EG(timeout_seconds) = ZEND_ATOL(ZSTR_VAL(new_value));
 	if (stage != PHP_INI_STAGE_DEACTIVATE) {
 		/*
 		 * If we're restoring INI values, we shouldn't reset the timer.
@@ -509,7 +509,13 @@ static PHP_INI_MH(OnUpdateTimeout)
 		 * CLI web server or CGI. Running a script will re-activate
 		 * the timeout, so it's not needed to do so at script end.
 		 */
-		zend_set_timeout(EG(timeout_seconds), 0);
+#ifndef ZEND_MAX_EXECUTION_TIMERS
+		zend_unset_timeout();
+#endif
+		zend_set_timeout(seconds, 0);
+	} else {
+		zend_unset_timeout();
+		EG(timeout_seconds) = seconds;
 	}
 	return SUCCESS;
 }
@@ -1912,7 +1918,7 @@ zend_result php_request_startup(void)
 #endif
 
 		if (PG(max_input_time) == -1) {
-			zend_set_timeout(EG(timeout_seconds), 1);
+			zend_set_timeout(PG(max_execution_time), 1);
 		} else {
 			zend_set_timeout(PG(max_input_time), 1);
 		}
