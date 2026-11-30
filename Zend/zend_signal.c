@@ -108,6 +108,22 @@ static void zend_signal_count_handler(int signo, bool before, bool after)
 	while (!zend_atomic_int_compare_exchange_ex(count, &expected, expected + (after ? 1 : -1))) {
 	}
 }
+
+/* {{{ zend_signal_fork_child
+ * Called in the child of fork(). Only the calling thread exists there, so only
+ * its handlers count: a handler of another PHP thread must not have a signal
+ * re-routed in the child. */
+ZEND_API void zend_signal_fork_child(void)
+{
+	bool managed = !tsrm_is_shutdown() && tsrm_is_managed_thread();
+	int signo;
+
+	for (signo = 1; signo < NSIG; signo++) {
+		zend_atomic_int_store_ex(&global_php_handlers[signo-1],
+			managed && zend_signal_entry_is_handler(&SIGG(handlers)[signo-1]) ? 1 : 0);
+	}
+}
+/* }}} */
 #endif
 static sigset_t            global_sigmask;
 

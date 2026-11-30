@@ -294,6 +294,7 @@ PHP_FUNCTION(pcntl_fork)
 
 		}
 	} else if (id == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
@@ -1623,6 +1624,7 @@ PHP_FUNCTION(pcntl_rfork)
 			php_error_docref(NULL, E_WARNING, "Error %d", errno);
 		}
 	} else if (pid == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
@@ -1669,6 +1671,7 @@ PHP_FUNCTION(pcntl_forkx)
 			php_error_docref(NULL, E_WARNING, "Error %d", errno);
 		}
 	} else if (pid == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
