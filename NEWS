@@ -45,6 +45,9 @@ PHP                                                                        NEWS
   . Fix OSS-Fuzz #588264417. (ndossche)
   . Fixed bug GH-24701 (Use-after-free on typed trait constants during
     opcache preload). (sanklamm, lazerg)
+  . Fixed declare(encoding=...) with zend.multibyte resuming at the wrong
+    position when the code before it converts to a different length.
+    (Ilia Alshanetsky)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
