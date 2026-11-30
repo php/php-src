@@ -629,7 +629,6 @@ static zend_always_inline int zend_jit_trace_op_len(const zend_op *opline)
 		case ZEND_ASSIGN_OBJ_REF:
 		case ZEND_ASSIGN_STATIC_PROP_REF:
 		case ZEND_FRAMELESS_ICALL_3:
-		case ZEND_DECLARE_ATTRIBUTED_CONST:
 			return 2; /* OP_DATA */
 		case ZEND_RECV_INIT:
 			len = 1;
@@ -2981,9 +2980,12 @@ static zend_jit_reg_var* zend_jit_trace_allocate_registers(zend_jit_trace_rec *t
 			if (support_opline
 			 && opline->opcode == ZEND_ASSIGN
 			 && opline->op1_type == IS_CV
-			 && ssa_op->op1_def >= 0
-			 && ssa->vars[ssa_op->op1_def].alias != NO_ALIAS) {
-				/* avoid register allocation in case of possibility of indirect modification*/
+			 && ((ssa_op->op1_def >= 0
+			   && ssa->vars[ssa_op->op1_def].alias != NO_ALIAS)
+			  || (p->op1_type != IS_UNKNOWN
+			   && (p->op1_type & IS_TRACE_REFERENCE)))) {
+				/* avoid register allocation in case of possibility of indirect modification
+				 * or assignment through a (possibly typed) reference */
 				support_opline = false;
 			}
 

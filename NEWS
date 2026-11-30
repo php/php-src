@@ -11,6 +11,8 @@ PHP                                                                        NEWS
   . Improved performance of integer to string conversion, used by string casts,
     echo, implode(), json_encode(), serialize() and other places, by emitting
     two digits per step. (Alexander Danilov)
+  . Fixed bug GH-25788 (clone() with properties corrupts memory with JIT when
+    __clone() keeps a reference and the result is discarded). (Tomasz Kowalczyk)
   . Zend max execution timers are now reused across requests on Linux
     instead of being recreated for every request. (henderkes)
 
@@ -24,6 +26,11 @@ PHP                                                                        NEWS
   . Uploading multiple files with the same field name is now possible by
     passing an array of CURLFile or CURLStringFile objects to
     CURLOPT_POSTFIELDS. (Sjoerd Langkemper)
+
+- DOM:
+  . Fixed use-after-free when a php:function() callback of DOMXPath or
+    Dom\XPath modifies nodes that are still being evaluated; such
+    modifications now throw a DOMException or Error. (Ilia Alshanetsky)
 
 - FPM:
   . Use recommended TYPE, HELP order for OpenMetrics metadata.
@@ -52,6 +59,8 @@ PHP                                                                        NEWS
     IntlCalendar::fromDateTime() fails after adopting a TimeZone.
     (Ilia Alshanetsky)
   . Added IntlNumberFormatter::createFromSkeleton() (GH-24165). (David Carlier)
+  . Fixed UConverter::setSubstChars() truncating the substitution string
+    length. (Weilin Du)
 
 - Lexbor:
   . Merge patches lexbor/lexbor@8a14bc0 and lexbor/lexbor@f67ce4b, fixing a
@@ -77,6 +86,8 @@ PHP                                                                        NEWS
     (lacatoire)
 
 - MBString:
+  . Improved performance of UTF-8 validation in mb_check_encoding(),
+    mb_strlen(), mb_substr(), and related functions. (Daniel Lemire)
   . Fixed bug GH-23106 (mb_strpos() reads past the end of a haystack ending in
     a truncated UTF-8 sequence). (Lazizbek Ergashev)
   . Updated Unicode data tables to Unicode 18.0 (Yuya Hamada)
@@ -99,6 +110,11 @@ PHP                                                                        NEWS
   . Fixed bug GH-24609 (OK packets without an info message rejected on x32
     builds). (lazerg)
 
+- MySQLi:
+  . Fixed bug GH-25779 (mysqli_fetch_object() crashes with JIT when the
+    constructor keeps a reference and the result is discarded).
+    (Tomasz Kowalczyk)
+
 - Opcache:
   . Fixed range inference of assignments through typed references.
     (Ilia Alshanetsky)
@@ -117,6 +133,8 @@ PHP                                                                        NEWS
     transaction still in use by another instance). (Lazizbek Ergashev)
   . Fixed PDOStatement::execute() leaving a partial set of bindings in place
     when binding its array argument fails. (Ilia Alshanetsky, Kamil Tekiela)
+  . Fixed bug GH-25650 (PDO::query() reports the wrong argument numbers for
+    FETCH_CLASS constructor arguments). (Tomasz Kowalczyk)
 
 - PDO_PGSQL:
   . Improved performance of the SQL parser that handles placeholders.
@@ -222,6 +240,8 @@ PHP                                                                        NEWS
     specified number base. (Sjoerd Langkemper)
   . Improved performance of in_array() and array_search() in strict mode when
     searching for a string. (Alexander Danilov)
+  . Improved performance of str_replace() when the search string is longer than
+    one byte and the replacement has a different length. (Weilin Du)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

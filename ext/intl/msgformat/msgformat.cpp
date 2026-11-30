@@ -65,18 +65,23 @@ static int msgfmt_ctor(INTERNAL_FUNCTION_PARAMETERS)
 	}
 #endif
 
-	if ((mfo)->mf_data.orig_format) {
-		msgformat_data_free(&mfo->mf_data);
-	}
-
-	(mfo)->mf_data.orig_format = estrndup(pattern, pattern_len);
-	(mfo)->mf_data.orig_format_len = pattern_len;
-
 	/* Create an ICU message formatter. */
-	MSG_FORMAT_OBJECT(mfo) = umsg_open(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
+	UMessageFormat *umsgf = umsg_open(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
 
 	if(spattern) {
 		efree(spattern);
+	}
+
+	if (U_SUCCESS(INTL_DATA_ERROR_CODE(mfo))) {
+		if ((mfo)->mf_data.orig_format) {
+			msgformat_data_free(&mfo->mf_data);
+		}
+		(mfo)->mf_data.orig_format = estrndup(pattern, pattern_len);
+		(mfo)->mf_data.orig_format_len = pattern_len;
+		(mfo)->mf_data.tz_set = 0;
+		MSG_FORMAT_OBJECT(mfo) = umsgf;
+	} else if (umsgf) {
+		umsg_close(umsgf);
 	}
 
 	if (INTL_DATA_ERROR_CODE( mfo ) == U_PATTERN_SYNTAX_ERROR) {

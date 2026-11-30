@@ -31,6 +31,25 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     allowed anymore. User-facing HashTables must have pDestructor = ZVAL_PTR_DTOR
     or NULL, and must be freed with zend_array_destroy(). Other HashTables can
     be freed with zend_hash_destroy() + pefree().
+  . Removed ZEND_ACC_PTR_OPS. Attributes of user constants are now stored in
+    the attributes table of the declaring file's main op_array.
+    zend_constant.attributes can therefore be shared.
+    Use zend_constant_attributes_offset() to get the offset of a constant's own attributes.
+    Added zend_get_attribute_str_ex() to look up an attribute at a raw offset.
+  . The following globals have been moved from ext/standard/file.h to
+    php_globals.h, meaning the access macro is now PG() and no longer FG():
+    * auto_detect_line_endings
+    * default_socket_timeout
+    * user_stream_current_filename
+    * stream_wrappers
+    * stream_filters
+    * wrapper_logged_errors
+    * stream_error_state
+    The motivation is to remove cyclic dependencies from PHP, as such it may be
+    possible to omit including ext/standard/file.h to access those globals.
+  . The flock_compat.h header has been moved from the ext/standard/ folder to
+    the main/ folder. The motivation for this change is to remove cyclic
+    dependencies from PHP.
 
 - Removed:
   . The ZEND_LOG_XOR() macro was removed.
@@ -46,6 +65,11 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The sapi_get_fd() function was removed.
   . The sapi_get_target_uid() function was removed.
   . The sapi_get_target_gid() function was removed.
+  . The sapi_activate_headers_only() function was removed.
+  . The sapi_register_default_post_reader() function was removed. The default
+    POST reader indirection was vestigial. Register POST entries instead.
+  . The php_startup_sapi_content_types() function was removed.
+  . The php_setup_sapi_content_types() function was removed.
   . Removed zend_hrtime_posix_clock_id. zend_hrtime() always uses
     CLOCK_MONOTONIC on POSIX platforms.
   . The INIT_CLASS_ENTRY_INIT_METHODS() macro, which was previously used as
@@ -83,6 +107,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . ZEND_IN_RANGE_OF(x, T) was added to check whether the value of an integer
     x is representable in the integer type T.
   . ZEND_TYPE_MIN(T) and ZEND_TYPE_MAX(T) were added.
+  . php_post_entries is now exposed as a symbol. Anything replacing POST
+    handlers should use this when switching back to PHP's defaults, rather
+    than having a copy of it.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
@@ -109,6 +136,11 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Added php_date_time_duration_create() to create Time\Duration objects
     without going through the userland API.
 
+- libxml:
+  . The signature of php_libxml_switch_context() changed from
+    void php_libxml_switch_context(const zval *context, zval *oldcontext) to
+    php_stream_context *php_libxml_switch_context(php_stream_context *context)
+
 - MySQLi:
   . Removed the reverse API. The mysqlnd_reverse_api.h header, the
     MYSQLND_REVERSE_API struct and the functions zval_to_mysqlnd(),
@@ -122,6 +154,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The MYSQLND_STATS_LOCK() and MYSQLND_STATS_UNLOCK() macros were removed.
     MYSQLND_STATS_UPDATE_VALUE() is now an expression instead of a block.
 
+- Session:
+  . The module_number member of php_ps_globals was removed.
+
 - Standard:
   . php_explode() now takes a HashTable* instead of a zval* to store the
     resulting parts. It already expected the zval* to be IS_ARRAY.
@@ -134,6 +169,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
 4. OpCode changes
 ========================
 
+- ZEND_DECLARE_ATTRIBUTED_CONST no longer has an OP_DATA opline.
+  The offset of the constant's attributes in the op_array's attributes table is stored in extended_value.
+
 ========================
 5. SAPI changes
 ========================
@@ -143,6 +181,7 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The force_http_10 method has been removed.
   . The get_fd method has been removed.
   . The get_target_uid and get_target_gid methods have been removed.
+  . The default_post_reader method has been removed.
 
 - Per-thread TSRM resources are now released best-effort at normal thread exit,
   because native TLS resource destructors can only run on their owning thread and

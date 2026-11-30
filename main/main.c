@@ -60,7 +60,7 @@
 #ifdef PHP_WIN32
 #include <io.h>
 #include "win32/php_registry.h"
-#include "ext/standard/flock_compat.h"
+#include "flock_compat.h"
 #endif
 #include "Zend/zend_builtin_functions.h"
 #include "Zend/zend_exceptions.h"
@@ -80,7 +80,6 @@
 #include "zend_smart_string.h"
 #include "zend_smart_str.h"
 
-#include "php_content_types.h"
 #include "php_ticks.h"
 #include "php_streams.h"
 #include "php_open_temporary_file.h"
@@ -805,6 +804,15 @@ static PHP_INI_MH(OnChangeMailForceExtra)
 }
 /* }}} */
 
+static PHP_INI_MH(OnUpdateAutoDetectLineEndings)
+{
+	if (zend_ini_parse_bool(new_value)) {
+		zend_error(E_DEPRECATED, "auto_detect_line_endings is deprecated");
+	}
+	return OnUpdateBool(entry, new_value, mh_arg1, mh_arg2, mh_arg3, stage);
+}
+
+
 /* defined in browscap.c */
 PHP_INI_MH(OnChangeBrowscap);
 
@@ -927,6 +935,8 @@ PHP_INI_BEGIN()
 	STD_PHP_INI_ENTRY("syslog.facility",		"LOG_USER",		PHP_INI_SYSTEM,		OnSetFacility,		syslog_facility,	php_core_globals,		core_globals)
 	STD_PHP_INI_ENTRY("syslog.ident",		"php",			PHP_INI_SYSTEM,		OnUpdateString,		syslog_ident,		php_core_globals,		core_globals)
 	STD_PHP_INI_ENTRY("syslog.filter",		"no-ctrl",		PHP_INI_ALL,		OnSetLogFilter,		syslog_filter,		php_core_globals, 		core_globals)
+	STD_PHP_INI_ENTRY("default_socket_timeout", "60", PHP_INI_ALL, OnUpdateLong, default_socket_timeout, php_core_globals, core_globals)
+	STD_PHP_INI_BOOLEAN("auto_detect_line_endings", "0", PHP_INI_ALL, OnUpdateAutoDetectLineEndings, auto_detect_line_endings, php_core_globals, core_globals)
 PHP_INI_END()
 /* }}} */
 
@@ -1897,6 +1907,12 @@ zend_result php_request_startup(void)
 	signal(SIGCHLD, sigchld_handler);
 #endif
 
+	/* Default to global wrappers only */
+	PG(stream_wrappers) = NULL;
+
+	/* Default to global filters only */
+	PG(stream_filters) = NULL;
+
 	zend_try {
 		PG(in_error_log) = 0;
 		PG(during_request_startup) = 1;
@@ -2347,7 +2363,9 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	zuv.html_errors = 1;
 	php_startup_auto_globals();
 	zend_set_utility_values(&zuv);
-	php_startup_sapi_content_types();
+
+	sapi_register_treat_data(php_default_treat_data);
+	sapi_register_input_filter(php_default_input_filter, NULL);
 
 	/* Begin to fingerprint the process state */
 	zend_startup_system_id();

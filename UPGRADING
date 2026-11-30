@@ -32,6 +32,25 @@ PHP 8.7 UPGRADE NOTES
     curl_setopt() return false, instead of being silently interpreted as a
     combination of redirect types.
 
+- DOM:
+  . While DOMXPath or Dom\XPath evaluates an expression with PHP functions
+    registered, the nodes it can reach are read-only: the tree of the
+    evaluated document, the tree of every node a php:function() callback
+    returned, and the detached subtree of the context node or of a node
+    passed to a callback. Modifying such a node throws a DOMException with
+    code DOM_NO_MODIFICATION_ALLOWED_ERR (a warning when strictErrorChecking
+    is disabled), and modifying it through SimpleXML throws an Error.
+    Creating and modifying new nodes and setting document properties such as
+    formatOutput or documentURI are still allowed. Transforming the evaluated
+    document with XSLTProcessor throws the same exception, unless the
+    processor copies the document (cloneDocument set to true before
+    importStylesheet() is called).
+
+- Intl:
+  . UConverter::setSubstChars() now rejects substitution strings longer than
+    127 bytes. Previously, the length could be truncated and only a prefix of
+    the string used for substitution.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
@@ -219,12 +238,17 @@ PHP 8.7 UPGRADE NOTES
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
 
+- PDO:
+  . Improved performance of fetching rows with PDO::FETCH_OBJ.
+
 - Standard:
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
   . Improved performance of array_splice() when inserting without removing
     elements.
+  . Improved performance of str_replace() when the search string is longer than
+    one byte and the replacement has a different length.
   . Improved performance of str_rot13().
   . Improved performance of pack() for large strings using the a, A and Z
     formats.
@@ -239,6 +263,12 @@ PHP 8.7 UPGRADE NOTES
 - MBString:
   . Improved performance of mb_strlen for UTF-8 strings.
   . Improved performance of mb_substr and mb_strpos for UTF-8 strings.
+  . Improved performance of UTF-8 validation, used by mb_check_encoding() and
+    by the UTF-8 fast paths of mb_strlen(), mb_substr() and other functions.
+    It now uses AVX-512 on x86-64 when available, and NEON on ARM64.
+  . Improved performance of mb_strtolower(), mb_strtoupper(), mb_convert_case()
+    and the case-insensitive search functions (mb_stripos() and others) for
+    UTF-8 strings that are ASCII or start with ASCII characters.
 
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_BOTH, the default

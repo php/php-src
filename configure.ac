@@ -1654,12 +1654,12 @@ PHP_ADD_SOURCES([TSRM], m4_normalize([
 
 PHP_ADD_SOURCES([main], m4_normalize([
     explicit_bzero.c
+    flock_compat.c
     fopen_wrappers.c
     getopt.c
     main.c
     network.c
     output.c
-    php_content_types.c
     php_ini_builder.c
     php_ini.c
     php_glob.c

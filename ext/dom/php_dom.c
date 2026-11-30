@@ -170,6 +170,11 @@ bool dom_node_is_read_only(const xmlNode *node) {
 	}
 }
 
+PHP_DOM_EXPORT ZEND_COLD void php_dom_throw_read_only_node_error(php_libxml_ref_obj *document)
+{
+	php_dom_throw_error_with_message(NO_MODIFICATION_ALLOWED_ERR, "Cannot modify a node while an XPath evaluation or XSLT transformation that uses it is in progress", dom_get_strict_error(document));
+}
+
 bool dom_node_children_valid(const xmlNode *node) {
 	switch (node->type) {
 		case XML_DOCUMENT_TYPE_NODE:
@@ -430,6 +435,15 @@ zval *dom_write_property(zend_object *object, zend_string *name, zval *value, vo
 				zend_readonly_property_modification_error_ex(ZSTR_VAL(object->ce->name), ZSTR_VAL(name));
 			}
 			return &EG(error_zval);
+		}
+
+		if (UNEXPECTED(obj->document == NULL || obj->document->read_only_depth > 0)
+		 && (instanceof_function(object->ce, dom_node_class_entry) || instanceof_function(object->ce, dom_modern_node_class_entry))) {
+			const xmlNode *nodep = dom_object_get_node(obj);
+			if (nodep != NULL && nodep->type != XML_DOCUMENT_NODE && nodep->type != XML_HTML_DOCUMENT_NODE
+			 && dom_throw_if_node_read_only(obj->document, nodep)) {
+				return value;
+			}
 		}
 
 		ZEND_ASSERT(prop && ZEND_TYPE_IS_SET(prop->type));
@@ -1261,7 +1275,7 @@ PHP_MINIT_FUNCTION(dom)
 	DOM_REGISTER_PROP_HANDLER(&dom_modern_notation_prop_handlers, "publicId", dom_notation_public_id_read, NULL);
 	DOM_REGISTER_PROP_HANDLER(&dom_modern_notation_prop_handlers, "systemId", dom_notation_system_id_read, NULL);
 	zend_hash_merge(&dom_modern_notation_prop_handlers, &dom_modern_node_prop_handlers, NULL, false);
-	zend_hash_add_new_ptr(&classes, dom_modern_notation_class_entry->name, &dom_modern_node_prop_handlers);
+	zend_hash_add_new_ptr(&classes, dom_modern_notation_class_entry->name, &dom_modern_notation_prop_handlers);
 
 	dom_entity_class_entry = register_class_DOMEntity(dom_node_class_entry);
 	dom_entity_class_entry->create_object = dom_objects_new;

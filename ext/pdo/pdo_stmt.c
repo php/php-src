@@ -540,7 +540,7 @@ static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, int colno, enum pdo
 				} else if (Z_TYPE_P(dest) == IS_RESOURCE) {
 					/* Convert LOB stream to string */
 					php_stream *stream;
-					php_stream_from_zval_no_verify(stream, dest);
+					php_stream_from_res_no_verify(stream, Z_RES_P(dest));
 					zend_string *str = php_stream_copy_to_mem(stream, PHP_STREAM_COPY_ALL, 0);
 					zval_ptr_dtor_nogc(dest);
 					if (str == NULL) {
@@ -747,7 +747,9 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 
 		case PDO_FETCH_OBJ:
 			ce = zend_standard_class_def;
-			object_init(return_value);
+			/* Collect the row into the properties table, the object is created after the loop.
+			 * With a group key the first column is the key, not a property. */
+			array_init_size(return_value, stmt->column_count - (group_key != NULL));
 			break;
 
 		case PDO_FETCH_CLASS:
@@ -912,8 +914,11 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 				zend_hash_next_index_insert_new(Z_ARRVAL_P(return_value), &val);
 				break;
 
-			case PDO_FETCH_CLASS:
 			case PDO_FETCH_OBJ:
+				zend_hash_update(Z_ARRVAL_P(return_value), column_name, &val);
+				break;
+
+			case PDO_FETCH_CLASS:
 			case PDO_FETCH_INTO:
 				zend_update_property_ex(ce, Z_OBJ_P(return_value), column_name, &val);
 				zval_ptr_dtor(&val);
@@ -924,6 +929,10 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 				break;
 			default: ZEND_UNREACHABLE();
 		}
+	}
+
+	if (how == PDO_FETCH_OBJ) {
+		object_and_properties_init(return_value, zend_standard_class_def, Z_ARRVAL_P(return_value));
 	}
 
 	/* Run constructor for objects if not already run and not unserialized */
@@ -1736,7 +1745,7 @@ bool pdo_stmt_setup_fetch_mode(pdo_stmt_t *stmt, zend_long mode, uint32_t mode_a
 					}
 					if (Z_TYPE(args[1]) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL(args[1]))) {
 						if (cep->constructor == NULL) {
-							zend_argument_value_error(3, "must be empty when class provided in argument #2 ($class) does not have a constructor");
+							zend_argument_value_error(constructor_arg_num, "must be empty when class provided in argument #%d ($class) does not have a constructor", arg1_arg_num);
 							return false;
 						}
 						fetch_ctor_args = Z_ARRVAL(args[1]);

@@ -402,11 +402,6 @@ typedef struct _zend_oparray_context {
 /* supports opcache compile-time evaluation (funcs)       |     |     |     */
 #define ZEND_ACC_COMPILE_TIME_EVAL       (1 << 27) /*     |  X  |     |     */
 /*                                                        |     |     |     */
-/* Has IS_PTR operands that needs special cleaning; same  |     |     |     */
-/* value as ZEND_ACC_OVERRIDE but override is for class   |     |     |     */
-/* methods and this is for the top level op array         |     |     |     */
-#define ZEND_ACC_PTR_OPS                 (1 << 28) /*     |  X  |     |     */
-/*                                                        |     |     |     */
 /* has #[\NoDiscard] attribute                            |     |     |     */
 #define ZEND_ACC_NODISCARD               (1 << 29) /*     |  X  |     |     */
 /*                                                        |     |     |     */
@@ -579,10 +574,6 @@ struct _zend_op_array {
 
 	void *reserved[ZEND_MAX_RESERVED_RESOURCES];
 };
-
-
-#define ZEND_RETURN_VALUE				0
-#define ZEND_RETURN_REFERENCE			1
 
 #define INTERNAL_FUNCTION_PARAMETERS zend_execute_data *execute_data, zval *return_value
 #define INTERNAL_FUNCTION_PARAM_PASSTHRU execute_data, return_value
@@ -964,7 +955,7 @@ ZEND_API zend_ast *zend_compile_string_to_ast(
 		zend_string *code, struct _zend_arena **ast_arena, zend_string *filename);
 ZEND_API zend_result zend_execute_script(int type, zval *retval, zend_file_handle *file_handle);
 ZEND_API zend_result open_file_for_scanning(zend_file_handle *file_handle);
-ZEND_API void init_op_array(zend_op_array *op_array, zend_function_type type, int initial_ops_size);
+ZEND_API void init_op_array(zend_op_array *op_array, zend_function_type type, uint32_t initial_ops_size);
 ZEND_API void destroy_op_array(zend_op_array *op_array);
 ZEND_API void zend_destroy_static_vars(zend_op_array *op_array);
 ZEND_API void zend_destroy_file_handle(zend_file_handle *file_handle);
@@ -1195,9 +1186,6 @@ static zend_always_inline bool zend_check_arg_send_type(const zend_function *zf,
 
 #define QUICK_ARG_MAY_BE_SENT_BY_REF(zf, arg_num) \
 	ZEND_CHECK_ARG_FLAG(zf, arg_num, ZEND_SEND_PREFER_REF)
-
-#define ZEND_RETURN_VAL 0
-#define ZEND_RETURN_REF 1
 
 #define ZEND_BIND_VAL      0
 #define ZEND_BIND_REF      1

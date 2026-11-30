@@ -20,7 +20,6 @@
 #endif
 
 #include "php.h"
-#include "ext/standard/file.h"
 #include "ext/uri/php_uri.h"
 #include "streams/php_streams_int.h"
 #include "zend_smart_str.h"
@@ -632,11 +631,7 @@ static bool php_openssl_matches_common_name(php_stream *stream, const X509 *peer
 	}
 	name_asn1 = X509_NAME_ENTRY_get_data(name_entry);
 	cert_name_len = ASN1_STRING_get_length(name_asn1);
-	cert_name = (unsigned char *) OPENSSL_strndup((const char *) ASN1_STRING_get0_data(name_asn1), cert_name_len);
-	if (cert_name == NULL) {
-		php_stream_warn(stream, NetworkRecvFailed, "Unable to locate peer certificate CN");
-		return false;
-	}
+	cert_name = (unsigned char *) estrndup((const char *) ASN1_STRING_get0_data(name_asn1), cert_name_len);
 
 	if ((size_t)cert_name_len != strlen((const char *)cert_name)) {
 		php_stream_warn(stream, AuthFailed, "Peer certificate CN=`%.*s' is malformed", cert_name_len, (const char *)cert_name);
@@ -648,7 +643,7 @@ static bool php_openssl_matches_common_name(php_stream *stream, const X509 *peer
 			cert_name_len, (const char *)cert_name, subject_name);
 	}
 
-	OPENSSL_free(cert_name);
+	efree(cert_name);
 
 	return is_match;
 }
@@ -1587,6 +1582,33 @@ static zend_result php_openssl_enable_server_sni(
 	SSL_CTX_set_tlsext_servername_callback(sslsock->ctx, php_openssl_server_sni_callback);
 
 	return SUCCESS;
+}
+
+static void php_openssl_share_server_sni(php_stream *stream, php_openssl_netstream_data_t *sslsock,
+		const php_openssl_netstream_data_t *parent_sslsock)
+{
+	if (sslsock->sni_certs || !parent_sslsock->sni_certs || !parent_sslsock->sni_cert_count) {
+		return;
+	}
+
+	bool persistent = php_stream_is_persistent(stream);
+	unsigned count = 0;
+
+	sslsock->sni_certs = safe_pemalloc(parent_sslsock->sni_cert_count,
+		sizeof(php_openssl_sni_cert_t), 0, persistent);
+
+	for (unsigned i = 0; i < parent_sslsock->sni_cert_count; i++) {
+		const php_openssl_sni_cert_t *parent_cert = &parent_sslsock->sni_certs[i];
+		if (!parent_cert->ctx) {
+			continue;
+		}
+		SSL_CTX_up_ref(parent_cert->ctx);
+		sslsock->sni_certs[count].ctx = parent_cert->ctx;
+		sslsock->sni_certs[count].name = pestrdup(parent_cert->name, persistent);
+		count++;
+	}
+
+	sslsock->sni_cert_count = count;
 }
 
 static void php_openssl_enable_client_sni(php_stream *stream, php_openssl_netstream_data_t *sslsock) /* {{{ */
@@ -2865,6 +2887,9 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 			}
 
 			SSL_set_ex_data(sslsock->ssl_handle, php_openssl_get_ssl_stream_data_index(), stream);
+#ifdef HAVE_TLS_SNI
+			php_openssl_share_server_sni(stream, sslsock, parent_sslsock);
+#endif
 
 			if (!SSL_set_fd(sslsock->ssl_handle, sslsock->s.socket)) {
 				php_openssl_handle_ssl_error(stream, 0, true);
@@ -3726,9 +3751,9 @@ static int php_openssl_sockop_set_option(php_stream *stream, int option, int val
 				if (value == -1) {
 					if (sslsock->s.timeout.tv_sec == -1) {
 #ifdef _WIN32
-						tv.tv_sec = (long)FG(default_socket_timeout);
+						tv.tv_sec = (long)PG(default_socket_timeout);
 #else
-						tv.tv_sec = (time_t)FG(default_socket_timeout);
+						tv.tv_sec = (time_t)PG(default_socket_timeout);
 #endif
 						tv.tv_usec = 0;
 					} else {
@@ -4099,9 +4124,9 @@ php_stream *php_openssl_ssl_socket_factory(const char *proto, size_t protolen,
 	sslsock->s.is_blocked = true;
 	/* this timeout is used by standard stream funcs, therefore it should use the default value */
 #ifdef _WIN32
-	sslsock->s.timeout.tv_sec = (long)FG(default_socket_timeout);
+	sslsock->s.timeout.tv_sec = (long)PG(default_socket_timeout);
 #else
-	sslsock->s.timeout.tv_sec = (time_t)FG(default_socket_timeout);
+	sslsock->s.timeout.tv_sec = (time_t)PG(default_socket_timeout);
 #endif
 	sslsock->s.timeout.tv_usec = 0;
 

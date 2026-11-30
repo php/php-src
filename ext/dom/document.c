@@ -1208,8 +1208,15 @@ static void dom_document_adopt_node(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 		|| nodep->type == XML_DOCUMENT_TYPE_NODE
 		|| nodep->type == XML_DTD_NODE
 		|| nodep->type == XML_ENTITY_NODE
+		|| nodep->type == XML_ELEMENT_DECL
+		|| nodep->type == XML_ATTRIBUTE_DECL
+		|| nodep->type == XML_ENTITY_DECL
 		|| nodep->type == XML_NOTATION_NODE)) {
 		php_dom_throw_error(NOT_SUPPORTED_ERR, dom_get_strict_error(dom_object_nodep->document));
+		RETURN_FALSE;
+	}
+
+	if (dom_throw_if_node_read_only(dom_object_nodep->document, nodep)) {
 		RETURN_FALSE;
 	}
 
@@ -1253,6 +1260,10 @@ PHP_METHOD(DOMDocument, normalizeDocument)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	DOM_GET_OBJ(docp, id, xmlDocPtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		return;
+	}
 
 	php_dom_normalize_legacy((xmlNodePtr) docp);
 }
@@ -1801,6 +1812,10 @@ PHP_METHOD(DOMDocument, xinclude)
 
 	DOM_GET_OBJ(docp, ZEND_THIS, xmlDocPtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		RETURN_FALSE;
+	}
+
 	int err = dom_perform_xinclude(docp, intern, flags);
 
 	if (err) {
@@ -1826,6 +1841,10 @@ PHP_METHOD(Dom_XMLDocument, xinclude)
 	}
 
 	DOM_GET_OBJ(docp, ZEND_THIS, xmlDocPtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		RETURN_THROWS();
+	}
 
 	int err = dom_perform_xinclude(docp, intern, flags);
 
