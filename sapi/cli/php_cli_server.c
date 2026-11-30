@@ -2576,11 +2576,12 @@ static void php_cli_server_startup_workers(void) {
 
 #ifdef HAVE_FORK
 	php_cli_server_workers_max = ZEND_ATOL(workers);
-	if (php_cli_server_workers_max > 1) {
+	if (php_cli_server_workers_max > 1 &&
+		ZEND_IN_RANGE_OF(php_cli_server_workers_max, ssize_t)) {
 		zend_long php_cli_server_worker;
 
 		php_cli_server_workers = pecalloc(
-			php_cli_server_workers_max, sizeof(pid_t), 1);
+			(size_t) php_cli_server_workers_max, sizeof(pid_t), 1);
 
 		php_cli_server_master = getpid();
 
@@ -2605,7 +2606,9 @@ static void php_cli_server_startup_workers(void) {
 			}
 		}
 	} else {
-		fprintf(stderr, "number of workers must be larger than 1\n");
+		fprintf(stderr, "number of workers must be between 2 and " ZEND_LONG_FMT "\n",
+			(zend_long) MIN(SSIZE_MAX, ZEND_LONG_MAX));
+		php_cli_server_workers_max = 0;
 	}
 #else
 	fprintf(stderr, "forking is not supported on this platform\n");
