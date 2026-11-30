@@ -45,6 +45,8 @@ PHP                                                                        NEWS
     __clone() keeps a reference and the result is discarded). (Tomasz Kowalczyk)
   . Fixed bug GH-24701 (Use-after-free on typed trait constants during
     opcache preload). (sanklamm, lazerg)
+  . Fixed NULL dereference at startup when the ini file found in the search
+    path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
