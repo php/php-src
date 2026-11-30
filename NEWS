@@ -263,6 +263,8 @@ PHP                                                                        NEWS
     parts). (lazerg)
   . Fixed SOAP error handler dropping a custom HTTP status line on a non-fatal
     error. (lacatoire)
+  . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
+    (Jakub Zelenka, ndossche)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
