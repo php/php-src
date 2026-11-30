@@ -248,6 +248,8 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed NULL dereference in SoapServer::handle() with an empty Body and a
     SOAPAction matching an RPC operation. (Jorg Sowa)
+  . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
+    (Jakub Zelenka, ndossche)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
