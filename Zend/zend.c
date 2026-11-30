@@ -2007,12 +2007,12 @@ ZEND_API zend_result zend_execute_script(int type, zval *retval, zend_file_handl
 	return ret;
 }
 
-#define COMPILED_STRING_DESCRIPTION_FORMAT "%s(%d) : %s"
+#define COMPILED_STRING_DESCRIPTION_FORMAT "%s(%" PRIu32 ") : %s"
 
 ZEND_API char *zend_make_compiled_string_description(const char *name) /* {{{ */
 {
 	const char *cur_filename;
-	int cur_lineno;
+	uint32_t cur_lineno;
 	char *compiled_string_description;
 
 	if (zend_is_compiling()) {
