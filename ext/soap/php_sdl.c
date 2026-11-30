@@ -3110,10 +3110,8 @@ typedef struct _sdl_cache_bucket {
 	time_t time;
 } sdl_cache_bucket;
 
-static void delete_psdl_int(sdl_cache_bucket *p)
+static void delete_psdl_int(sdlPtr tmp)
 {
-	sdlPtr tmp = p->sdl;
-
 	zend_hash_destroy(&tmp->functions);
 	if (tmp->source) {
 		free(tmp->source);
@@ -3150,8 +3148,12 @@ static void delete_psdl_int(sdl_cache_bucket *p)
 
 static void delete_psdl(zval *zv)
 {
-	delete_psdl_int(Z_PTR_P(zv));
-	free(Z_PTR_P(zv));
+	sdl_cache_bucket *p = Z_PTR_P(zv);
+
+	if (--p->sdl->refcount == 0) {
+		delete_psdl_int(p->sdl);
+	}
+	free(p);
 }
 
 sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
@@ -3187,6 +3189,7 @@ sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
 				/* in-memory cache entry is expired */
 				zend_hash_str_del(&EG(persistent_list), uri, uri_len);
 			} else {
+				p->sdl->refcount++;
 				return p->sdl;
 			}
 		}
@@ -3364,6 +3367,7 @@ cache_in_memory:
 
 			psdl = make_persistent_sdl(sdl);
 			psdl->is_persistent = 1;
+			psdl->refcount = 2;
 			p.time = t;
 			p.sdl = psdl;
 
@@ -3422,6 +3426,8 @@ void delete_sdl(sdl *handle)
 {
 	if (!handle->is_persistent) {
 		delete_sdl_impl(handle);
+	} else if (--handle->refcount == 0) {
+		delete_psdl_int(handle);
 	}
 }
 
