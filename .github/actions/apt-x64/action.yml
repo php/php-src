@@ -10,6 +10,8 @@ runs:
 
         sudo apt-get update
         sudo apt-get install \
+          apache2 \
+          apache2-dev \
           bison \
           re2c \
           locales \
