@@ -4589,6 +4589,187 @@ PHP_FUNCTION(array_values)
 }
 /* }}} */
 
+/* Adds "num" to the number of values in the array_flatten() result. A packed
+ * array must have fewer than HT_MAX_SIZE elements, so this function throws an
+ * Error when the total gets to HT_MAX_SIZE. */
+static zend_always_inline zend_result php_array_flatten_add_count(uint32_t *count, uint32_t num)
+{
+	if (UNEXPECTED(num >= HT_MAX_SIZE - *count)) {
+		zend_throw_error(NULL, "The total number of elements must be lower than %u", HT_MAX_SIZE);
+		return FAILURE;
+	}
+	*count += num;
+	return SUCCESS;
+}
+
+/* First pass of array_flatten(): counts the result values that come from "ht".
+ * While "depth" is more than 0, it counts the values of nested arrays instead
+ * of the arrays. This pass does the recursion and size checks, so the second
+ * pass cannot fail on them. */
+static zend_result php_array_flatten_count(HashTable *ht, zend_long depth, uint32_t *count)
+{
+	zend_result result = SUCCESS;
+	zval *entry;
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
+		zend_call_stack_size_error();
+		return FAILURE;
+	}
+#endif
+
+	/* Each array on the current path has the recursion flag. If this array has
+	 * the flag too, it contains itself. */
+	if (UNEXPECTED(GC_IS_RECURSIVE(ht))) {
+		zend_throw_error(NULL, "Recursion detected");
+		return FAILURE;
+	}
+
+	/* At the depth limit, nested arrays stay as values. Each value counts as one. */
+	if (depth == 0) {
+		return php_array_flatten_add_count(count, zend_hash_num_elements(ht));
+	}
+
+	GC_TRY_PROTECT_RECURSION(ht);
+	ZEND_HASH_FOREACH_VAL(ht, entry) {
+		ZVAL_DEREF(entry);
+		if (Z_TYPE_P(entry) == IS_ARRAY) {
+			result = php_array_flatten_count(Z_ARRVAL_P(entry), depth - 1, count);
+		} else {
+			result = php_array_flatten_add_count(count, 1);
+		}
+		/* Break instead of return, so that the code after the loop removes the
+		 * recursion flag. */
+		if (UNEXPECTED(result == FAILURE)) {
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
+	GC_TRY_UNPROTECT_RECURSION(ht);
+
+	return result;
+}
+
+/* Second pass of array_flatten(): copies the result values from "ht" into
+ * "dest". The caller allocated "dest" with the count of the first pass, so
+ * "dest" does not grow. */
+static zend_result php_array_flatten_fill(HashTable *dest, const HashTable *ht, zend_long depth)
+{
+	zval *entry;
+
+	/* At the depth limit, nested arrays stay as values. */
+	if (depth == 0) {
+		ZEND_HASH_FILL_PACKED(dest) {
+			ZEND_HASH_FOREACH_VAL(ht, entry) {
+				if (UNEXPECTED(Z_ISREF_P(entry) && Z_REFCOUNT_P(entry) == 1)) {
+					entry = Z_REFVAL_P(entry);
+				}
+				Z_TRY_ADDREF_P(entry);
+				ZEND_HASH_FILL_ADD(entry);
+			} ZEND_HASH_FOREACH_END();
+		} ZEND_HASH_FILL_END();
+		return SUCCESS;
+	}
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+	/* The first pass checked the stack too, but the frames of this pass can be
+	 * larger. */
+	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
+		zend_call_stack_size_error();
+		return FAILURE;
+	}
+#endif
+
+	ZEND_HASH_FOREACH_VAL(ht, entry) {
+		zval *value = entry;
+
+		ZVAL_DEREF(value);
+		if (Z_TYPE_P(value) == IS_ARRAY) {
+			if (UNEXPECTED(php_array_flatten_fill(dest, Z_ARRVAL_P(value), depth - 1) == FAILURE)) {
+				return FAILURE;
+			}
+			continue;
+		}
+
+		/* As in array_values(), unwrap a reference that has a refcount of 1, and
+		 * keep all other references. */
+		if (UNEXPECTED(Z_ISREF_P(entry) && Z_REFCOUNT_P(entry) == 1)) {
+			entry = Z_REFVAL_P(entry);
+		}
+		Z_TRY_ADDREF_P(entry);
+		zend_hash_next_index_insert_new(dest, entry);
+	} ZEND_HASH_FOREACH_END();
+
+	return SUCCESS;
+}
+
+/* {{{ Flatten nested arrays into a list */
+PHP_FUNCTION(array_flatten)
+{
+	zval *input;
+	zend_long depth = ZEND_LONG_MAX;
+	HashTable *arrval;
+	uint32_t num_elements;
+	uint32_t count = 0;
+	bool has_nested_array = false;
+	zval *entry;
+
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_ARRAY(input)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(depth)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(depth < 0)) {
+		zend_argument_value_error(2, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
+
+	arrval = Z_ARRVAL_P(input);
+	num_elements = zend_hash_num_elements(arrval);
+	if (num_elements == 0) {
+		RETURN_EMPTY_ARRAY();
+	}
+
+	if (depth > 0) {
+		ZEND_HASH_FOREACH_VAL(arrval, entry) {
+			ZVAL_DEREF(entry);
+			if (Z_TYPE_P(entry) == IS_ARRAY) {
+				has_nested_array = true;
+				break;
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	/* If there is nothing to flatten, return the same result as array_values(). */
+	if (!has_nested_array) {
+		if (HT_IS_PACKED(arrval) && HT_IS_WITHOUT_HOLES(arrval) &&
+			arrval->nNextFreeElement == num_elements) {
+			RETURN_COPY(input);
+		}
+		RETURN_ARR(zend_array_to_list(arrval));
+	}
+
+	if (UNEXPECTED(php_array_flatten_count(arrval, depth, &count) == FAILURE)) {
+		RETURN_THROWS();
+	}
+
+	if (count == 0) {
+		RETURN_EMPTY_ARRAY();
+	}
+
+	if (UNEXPECTED(!array_finit_size_packed(return_value, count))) {
+		RETURN_OOM();
+	}
+
+	/* If this fails, the engine frees the partial result. */
+	if (UNEXPECTED(php_array_flatten_fill(Z_ARRVAL_P(return_value), arrval, depth) == FAILURE)) {
+		RETURN_THROWS();
+	}
+
+	ZEND_ASSERT(zend_hash_num_elements(Z_ARRVAL_P(return_value)) == count);
+}
+/* }}} */
+
 /* {{{ Return the value as key and the frequency of that value in input as value */
 PHP_FUNCTION(array_count_values)
 {
