@@ -870,11 +870,9 @@ AS_VAR_IF([PHP_THREAD_SAFETY], [yes], [
   AS_CASE([$host_os], [linux*], [
     AC_CACHE_CHECK([for unshare(CLONE_FS)], [php_cv_unshare_fs], [
       AC_LINK_IFELSE([AC_LANG_PROGRAM([[
-        #include <fcntl.h>
         #include <sched.h>
       ]], [[
-        int fd = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
-        return unshare(CLONE_FS) || fd < 0;
+        return unshare(CLONE_FS);
       ]])], [php_cv_unshare_fs=yes], [php_cv_unshare_fs=no])
     ])
     AS_VAR_IF([php_cv_unshare_fs], [yes],

@@ -1,5 +1,5 @@
 --TEST--
-FPM: Requests preserve the pool working directory
+FPM: Requests start in the worker's current directory
 --SKIPIF--
 <?php
 include "skipif.inc";
@@ -25,9 +25,11 @@ $code = <<<'PHP'
 <?php
 register_shutdown_function(function () {
     // PHP restores the pre-script directory before shutdown callbacks run.
-    echo getcwd(), "\n", readlink('/proc/thread-self/cwd');
-    if (PHP_ZTS) {
-        chdir('/');
+    if (isset($_GET['move'])) {
+        chdir(__DIR__);
+        echo readlink('/proc/thread-self/cwd');
+    } else {
+        echo getcwd(), "\n", readlink('/proc/thread-self/cwd');
     }
 });
 PHP;
@@ -38,7 +40,10 @@ $tester->expectLogStartNotices();
 $expected = "$poolDir\n$poolDir";
 $relativeScript = basename(__DIR__) . '/' . basename($tester->makeSourceFile());
 $tester->request(scriptFilename: $relativeScript)->expectBody($expected);
-$tester->request(scriptFilename: $relativeScript)->expectBody($expected);
+$workerDir = $tester->request('move=1')->getBody();
+// A native chdir persists in the worker. An emulated chdir only affects this request.
+$nextScript = $workerDir === __DIR__ ? basename($relativeScript) : $relativeScript;
+$tester->request(scriptFilename: $nextScript)->expectBody("$workerDir\n$workerDir");
 $tester->terminate();
 $tester->expectLogTerminatingNotices();
 $tester->close();

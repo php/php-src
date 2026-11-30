@@ -29,8 +29,8 @@
 
 #ifdef ZEND_HAVE_UNSHARE_FS
 #include <sched.h>
+static TSRM_TLS TSRM_TLS_MODEL_ATTR bool unshare_attempted;
 static TSRM_TLS TSRM_TLS_MODEL_ATTR bool native_cwd;
-static TSRM_TLS TSRM_TLS_MODEL_ATTR int saved_cwd_fd = -1;
 #else
 static const bool native_cwd = false;
 #endif
@@ -154,7 +154,16 @@ static void cwd_state_init(cwd_state *state);
 
 static void cwd_globals_ctor(virtual_cwd_globals *cwd_g) /* {{{ */
 {
-	cwd_state_init(&cwd_g->cwd);
+#ifdef ZEND_HAVE_UNSHARE_FS
+	if (!unshare_attempted) {
+		native_cwd = unshare(CLONE_FS) == 0;
+		unshare_attempted = true;
+	}
+#endif
+	cwd_g->cwd = (cwd_state) {0};
+	if (!native_cwd) {
+		cwd_state_init(&cwd_g->cwd);
+	}
 	cwd_g->realpath_cache_size = 0;
 	cwd_g->realpath_cache_size_limit = REALPATH_CACHE_SIZE;
 	cwd_g->realpath_cache_ttl = REALPATH_CACHE_TTL;
@@ -268,7 +277,10 @@ static void cwd_state_init(cwd_state *state)
 CWD_API void virtual_cwd_activate(void) /* {{{ */
 {
 #if defined(__linux__) && defined(ZTS)
-	if (!native_cwd && !virtual_cwd_changed) {
+	if (native_cwd) {
+		return;
+	}
+	if (!virtual_cwd_changed) {
 		/* The host may have changed directory since module startup. */
 		cwd_state state;
 		cwd_state_init(&state);
@@ -292,28 +304,6 @@ CWD_API bool virtual_cwd_is_emulated(void)
 #endif
 }
 
-/* Enter native mode only for this request. A reused worker (or a thread
- * created by that worker) may share filesystem state again on entry. */
-CWD_API void virtual_cwd_unshare(void)
-{
-#ifdef ZEND_HAVE_UNSHARE_FS
-	if (native_cwd || unshare(CLONE_FS) != 0) {
-		return;
-	}
-
-	int fd = open(".", O_PATH | O_DIRECTORY | O_CLOEXEC);
-	if (fd < 0) {
-		return;
-	}
-	if (virtual_cwd_changed && chdir(CWDG(cwd).cwd) != 0) {
-		close(fd);
-		return;
-	}
-	saved_cwd_fd = fd;
-	native_cwd = true;
-#endif
-}
-
 #if defined(ZEND_HAVE_UNSHARE_FS) && defined(HAVE_CHROOT)
 CWD_API int virtual_cwd_chroot(const char *path)
 {
@@ -321,31 +311,16 @@ CWD_API int virtual_cwd_chroot(const char *path)
 		errno = EPERM;
 		return -1;
 	}
-	/* Native libraries may have started threads since request startup. */
-	if (unshare(CLONE_FS) != 0 || chroot(path) != 0) {
+	/* Native libraries may have started threads since we detached. */
+	if (unshare(CLONE_FS) != 0) {
 		return -1;
 	}
-	/* Do not restore a working directory outside the new root. */
-	if (saved_cwd_fd >= 0) {
-		close(saved_cwd_fd);
-		saved_cwd_fd = -1;
-	}
-	return 0;
+	return chroot(path);
 }
 #endif
 
 CWD_API void virtual_cwd_deactivate(void) /* {{{ */
 {
-#ifdef ZEND_HAVE_UNSHARE_FS
-	if (saved_cwd_fd >= 0) {
-		if (fchdir(saved_cwd_fd) != 0) {
-			zend_error(E_CORE_WARNING, "Could not restore working directory: %s", strerror(errno));
-		}
-		close(saved_cwd_fd);
-		saved_cwd_fd = -1;
-	}
-	native_cwd = false;
-#endif
 #if defined(__linux__) && defined(ZTS)
 	virtual_cwd_changed = false;
 #endif
@@ -1145,7 +1120,7 @@ CWD_API int virtual_file_ex(cwd_state *state, const char *path, verify_path_func
 	}
 
 #if VIRTUAL_CWD_DEBUG
-	fprintf(stderr,"cwd = %s path = %s\n", state->cwd, path);
+	fprintf(stderr,"cwd = %s path = %s\n", state->cwd ? state->cwd : "", path);
 #endif
 
 #ifdef ZEND_WIN32
@@ -1437,6 +1412,9 @@ CWD_API int virtual_filepath_ex(const char *path, char **filepath, verify_path_f
 			*filepath = estrdup("");
 			return 1;
 		}
+	} else if (native_cwd) {
+		/* An absolute path needs no starting directory. */
+		new_state = (cwd_state) { .cwd = estrdup("") };
 	} else {
 		CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	}
@@ -1991,8 +1969,7 @@ CWD_API char *tsrm_realpath(const char *path, char *real_path) /* {{{ */
 		new_state.cwd = estrdup(cwd);
 		new_state.cwd_length = strlen(cwd);
 	} else {
-		new_state.cwd = (char*)emalloc(1);
-		new_state.cwd[0] = '\0';
+		new_state.cwd = NULL;
 		new_state.cwd_length = 0;
 	}
 
