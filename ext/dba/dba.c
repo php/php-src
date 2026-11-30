@@ -240,6 +240,21 @@ static int le_pdb;
 static zend_class_entry *dba_connection_ce;
 static zend_object_handlers dba_connection_object_handlers;
 
+static bool dba_stream_is_shared(const dba_info *info, const php_stream *stream)
+{
+	ZEND_HASH_FOREACH_PTR(&EG(persistent_list), zend_resource *le) {
+		if (le->type != le_pdb || le->ptr == NULL || le->ptr == info) {
+			continue;
+		}
+		const dba_info *other = le->ptr;
+		if (other->fp == stream || other->lock.fp == stream) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	return false;
+}
+
 static void dba_close_info(dba_info *info)
 {
 	ZEND_ASSERT(info != NULL && "connection has already been closed");
@@ -254,14 +269,18 @@ static void dba_close_info(dba_info *info)
 
 	if (info->fp && info->fp != info->lock.fp) {
 		if (info->flags & DBA_PERSISTENT) {
-			php_stream_pclose(info->fp);
+			if (!dba_stream_is_shared(info, info->fp)) {
+				php_stream_pclose(info->fp);
+			}
 		} else {
 			php_stream_free(info->fp, PHP_STREAM_FREE_CLOSE | PHP_STREAM_FREE_RSRC_DTOR);
 		}
 	}
 	if (info->lock.fp) {
 		if (info->flags & DBA_PERSISTENT) {
-			php_stream_pclose(info->lock.fp);
+			if (!dba_stream_is_shared(info, info->lock.fp)) {
+				php_stream_pclose(info->lock.fp);
+			}
 		} else {
 			php_stream_free(info->lock.fp, PHP_STREAM_FREE_CLOSE | PHP_STREAM_FREE_RSRC_DTOR);
 		}
@@ -273,18 +292,8 @@ static void dba_close_info(dba_info *info)
 
 static bool dba_info_shares_stream(const dba_info *info)
 {
-	ZEND_HASH_FOREACH_PTR(&EG(persistent_list), zend_resource *le) {
-		if (le->type != le_pdb || le->ptr == NULL || le->ptr == info) {
-			continue;
-		}
-		const dba_info *other = le->ptr;
-		if ((info->fp && (info->fp == other->fp || info->fp == other->lock.fp))
-			|| (info->lock.fp && (info->lock.fp == other->fp || info->lock.fp == other->lock.fp))) {
-			return true;
-		}
-	} ZEND_HASH_FOREACH_END();
-
-	return false;
+	return (info->fp && dba_stream_is_shared(info, info->fp))
+		|| (info->lock.fp && dba_stream_is_shared(info, info->lock.fp));
 }
 
 static int remove_pconnection_from_list(zval *zv, void *p)
