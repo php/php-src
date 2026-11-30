@@ -197,7 +197,7 @@ void init_executor(void) /* {{{ */
 	EG(filename_override) = NULL;
 	EG(lineno_override) = -1;
 
-	zend_max_execution_timer_init();
+	zend_max_execution_timer_request_startup();
 	zend_fiber_init();
 	zend_weakrefs_init();
 
@@ -1534,7 +1534,7 @@ static void zend_timeout_handler(int dummy, siginfo_t *si, void *uc) /* {{{ */
 	}
 #endif
 
-	if (si->si_value.sival_ptr != &EG(max_execution_timer_timer)) {
+	if (si->si_value.sival_ptr != &EG(timed_out)) {
 #ifdef MAX_EXECUTION_TIMERS_DEBUG
 		fprintf(stderr, "Executing previous handler (if set) for unexpected signal SIGRTMIN received on thread %d\n", (pid_t) syscall(SYS_gettid));
 #endif
@@ -1741,6 +1741,11 @@ void zend_set_timeout(zend_long seconds, bool reset_signals) /* {{{ */
 {
 
 	EG(timeout_seconds) = seconds;
+#ifdef ZEND_MAX_EXECUTION_TIMERS
+	if (seconds <= 0) {
+		zend_max_execution_timer_settime(0);
+	}
+#endif
 	zend_set_timeout_ex(seconds, reset_signals);
 	atomic_store(&EG(timed_out), false);
 }
@@ -1758,9 +1763,7 @@ void zend_unset_timeout(void) /* {{{ */
 		tq_timer = NULL;
 	}
 #elif defined(ZEND_MAX_EXECUTION_TIMERS)
-	if (EG(timeout_seconds)) {
-		zend_max_execution_timer_settime(0);
-	}
+	zend_max_execution_timer_settime(0);
 #elif defined(HAVE_SETITIMER)
 	if (EG(timeout_seconds)) {
 		struct itimerval no_timeout;

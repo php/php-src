@@ -19,34 +19,24 @@
 
 #include "zend_long.h"
 
-/* Linux reuses each thread's timer across requests instead of recreating it. */
-#  ifdef __linux__
-#   define ZEND_MAX_EXECUTION_TIMER_CACHE
-#  endif
-
 BEGIN_EXTERN_C()
 /* Must be called after calls to fork() */
 ZEND_API void zend_max_execution_timer_init(void);
 END_EXTERN_C()
 void zend_max_execution_timer_settime(zend_long seconds);
 void zend_max_execution_timer_shutdown(void);
+void zend_max_execution_timer_module_startup(void);
+void zend_max_execution_timer_request_startup(void);
+void zend_max_execution_timer_module_shutdown(void);
 
 # else
 
 #define zend_max_execution_timer_init()
+#define zend_max_execution_timer_request_startup()
 #define zend_max_execution_timer_settime(seconds)
 #define zend_max_execution_timer_shutdown()
+#define zend_max_execution_timer_module_startup()
+#define zend_max_execution_timer_module_shutdown()
 
 # endif
-
-# ifdef ZEND_MAX_EXECUTION_TIMER_CACHE
-#  ifdef ZTS
-void zend_max_execution_timer_cache_startup(void);
-#  endif
-void zend_max_execution_timer_cache_shutdown(void);
-# else
-#  define zend_max_execution_timer_cache_startup()
-#  define zend_max_execution_timer_cache_shutdown()
-# endif
-
 #endif

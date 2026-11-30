@@ -59,6 +59,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     zend_signal_globals_offset, accel_globals_offset, jit_globals_offset and
     ini_scanner_globals_offset symbols have been removed.
   . php_reserve_tsrm_memory() has been removed.
+  . EG(max_execution_timer_timer) and EG(pid) are now private to Zend.
+    Extensions should use zend_set_timeout() to start or replace a deadline and
+    zend_unset_timeout() to cancel it.
 
 - Changed:
   . The signature of zend_is_callable() has been changed to

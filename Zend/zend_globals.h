@@ -40,7 +40,6 @@
 #include "zend_arena.h"
 #include "zend_call_stack.h"
 #include "zend_ini_scanner.h"
-#include "zend_max_execution_timer.h"
 #include "zend_strtod.h"
 #include "zend_lazy_objects.h"
 
@@ -322,11 +321,6 @@ struct _zend_executor_globals {
 	zend_call_stack call_stack;
 	zend_long max_allowed_stack_size;
 	zend_ulong reserved_stack_size;
-#endif
-
-#ifdef ZEND_MAX_EXECUTION_TIMERS
-	timer_t max_execution_timer_timer;
-	pid_t pid;
 #endif
 
 	zend_strtod_state strtod_state;
