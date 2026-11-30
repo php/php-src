@@ -2313,7 +2313,7 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 		ZEND_ASSERT(EG(active));
 		zend_hash_add_new_ptr(&EG(partial_function_application_cache), key, op_array);
 
-		if (!declaring_op_array) {
+		if (!declaring_op_array && !zend_accel_in_shm((void*)declaring_lineno_ptr)) {
 			/* Also index the op_array by declaring_lineno_ptr so that zend_ast_destroy() can find and invalidate the
 			 * entry when declaring_lineno_ptr is going to be freed. */
 			zval *zv = zend_hash_index_lookup(&EG(partial_function_application_cache), (zend_ulong)(uintptr_t)declaring_lineno_ptr);
