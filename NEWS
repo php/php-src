@@ -97,6 +97,10 @@ PHP                                                                        NEWS
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
 
+- Tokenizer:
+  . Fixed bug GH-25936 (Wrong line number for T_INLINE_HTML after
+    __halt_compiler() followed by a closing tag and newline). (lazerg)
+
 - XML:
   . Fixed leak of tag names when xml_parse_into_struct() reuses a parser.
     (lacatoire)
