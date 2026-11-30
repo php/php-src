@@ -898,6 +898,8 @@ PHP_FUNCTION(socket_close)
 		}
 	}
 
+	/* Release the stream resource, it would stay in the resource list otherwise */
+	zval_ptr_dtor(&php_socket->zstream);
 	ZVAL_UNDEF(&php_socket->zstream);
 	php_socket->bsd_socket = -1;
 }
