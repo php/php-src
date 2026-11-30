@@ -352,10 +352,13 @@ static FILE *php_fopen_and_set_opened_path(const char *path, const char *mode, z
 	if (fp && opened_path) {
 		//TODO :avoid reallocation
 		char *tmp = expand_filepath_with_mode(path, NULL, NULL, 0, CWD_EXPAND);
-		if (tmp) {
-			*opened_path = zend_string_init(tmp, strlen(tmp), 0);
-			efree(tmp);
+		if (!tmp) {
+			/* Reject the file, like ZTS where VCWD_FOPEN() already fails */
+			fclose(fp);
+			return NULL;
 		}
+		*opened_path = zend_string_init(tmp, strlen(tmp), 0);
+		efree(tmp);
 	}
 	return fp;
 }
