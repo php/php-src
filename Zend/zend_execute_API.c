@@ -1665,13 +1665,9 @@ static void zend_set_timeout_ex(zend_long seconds, bool reset_signals) /* {{{ */
 	}
 
 	if (reset_signals) {
-		sigset_t sigset;
-		struct sigaction act, old;
-
-		act.sa_sigaction = zend_timeout_handler;
-		sigemptyset(&act.sa_mask);
-		act.sa_flags = SA_ONSTACK | SA_SIGINFO;
-		if (sigaction(SIGRTMIN, NULL, &old) == 0
+		int signo = SIGRTMIN;
+		struct sigaction old;
+		if (sigaction(signo, NULL, &old) == 0
 				&& !((old.sa_flags & SA_SIGINFO) && old.sa_sigaction == zend_timeout_handler)) {
 			if ((old.sa_flags & SA_SIGINFO) && old.sa_handler != SIG_DFL && old.sa_handler != SIG_IGN) {
 				atomic_store(&previous_sigaction, old.sa_sigaction);
@@ -1679,10 +1675,15 @@ static void zend_set_timeout_ex(zend_long seconds, bool reset_signals) /* {{{ */
 				atomic_store(&previous_handler, old.sa_handler);
 				atomic_store(&previous_sigaction, NULL);
 			}
-			sigaction(SIGRTMIN, &act, NULL);
+			struct sigaction act;
+			act.sa_sigaction = zend_timeout_handler;
+			sigemptyset(&act.sa_mask);
+			act.sa_flags = SA_ONSTACK | SA_SIGINFO;
+			sigaction(signo, &act, NULL);
 		}
+		sigset_t sigset;
 		sigemptyset(&sigset);
-		sigaddset(&sigset, SIGRTMIN);
+		sigaddset(&sigset, signo);
 		sigprocmask(SIG_UNBLOCK, &sigset, NULL);
 	}
 #elif defined(HAVE_SETITIMER)
