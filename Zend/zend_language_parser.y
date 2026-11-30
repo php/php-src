@@ -41,6 +41,23 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 #include "zend_compile.h"
 }
 
+%code {
+/* Use the symbol on top of Bison's parse stack to distinguish an alternative
+ * else clause from other places where a colon is expected. */
+#undef yyerror
+#define yyerror(msg) zend_parser_error((msg), yystos[*yyssp] == YYTRANSLATE(T_ELSE))
+#define ZEND_UNEXPECTED_IF_EXPECTING_COLON "syntax error, unexpected token \"if\", expecting \":\""
+
+static ZEND_COLD void zend_parser_error(const char *message, bool after_else)
+{
+	if (after_else && strcmp(message, ZEND_UNEXPECTED_IF_EXPECTING_COLON) == 0) {
+		message = ZEND_UNEXPECTED_IF_EXPECTING_COLON
+			". Use \"elseif\" in the alternative syntax instead of \"else if\".";
+	}
+	zenderror(message);
+}
+}
+
 %define api.prefix {zend}
 %define api.pure full
 %define api.value.type {zend_parser_stack_elem}
