@@ -40,8 +40,8 @@ ZEND_API extern zend_string_init_interned_func_t zend_string_init_interned;
 /* Init an interned string if it already exists, but do not create a new one if it does not. */
 ZEND_API extern zend_string_init_existing_interned_func_t zend_string_init_existing_interned;
 
-ZEND_API zend_ulong ZEND_FASTCALL zend_string_hash_func(zend_string *str);
-ZEND_API zend_ulong ZEND_FASTCALL zend_hash_func(const char *str, size_t len);
+ZEND_API size_t ZEND_FASTCALL zend_string_hash_func(zend_string *str);
+ZEND_API size_t ZEND_FASTCALL zend_hash_func(const char *str, size_t len);
 ZEND_API zend_string* ZEND_FASTCALL zend_interned_string_find_permanent(zend_string *str);
 ZEND_API zend_string* ZEND_FASTCALL zend_string_finit_existing_interned(const char *str, size_t len, bool permanent, bool fallible);
 ZEND_API void ZEND_FASTCALL zend_bin2hex(char *out, const unsigned char *in, size_t in_len);
@@ -181,7 +181,7 @@ static zend_always_inline size_t zend_string_safe_offset(size_t n, size_t m, siz
 
 /*---*/
 
-static zend_always_inline zend_ulong zend_string_hash_val(zend_string *s)
+static zend_always_inline size_t zend_string_hash_val(zend_string *s)
 {
 	return ZSTR_H(s) ? ZSTR_H(s) : zend_string_hash_func(s);
 }
@@ -669,9 +669,9 @@ static zend_always_inline bool zend_string_ends_with_ci(const zend_string *str, 
  *                  -- Ralf S. Engelschall <rse@engelschall.com>
  */
 
-static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size_t len)
+static zend_always_inline size_t zend_inline_hash_func(const char *str, size_t len)
 {
-	zend_ulong hash = Z_UL(5381);
+	size_t hash = 5381;
 
 #if defined(_WIN32) || defined(__i386__) || defined(__x86_64__) || defined(__aarch64__)
 	/* Version with multiplication works better on modern CPU */
@@ -696,25 +696,25 @@ static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size
 			((chunk >> (8 * 7)) & 0xff);
 # else
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[0] * Z_L(33 * 33 * 33) +
-			str[1] * Z_L(33 * 33) +
-			str[2] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[0] * (size_t) (33 * 33 * 33) +
+			str[1] * (size_t) (33 * 33) +
+			str[2] * (size_t) 33 +
 			str[3];
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[4] * Z_L(33 * 33 * 33) +
-			str[5] * Z_L(33 * 33) +
-			str[6] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[4] * (size_t) (33 * 33 * 33) +
+			str[5] * (size_t) (33 * 33) +
+			str[6] * (size_t) 33 +
 			str[7];
 # endif
 	}
 	if (len >= 4) {
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[0] * Z_L(33 * 33 * 33) +
-			str[1] * Z_L(33 * 33) +
-			str[2] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[0] * (size_t) (33 * 33 * 33) +
+			str[1] * (size_t) (33 * 33) +
+			str[2] * (size_t) 33 +
 			str[3];
 		len -= 4;
 		str += 4;
@@ -722,18 +722,18 @@ static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size
 	if (len >= 2) {
 		if (len > 2) {
 			hash =
-				hash   * Z_L(33 * 33 * 33) +
-				str[0] * Z_L(33 * 33) +
-				str[1] * Z_L(33) +
+				hash   * (size_t) (33 * 33 * 33) +
+				str[0] * (size_t) (33 * 33) +
+				str[1] * (size_t) 33 +
 				str[2];
 		} else {
 			hash =
-				hash   * Z_L(33 * 33) +
-				str[0] * Z_L(33) +
+				hash   * (size_t) (33 * 33) +
+				str[0] * (size_t) 33 +
 				str[1];
 		}
 	} else if (len != 0) {
-		hash = hash * Z_L(33) + *str;
+		hash = hash * (size_t) 33 + *str;
 	}
 #else
 	/* variant with the hash unrolled eight times */
@@ -761,12 +761,12 @@ default: ZEND_UNREACHABLE();
 #endif
 
 	/* Hash value can't be zero, so we always set the high bit */
-#if SIZEOF_ZEND_LONG == 8
-	return hash | Z_UL(0x8000000000000000);
-#elif SIZEOF_ZEND_LONG == 4
-	return hash | Z_UL(0x80000000);
+#if SIZEOF_SIZE_T == 8
+	return hash | UINT64_C(0x8000000000000000);
+#elif SIZEOF_SIZE_T == 4
+	return hash | UINT32_C(0x80000000);
 #else
-# error "Unknown SIZEOF_ZEND_LONG"
+# error "Unknown SIZEOF_SIZE_T"
 #endif
 }
 

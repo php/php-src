@@ -1996,7 +1996,7 @@ ZEND_API zend_result zend_set_local_var(zend_string *name, zval *value, bool for
 
 	if (execute_data) {
 		if (!(EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE)) {
-			zend_ulong h = zend_string_hash_val(name);
+			size_t h = zend_string_hash_val(name);
 			const zend_op_array *op_array = &execute_data->func->op_array;
 
 			if (EXPECTED(op_array->last_var)) {
@@ -2042,7 +2042,7 @@ ZEND_API zend_result zend_set_local_var_str(const char *name, size_t len, zval *
 
 	if (execute_data) {
 		if (!(EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE)) {
-			zend_ulong h = zend_hash_func(name, len);
+			size_t h = zend_hash_func(name, len);
 			const zend_op_array *op_array = &execute_data->func->op_array;
 			if (EXPECTED(op_array->last_var)) {
 				zend_string **str = op_array->vars;

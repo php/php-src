@@ -557,7 +557,7 @@ static void accel_interned_strings_save_state(void)
 
 static zend_always_inline zend_string *accel_find_interned_string(zend_string *str)
 {
-	zend_ulong   h;
+	size_t       h;
 	zend_string_table_pos_t pos;
 	zend_string *s;
 
@@ -592,7 +592,7 @@ static zend_always_inline zend_string *accel_find_interned_string(zend_string *s
 
 zend_string* ZEND_FASTCALL accel_new_interned_string(zend_string *str)
 {
-	zend_ulong   h;
+	size_t       h;
 	zend_string_table_pos_t pos, *hash_slot;
 	zend_string *s;
 
@@ -674,7 +674,7 @@ static zend_string* ZEND_FASTCALL accel_new_interned_string_for_php(zend_string 
 	return str;
 }
 
-static zend_always_inline zend_string *accel_find_interned_string_ex(zend_ulong h, const char *str, size_t size)
+static zend_always_inline zend_string *accel_find_interned_string_ex(size_t h, const char *str, size_t size)
 {
 	zend_string_table_pos_t pos;
 
@@ -697,7 +697,7 @@ static zend_string* ZEND_FASTCALL accel_init_interned_string_for_php(const char 
 	zend_string *ret;
 
 	if (ZCG(counted)) {
-	    zend_ulong h = zend_inline_hash_func(str, size);
+	    size_t h = zend_inline_hash_func(str, size);
 		ret = accel_find_interned_string_ex(h, str, size);
 
 		if (ret) {

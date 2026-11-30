@@ -67,12 +67,12 @@ static zend_always_inline void zend_bin2hex_impl(char *out, const unsigned char 
 	}
 }
 
-ZEND_API zend_ulong ZEND_FASTCALL zend_string_hash_func(zend_string *str)
+ZEND_API size_t ZEND_FASTCALL zend_string_hash_func(zend_string *str)
 {
 	return ZSTR_H(str) = zend_hash_func(ZSTR_VAL(str), ZSTR_LEN(str));
 }
 
-ZEND_API zend_ulong ZEND_FASTCALL zend_hash_func(const char *str, size_t len)
+ZEND_API size_t ZEND_FASTCALL zend_hash_func(const char *str, size_t len)
 {
 	return zend_inline_hash_func(str, len);
 }
@@ -171,7 +171,7 @@ ZEND_API zend_string* ZEND_FASTCALL zend_string_finit_existing_interned(const ch
 	return ret;
 }
 
-static zend_always_inline zend_string *zend_interned_string_ht_lookup_ex(zend_ulong h, const char *str, size_t size, HashTable *interned_strings)
+static zend_always_inline zend_string *zend_interned_string_ht_lookup_ex(size_t h, const char *str, size_t size, HashTable *interned_strings)
 {
 	uint32_t nIndex;
 	uint32_t idx;
@@ -192,7 +192,7 @@ static zend_always_inline zend_string *zend_interned_string_ht_lookup_ex(zend_ul
 
 static zend_always_inline zend_string *zend_interned_string_ht_lookup(zend_string *str, HashTable *interned_strings)
 {
-	zend_ulong h = ZSTR_H(str);
+	size_t h = ZSTR_H(str);
 	uint32_t nIndex;
 	uint32_t idx;
 	Bucket *p;
@@ -235,7 +235,7 @@ ZEND_API zend_string* ZEND_FASTCALL zend_interned_string_find_permanent(zend_str
 static zend_string* ZEND_FASTCALL zend_init_string_for_interning(zend_string *str, bool persistent)
 {
 	uint32_t flags = ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(str);
-	zend_ulong h = ZSTR_H(str);
+	size_t h = ZSTR_H(str);
 	zend_string_delref(str);
 	str = zend_string_init(ZSTR_VAL(str), ZSTR_LEN(str), persistent);
 	GC_ADD_FLAGS(str, flags);
@@ -309,7 +309,7 @@ static zend_string* ZEND_FASTCALL zend_new_interned_string_request(zend_string *
 static zend_string* ZEND_FASTCALL zend_string_init_interned_permanent(const char *str, size_t size, bool permanent)
 {
 	zend_string *ret;
-	zend_ulong h = zend_inline_hash_func(str, size);
+	size_t h = zend_inline_hash_func(str, size);
 
 	ret = zend_interned_string_ht_lookup_ex(h, str, size, &interned_strings_permanent);
 	if (ret) {
@@ -324,7 +324,7 @@ static zend_string* ZEND_FASTCALL zend_string_init_interned_permanent(const char
 
 static zend_string* ZEND_FASTCALL zend_string_init_existing_interned_permanent(const char *str, size_t size, bool permanent)
 {
-	zend_ulong h = zend_inline_hash_func(str, size);
+	size_t h = zend_inline_hash_func(str, size);
 	zend_string *ret = zend_interned_string_ht_lookup_ex(h, str, size, &interned_strings_permanent);
 	if (ret) {
 		return ret;
@@ -342,7 +342,7 @@ static zend_string* ZEND_FASTCALL zend_string_init_existing_interned_permanent(c
 static zend_string* ZEND_FASTCALL zend_string_init_interned_request(const char *str, size_t size, bool permanent)
 {
 	zend_string *ret;
-	zend_ulong h = zend_inline_hash_func(str, size);
+	size_t h = zend_inline_hash_func(str, size);
 
 	/* Check for permanent strings, the table is readonly at this point. */
 	ret = zend_interned_string_ht_lookup_ex(h, str, size, &interned_strings_permanent);
@@ -371,7 +371,7 @@ static zend_string* ZEND_FASTCALL zend_string_init_interned_request(const char *
 
 static zend_string* ZEND_FASTCALL zend_string_init_existing_interned_request(const char *str, size_t size, bool permanent)
 {
-	zend_ulong h = zend_inline_hash_func(str, size);
+	size_t h = zend_inline_hash_func(str, size);
 	zend_string *ret = zend_interned_string_ht_lookup_ex(h, str, size, &interned_strings_permanent);
 	if (ret) {
 		return ret;

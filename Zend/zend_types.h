@@ -378,7 +378,7 @@ struct _zend_refcounted {
 
 struct _zend_string {
 	zend_refcounted_h gc;
-	zend_ulong        h;                /* hash value */
+	size_t            h;                /* hash value (native word, widened in Bucket.h) */
 	size_t            len;
 	char              val[1];
 };
