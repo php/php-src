@@ -485,7 +485,6 @@
       - 'ext/random/php_random_csprng.h'
       - 'ext/random/php_random_uint128.h'
       - 'ext/session/mod_files.h'
-      - 'ext/session/mod_mm.h'
       - 'ext/session/mod_user.h'
       - 'ext/session/php_session.h'
       - 'ext/simplexml/php_simplexml.h'

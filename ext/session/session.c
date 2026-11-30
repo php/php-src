@@ -48,10 +48,6 @@
 #include "mod_files.h"
 #include "mod_user.h"
 
-#ifdef HAVE_LIBMM
-#include "mod_mm.h"
-#endif
-
 #include "zend_attributes.h"
 
 PHPAPI ZEND_DECLARE_MODULE_GLOBALS(ps)
@@ -3077,9 +3073,6 @@ static PHP_MINIT_FUNCTION(session)
 
 	REGISTER_INI_ENTRIES();
 
-#ifdef HAVE_LIBMM
-	PHP_MINIT(ps_mm) (INIT_FUNC_ARGS_PASSTHRU);
-#endif
 	php_session_rfc1867_orig_callback = php_rfc1867_callback;
 	php_rfc1867_callback = php_session_rfc1867_callback;
 
@@ -3102,10 +3095,6 @@ static PHP_MINIT_FUNCTION(session)
 static PHP_MSHUTDOWN_FUNCTION(session)
 {
 	UNREGISTER_INI_ENTRIES();
-
-#ifdef HAVE_LIBMM
-	PHP_MSHUTDOWN(ps_mm) (SHUTDOWN_FUNC_ARGS_PASSTHRU);
-#endif
 
 	/* reset rfc1867 callbacks */
 	php_session_rfc1867_orig_callback = NULL;
