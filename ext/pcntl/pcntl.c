@@ -1310,19 +1310,29 @@ static void pcntl_signal_handler(int signo)
 		}
 		info = siginfo;
 # endif
-		/* A fault happens again on return, now with the default action.
-		 * abort() raises SIGABRT again by itself, and the syscall that
-		 * raised SIGSYS just fails. */
-		if (zend_signal_is_synchronous(signo, info) && signo != SIGABRT
+		/* Take the default action here, as zend signals do: faults and abort()
+		 * end the process on this thread. Not every fault happens again on
+		 * return (a breakpoint, or a SIGSEGV that macOS reports as a fault),
+		 * so raise it instead of relying on that, and leave the script's
+		 * handler installed. The syscall that raised SIGSYS just fails. */
+		if (zend_signal_is_synchronous(signo, info)
 # ifdef SIGSYS
 		 && signo != SIGSYS
 # endif
 		) {
-			struct sigaction sa;
+			struct sigaction sa, old;
+			sigset_t set;
+
 			memset(&sa, 0, sizeof(sa));
 			sa.sa_handler = SIG_DFL;
 			sigemptyset(&sa.sa_mask);
-			sigaction(signo, &sa, NULL);
+			sigemptyset(&set);
+			sigaddset(&set, signo);
+			if (sigaction(signo, &sa, &old) == 0) {
+				pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+				raise(signo);
+				sigaction(signo, &old, NULL);
+			}
 		}
 		return;
 	}
