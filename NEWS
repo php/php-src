@@ -319,6 +319,10 @@ PHP                                                                        NEWS
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
 
+- Zlib:
+  . Fixed a file descriptor leak when opening a compress.zlib:// stream
+    fails. (lacatoire)
+
 19 Nov 2026, PHP 8.5.13
 
 - Core:
