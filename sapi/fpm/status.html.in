@@ -283,7 +283,11 @@
 				try {
 					json = JSON.parse(txt);
 				} catch (e) {
-					doc_status.innerHTML =  "Error while parsing json: '" + e + "': <br /><pre>" + txt + "</pre>";
+					var pre = document.createElement("pre");
+					pre.textContent = txt;
+					doc_status.textContent = "Error while parsing json: '" + e + "': ";
+					doc_status.appendChild(document.createElement("br"));
+					doc_status.appendChild(pre);
 					return;
 				}
 
@@ -300,11 +304,11 @@
 					}
 					var cell = row.insertCell(row.cells.length);
 					cell.className = "e";
-					cell.innerHTML = key;
+					cell.textContent = key;
 
 					cell = row.insertCell(row.cells.length);
 					cell.className = "v";
-					cell.innerHTML = value;
+					cell.textContent = value;
 				}
 
 				if (json.processes) {
@@ -325,52 +329,52 @@
 						var c = odd++ % 2 == 0 ? "v" : "w";
 						var row = table.insertRow(-1);
 						row.className = c;
-						row.insertCell(-1).innerHTML = proc.pid;
+						row.insertCell(-1).textContent = proc.pid;
 						row.cells[row.cells.length - 1].__search_v = proc.pid;
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = date(proc['start time'] * 1000);;
+						row.insertCell(-1).textContent = date(proc['start time'] * 1000);;
 						row.cells[row.cells.length - 1].__search_v = proc['start time'];
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = time_s(proc['start since']);
+						row.insertCell(-1).textContent = time_s(proc['start since']);
 						row.cells[row.cells.length - 1].__search_v = proc['start since'];
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = proc.requests;
+						row.insertCell(-1).textContent = proc.requests;
 						row.cells[row.cells.length - 1].__search_v = proc.requests;
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = time_u(proc['request duration']);
+						row.insertCell(-1).textContent = time_u(proc['request duration']);
 						row.cells[row.cells.length - 1].__search_v = proc['request duration'];
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = proc['request method'];
+						row.insertCell(-1).textContent = proc['request method'];
 						row.cells[row.cells.length - 1].__search_v = proc['request method'];
 						row.cells[row.cells.length - 1].__search_t = 1;
 
-						row.insertCell(-1).innerHTML = proc['request uri'];
+						row.insertCell(-1).textContent = proc['request uri'];
 						row.cells[row.cells.length - 1].__search_v = proc['request uri'];
 						row.cells[row.cells.length - 1].__search_t = 1;
 
-						row.insertCell(-1).innerHTML = proc['content length'];
+						row.insertCell(-1).textContent = proc['content length'];
 						row.cells[row.cells.length - 1].__search_v = proc['content length'];
 						row.cells[row.cells.length - 1].__search_t = 0;
 
-						row.insertCell(-1).innerHTML = proc.user;
+						row.insertCell(-1).textContent = proc.user;
 						row.cells[row.cells.length - 1].__search_v = proc.user;
 						row.cells[row.cells.length - 1].__search_t = 1;
 
-						row.insertCell(-1).innerHTML = proc.script;
+						row.insertCell(-1).textContent = proc.script;
 						row.cells[row.cells.length - 1].__search_v = proc.script;
 						row.cells[row.cells.length - 1].__search_t = 1;
 
 						if (cpumem) {
-							row.insertCell(-1).innerHTML = cpu(proc['last request cpu']);
+							row.insertCell(-1).textContent = cpu(proc['last request cpu']);
 							row.cells[row.cells.length - 1].__search_v = proc['last request cpu'];
 							row.cells[row.cells.length - 1].__search_t = 0;
 
-							row.insertCell(-1).innerHTML = memory(proc['last request memory']);
+							row.insertCell(-1).textContent = memory(proc['last request memory']);
 							row.cells[row.cells.length - 1].__search_v = proc['last request memory'];
 							row.cells[row.cells.length - 1].__search_t = 0;
 						}
@@ -441,10 +445,10 @@
 			function time_u(t) {
 				var r = "";
 				if (t < 1000) {
-					return t + '&micro;s'
+					return t + '\u00b5s'
 				}
 
-				r = (t % 1000) + '&micro;s';
+				r = (t % 1000) + '\u00b5s';
 				t = Math.floor(t / 1000);
 				if (t < 1000) {
 					return t + 'ms ' + r;
