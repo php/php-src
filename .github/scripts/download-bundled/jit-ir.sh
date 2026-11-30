@@ -22,6 +22,7 @@ rm -r examples
 rm -r tests
 rm -r tools
 rm -r fuzz
+rm -r llvm_tests
 rm README.md
 rm TODO
 rm ir.g
