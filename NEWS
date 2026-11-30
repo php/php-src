@@ -13,6 +13,8 @@ PHP                                                                        NEWS
     two digits per step. (Alexander Danilov)
   . Fixed bug GH-25788 (clone() with properties corrupts memory with JIT when
     __clone() keeps a reference and the result is discarded). (Tomasz Kowalczyk)
+  . Improved the parse error for "else if" in the alternative if syntax by
+    suggesting "elseif". (Weilin Du)
 
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing

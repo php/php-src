@@ -217,6 +217,10 @@ PHP 8.7 UPGRADE NOTES
 13. Other Changes
 ========================================
 
+- Core:
+  . In an if (...): ... endif; block, the parse error for "else if" now
+    suggests writing "elseif" as one word.
+
 ========================================
 14. Performance Improvements
 ========================================
