@@ -389,7 +389,7 @@ static PHP_INI_MH(OnChangeMaxMemoryLimit)
 
 	PG(memory_limit) = value;
 	PG(max_memory_limit) = value;
-	
+
 	return SUCCESS;
 }
 
@@ -497,7 +497,7 @@ static PHP_INI_MH(OnUpdateTimeout)
 {
 	zend_long seconds = ZEND_ATOL(ZSTR_VAL(new_value));
 	PG(max_execution_time) = seconds;
-	if (stage==PHP_INI_STAGE_STARTUP) {
+	if (stage == PHP_INI_STAGE_STARTUP) {
 		/* Don't set a timeout on startup, only per-request */
 		EG(timeout_seconds) = seconds;
 		return SUCCESS;
