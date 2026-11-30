@@ -5,6 +5,8 @@ PHP                                                                        NEWS
 - BZ2:
   . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
     (Schwarzemann)
+  . Fixed bug GH-25903 (bzip2.decompress write filter writes past its input
+    buffer after a data error). (Artem Ukrainskiy)
 
 - CLI:
   . Fixed built-in server rejecting long request paths, or paths received in
