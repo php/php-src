@@ -42,6 +42,8 @@ PHP                                                                        NEWS
 - Hash:
   . Fixed mhash_keygen_s2k() truncating a $length above INT_MAX instead of
     throwing a ValueError. (Marc Bennewitz)
+  . Fixed bug GH-25957 (Segfault when a stream finalizes the HashContext
+    during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
 - Intl:
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
