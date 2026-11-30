@@ -310,6 +310,8 @@ PHP                                                                        NEWS
     out-of-range width or height. (Ilia Alshanetsky)
   . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
     its user filter). (Jakub Zelenka)
+  . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
+    (Artem Ukrainskiy)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
