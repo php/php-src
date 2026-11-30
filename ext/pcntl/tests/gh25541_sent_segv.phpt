@@ -8,6 +8,7 @@ zend_test
 <?php
 if (!function_exists('zend_test_raise_on_foreign_thread')) die('skip ZTS only');
 if (!in_array(PHP_OS, ['Linux', 'Darwin', 'FreeBSD'], true)) die('skip signals are not re-routed on this platform');
+if (getenv('SKIP_ASAN')) die('skip ASAN keeps its own SIGSEGV handler');
 ?>
 --FILE--
 <?php
