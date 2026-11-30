@@ -352,6 +352,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25860 (stream_copy_to_stream() socket timeout overflow).
     (David Carlier)
 
+- XMLWriter:
+  . Report the right argument number for an invalid name in method calls.
+    (lacatoire)
+
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
