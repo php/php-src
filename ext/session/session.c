@@ -1098,16 +1098,18 @@ PS_SERIALIZER_DECODE_FUNC(php_serialize)
 	result = php_var_unserialize(
 		&session_vars, (const unsigned char **)&val, (const unsigned char *)endptr, &var_hash);
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
+	if (result) {
+		const zval *data = &session_vars;
+		ZVAL_DEREF(data);
+		result = Z_TYPE_P(data) == IS_ARRAY;
+	}
 	if (!result) {
 		zval_ptr_dtor(&session_vars);
-		ZVAL_NULL(&session_vars);
+		array_init(&session_vars);
 	}
 
 	if (!Z_ISUNDEF(PS(http_session_vars))) {
 		zval_ptr_dtor(&PS(http_session_vars));
-	}
-	if (Z_TYPE(session_vars) == IS_NULL) {
-		array_init(&session_vars);
 	}
 	ZVAL_NEW_REF(&PS(http_session_vars), &session_vars);
 	Z_ADDREF_P(&PS(http_session_vars));
