@@ -49,6 +49,8 @@ PHP                                                                        NEWS
     path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
   . Fixed null dereference in ZEND_CLONE when the clone handler throws and
     returns NULL. (David Carlier)
+  . Fixed leak when exception is thrown from a destructor during GC.
+    (realFlowControl)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
