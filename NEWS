@@ -307,6 +307,8 @@ PHP                                                                        NEWS
     out-of-range width or height. (Ilia Alshanetsky)
   . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
     its user filter). (Jakub Zelenka)
+  . Fixed bug GH-25693 (Use-after-free of the last response headers in a
+    stream wrapper closed at shutdown). (lazerg)
 
 - Streams:
   . Fixed in-place URL decoding of interned strings in the HTTP and FTP
