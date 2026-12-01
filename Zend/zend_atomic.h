@@ -18,6 +18,7 @@
 #include "zend_portability.h"
 
 #include <stdbool.h>
+#include <stdint.h>
 
 #define ZEND_GCC_PREREQ(x, y) \
 	((__GNUC__ == (x) && __GNUC_MINOR__ >= (y)) || (__GNUC__ > (x)))
@@ -173,6 +174,46 @@ ZEND_API bool zend_atomic_bool_load(zend_atomic_bool *obj);
 #else
 ZEND_API bool zend_atomic_bool_load(const zend_atomic_bool *obj);
 #endif
+
+#if defined(HAVE_C11_ATOMICS)
+# define ZEND_ATOMIC_FENCE_RELEASE() __c11_atomic_thread_fence(__ATOMIC_RELEASE)
+# define ZEND_ATOMIC_FENCE_ACQUIRE() __c11_atomic_thread_fence(__ATOMIC_ACQUIRE)
+#elif defined(HAVE_GNUC_ATOMICS)
+# define ZEND_ATOMIC_FENCE_RELEASE() __atomic_thread_fence(__ATOMIC_RELEASE)
+# define ZEND_ATOMIC_FENCE_ACQUIRE() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#elif defined(HAVE_SYNC_ATOMICS)
+# define ZEND_ATOMIC_FENCE_RELEASE() __sync_synchronize()
+# define ZEND_ATOMIC_FENCE_ACQUIRE() __sync_synchronize()
+#elif defined(ZEND_WIN32)
+# define ZEND_ATOMIC_FENCE_RELEASE() MemoryBarrier()
+# define ZEND_ATOMIC_FENCE_ACQUIRE() MemoryBarrier()
+#else
+# define ZEND_ATOMIC_FENCE_RELEASE() ((void)0)
+# define ZEND_ATOMIC_FENCE_ACQUIRE() ((void)0)
+#endif
+
+/* Naturally aligned machine-word atomics. Loads must not use a
+ * read-modify-write operation: the storage may be mapped read-only. */
+static zend_always_inline uintptr_t zend_atomic_load_acquire_uintptr(const uintptr_t *ptr)
+{
+#if defined(HAVE_GNUC_ATOMICS) || defined(HAVE_C11_ATOMICS)
+	return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);
+#else
+	uintptr_t value = *(const volatile uintptr_t *)ptr;
+	ZEND_ATOMIC_FENCE_ACQUIRE();
+	return value;
+#endif
+}
+
+static zend_always_inline void zend_atomic_store_release_uintptr(uintptr_t *ptr, uintptr_t value)
+{
+#if defined(HAVE_GNUC_ATOMICS) || defined(HAVE_C11_ATOMICS)
+	__atomic_store_n(ptr, value, __ATOMIC_RELEASE);
+#else
+	ZEND_ATOMIC_FENCE_RELEASE();
+	*(volatile uintptr_t *)ptr = value;
+#endif
+}
 
 END_EXTERN_C()
 
