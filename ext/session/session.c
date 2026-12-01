@@ -2474,6 +2474,11 @@ PHP_FUNCTION(session_regenerate_id)
 		RETURN_FALSE;
 	}
 
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session ID cannot be regenerated while session data is being encoded");
+		RETURN_FALSE;
+	}
+
 	if (SG(headers_sent)) {
 		php_error_docref(NULL, E_WARNING, "Session ID cannot be regenerated after headers have already been sent");
 		RETURN_FALSE;
@@ -2734,6 +2739,11 @@ PHP_FUNCTION(session_decode)
 
 	if (PS(session_status) != php_session_active) {
 		php_error_docref(NULL, E_WARNING, "Session data cannot be decoded when there is no active session");
+		RETURN_FALSE;
+	}
+
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session data cannot be decoded while it is being encoded");
 		RETURN_FALSE;
 	}
 
