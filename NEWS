@@ -331,6 +331,8 @@ PHP                                                                        NEWS
     uninitialized memory). (Matyapiro31)
   . Fixed bug GH-25693 (Use-after-free of the last response headers in a
     stream wrapper closed at shutdown). (lazerg)
+  . Fixed bug GH-25968 (dns_get_record() reads A record bytes past a short
+    RDATA). (lazerg)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
