@@ -51,6 +51,8 @@ PHP                                                                        NEWS
     returns NULL. (David Carlier)
   . Fixed leak when exception is thrown from a destructor during GC.
     (realFlowControl)
+  . Fixed bug GH-25677 (Use-after-free when a destructor calls
+    error_get_last() while the fatal error backtrace is released). (Harp404)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
