@@ -1102,7 +1102,11 @@ static int lsapi_activate_user_ini( void )
         NULL
     };
 
-    return fn_chain[0](&ctx, (fn_activate_user_ini_chain_t*)(fn_chain + 1));
+    int ret = fn_chain[0](&ctx, (fn_activate_user_ini_chain_t*)(fn_chain + 1));
+    if (ctx.doc_root) {
+        zend_string_release(ctx.doc_root);
+    }
+    return ret;
 }
 
 
