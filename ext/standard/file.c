@@ -1230,8 +1230,8 @@ PHP_FUNCTION(umask)
 		Z_PARAM_LONG_OR_NULL(mask, mask_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (!mask_is_null && !ZEND_IN_RANGE_OF(mask, int)) {
-		zend_argument_value_error(1, "must be between %d and %d", INT_MIN, INT_MAX);
+	if (!mask_is_null && (mask < 0 || mask > 07777)) {
+		zend_argument_value_error(1, "must be between 0 and 07777");
 		RETURN_THROWS();
 	}
 
