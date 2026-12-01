@@ -13,6 +13,8 @@ PHP                                                                        NEWS
     several pieces, as malformed. (Ilia Alshanetsky)
 
 - Core:
+  . Fixed GH-25971 (include and require expressions are formatted as function
+    calls in stack traces). (Lu Jing)
   . Fixed AST printing of interface extends list as implements. (Jorg Sowa)
   . Fixed AST printing dropping fully qualified and namespace-relative prefixes
     of class names in implements, catch, and trait use lists. (Jorg Sowa)
