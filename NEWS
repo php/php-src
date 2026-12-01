@@ -206,6 +206,7 @@ PHP                                                                        NEWS
     reference in a return). (Ilia Alshanetsky, Pratik Bhujel)
   . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
     release barrier). (Levi Morrison)
+  . Fixed JIT leaving state after killed processes. (dunglas)
 
 - OpenSSL:
   . Fixed bug GH-25172 (TLS session reuse shares request-lifetime callback
