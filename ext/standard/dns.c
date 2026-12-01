@@ -1147,7 +1147,7 @@ PHP_FUNCTION(dns_get_mx)
 			php_dns_free_handle(handle);
 			RETURN_FALSE;
 		}
-		cp += i;
+		cp = rdend;
 		add_next_index_string(mx_list, buf);
 		if (weight_list) {
 			add_next_index_long(weight_list, weight);
