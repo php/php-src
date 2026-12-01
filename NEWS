@@ -192,6 +192,7 @@ PHP                                                                        NEWS
     whose result the optimizer discarded. (Ilia Alshanetsky)
   . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
     release barrier). (Levi Morrison)
+  . Fixed JIT leaving state after killed processes. (dunglas)
 
 - PDO_DBLIB:
   . Fixed a crash on persistent connections after an error raised through
