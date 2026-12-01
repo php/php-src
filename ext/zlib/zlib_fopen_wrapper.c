@@ -77,18 +77,24 @@ static ssize_t php_gziop_write(php_stream *stream, const char *buf, size_t count
 	struct php_gz_stream_data_t *self = (struct php_gz_stream_data_t *) stream->abstract;
 	ssize_t total_written = 0;
 
-	/* Despite the count argument of gzread() being "unsigned int",
-	 * the return value is "int". Error returns are values < 0, otherwise the count is returned.
-	 * To properly distinguish error values from success value, we therefore need to cap at INT_MAX.
+	/* Despite the count argument of gzwrite() being "unsigned int",
+	 * the return value is "int". Error returns are 0, otherwise the count is returned.
+	 * To keep the count representable in the return value, we therefore need to cap at INT_MAX.
 	 */
 	do {
 		unsigned int chunk_size = MIN(count, INT_MAX);
 		int written = gzwrite(self->gz_file, buf, chunk_size);
 		count -= chunk_size;
 
-		if (UNEXPECTED(written < 0)) {
-			php_gziop_report_errors(stream, chunk_size, "Write");
-			return written;
+		if (UNEXPECTED(written <= 0)) {
+			int error = Z_OK;
+
+			gzerror(self->gz_file, &error);
+			if (error != Z_OK && total_written == 0) {
+				php_gziop_report_errors(stream, chunk_size, "Write");
+				return -1;
+			}
+			return total_written;
 		}
 
 		total_written += written;
@@ -196,9 +202,11 @@ php_stream *php_stream_gzopen(php_stream_wrapper *wrapper, const char *path, con
 		php_socket_t fd;
 
 		if (SUCCESS == php_stream_cast(innerstream, PHP_STREAM_AS_FD, (void **) &fd, REPORT_ERRORS)) {
+			int gz_fd = dup(fd);
+
 			self = emalloc(sizeof(*self));
 			self->stream = innerstream;
-			self->gz_file = gzdopen(dup(fd), mode);
+			self->gz_file = gzdopen(gz_fd, mode);
 
 			if (self->gz_file) {
 				zval *zlevel = context ? php_stream_context_get_option(context, "zlib", "level") : NULL;
@@ -213,6 +221,8 @@ php_stream *php_stream_gzopen(php_stream_wrapper *wrapper, const char *path, con
 				}
 
 				gzclose(self->gz_file);
+			} else if (gz_fd >= 0) {
+				close(gz_fd);
 			}
 
 			efree(self);

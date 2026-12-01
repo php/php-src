@@ -371,15 +371,11 @@ bail:
 				}
 				goto bail;
 			}
-#ifdef WORDS_BIGENDIAN
 # define PHAR_GET_32(buffer) \
-	(((((unsigned char*)(buffer))[3]) << 24) \
-		| ((((unsigned char*)(buffer))[2]) << 16) \
-		| ((((unsigned char*)(buffer))[1]) <<  8) \
-		| (((unsigned char*)(buffer))[0]))
-#else
-# define PHAR_GET_32(buffer) (uint32_t) *(buffer)
-#endif
+	((((uint32_t)(((unsigned char*)(buffer))[3])) << 24) \
+		| (((uint32_t)(((unsigned char*)(buffer))[2])) << 16) \
+		| (((uint32_t)(((unsigned char*)(buffer))[1])) <<  8) \
+		| ((uint32_t)(((unsigned char*)(buffer))[0])))
 			myphar->sig_flags = PHAR_GET_32(buf);
 			if (FAILURE == phar_verify_signature(fp, php_stream_tell(fp) - size - 512, myphar->sig_flags, buf + 8, size - 8, fname, &myphar->signature, &sig_len, error)) {
 				if (error) {
@@ -783,8 +779,6 @@ next:
 struct _phar_pass_tar_info {
 	php_stream *old;
 	php_stream *new;
-	bool free_fp;
-	bool free_ufp;
 	char **error;
 };
 
@@ -909,19 +903,6 @@ static int phar_tar_writeheaders_int(phar_entry_info *entry, void *argument) /* 
 
 		memset(padding, 0, 512);
 		php_stream_write(fp->new, padding, ((entry->uncompressed_filesize +511)&~511) - entry->uncompressed_filesize);
-	}
-
-	if (entry->fp_refcount) {
-		/* open file pointers refer to this fp, do not free the stream */
-		switch (entry->fp_type) {
-			case PHAR_FP:
-				fp->free_fp = 0;
-				break;
-			case PHAR_UFP:
-				fp->free_ufp = 0;
-			default:
-				break;
-		}
 	}
 
 	entry->is_modified = 0;
@@ -1188,8 +1169,6 @@ nostub:
 	pass.old = oldfile;
 	pass.new = newfile;
 	pass.error = error;
-	pass.free_fp = 1;
-	pass.free_ufp = 1;
 
 	if (phar_metadata_tracker_has_data(&phar->metadata_tracker, phar->is_persistent)) {
 		phar_entry_info *mentry;
@@ -1339,12 +1318,12 @@ nostub:
 		return EOF;
 	}
 
-	if (phar->fp && pass.free_fp) {
+	if (phar->fp && !phar_fp_in_use(phar, phar->fp)) {
 		php_stream_close(phar->fp);
 	}
 
 	if (phar->ufp) {
-		if (pass.free_ufp) {
+		if (!phar_fp_in_use(phar, phar->ufp)) {
 			php_stream_close(phar->ufp);
 		}
 		phar->ufp = NULL;
