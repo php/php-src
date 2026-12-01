@@ -498,7 +498,9 @@ static uint8_t *php_parserr(uint8_t *cp, uint8_t *end, querybuf *answer, int typ
 
 	switch (type) {
 		case DNS_T_A:
-			CHECKCP(4);
+			if (dlen < 4) {
+				goto fail;
+			}
 			add_assoc_string(subarray, "type", "A");
 			snprintf(name, sizeof(name), "%d.%d.%d.%d", cp[0], cp[1], cp[2], cp[3]);
 			add_assoc_string(subarray, "ip", name);
