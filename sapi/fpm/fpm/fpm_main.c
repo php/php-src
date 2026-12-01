@@ -468,11 +468,10 @@ static zend_string *sapi_cgibin_getenv(const char *name, size_t name_len) /* {{{
 	if (fpm_is_running) {
 		fcgi_request *request = (fcgi_request*) SG(server_context);
 		var = fcgi_getenv(request, name, name_len);
+		return var ? zend_string_init(var, strlen(var), 0) : NULL;
 	}
-	if (!var) {
-		/* if fpm has not started yet, use std env */
-		var = getenv(name); /* XXX: should we? */
-	}
+	/* if fpm has not started yet, use std env */
+	var = getenv(name); /* XXX: should we? */
 	return var ? zend_string_init(var, strlen(var), 0) : NULL;
 }
 /* }}} */
