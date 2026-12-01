@@ -18,27 +18,33 @@ if (!(opcache_get_status()['jit']['on'] ?? false)) die('skip JIT is not availabl
 <?php
 require __DIR__ . '/compile_interrupted.inc';
 compile_interrupted_load(__DIR__ . '/compile_interrupted_prof_request.gen.inc');
-compile_interrupted(
-    function () {
-        for ($i = 0; $i < 10; $i++) {
-            big(0, 1);
-        }
-        ini_set('opcache.jit_debug', 2);
-    },
-    function () {
-        $sum = 0;
-        for ($i = 0; $i < 10; $i++) {
-            $sum += caller(1);
-        }
-        return $sum;
-    },
-);
+foreach ([SIGTERM, SIGKILL] as $signal) {
+    compile_interrupted(
+        function () {
+            for ($i = 0; $i < 10; $i++) {
+                big(0, 1);
+            }
+            ini_set('opcache.jit_debug', 2);
+        },
+        function () {
+            $sum = 0;
+            for ($i = 0; $i < 10; $i++) {
+                $sum += caller(1);
+            }
+            return $sum;
+        },
+        $signal,
+    );
+}
 ?>
 --CLEAN--
 <?php
 @unlink(__DIR__ . '/compile_interrupted_prof_request.gen.inc');
 ?>
 --EXPECT--
+bool(true)
+bool(true)
+int(40)
 bool(true)
 bool(true)
 int(40)

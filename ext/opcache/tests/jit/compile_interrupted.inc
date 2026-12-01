@@ -33,8 +33,8 @@ function compile_interrupted_load(string $file): void
     require $file;
 }
 
-/* Sends SIGTERM to a forked child while it is blocked writing the JIT SSA dump in the middle of a compile. */
-function compile_interrupted(callable $child, callable $parent): void
+/* Kills a forked child with $signal while it is blocked writing the JIT SSA dump in the middle of a compile. */
+function compile_interrupted(callable $child, callable $parent, int $signal): void
 {
     if (($_SERVER['argv'][1] ?? '') === 'inner') {
         $pid = pcntl_fork();
@@ -44,9 +44,10 @@ function compile_interrupted(callable $child, callable $parent): void
         }
         echo $pid, "\n";
         pcntl_waitpid($pid, $status);
-        var_dump(pcntl_wtermsig($status) === SIGTERM);
+        echo pcntl_wifsignaled($status) ? pcntl_wtermsig($status) : -1, "\n";
         var_dump($parent());
-        return;
+        /* Each call reruns the whole script, so the inner process must not reach the next call. */
+        exit(0);
     }
 
     /* fclose(STDERR) would close libc's stderr too, so the script reruns with stderr on a pipe the child inherits. */
@@ -56,10 +57,11 @@ function compile_interrupted(callable $child, callable $parent): void
     $pid = (int) fgets($pipes[1]);
     var_dump(fread($pipes[2], 1) !== '');
     if ($pid > 0) {
-        posix_kill($pid, SIGTERM);
+        posix_kill($pid, $signal);
     }
     /* The child may defer SIGTERM until the compile ends, so let it finish writing. */
     stream_get_contents($pipes[2]);
+    var_dump((int) fgets($pipes[1]) === $signal);
     echo stream_get_contents($pipes[1]);
     $status = proc_close($proc);
     if ($status !== 0) {
