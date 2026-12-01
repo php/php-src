@@ -49,6 +49,8 @@ PHP                                                                        NEWS
     path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
   . Fixed bug GH-25304 (JIT: SEGV in exception handler stub after OOM inside
     an output-buffer callback). (David Carlier)
+  . Fixed leak when exception is thrown from a destructor during GC.
+    (realFlowControl)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
