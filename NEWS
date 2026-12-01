@@ -312,6 +312,8 @@ PHP                                                                        NEWS
     Lazizbek Ergashev)
   . Fixed getimagesize() reporting wrapped dimensions for XBM images with
     out-of-range width or height. (Ilia Alshanetsky)
+  . Fixed GH-25961 (getimagesize() exposing EOF as the channel count for a
+    truncated JPEG SOF). (Lu Jing)
   . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
     its user filter). (Jakub Zelenka)
 
