@@ -5558,6 +5558,34 @@ static zend_always_inline uint32_t zend_get_arg_offset_by_name(
 	return (uint32_t) -1;
 }
 
+static zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_unknown_named_arg(
+		const zend_execute_data *call, const zend_string *arg_name)
+{
+	const zend_function *fbc = call->func;
+	const zend_string *suggestion = NULL;
+
+	for (uint32_t i = 0; i < fbc->common.num_args; i++) {
+		const zend_string *param_name = fbc->common.arg_info[i].name;
+		if (!zend_string_equals_ci(arg_name, param_name)) {
+			continue;
+		}
+		if (suggestion != NULL
+				|| (i < ZEND_CALL_NUM_ARGS(call) && !Z_ISUNDEF_P(ZEND_CALL_VAR_NUM(call, i)))) {
+			suggestion = NULL;
+			break;
+		}
+		suggestion = param_name;
+	}
+
+	if (suggestion != NULL) {
+		zend_throw_error(NULL,
+			"Unknown named parameter $%pS. The parameter $%pS differs only in case.",
+			arg_name, suggestion);
+	} else {
+		zend_throw_error(NULL, "Unknown named parameter $%pS", arg_name);
+	}
+}
+
 zval * ZEND_FASTCALL zend_handle_named_arg(
 		zend_execute_data **call_ptr, zend_string *arg_name,
 		uint32_t *arg_num_ptr, void **cache_slot) {
@@ -5565,7 +5593,7 @@ zval * ZEND_FASTCALL zend_handle_named_arg(
 	const zend_function *fbc = call->func;
 	uint32_t arg_offset = zend_get_arg_offset_by_name(fbc, arg_name, cache_slot);
 	if (UNEXPECTED(arg_offset == (uint32_t) -1)) {
-		zend_throw_error(NULL, "Unknown named parameter $%pS", arg_name);
+		zend_unknown_named_arg(call, arg_name);
 		return NULL;
 	}
 
