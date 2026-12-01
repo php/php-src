@@ -319,6 +319,8 @@ PHP                                                                        NEWS
     out-of-range width or height. (Ilia Alshanetsky)
   . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
     its user filter). (Jakub Zelenka)
+  . Fixed bug GH-25954 (dns_get_mx() parses MX exchange past the record
+    RDATA). (lazerg)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
