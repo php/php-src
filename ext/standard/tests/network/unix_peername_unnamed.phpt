@@ -25,7 +25,7 @@ $peer = null;
 $conn = stream_socket_accept($server, 5, $peer);
 var_dump((bool) $conn);
 /* Some platforms (e.g. FreeBSD) report an unnamed peer as a zeroed sun_path. */
-var_dump(trim((string) $peer, "var_dump($peer === null || $peer === "");") === "");
+var_dump(trim((string) $peer, "\0") === "");
 
 fclose($conn);
 fclose($client);
