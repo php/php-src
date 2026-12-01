@@ -14,6 +14,7 @@ if (getenv('SKIP_ASAN')) {
         die('skip MSan needs a larger C stack');
     }
 }
+if (defined('ZEND_VERIFY_TYPE_INFERENCE')) die('skip ZEND_VERIFY_TYPE_INFERENCE causes huge execute_ex stack frames');
 ?>
 --FILE--
 <?php
