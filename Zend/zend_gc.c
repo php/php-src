@@ -2254,7 +2254,15 @@ static void zend_gc_check_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {
@@ -2284,7 +2292,15 @@ static void zend_gc_remove_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {

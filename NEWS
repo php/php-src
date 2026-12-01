@@ -64,6 +64,8 @@ PHP                                                                        NEWS
     opcache preload). (sanklamm, lazerg)
   . Fixed NULL dereference at startup when the ini file found in the search
     path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
+  . Fixed leak when exception is thrown from a destructor during GC.
+    (realFlowControl)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
