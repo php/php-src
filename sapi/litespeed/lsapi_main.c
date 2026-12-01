@@ -911,7 +911,7 @@ static void walk_down_the_path(char* path_start,
 typedef struct {
     char *path;
     uint32_t path_len;
-    char *doc_root;
+    zend_string *doc_root;
     user_config_cache_entry *entry;
 } _lsapi_activate_user_ini_ctx;
 
@@ -935,7 +935,7 @@ static int lsapi_activate_user_ini_basic_checks(_lsapi_activate_user_ini_ctx *ct
     }
 
     ctx->doc_root = sapi_lsapi_getenv("DOCUMENT_ROOT", 0);
-    DEBUG_MESSAGE("doc_root: %s", ctx->doc_root);
+    DEBUG_MESSAGE("doc_root: %s", ZSTR_VAL(ctx->doc_root));
 
     if (*fn_next) {
         rc = (*fn_next)(ctx, fn_next + 1);
@@ -1031,25 +1031,26 @@ static int lsapi_activate_user_ini_walk_down_the_path(_lsapi_activate_user_ini_c
                                                       void* next)
 {
     time_t request_time = sapi_get_request_time();
+    char *doc_root = ZSTR_VAL(ctx->doc_root);
     uint32_t docroot_len;
     int rc = SUCCESS;
     fn_activate_user_ini_chain_t *fn_next = next;
 
     if (!ctx->entry->expires || request_time > ctx->entry->expires)
     {
-        docroot_len = ctx->doc_root && ctx->doc_root[0]
-                    ? pathlen_without_trailing_slash(ctx->doc_root)
+        docroot_len = doc_root && doc_root[0]
+                    ? pathlen_without_trailing_slash(doc_root)
                     : 0;
 
         int is_outside_of_docroot = !docroot_len ||
                 ctx->path_len < docroot_len ||
-                strncmp(ctx->path, ctx->doc_root, docroot_len) != 0;
+                strncmp(ctx->path, doc_root, docroot_len) != 0;
 
         if (is_outside_of_docroot) {
             php_parse_user_ini_file(ctx->path, PG(user_ini_filename),
                                     &ctx->entry->user_config);
         } else {
-            walk_down_the_path(ctx->doc_root, ctx->path,
+            walk_down_the_path(doc_root, ctx->path,
                                &walk_down_the_path_callback, ctx);
         }
 
