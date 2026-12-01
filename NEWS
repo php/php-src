@@ -295,6 +295,8 @@ PHP                                                                        NEWS
     (Tomasz Kowalczyk)
 
 - Standard:
+  . Fixed bug GH-25989 (Unix socket peer name of an unnamed client is read from
+    uninitialized memory). (Matyapiro31)
   . Fixed bug GH-25474 (version_compare() treats large numeric parts as equal
     on 64-bit Windows). (lazerg, timwolla)
   . Fixed dns_get_record() returning partially built records for malformed
