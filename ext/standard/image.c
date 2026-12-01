@@ -1144,10 +1144,18 @@ static struct php_gfxinfo *php_handle_webp(php_stream * stream)
 
 	switch (format) {
 		case ' ':
+			if (buf[11] != 0x9d || buf[12] != 0x01 || buf[13] != 0x2a) {
+				efree(result);
+				return NULL;
+			}
 			result->width = buf[14] + ((buf[15] & 0x3F) << 8);
 			result->height = buf[16] + ((buf[17] & 0x3F) << 8);
 			break;
 		case 'L':
+			if (buf[8] != 0x2f) {
+				efree(result);
+				return NULL;
+			}
 			result->width = buf[9] + ((buf[10] & 0x3F) << 8) + 1;
 			result->height = (buf[10] >> 6) + (buf[11] << 2) + ((buf[12] & 0xF) << 10) + 1;
 			break;
