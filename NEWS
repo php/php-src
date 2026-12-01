@@ -209,6 +209,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
     release barrier). (Levi Morrison)
   . Fixed JIT leaving state after killed processes. (dunglas)
+  . Fixed bug GH-25744 (Optimizer folds $float + 0.0 to a copy, giving wrong
+    result for -0.0). (ChrisAbner)
 
 - OpenSSL:
   . Fixed bug GH-25172 (TLS session reuse shares request-lifetime callback
