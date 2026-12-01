@@ -1082,7 +1082,7 @@ static int lsapi_activate_user_ini_finally(_lsapi_activate_user_ini_ctx *ctx,
 
 static int lsapi_activate_user_ini( void )
 {
-    _lsapi_activate_user_ini_ctx ctx;
+    _lsapi_activate_user_ini_ctx ctx = {0};
     /**
      * The reason to have this function list stacked
      * is each function now can define a scoped destructor.
