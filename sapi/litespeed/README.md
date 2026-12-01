@@ -107,6 +107,17 @@ Brief instructions are as follow:
 There are a few environment variables that can be tweaked to control the
 behavior of LSAPI application.
 
+* `LSAPI_ENABLE_ADMIN_OVERRIDE` (default: 1)
+
+  Controls whether per-request special environment variables may apply
+  `php_admin_value`/`php_admin_flag` overrides (`ZEND_INI_SYSTEM`). By default,
+  these overrides are applied. Set this variable to `0` or `Off` in the PHP
+  process startup environment to ignore them; `1` or `On` enables them. `On`
+  and `Off` are case-insensitive, as with `LSAPI_CLEAN_SHUTDOWN`. This setting
+  is read only at startup; request environment variables cannot change it.
+  Restart PHP processes after changing it. Ordinary `php_value` and `php_flag`
+  overrides are unaffected.
+
 * `LSAPI_CHILDREN` or `PHP_LSAPI_CHILDREN` (default: 0)
 
   There are two ways to let PHP handle multiple requests concurrently, Server
