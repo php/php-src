@@ -5,6 +5,8 @@ PHP                                                                        NEWS
 - BZ2:
   . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
     (Schwarzemann)
+  . Fixed bug GH-25903 (bzip2.decompress write filter writes past its input
+    buffer after a data error). (Artem Ukrainskiy)
 
 - CLI:
   . Fixed built-in server rejecting long request paths, or paths received in
@@ -43,6 +45,10 @@ PHP                                                                        NEWS
   . Fix OSS-Fuzz #588264417. (ndossche)
   . Fixed bug GH-24701 (Use-after-free on typed trait constants during
     opcache preload). (sanklamm, lazerg)
+  . Fixed NULL dereference at startup when the ini file found in the search
+    path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
+  . Fixed bug GH-25304 (JIT: SEGV in exception handler stub after OOM inside
+    an output-buffer callback). (David Carlier)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
@@ -128,6 +134,9 @@ PHP                                                                        NEWS
   . Fixed use-after-free in MessageFormatter::format() when the __toString()
     of an argument calls MessageFormatter::setPattern(). (Ho Hoang Phu,
     David Carlier)
+  . Fixed use-after-free in UConverter::convert() when toUCallback() or
+    fromUCallback() changes the encodings or calls the constructor again.
+    (Ho Hoang Phu)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
@@ -181,6 +190,9 @@ PHP                                                                        NEWS
   . Fix JIT register allocation for ASSIGN to traced reference. (ndossche)
   . Fixed a double free when a destructor throws while freeing a temporary
     whose result the optimizer discarded. (Ilia Alshanetsky)
+  . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
+    release barrier). (Levi Morrison)
+  . Fixed JIT leaving state after killed processes. (dunglas)
 
 - PDO_DBLIB:
   . Fixed a crash on persistent connections after an error raised through
@@ -252,6 +264,10 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed bug GH-25094 (NULL dereference in get_doc_function() with missing
     parts). (lazerg)
+  . Fixed SOAP error handler dropping a custom HTTP status line on a non-fatal
+    error. (lacatoire)
+  . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
+    (Jakub Zelenka, ndossche)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
@@ -259,6 +275,8 @@ PHP                                                                        NEWS
   . Fixed host names being truncated at NUL bytes in socket_addrinfo_lookup(),
     socket_bind(), socket_connect(), socket_sendto() and socket_sendmsg().
     (Jorg Sowa)
+  . Fixed socket_close() leaking the stream resource of a Socket created by
+    socket_import_stream() or socket_export_stream(). (lacatoire)
 
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
@@ -270,10 +288,16 @@ PHP                                                                        NEWS
     property defaults use constants. A class with an undefined constant now
     throws an Error instead of returning an object with unresolved values.
     (Ilia Alshanetsky)
+  . Fixed a memory leak when a SimpleXMLElement forms a reference cycle
+    through a missing element. (lacatoire, ndossche)
 
 - Sodium:
   . Fixed sodium_add() and sodium_increment() retaining stale string hashes
     and UTF-8 validity flags. (lacatoire)
+
+- SQLite:
+  . Fixed bug GH-25809 (SQLite3::backup() returns true when the backup fails).
+    (Tomasz Kowalczyk)
 
 - Standard:
   . Fixed bug GH-25474 (version_compare() treats large numeric parts as equal
@@ -295,6 +319,10 @@ PHP                                                                        NEWS
     out-of-range width or height. (Ilia Alshanetsky)
   . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
     its user filter). (Jakub Zelenka)
+  . Fixed bug GH-25954 (dns_get_mx() parses MX exchange past the record
+    RDATA). (lazerg)
+  . Fixed bug GH-25989 (Unix socket peer name of an unnamed client is read from
+    uninitialized memory). (Matyapiro31)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
@@ -312,11 +340,23 @@ PHP                                                                        NEWS
   . Fixed bug GH-25862 (Heap buffer overflow in _php_stream_fill_read_buffer()
     when a read filter increases the stream chunk size). (matyapiro31, lazerg)
 
+- Sysvmsg:
+  . Fixed msg_receive() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu, Ilia Alshanetsky)
+
+- Sysvshm:
+  . Fixed shm_get_var() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu)
+
 - XML:
   . Fixed xml_error_string() returning the wrong message for libxml error
     codes 1 to 4. (lacatoire)
   . Fixed xml_set_element_handler() blaming the wrong argument for an invalid
     end handler and emitting a false null deprecation. (lacatoire)
+
+- XMLWriter:
+  . Report the right argument number for an invalid name in method calls.
+    (lacatoire)
 
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
@@ -325,6 +365,8 @@ PHP                                                                        NEWS
 - Zlib:
   . Fixed gzwrite() and fwrite() on a compress.zlib:// stream reporting a
     failed write as a successful write of 0 bytes. (lacatoire)
+  . Fixed a file descriptor leak when opening a compress.zlib:// stream
+    fails. (lacatoire)
 
 19 Nov 2026, PHP 8.4.28
 
