@@ -3045,10 +3045,10 @@ static void zend_jit_record_dirty_func_info(zend_func_info *func_info)
 		abort();
 	}
 	zend_jit_dirty_func_infos->func_info[count] = func_info;
-	ZEND_ATOMIC_FENCE_RELEASE();
+	atomic_thread_fence(memory_order_release);
 	zend_jit_dirty_func_infos->count = count + 1;
 	/* Record before writing, so the next compilation can reset what a killed process left */
-	ZEND_ATOMIC_FENCE_RELEASE();
+	atomic_thread_fence(memory_order_release);
 }
 
 static void zend_jit_reset_dirty_func_infos(void)
@@ -3056,7 +3056,7 @@ static void zend_jit_reset_dirty_func_infos(void)
 	for (uint32_t i = 0; i < zend_jit_dirty_func_infos->count; i++) {
 		zend_jit_reset_func_info(zend_jit_dirty_func_infos->func_info[i]);
 	}
-	ZEND_ATOMIC_FENCE_RELEASE();
+	atomic_thread_fence(memory_order_release);
 	zend_jit_dirty_func_infos->count = 0;
 }
 

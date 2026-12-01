@@ -7802,7 +7802,7 @@ static void zend_jit_stop_counter_handlers(void)
 			}
 		}
 		/* Set last, so the next call redoes a loop that a killed process left half done */
-		ZEND_ATOMIC_FENCE_RELEASE();
+		atomic_thread_fence(memory_order_release);
 		ZCSG(jit_counters_stopped) = true;
 	}
 	SHM_PROTECT();
