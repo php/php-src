@@ -31,17 +31,17 @@ foreach ([
 variadic(TimeOut: 10);
 ?>
 --EXPECT--
-Unknown named parameter $TimeOut. The parameter $timeout differs only in case.
+Unknown named parameter $TimeOut, the parameter $timeout differs only in case
 Unknown named parameter $tiemout
 Unknown named parameter $time_out
 Unknown named parameter $TimeOut
 Unknown named parameter $TimeOut
 Unknown named parameter $TimeOut
 Unknown named parameter $TimeOut
-Unknown named parameter $TimeOut. The parameter $timeout differs only in case.
-Unknown named parameter $TimeOut. The parameter $timeout differs only in case.
-Unknown named parameter $TimeOut. The parameter $timeout differs only in case.
-Unknown named parameter $String. The parameter $string differs only in case.
+Unknown named parameter $TimeOut, the parameter $timeout differs only in case
+Unknown named parameter $TimeOut, the parameter $timeout differs only in case
+Unknown named parameter $TimeOut, the parameter $timeout differs only in case
+Unknown named parameter $String, the parameter $string differs only in case
 array(1) {
   ["TimeOut"]=>
   int(10)

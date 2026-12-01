@@ -5579,7 +5579,7 @@ static zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_unknown_named_arg(
 
 	if (suggestion != NULL) {
 		zend_throw_error(NULL,
-			"Unknown named parameter $%pS. The parameter $%pS differs only in case.",
+			"Unknown named parameter $%pS, the parameter $%pS differs only in case",
 			arg_name, suggestion);
 	} else {
 		zend_throw_error(NULL, "Unknown named parameter $%pS", arg_name);
