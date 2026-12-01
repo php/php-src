@@ -90,7 +90,7 @@ ZEND_GET_MODULE(dba)
 #endif
 
 /* {{{ php_dba_make_key */
-static zend_string* php_dba_make_key(const HashTable *key)
+static zend_string* php_dba_make_key(const HashTable *key, const dba_connection *connection)
 {
 	zval *group, *name;
 	zend_string *group_str, *name_str;
@@ -114,6 +114,13 @@ static zend_string* php_dba_make_key(const HashTable *key)
 	name_str = zval_try_get_string(name);
 	if (!name_str) {
 		zend_string_release_ex(group_str, false);
+		return NULL;
+	}
+
+	if (!connection->info) {
+		zend_string_release_ex(group_str, false);
+		zend_string_release_ex(name_str, false);
+		zend_throw_error(NULL, "DBA connection has already been closed");
 		return NULL;
 	}
 
@@ -492,7 +499,7 @@ static void php_dba_update(INTERNAL_FUNCTION_PARAMETERS, int mode)
 	DBA_WRITE_CHECK(info);
 
 	if (key_ht) {
-		key_str = php_dba_make_key(key_ht);
+		key_str = php_dba_make_key(key_ht, Z_DBA_CONNECTION_P(id));
 		if (!key_str) {
 			RETURN_THROWS();
 		}
@@ -1052,7 +1059,7 @@ PHP_FUNCTION(dba_exists)
 	CHECK_DBA_CONNECTION(info);
 
 	if (key_ht) {
-		key_str = php_dba_make_key(key_ht);
+		key_str = php_dba_make_key(key_ht, Z_DBA_CONNECTION_P(id));
 		if (!key_str) {
 			RETURN_THROWS();
 		}
@@ -1103,7 +1110,7 @@ PHP_FUNCTION(dba_fetch)
 	CHECK_DBA_CONNECTION(info);
 
 	if (key_ht) {
-		key_str = php_dba_make_key(key_ht);
+		key_str = php_dba_make_key(key_ht, Z_DBA_CONNECTION_P(id));
 		if (!key_str) {
 			RETURN_THROWS();
 		}
@@ -1236,7 +1243,7 @@ PHP_FUNCTION(dba_delete)
 	DBA_WRITE_CHECK(info);
 
 	if (key_ht) {
-		key_str = php_dba_make_key(key_ht);
+		key_str = php_dba_make_key(key_ht, Z_DBA_CONNECTION_P(id));
 		if (!key_str) {
 			RETURN_THROWS();
 		}
