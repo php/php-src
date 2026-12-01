@@ -1,5 +1,11 @@
 --TEST--
 GH-25967 (umask() accepts out-of-range values)
+--SKIPIF--
+<?php
+if (substr(PHP_OS, 0, 3) == 'WIN') {
+    die('skip.. only for Linux');
+}
+?>
 --FILE--
 <?php
 
