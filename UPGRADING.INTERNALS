@@ -124,6 +124,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
 
 - Unix build system changes:
   . Autoconf minimum required version upgraded to 2.71.
+  . -Wshorten-64-to-32 is now enabled when the compiler supports it (clang).
+    It reports implicit conversions that drop the upper 32 bits and is not
+    turned into an error by --enable-werror. To fix one, make sure the value
+    is range checked first, then convert it explicitly.
 
 ========================
 3. Module changes
