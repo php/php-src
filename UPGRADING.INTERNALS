@@ -183,6 +183,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The get_target_uid and get_target_gid methods have been removed.
   . The default_post_reader method has been removed.
 
+- The sapi_getenv method now returns an allocated zend_string. Previously, it
+  returned a pointer to the system environment buffer on Unix and an allocated
+  string on Windows.
+
 - Per-thread TSRM resources are now released best-effort at normal thread exit,
   because native TLS resource destructors can only run on their owning thread and
   tsrm_shutdown() cannot release them afterwards. Prefer explicitly calling ts_free_thread().
