@@ -1,6 +1,6 @@
 PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-?? ??? ????, PHP 8.6.1
+03 Dec 2026, PHP 8.6.1RC1
 
 - BZ2:
   . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
