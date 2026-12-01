@@ -983,7 +983,7 @@ SAPI_API zend_string *sapi_getenv(const char *name, size_t name_len)
 	if (sapi_module.input_filter) {
 		/* XXX: pretty ugly because input filters aren't zend_string yet. */
 		char *tmp = estrdup(ZSTR_VAL(value));
-		size_t tmp_len = 0;
+		size_t tmp_len = ZSTR_LEN(value);
 		sapi_module.input_filter(PARSE_STRING, name, &tmp, ZSTR_LEN(value), &tmp_len);
 		zend_string_release(value);
 		value = zend_string_init(tmp, tmp_len, 0);
