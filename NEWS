@@ -204,6 +204,8 @@ PHP                                                                        NEWS
     whose result the optimizer discarded. (Ilia Alshanetsky)
   . Fixed bug GH-25756 (OPcache: "Invalid opcode 62/4/0" when assigning a
     reference in a return). (Ilia Alshanetsky, Pratik Bhujel)
+  . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
+    release barrier). (Levi Morrison)
 
 - OpenSSL:
   . Fixed bug GH-25172 (TLS session reuse shares request-lifetime callback
