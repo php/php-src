@@ -1316,6 +1316,10 @@ static uint32_t find_trampoline_num_args(zend_jit_trace_rec *start, zend_jit_tra
 		} else if (p->op == ZEND_JIT_TRACE_ENTER) {
 			if (inline_level) {
 				inline_level--;
+				if (inline_level == 0) {
+					/* Skip the INIT_CALL of the inlined call (e.g. made to evaluate an argument) */
+					call_level++;
+				}
 			} else {
 				return 0;
 			}

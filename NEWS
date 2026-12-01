@@ -73,6 +73,9 @@ PHP                                                                        NEWS
     conversion of false to array" deprecations for ASSIGN_DIM. (fQwQf)
   . Fixed JIT allowing array auto-initialization inside typed properties that
     do not accept arrays. (Jorg Sowa)
+  . Fixed tracing JIT assertion failure when a call to an internal trampoline
+    (e.g. an FFI function) has an inlined user call in its arguments.
+    (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
