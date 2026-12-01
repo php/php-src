@@ -270,6 +270,8 @@ PHP                                                                        NEWS
     property defaults use constants. A class with an undefined constant now
     throws an Error instead of returning an object with unresolved values.
     (Ilia Alshanetsky)
+  . Fixed a memory leak when a SimpleXMLElement forms a reference cycle
+    through a missing element. (lacatoire, ndossche)
 
 - Sockets:
   . Fixed socket_addrinfo_lookup() rejecting an empty packed hints array.
