@@ -29,6 +29,10 @@ PHP                                                                        NEWS
     passing an array of CURLFile or CURLStringFile objects to
     CURLOPT_POSTFIELDS. (Sjoerd Langkemper)
 
+- DBA:
+  . Fixed bug GH-26003 (Use-after-free when a key element's __toString()
+    closes the DBA connection). (Tomasz Kowalczyk)
+
 - DOM:
   . Fixed use-after-free when a php:function() callback of DOMXPath or
     Dom\XPath modifies nodes that are still being evaluated; such
