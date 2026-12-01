@@ -55,7 +55,7 @@ jobs:
   ALPINE:
     if: ${{ fromJson(inputs.branch).jobs.ALPINE }}
     name: ALPINE_X64_ASAN_DEBUG_ZTS
-    runs-on: ubuntu-24.04${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
+    runs-on: ubuntu-latest${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
     timeout-minutes: 180
     container:
       image: 'alpine:3.22'
@@ -392,7 +392,7 @@ jobs:
           FIREBIRD_DATABASE: test.fdb
           FIREBIRD_USER: test
           FIREBIRD_PASSWORD: test
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
     timeout-minutes: 180
     steps:
       - name: git checkout
