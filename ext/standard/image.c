@@ -585,6 +585,7 @@ static struct php_gfxinfo *php_handle_jpc(php_stream * stream)
 	struct php_gfxinfo *result = NULL;
 	int highest_bit_depth, bit_depth;
 	unsigned char first_marker_id;
+	unsigned char component[3];
 	unsigned int i;
 
 	/* JPEG 2000 components can be vastly different from one another.
@@ -633,14 +634,16 @@ static struct php_gfxinfo *php_handle_jpc(php_stream * stream)
 	/* Collect bit depth info */
 	highest_bit_depth = 0;
 	for (i = 0; i < result->channels; i++) {
-		bit_depth = php_stream_getc(stream); /* Ssiz[i] */
-		bit_depth++;
+		/* Ssiz[i], XRsiz[i], YRsiz[i] */
+		if (php_stream_read(stream, (char *) component, sizeof(component)) != sizeof(component)) {
+			efree(result);
+			return NULL;
+		}
+
+		bit_depth = component[0] + 1;
 		if (bit_depth > highest_bit_depth) {
 			highest_bit_depth = bit_depth;
 		}
-
-		php_stream_getc(stream); /* XRsiz[i] */
-		php_stream_getc(stream); /* YRsiz[i] */
 	}
 
 	result->bits = highest_bit_depth;
