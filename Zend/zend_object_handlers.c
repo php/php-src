@@ -284,12 +284,12 @@ static zend_always_inline bool is_derived_class(const zend_class_entry *child_cl
 	child_class = child_class->parent;
 	while (child_class) {
 		if (child_class == parent_class) {
-			return 1;
+			return true;
 		}
 		child_class = child_class->parent;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -346,9 +346,9 @@ static ZEND_COLD zend_never_inline bool zend_deprecated_dynamic_property(
 			zend_throw_error(NULL, "Cannot create dynamic property %pS::$%pS",
 				ce->name, member);
 		}
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static ZEND_COLD zend_never_inline void zend_readonly_property_unset_error(
@@ -1786,7 +1786,7 @@ ZEND_API bool zend_check_protected(const zend_class_entry *ce, const zend_class_
 	 */
 	while (fbc_scope) {
 		if (fbc_scope==scope) {
-			return 1;
+			return true;
 		}
 		fbc_scope = fbc_scope->parent;
 	}
@@ -1796,11 +1796,11 @@ ZEND_API bool zend_check_protected(const zend_class_entry *ce, const zend_class_
 	 */
 	while (scope) {
 		if (scope==ce) {
-			return 1;
+			return true;
 		}
 		scope = scope->parent;
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 

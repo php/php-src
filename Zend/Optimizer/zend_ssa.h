@@ -230,7 +230,7 @@ static zend_always_inline bool zend_ssa_is_no_val_use(const zend_op *opline, con
 			&& opline->opcode != ZEND_ADD_ARRAY_UNPACK) {
 		return ssa_op->op1_use != var && ssa_op->op2_use != var;
 	}
-	return 0;
+	return false;
 }
 
 static zend_always_inline void zend_ssa_rename_defs_of_instr(zend_ssa *ssa, zend_ssa_op *ssa_op) {

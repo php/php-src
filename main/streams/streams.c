@@ -754,7 +754,7 @@ PHPAPI bool php_stream_eof(php_stream *stream)
 {
 	/* if there is data in the buffer, it's not EOF */
 	if (stream->writepos - stream->readpos > 0) {
-		return 0;
+		return false;
 	}
 
 	/* use the configured timeout when checking eof */
@@ -794,9 +794,9 @@ PHPAPI bool php_stream_puts(php_stream *stream, const char *buf)
 	len = strlen(buf);
 
 	if (len > 0 && php_stream_write(stream, buf, len) > 0 && php_stream_write(stream, newline, 1) > 0) {
-		return 1;
+		return true;
 	}
-	return 0;
+	return false;
 }
 
 PHPAPI int php_stream_stat(php_stream *stream, php_stream_statbuf *ssb)

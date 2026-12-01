@@ -1209,7 +1209,7 @@ static bool strip_multiline_string_indentation(
 	if (!newline_at_start) {
 		nl = next_newline(str, end, &newline_len);
 		if (!nl) {
-			return 1;
+			return true;
 		}
 
 		str = nl + newline_len;
@@ -1262,13 +1262,13 @@ static bool strip_multiline_string_indentation(
 
 	*copy = '\0';
 	Z_STRLEN_P(zendlval) = copy - Z_STRVAL_P(zendlval);
-	return 1;
+	return true;
 
 error:
 	zval_ptr_dtor_str(zendlval);
 	ZVAL_UNDEF(zendlval);
 
-	return 0;
+	return false;
 }
 
 static void copy_heredoc_label_stack(void *void_heredoc_label)

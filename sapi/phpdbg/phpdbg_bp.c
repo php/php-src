@@ -1016,7 +1016,7 @@ static inline bool phpdbg_find_breakpoint_param(phpdbg_param_t *param, zend_exec
 			/* function breakpoint */
 
 			if (function->type != ZEND_USER_FUNCTION) {
-				return 0;
+				return false;
 			}
 
 			{
@@ -1047,7 +1047,7 @@ static inline bool phpdbg_find_breakpoint_param(phpdbg_param_t *param, zend_exec
 		case NUMERIC_METHOD_PARAM:
 		case METHOD_PARAM: {
 			if (function->type != ZEND_USER_FUNCTION) {
-				return 0;
+				return false;
 			}
 
 			{
@@ -1075,7 +1075,7 @@ static inline bool phpdbg_find_breakpoint_param(phpdbg_param_t *param, zend_exec
 			/* do nothing */
 		} break;
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 static inline phpdbg_breakbase_t *phpdbg_find_conditional_breakpoint(zend_execute_data *execute_data) /* {{{ */
