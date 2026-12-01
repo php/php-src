@@ -982,8 +982,13 @@ SAPI_API zend_string *sapi_getenv(const char *name, size_t name_len)
 	}
 	if (sapi_module.input_filter) {
 		/* XXX: pretty ugly because input filters aren't zend_string yet. */
-		char *tmp = estrdup(ZSTR_VAL(value));
 		size_t tmp_len = ZSTR_LEN(value);
+		/* env strings currently aren't able to take nul bytes, due to
+		 * SAPIs using strlen for string init and the pre-8.7 version
+		 * of this function using estrdup anyways, so should be safe
+		 * to use estrndup here
+		 */
+		char *tmp = estrndup(ZSTR_VAL(value), tmp_len);
 		sapi_module.input_filter(PARSE_STRING, name, &tmp, ZSTR_LEN(value), &tmp_len);
 		zend_string_release(value);
 		value = zend_string_init(tmp, tmp_len, 0);
