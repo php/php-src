@@ -340,11 +340,11 @@ PW32IO BOOL php_win32_ioutil_posix_to_open_opts(int flags, mode_t mode, php_iout
 	/* XXX not being done as this means a behavior change. Should be evaluated properly. */
 	/* opts->attributes |= FILE_FLAG_BACKUP_SEMANTICS; */
 
-	return 1;
+	return true;
 
 einval:
 	_set_errno(EINVAL);
-	return 0;
+	return false;
 }/*}}}*/
 
 PW32IO int php_win32_ioutil_open_w(const wchar_t *path, int flags, ...)

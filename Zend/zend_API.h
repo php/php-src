@@ -2277,7 +2277,7 @@ static zend_always_inline bool zend_parse_arg_bool_ex(const zval *arg, bool *des
 		}
 		*dest = result;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_bool(const zval *arg, bool *dest, bool *is_null, bool check_null, uint32_t arg_num)
@@ -2302,7 +2302,7 @@ static zend_always_inline bool zend_parse_arg_long_ex(zval *arg, zend_long *dest
 			return zend_parse_arg_long_slow(arg, dest, arg_num);
 		}
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_long(zval *arg, zend_long *dest, bool *is_null, bool check_null, uint32_t arg_num)
@@ -2324,7 +2324,7 @@ static zend_always_inline bool zend_parse_arg_double(const zval *arg, double *de
 		*dest = zend_parse_arg_double_slow(arg, arg_num);
 		return !zend_isnan(*dest);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_number(zval *arg, zval **dest, bool check_null, uint32_t arg_num)
@@ -2336,7 +2336,7 @@ static zend_always_inline bool zend_parse_arg_number(zval *arg, zval **dest, boo
 	} else {
 		return zend_parse_arg_number_slow(arg, dest, arg_num);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_number_or_str(zval *arg, zval **dest, bool check_null, uint32_t arg_num)
@@ -2378,7 +2378,7 @@ static zend_always_inline bool zend_parse_arg_string(zval *arg, char **dest, siz
 	zend_string *str;
 
 	if (!zend_parse_arg_str(arg, &str, check_null, arg_num)) {
-		return 0;
+		return false;
 	}
 	if (check_null && UNEXPECTED(!str)) {
 		*dest = NULL;
@@ -2387,16 +2387,16 @@ static zend_always_inline bool zend_parse_arg_string(zval *arg, char **dest, siz
 		*dest = ZSTR_VAL(str);
 		*dest_len = ZSTR_LEN(str);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_path_str(zval *arg, zend_string **dest, bool check_null, uint32_t arg_num)
 {
 	if (!zend_parse_arg_str(arg, dest, check_null, arg_num) ||
 	    (*dest && UNEXPECTED(zend_str_has_nul_byte(*dest)))) {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_path(zval *arg, char **dest, size_t *dest_len, bool check_null, uint32_t arg_num)
@@ -2404,7 +2404,7 @@ static zend_always_inline bool zend_parse_arg_path(zval *arg, char **dest, size_
 	zend_string *str;
 
 	if (!zend_parse_arg_path_str(arg, &str, check_null, arg_num)) {
-		return 0;
+		return false;
 	}
 	if (check_null && UNEXPECTED(!str)) {
 		*dest = NULL;
@@ -2413,22 +2413,22 @@ static zend_always_inline bool zend_parse_arg_path(zval *arg, char **dest, size_
 		*dest = ZSTR_VAL(str);
 		*dest_len = ZSTR_LEN(str);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_iterable(zval *arg, zval **dest, bool check_null)
 {
 	if (EXPECTED(zend_is_iterable(arg))) {
 		*dest = arg;
-		return 1;
+		return true;
 	}
 
 	if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
-		return 1;
+		return true;
 	}
 
-	return 0;
+	return false;
 }
 
 static zend_always_inline bool zend_parse_arg_array(zval *arg, zval **dest, bool check_null, bool or_object)
@@ -2439,9 +2439,9 @@ static zend_always_inline bool zend_parse_arg_array(zval *arg, zval **dest, bool
 	} else if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_array_ht(const zval *arg, HashTable **dest, bool check_null, bool or_object, bool separate)
@@ -2462,9 +2462,9 @@ static zend_always_inline bool zend_parse_arg_array_ht(const zval *arg, HashTabl
 	} else if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_array_ht_or_long(
@@ -2487,7 +2487,7 @@ static zend_always_inline bool zend_parse_arg_array_ht_or_long(
 		return zend_parse_arg_long_slow(arg, dest_long, arg_num);
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_object(zval *arg, zval **dest, zend_class_entry *ce, bool check_null)
@@ -2498,9 +2498,9 @@ static zend_always_inline bool zend_parse_arg_object(zval *arg, zval **dest, zen
 	} else if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_obj(const zval *arg, zend_object **dest, zend_class_entry *ce, bool check_null)
@@ -2511,9 +2511,9 @@ static zend_always_inline bool zend_parse_arg_obj(const zval *arg, zend_object *
 	} else if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_obj_or_long(
@@ -2536,7 +2536,7 @@ static zend_always_inline bool zend_parse_arg_obj_or_long(
 		return zend_parse_arg_long_slow(arg, dest_long, arg_num);
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_resource(zval *arg, zval **dest, bool check_null)
@@ -2546,9 +2546,9 @@ static zend_always_inline bool zend_parse_arg_resource(zval *arg, zval **dest, b
 	} else if (check_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*dest = NULL;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_func(const zval *arg, zend_fcall_info *dest_fci, zend_fcall_info_cache *dest_fcc, bool check_null, char **error, bool free_trampoline)
@@ -2558,7 +2558,7 @@ static zend_always_inline bool zend_parse_arg_func(const zval *arg, zend_fcall_i
 		dest_fcc->function_handler = NULL;
 		*error = NULL;
 	} else if (UNEXPECTED(zend_fcall_info_init(arg, 0, dest_fci, dest_fcc, NULL, error) != SUCCESS)) {
-		return 0;
+		return false;
 	}
 	if (free_trampoline) {
 		/* Release call trampolines: The function may not get called, in which case
@@ -2566,7 +2566,7 @@ static zend_always_inline bool zend_parse_arg_func(const zval *arg, zend_fcall_i
 		 * zend_call_function instead. */
 		zend_release_fcall_info_cache(dest_fcc);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline void zend_parse_arg_zval(zval *arg, zval **dest, bool check_null)
@@ -2599,7 +2599,7 @@ static zend_always_inline bool zend_parse_arg_array_ht_or_str(
 		*dest_str = zend_parse_arg_str_slow(arg, arg_num);
 		return *dest_str != NULL;
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_str_or_long(zval *arg, zend_string **dest_str, zend_long *dest_long,
@@ -2619,7 +2619,7 @@ static zend_always_inline bool zend_parse_arg_str_or_long(zval *arg, zend_string
 	} else {
 		return zend_parse_arg_str_or_long_slow(arg, dest_str, dest_long, arg_num);
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_obj_or_class_name(
@@ -2634,10 +2634,10 @@ static zend_always_inline bool zend_parse_arg_obj_or_class_name(
 	} else if (allow_null && EXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		*destination = NULL;
 	} else {
-		return 0;
+		return false;
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_parse_arg_obj_or_str(
@@ -2647,7 +2647,7 @@ static zend_always_inline bool zend_parse_arg_obj_or_str(
 		if (!base_ce || EXPECTED(instanceof_function(Z_OBJCE_P(arg), base_ce))) {
 			*destination_object = Z_OBJ_P(arg);
 			*destination_string = NULL;
-			return 1;
+			return true;
 		}
 	}
 

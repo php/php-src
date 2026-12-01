@@ -3542,10 +3542,10 @@ static bool zend_jit_trace_stack_has_unstored_refs(zend_jit_trace_stack *stack, 
 
 	for (i = 0; i < stack_size; i++) {
 		if (STACK_REF(stack, i) && !(STACK_FLAGS(stack, i) & (ZREG_LOAD|ZREG_STORE))) {
-			return 1;
+			return true;
 		}
 	}
-	return 0;
+	return false;
 }
 
 static int zend_jit_trace_exit_needs_deoptimization(uint32_t trace_num, uint32_t exit_num)

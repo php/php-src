@@ -1720,7 +1720,7 @@ PHPAPI bool register_user_shutdown_function(const char *function_name, size_t fu
 	}
 
 	zend_hash_str_update_mem(BG(user_shutdown_function_names), function_name, function_len, shutdown_function_entry, sizeof(php_shutdown_function_entry));
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -1730,7 +1730,7 @@ PHPAPI bool remove_user_shutdown_function(const char *function_name, size_t func
 		return zend_hash_str_del(BG(user_shutdown_function_names), function_name, function_len) != FAILURE;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
