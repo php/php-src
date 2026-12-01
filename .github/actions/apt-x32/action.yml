@@ -10,9 +10,16 @@ runs:
 
         export DEBIAN_FRONTEND=noninteractive
         dpkg --add-architecture i386
-        apt-get update -y | true
+
+        # Install sudo in Docker for consistent actions
+        if ! type "sudo" > /dev/null; then
+          apt-get update -y
+          apt-get install -y sudo
+        fi
+
         # TODO: Reenable postgresql + postgresql-contrib packages once they work again.
-        apt-get install -y \
+        sudo apt-get update -y
+        sudo apt-get install -y \
           autoconf \
           bison \
           curl \
