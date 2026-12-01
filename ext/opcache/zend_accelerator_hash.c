@@ -31,7 +31,7 @@ void zend_accel_hash_clean(zend_accel_hash *accel_hash)
 {
 	accel_hash->num_entries = 0;
 	accel_hash->num_direct_entries = 0;
-	memset(accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
+	memset((uintptr_t *)accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
 }
 
 void zend_accel_hash_init(zend_accel_hash *accel_hash, uint32_t hash_size)
@@ -62,7 +62,7 @@ void zend_accel_hash_init(zend_accel_hash *accel_hash, uint32_t hash_size)
 		zend_accel_error_noreturn(ACCEL_LOG_FATAL, "Insufficient shared memory!");
 		return;
 	}
-	memset(accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
+	memset((uintptr_t *)accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
 }
 
 /* Returns NULL if hash is full
