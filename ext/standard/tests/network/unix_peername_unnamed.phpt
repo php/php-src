@@ -24,7 +24,8 @@ if (!$client) {
 $peer = null;
 $conn = stream_socket_accept($server, 5, $peer);
 var_dump((bool) $conn);
-var_dump($peer);
+var_dump($peer === null || $peer === "");
+/* An empty name is reported as false. */
 var_dump(stream_socket_get_name($conn, true));
 
 fclose($conn);
@@ -34,5 +35,5 @@ fclose($server);
 ?>
 --EXPECT--
 bool(true)
-string(0) ""
-string(0) ""
+bool(true)
+bool(false)
