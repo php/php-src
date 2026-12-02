@@ -69,6 +69,7 @@ PHP                                                                        NEWS
   . Added IntlNumberFormatter::createFromSkeleton() (GH-24165). (David Carlier)
   . Fixed UConverter::setSubstChars() truncating the substitution string
     length. (Weilin Du)
+  . Added grapheme_str_pad(). (Chris Abner Herrera Navarro)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

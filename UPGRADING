@@ -173,6 +173,9 @@ PHP 8.7 UPGRADE NOTES
     as a normalized, locale-independent ICU number skeleton.
   . Added Spoofchecker::getRestrictionLevel() to retrieve the configured
     restriction level as one of the Spoofchecker restriction level constants.
+  . Added grapheme_str_pad() to pad a string to a length counted in grapheme
+    clusters, the grapheme counterpart of str_pad() and mb_str_pad().
+    RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
 ========================================
 7. New Classes and Interfaces
