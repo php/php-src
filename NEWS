@@ -262,6 +262,8 @@ PHP                                                                        NEWS
     one byte and the replacement has a different length. (Weilin Du)
   . Fixed bug GH-25960 (getimagesize() accepts a JPEG 2000 header with missing
     component descriptors). (kid-lxy)
+  . Improved performance of the string.toupper and string.tolower stream
+    filters. (Alexander Danilov)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
