@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.6.2
 
+- Opcache:
+  . Fixed segfault when array_map() is called with a first-class callable and
+    an array that becomes constant only after optimization. (Pawel Wankiewicz)
+
 
 03 Dec 2026, PHP 8.6.1RC1
 
