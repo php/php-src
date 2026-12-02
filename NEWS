@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed NULL pointer dereference in IntlListFormatter::format() on an
     unconstructed object. (hohphu8)
 
+- Standard:
+  . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
+    (Artem Ukrainskiy)
+
 
 17 Dec 2026, PHP 8.5.14
 
