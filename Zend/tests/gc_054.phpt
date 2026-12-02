@@ -24,7 +24,7 @@ try {
         // Only the foreach loop tmpvar keeps $arr alive now.
         unset($arr, $v);
 
-        // Fill the 10k root buffer to trigger GC directly from this user frame.
+        // Fill the root buffer to trigger GC directly from this user frame.
         $keep = [];
         for ($i = 0; $i < $limit; $i++) {
             $a = new stdClass();
