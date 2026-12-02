@@ -11,6 +11,8 @@ PHP                                                                        NEWS
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
+  . Fixed bug GH-26041 (convert.quoted-printable-encode splits UTF-8
+    characters across lines in text mode). (Ilia Alshanetsky)
 
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
