@@ -17,14 +17,16 @@ unset($dtor);
 $arr = [];
 $arr[] = &$arr;
 
+$limit = gc_status()['threshold'];
+
 try {
     foreach ($arr as $v) {
         // Only the foreach loop tmpvar keeps $arr alive now.
         unset($arr, $v);
 
-        // Fill the 10k root buffer to trigger GC directly from this user frame.
+        // Fill the root buffer to trigger GC directly from this user frame.
         $keep = [];
-        for ($i = 0; $i < 10000; $i++) {
+        for ($i = 0; $i < $limit; $i++) {
             $a = new stdClass();
             $keep[] = $a;
         }
