@@ -141,6 +141,11 @@ PHP_METHOD(IntlListFormatter, format)
 
     intl_errors_reset(LISTFORMATTER_ERROR_P(obj));
 
+    if (UNEXPECTED(LISTFORMATTER_OBJECT(obj) == NULL)) {
+        zend_throw_error(NULL, "Found unconstructed IntlListFormatter");
+        RETURN_THROWS();
+    }
+
     const uint32_t count = zend_hash_num_elements(ht);
     if (count == 0) {
         RETURN_EMPTY_STRING();
