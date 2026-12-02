@@ -4401,7 +4401,9 @@ PHP_FUNCTION(timezone_transitions_get)
 	} else {
 		for (uint64_t i = begin; i < tzobj->tzi.tz->bit64.timecnt; ++i) {
 			if (tzobj->tzi.tz->trans[i] < timestamp_end) {
-				add(i, tzobj->tzi.tz->trans[i]);
+				if (tzobj->tzi.tz->trans[i] > timestamp_begin) {
+					add(i, tzobj->tzi.tz->trans[i]);
+				}
 			} else {
 				return;
 			}
