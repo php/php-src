@@ -1683,12 +1683,6 @@ static const php_stream_filter_factory strfilter_convert_factory = {
 /* }}} */
 
 /* {{{ consumed filter implementation */
-typedef struct _php_consumed_filter_data {
-	size_t consumed;
-	zend_off_t offset;
-	bool persistent;
-} php_consumed_filter_data;
-
 static php_stream_filter_status_t consumed_filter_filter(
 	php_stream *stream,
 	php_stream_filter *thisfilter,
@@ -1698,13 +1692,9 @@ static php_stream_filter_status_t consumed_filter_filter(
 	int flags
 	)
 {
-	php_consumed_filter_data *data = (php_consumed_filter_data *)Z_PTR(thisfilter->abstract);
 	php_stream_bucket *bucket;
 	size_t consumed = 0;
 
-	if (data->offset == ~0) {
-		data->offset = php_stream_tell(stream);
-	}
 	while ((bucket = buckets_in->head) != NULL) {
 		php_stream_bucket_unlink(bucket);
 		consumed += bucket->buflen;
@@ -1713,7 +1703,6 @@ static php_stream_filter_status_t consumed_filter_filter(
 	if (bytes_consumed) {
 		*bytes_consumed = consumed;
 	}
-	data->consumed += consumed;
 
 	return PSFS_PASS_ON;
 }
@@ -1725,47 +1714,23 @@ static zend_result consumed_filter_seek(
 	int whence
 	)
 {
-	php_consumed_filter_data *data = (php_consumed_filter_data *)Z_PTR(thisfilter->abstract);
-	
-	/* Reset consumed state */
-	data->consumed = 0;
-	data->offset = ~0;
-	
 	return SUCCESS;
-}
-
-static void consumed_filter_dtor(php_stream_filter *thisfilter)
-{
-	if (thisfilter && Z_PTR(thisfilter->abstract)) {
-		php_consumed_filter_data *data = (php_consumed_filter_data*)Z_PTR(thisfilter->abstract);
-		pefree(data, data->persistent);
-	}
 }
 
 static const php_stream_filter_ops consumed_filter_ops = {
 	consumed_filter_filter,
 	consumed_filter_seek,
-	consumed_filter_dtor,
+	NULL,
 	"consumed"
 };
 
 static php_stream_filter *consumed_filter_create(const char *filtername, zval *filterparams, bool persistent)
 {
-	const php_stream_filter_ops *fops = NULL;
-	php_consumed_filter_data *data;
-
 	if (strcasecmp(filtername, "consumed")) {
 		return NULL;
 	}
 
-	/* Create this filter */
-	data = pecalloc(1, sizeof(php_consumed_filter_data), persistent);
-	data->persistent = persistent;
-	data->consumed = 0;
-	data->offset = ~0;
-	fops = &consumed_filter_ops;
-
-	return php_stream_filter_alloc(fops, data, persistent, PSFS_SEEKABLE_START, PSFS_SEEKABLE_ALWAYS);
+	return php_stream_filter_alloc(&consumed_filter_ops, NULL, persistent, PSFS_SEEKABLE_START, PSFS_SEEKABLE_ALWAYS);
 }
 
 static const php_stream_filter_factory consumed_filter_factory = {
