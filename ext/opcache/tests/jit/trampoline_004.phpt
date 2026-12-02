@@ -3,12 +3,7 @@ JIT Trampoline 004: internal trampoline call with nested inlined user calls in i
 --INI--
 opcache.enable=1
 opcache.enable_cli=1
-opcache.file_update_protection=0
 opcache.jit=tracing
-opcache.jit_hot_loop=1
-opcache.jit_hot_func=1
-opcache.jit_hot_return=1
-opcache.jit_hot_side_exit=1
 --EXTENSIONS--
 opcache
 zend_test
