@@ -13,6 +13,8 @@ PHP                                                                        NEWS
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
+  . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
+    comparison callback. (lacatoire)
 
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
