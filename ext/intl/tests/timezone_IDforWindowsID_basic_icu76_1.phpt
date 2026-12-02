@@ -24,7 +24,7 @@ foreach ($tzs as $tz => $regions) {
   }
 }
 ?>
---EXPECT--
+--EXPECTF--
 ** India Standard Time
 string(13) "Asia/Calcutta"
 ** Pacific Standard Time
