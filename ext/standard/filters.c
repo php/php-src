@@ -1713,9 +1713,6 @@ static php_stream_filter_status_t consumed_filter_filter(
 	if (bytes_consumed) {
 		*bytes_consumed = consumed;
 	}
-	if (flags & PSFS_FLAG_FLUSH_CLOSE) {
-		php_stream_seek(stream, data->offset + data->consumed, SEEK_SET);
-	}
 	data->consumed += consumed;
 
 	return PSFS_PASS_ON;
