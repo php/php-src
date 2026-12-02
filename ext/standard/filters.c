@@ -73,9 +73,6 @@ static const php_stream_filter_factory strfilter_rot13_factory = {
 /* }}} */
 
 /* {{{ string.toupper / string.tolower stream filter implementation */
-static const char lowercase[] = "abcdefghijklmnopqrstuvwxyz";
-static const char uppercase[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
 static php_stream_filter_status_t strfilter_toupper_filter(
 	php_stream *stream,
 	php_stream_filter *thisfilter,
@@ -91,7 +88,7 @@ static php_stream_filter_status_t strfilter_toupper_filter(
 	while (buckets_in->head) {
 		bucket = php_stream_bucket_make_writeable(buckets_in->head);
 
-		php_strtr(bucket->buf, bucket->buflen, lowercase, uppercase, 26);
+		zend_str_toupper(bucket->buf, bucket->buflen);
 		consumed += bucket->buflen;
 
 		php_stream_bucket_append(buckets_out, bucket);
@@ -119,7 +116,7 @@ static php_stream_filter_status_t strfilter_tolower_filter(
 	while (buckets_in->head) {
 		bucket = php_stream_bucket_make_writeable(buckets_in->head);
 
-		php_strtr(bucket->buf, bucket->buflen, uppercase, lowercase, 26);
+		zend_str_tolower(bucket->buf, bucket->buflen);
 		consumed += bucket->buflen;
 
 		php_stream_bucket_append(buckets_out, bucket);
