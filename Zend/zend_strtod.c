@@ -557,7 +557,7 @@ static MUTEX_T dtoa_mutex;
 static MUTEX_T pow5mult_mutex;
 #endif /* ZTS */
 
-ZEND_API void zend_strtod_state_dtor(zend_strtod_state *state)
+void zend_strtod_state_dtor(zend_strtod_state *state)
 {
 	destroy_freelist(state);
 	free_p5s(state);
