@@ -10,6 +10,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
 
+- Date:
+  . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
+    results on 32-bit platforms, which are then garbled). (Derick)
+
 
 17 Dec 2026, PHP 8.4.29
 
