@@ -226,6 +226,10 @@ PHP                                                                        NEWS
   . Fixed a crash when executing a prepared statement again after a failed
     execute() with libmysqlclient. (Ilia Alshanetsky)
 
+- PDO_ODBC:
+  . Fixed parameter binding with ODBC drivers that return SQL_UNKNOWN_TYPE
+    from SQLDescribeParam(), such as FreeTDS. (Joe Nahmias)
+
 - PDO_PGSQL:
   . Fixed bug GH-25838 (use-after-free when a lazy statement follows a failed
     query). (Yun Dou)
