@@ -81,7 +81,11 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     Z_STRVAL() macros, and macros that apply sizeof() to their argument, such
     as libcurl's curl_easy_setopt(): assign the string to a pointer first.
     Flexible array members are not part of ISO C++, so C++ compilers may
-    report them when asked for pedantic diagnostics.
+    report them when asked for pedantic diagnostics. MSVC reports them in C++
+    by default as warning C4200, which zend_portability.h therefore disables
+    for C++ code. The warning stays disabled for the rest of the translation
+    unit, so MSVC no longer reports the zero-sized arrays that C++ code
+    declares itself after it has included the Zend headers.
     zend_object.properties_table is unchanged.
 
 - Removed:
