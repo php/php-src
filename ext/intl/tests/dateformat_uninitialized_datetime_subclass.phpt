@@ -24,10 +24,10 @@ var_dump($fmt->getErrorMessage());
 var_dump(MessageFormatter::formatMessage('en_US', '{0,date,short}', [$dt]));
 var_dump(intl_get_error_message());
 ?>
---EXPECTF--
+--EXPECT--
 bool(false)
-string(%d) "%sthe UninitDateTime object is not properly initialized: U_ILLEGAL_ARGUMENT_ERROR"
+string(114) "IntlDateFormatter::formatObject(): the UninitDateTime object is not properly initialized: U_ILLEGAL_ARGUMENT_ERROR"
 bool(false)
-string(%d) "%sthe UninitDateTime object is not properly initialized: U_ILLEGAL_ARGUMENT_ERROR"
+string(108) "IntlDateFormatter::format(): the UninitDateTime object is not properly initialized: U_ILLEGAL_ARGUMENT_ERROR"
 bool(false)
-string(83) "The argument for key '0' cannot be used as a date or time: U_ILLEGAL_ARGUMENT_ERROR"
+string(118) "MessageFormatter::formatMessage(): The argument for key '0' cannot be used as a date or time: U_ILLEGAL_ARGUMENT_ERROR"

@@ -23,6 +23,6 @@ fwrite($fp, 'abc');
 var_dump(pclose($fp));
 ?>
 --EXPECTF--
-Warning: pclose(): %d is not a valid stream resource in %s on line %d
+Warning: pclose(): cannot close the provided stream, as it must not be manually closed in %s on line %d
 int(-1)
 int(0)

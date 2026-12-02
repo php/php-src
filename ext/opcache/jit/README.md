@@ -41,8 +41,7 @@ Miscellaneous
 
 ### How to build 32-bit builds on x86_64 environments
 
-Refer to [../../../.github/workflows/push.yml](../../../.github/workflows/push.yml) for examples of
-dependencies to install.
+The [32-bit dependency setup](../../../.github/actions/apt-x32/action.yml) lists the i386 packages that CI installs. The [32-bit configure action](../../../.github/actions/configure-x32/action.yml) sets the compiler and linker flags.
 
 If you are running this natively (outside of Docker or a VM):
 
@@ -76,7 +75,7 @@ export LDFLAGS=-L/usr/lib/i386-linux-gnu
 export CFLAGS='-m32'
 export CXXFLAGS='-m32'
 export PKG_CONFIG=/usr/bin/i686-linux-gnu-pkg-config
-./configure --disable-all --enable-opcache --build=i686-pc-linux-gnu
+./configure --disable-all --build=i686-pc-linux-gnu
 make -j$(nproc)
 ```
 

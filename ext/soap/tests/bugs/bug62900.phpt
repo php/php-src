@@ -11,7 +11,7 @@ $wsdl_with_ns = <<<XML
 <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://test-uri">
 	<types>
 		<xs:schema targetNamespace="http://test-uri" elementFormDefault="qualified">
-			<import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="bug62900.xsd" />
+			<xs:import namespace="http://www.w3.org/XML/1998/namespace" schemaLocation="bug62900.xsd" />
 		</xs:schema>
 	</types>
 </definitions>
@@ -21,7 +21,7 @@ $wsdl_without_ns = <<<XML
 <definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xs="http://www.w3.org/2001/XMLSchema" targetNamespace="http://test-uri">
 	<types>
 		<xs:schema elementFormDefault="qualified">
-			<import schemaLocation="bug62900.xsd" />
+			<xs:import schemaLocation="bug62900.xsd" />
 		</xs:schema>
 	</types>
 </definitions>
@@ -67,25 +67,25 @@ foreach ($combinations as list($wsdl, $xsd)) {
 @unlink(__DIR__."/bug62900.xsd");
 ?>
 --EXPECTF--
-Fatal error: Uncaught SoapFault exception: [WSDL] SOAP-ERROR: Parsing Schema: can't import schema from '%sbug62900.xsd', unexpected 'targetNamespace'='http://www.w3.org/XML/1998/namespacex', expected 'http://www.w3.org/XML/1998/namespace' in %s:%d
+Fatal error: Uncaught SoapFault exception: [WSDL] SoapClient::__construct(): Parsing Schema: can't import schema from '%s/ext/soap/tests/bugs/bug62900.xsd', unexpected 'targetNamespace'='http://www.w3.org/XML/1998/namespacex', expected 'http://www.w3.org/XML/1998/namespace' in %s:%d
 Stack trace:
 #0 %s(%d): SoapClient->__construct(%s)
 #1 {main}
   thrown in %s on line %d
 
-Fatal error: Uncaught SoapFault exception: [WSDL] SOAP-ERROR: Parsing Schema: can't import schema from '%sbug62900.xsd', missing 'targetNamespace', expected 'http://www.w3.org/XML/1998/namespace' in %s:%d
+Fatal error: Uncaught SoapFault exception: [WSDL] SoapClient::__construct(): Parsing Schema: can't import schema from '%s/ext/soap/tests/bugs/bug62900.xsd', missing 'targetNamespace', expected 'http://www.w3.org/XML/1998/namespace' in %s:%d
 Stack trace:
 #0 %s(%d): SoapClient->__construct(%s)
 #1 {main}
   thrown in %s on line %d
 
-Fatal error: Uncaught SoapFault exception: [WSDL] SOAP-ERROR: Parsing Schema: can't import schema from '%sbug62900.xsd', unexpected 'targetNamespace'='http://www.w3.org/XML/1998/namespacex', expected no 'targetNamespace' in %s:%d
+Fatal error: Uncaught SoapFault exception: [WSDL] SoapClient::__construct(): Parsing Schema: can't import schema from '%s/ext/soap/tests/bugs/bug62900.xsd', unexpected 'targetNamespace'='http://www.w3.org/XML/1998/namespacex', expected no 'targetNamespace' in %s:%d
 Stack trace:
 #0 %s(%d): SoapClient->__construct(%s)
 #1 {main}
   thrown in %s on line %d
 
-Fatal error: Uncaught SoapFault exception: [WSDL] SOAP-ERROR: Parsing WSDL: Couldn't bind to service in %s:%d
+Fatal error: Uncaught SoapFault exception: [WSDL] SoapClient::__construct(): Parsing WSDL: Couldn't bind to service in %s:%d
 Stack trace:
 #0 %s(%d): SoapClient->__construct(%s)
 #1 {main}

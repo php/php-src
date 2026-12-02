@@ -3,13 +3,12 @@ IntlTimeZone::getIDForWindowsID basic test
 --EXTENSIONS--
 intl
 --SKIPIF--
-<?php if (version_compare(INTL_ICU_VERSION, '76.1') < 0) die('skip for ICU >= 76.1'); ?>
-<?php if (version_compare(INTL_ICU_VERSION, '79.1') >= 0) die('skip for ICU < 79.1'); ?>
+<?php if (version_compare(INTL_ICU_VERSION, '76.1') < 0) die('skip requires ICU >= 76.1'); ?>
+<?php if (version_compare(INTL_ICU_VERSION, '79.1') >= 0) die('skip requires ICU < 79.1'); ?>
 --FILE--
 <?php
 
 $tzs = array(
-  'Gnomeregan' => array(NULL),
   'India Standard Time' => array(NULL),
   'Pacific Standard Time' => array('001', 'CA', 'MX', 'US', 'ZZ'),
   'Romance Standard Time' => array('001', 'BE', 'DK', 'ES', 'FR'),
@@ -26,9 +25,6 @@ foreach ($tzs as $tz => $regions) {
 }
 ?>
 --EXPECTF--
-** Gnomeregan
-bool(false)
-Error: %snknown windows timezone: U_ILLEGAL_ARGUMENT_ERROR
 ** India Standard Time
 string(13) "Asia/Calcutta"
 ** Pacific Standard Time

@@ -13,9 +13,9 @@
 const CURLOPT_AUTOREFERER = UNKNOWN;
 /**
  * @var int
- * @deprecated has no effect since 5.1.2
  * @cvalue CURLOPT_BINARYTRANSFER
  */
+#[\Deprecated(since: '8.4', message: 'as it had no effect since 5.1.2')]
 const CURLOPT_BINARYTRANSFER = UNKNOWN;
 /**
  * @var int
@@ -77,6 +77,13 @@ const CURLOPT_DNS_CACHE_TIMEOUT = UNKNOWN;
  * @cvalue CURLOPT_DNS_USE_GLOBAL_CACHE
  */
 const CURLOPT_DNS_USE_GLOBAL_CACHE = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080800 /* Available since 8.8.0 */
+/**
+ * @var int
+ * @cvalue CURLOPT_ECH
+ */
+const CURLOPT_ECH = UNKNOWN;
+#endif
 /**
  * @var int
  * @cvalue CURLOPT_EGDSOCKET
@@ -143,6 +150,13 @@ const CURLOPT_FTP_USE_EPRT = UNKNOWN;
  * @cvalue CURLOPT_FTP_USE_EPSV
  */
 const CURLOPT_FTP_USE_EPSV = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080200 /* Available since 8.2.0 */
+/**
+ * @var int
+ * @cvalue CURLOPT_HAPROXY_CLIENT_IP
+ */
+const CURLOPT_HAPROXY_CLIENT_IP = UNKNOWN;
+#endif
 /**
  * @var int
  * @cvalue CURLOPT_HEADER
@@ -188,6 +202,11 @@ const CURLOPT_INFILE = UNKNOWN;
  * @cvalue CURLOPT_INFILESIZE
  */
 const CURLOPT_INFILESIZE = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLOPT_INFILESIZE_LARGE
+ */
+const CURLOPT_INFILESIZE_LARGE = UNKNOWN;
 /**
  * @var int
  * @cvalue CURLOPT_INTERFACE
@@ -338,6 +357,11 @@ const CURLOPT_RESUME_FROM = UNKNOWN;
  * @cvalue CURLOPT_RETURNTRANSFER
  */
 const CURLOPT_RETURNTRANSFER = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLOPT_SEEKFUNCTION
+ */
+const CURLOPT_SEEKFUNCTION = UNKNOWN;
 /**
  * @var int
  * @cvalue CURLOPT_SHARE
@@ -491,6 +515,24 @@ const CURLOPT_XFERINFOFUNCTION = UNKNOWN;
  * @cvalue CURLOPT_DEBUGFUNCTION
  */
 const CURLOPT_DEBUGFUNCTION = UNKNOWN;
+
+#if LIBCURL_VERSION_NUM >= 0x080d00 /* Available since 8.13.0 */
+/**
+ * @var int
+ * @cvalue CURLFOLLOW_ALL
+ */
+const CURLFOLLOW_ALL = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLFOLLOW_OBEYCODE
+ */
+const CURLFOLLOW_OBEYCODE = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLFOLLOW_FIRSTONLY
+ */
+const CURLFOLLOW_FIRSTONLY = UNKNOWN;
+#endif
 
 /**
  * @var int
@@ -1000,6 +1042,18 @@ const CURLINFO_CAPATH = UNKNOWN;
  */
 const CURLINFO_CAINFO = UNKNOWN;
 #endif
+#if LIBCURL_VERSION_NUM >= 0x080c00 /* Available since 8.12.0 */
+/**
+ * @var int
+ * @cvalue CURLINFO_HTTPAUTH_USED
+ */
+const CURLINFO_HTTPAUTH_USED = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLINFO_PROXYAUTH_USED
+ */
+const CURLINFO_PROXYAUTH_USED = UNKNOWN;
+#endif
 
 /* Other */
 /**
@@ -1343,6 +1397,13 @@ const CURLOPT_FTP_RESPONSE_TIMEOUT = UNKNOWN;
  * @cvalue CURLOPT_SERVER_RESPONSE_TIMEOUT
  */
 const CURLOPT_SERVER_RESPONSE_TIMEOUT = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080600 /* Available since 8.6.0 */
+/**
+ * @var int
+ * @cvalue CURLOPT_SERVER_RESPONSE_TIMEOUT_MS
+ */
+const CURLOPT_SERVER_RESPONSE_TIMEOUT_MS = UNKNOWN;
+#endif
 /**
  * @var int
  * @cvalue CURLOPT_IPRESOLVE
@@ -1750,9 +1811,29 @@ const CURLPAUSE_SEND = UNKNOWN;
 const CURLPAUSE_SEND_CONT = UNKNOWN;
 /**
  * @var int
+ * @cvalue CURL_READFUNC_ABORT
+ */
+const CURL_READFUNC_ABORT = UNKNOWN;
+/**
+ * @var int
  * @cvalue CURL_READFUNC_PAUSE
  */
 const CURL_READFUNC_PAUSE = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURL_SEEKFUNC_OK
+ */
+const CURL_SEEKFUNC_OK = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURL_SEEKFUNC_FAIL
+ */
+const CURL_SEEKFUNC_FAIL = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURL_SEEKFUNC_CANTSEEK
+ */
+const CURL_SEEKFUNC_CANTSEEK = UNKNOWN;
 /**
  * @var int
  * @cvalue CURL_WRITEFUNC_PAUSE
@@ -3019,6 +3100,13 @@ const CURL_LOCK_DATA_PSL = UNKNOWN;
  * @cvalue CURLAUTH_BEARER
  */
 const CURLAUTH_BEARER = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080600 /* Available since 8.6.0 */
+/**
+ * @var int
+ * @cvalue CURLINFO_QUEUE_TIME_T
+ */
+const CURLINFO_QUEUE_TIME_T = UNKNOWN;
+#endif
 /**
  * @var int
  * @cvalue CURLINFO_APPCONNECT_TIME_T
@@ -3054,12 +3142,33 @@ const CURLINFO_STARTTRANSFER_TIME_T = UNKNOWN;
  * @cvalue CURLINFO_TOTAL_TIME_T
  */
 const CURLINFO_TOTAL_TIME_T = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080700 /* Available since 8.7.0 */
+/**
+ * @var int
+ * @cvalue CURLINFO_USED_PROXY
+ */
+const CURLINFO_USED_PROXY = UNKNOWN;
+#endif
 #if LIBCURL_VERSION_NUM >= 0x080a00 /* Available since 8.10.0 */
 /**
  * @var int
  * @cvalue CURLINFO_POSTTRANSFER_TIME_T
  */
 const CURLINFO_POSTTRANSFER_TIME_T = UNKNOWN;
+#endif
+#if LIBCURL_VERSION_NUM >= 0x080200 /* Available since 8.2.0 */
+/**
+ * @var int
+ * @cvalue CURLINFO_CONN_ID
+ */
+const CURLINFO_CONN_ID = UNKNOWN;
+#endif
+#if LIBCURL_VERSION_NUM >= 0x081400 /* Available since 8.20.0 */
+/**
+ * @var int
+ * @cvalue CURLINFO_SIZE_DELIVERED
+ */
+const CURLINFO_SIZE_DELIVERED = UNKNOWN;
 #endif
 /**
  * @var int
@@ -3077,7 +3186,7 @@ const CURLOPT_PROXY_TLS13_CIPHERS = UNKNOWN;
  */
 const CURLOPT_TLS13_CIPHERS = UNKNOWN;
 
-#if LIBCURL_VERSION_NUM >= 0x073E00 /* Available since 7.62.0 */
+#if LIBCURL_VERSION_NUM >= 0x073e00 /* Available since 7.62.0 */
 /**
  * @var int
  * @cvalue CURLOPT_DOH_URL
@@ -3191,7 +3300,12 @@ const CURLSSLOPT_NO_PARTIALCHAIN = UNKNOWN;
 #if LIBCURL_VERSION_NUM >= 0x074500 /* Available since 7.69.0 */
 /**
  * @var int
- * @cvalue CURLOPT_MAIL_RCPT_ALLLOWFAILS
+ * @cvalue CURLOPT_MAIL_RCPT_ALLOWFAILS
+ */
+const CURLOPT_MAIL_RCPT_ALLOWFAILS = UNKNOWN;
+/**
+ * @var int
+ * @cvalue CURLOPT_MAIL_RCPT_ALLOWFAILS
  */
 const CURLOPT_MAIL_RCPT_ALLLOWFAILS = UNKNOWN;
 #endif
@@ -3283,6 +3397,13 @@ const CURLINFO_PROXY_ERROR = UNKNOWN;
  * @cvalue CURLOPT_SSL_EC_CURVES
  */
 const CURLOPT_SSL_EC_CURVES = UNKNOWN;
+#if LIBCURL_VERSION_NUM >= 0x080e00 /* Available since 8.14.0 */
+/**
+ * @var int
+ * @cvalue CURLOPT_SSL_SIGNATURE_ALGORITHMS
+ */
+const CURLOPT_SSL_SIGNATURE_ALGORITHMS = UNKNOWN;
+#endif
 /**
  * @var int
  * @cvalue CURLPX_BAD_ADDRESS_TYPE
@@ -3668,6 +3789,16 @@ final class CurlShareHandle
 {
 }
 
+/**
+ * @strict-properties
+ * @not-serializable
+ */
+final class CurlSharePersistentHandle
+{
+    public readonly array $options;
+}
+
+#[\Deprecated(since: '8.5', message: "as it has no effect since PHP 8.0")]
 function curl_close(CurlHandle $handle): void {}
 
 /** @refcount 1 */
@@ -3696,11 +3827,13 @@ function curl_getinfo(CurlHandle $handle, ?int $option = null): mixed {}
 /** @refcount 1 */
 function curl_init(?string $url = null): CurlHandle|false {}
 
-#if LIBCURL_VERSION_NUM >= 0x073E00 /* Available since 7.62.0 */
+#if LIBCURL_VERSION_NUM >= 0x073e00 /* Available since 7.62.0 */
 function curl_upkeep(CurlHandle $handle): bool {}
 #endif
 
 function curl_multi_add_handle(CurlMultiHandle $multi_handle, CurlHandle $handle): int {}
+
+function curl_multi_get_handles(CurlMultiHandle $multi_handle): array {}
 
 function curl_multi_close(CurlMultiHandle $multi_handle): void {}
 
@@ -3736,6 +3869,7 @@ function curl_setopt_array(CurlHandle $handle, array $options): bool {}
 
 function curl_setopt(CurlHandle $handle, int $option, mixed $value): bool {}
 
+#[\Deprecated(since: '8.5', message: "as it has no effect since PHP 8.0")]
 function curl_share_close(CurlShareHandle $share_handle): void {}
 
 function curl_share_errno(CurlShareHandle $share_handle): int {}
@@ -3747,6 +3881,9 @@ function curl_share_setopt(CurlShareHandle $share_handle, int $option, mixed $va
 
 /** @refcount 1 */
 function curl_share_strerror(int $error_code): ?string {}
+
+/** @refcount 1 */
+function curl_share_init_persistent(array $share_options): CurlSharePersistentHandle {}
 
 /** @refcount 1 */
 function curl_strerror(int $error_code): ?string {}

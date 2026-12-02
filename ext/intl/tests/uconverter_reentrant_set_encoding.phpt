@@ -58,20 +58,20 @@ var_dump($c3->setDestinationEncoding('latin1'));
 --- toUCallback ---
 bool(false)
 bool(false)
-string(84) "Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
+string(111) "UConverter::__construct(): Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
 bool(false)
 bool(false)
-string(84) "Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
+string(111) "UConverter::__construct(): Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
 string(6) "611a62"
 bool(true)
 bool(true)
 --- fromUCallback ---
 bool(false)
 bool(false)
-string(84) "Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
+string(111) "UConverter::__construct(): Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
 bool(false)
 bool(false)
-string(84) "Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
+string(111) "UConverter::__construct(): Cannot reinitialize converter while conversion is in progress: U_INVALID_STATE_ERROR"
 string(10) "61efbfbd62"
 bool(true)
 bool(true)

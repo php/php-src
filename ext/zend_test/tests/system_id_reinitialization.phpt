@@ -1,7 +1,9 @@
 --TEST--
 System ID reinitialization accepts extension entropy after engine restart
---EXTENSIONS--
-zend_test
+--SKIPIF--
+<?php
+if (!extension_loaded('zend_test')) die('skip zend_test extension required');
+?>
 --INI--
 zend_test.register_system_entropy=1
 --PHPDBG--

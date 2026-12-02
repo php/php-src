@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Authors: Andrey Hristov <andrey@php.net>                             |
   |          Ulf Wendel <uw@php.net>                                     |
@@ -203,7 +201,12 @@ mysqlnd_fill_stats_hash(const MYSQLND_STATS * const stats, const MYSQLND_STRING 
 	for (i = 0; i < stats->count; i++) {
 		char tmp[25];
 
-		snprintf(tmp, sizeof(tmp), "%" PRIu64, stats->values[i]);
+#ifdef ZTS
+		uint64_t value = atomic_load_explicit(&stats->values[i], memory_order_relaxed);
+#else
+		uint64_t value = stats->values[i];
+#endif
+		snprintf(tmp, sizeof(tmp), "%" PRIu64, value);
 		add_assoc_string_ex(return_value, names[i].s, names[i].l, tmp);
 	}
 }
@@ -214,11 +217,13 @@ mysqlnd_fill_stats_hash(const MYSQLND_STATS * const stats, const MYSQLND_STRING 
 PHPAPI void
 mysqlnd_stats_init(MYSQLND_STATS ** stats, const size_t statistic_count, const bool persistent)
 {
-	*stats = pecalloc(1, sizeof(MYSQLND_STATS), persistent);
-	(*stats)->values = pecalloc(statistic_count, sizeof(uint64_t), persistent);
+	size_t size = zend_safe_address_guarded(statistic_count, sizeof(*(*stats)->values), sizeof(**stats));
+	*stats = pecalloc(1, size, persistent);
 	(*stats)->count = statistic_count;
 #ifdef ZTS
-	(*stats)->LOCK_access = tsrm_mutex_alloc();
+	for (size_t i = 0; i < statistic_count; i++) {
+		atomic_init(&(*stats)->values[i], 0);
+	}
 #endif
 }
 /* }}} */
@@ -228,11 +233,7 @@ mysqlnd_stats_init(MYSQLND_STATS ** stats, const size_t statistic_count, const b
 PHPAPI void
 mysqlnd_stats_end(MYSQLND_STATS * stats, const bool persistent)
 {
-#ifdef ZTS
-	tsrm_mutex_free(stats->LOCK_access);
-#endif
-	pefree(stats->values, persistent);
-	/* mnd_free will reference LOCK_access and crash...*/
+	/* mnd_free would update the statistics being freed */
 	pefree(stats, persistent);
 }
 /* }}} */
@@ -244,13 +245,12 @@ mysqlnd_stats_end(MYSQLND_STATS * stats, const bool persistent)
 PHPAPI void
 _mysqlnd_get_client_stats(MYSQLND_STATS * stats_ptr, zval *return_value ZEND_FILE_LINE_DC)
 {
-	MYSQLND_STATS stats;
 	DBG_ENTER("_mysqlnd_get_client_stats");
-	if (!stats_ptr) {
-		memset(&stats, 0, sizeof(stats));
-		stats_ptr = &stats;
+	if (stats_ptr) {
+		mysqlnd_fill_stats_hash(stats_ptr, mysqlnd_stats_values_names, return_value ZEND_FILE_LINE_CC);
+	} else {
+		array_init(return_value);
 	}
-	mysqlnd_fill_stats_hash(stats_ptr, mysqlnd_stats_values_names, return_value ZEND_FILE_LINE_CC);
 	DBG_VOID_RETURN;
 }
 /* }}} */

@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Ilia Alshanetsky <ilia@php.net>                              |
    +----------------------------------------------------------------------+
@@ -50,8 +48,6 @@
  * SUCH DAMAGE.
  */
 
-#include <math.h>
-
 #include "php.h"
 #include "php_uuencode.h"
 
@@ -82,7 +78,7 @@ PHPAPI zend_string *php_uuencode(const char *src, size_t src_len) /* {{{ */
 			ee = e;
 			len = ee - s;
 			if (len % 3) {
-				ee = s + (int) (floor((double)len / 3) * 3);
+				ee = s + (len / 3) * 3;
 			}
 		}
 		*p++ = PHP_UU_ENC(len);
@@ -137,7 +133,7 @@ PHPAPI zend_string *php_uudecode(const char *src, size_t src_len) /* {{{ */
 		return NULL;
 	}
 
-	dest = zend_string_alloc((size_t) ceil(src_len * 0.75), 0);
+	dest = zend_string_alloc(src_len - src_len / 4, 0);
 	p = ZSTR_VAL(dest);
 	s = src;
 	e = src + src_len;
@@ -153,7 +149,7 @@ PHPAPI zend_string *php_uudecode(const char *src, size_t src_len) /* {{{ */
 
 		total_len += len;
 
-		ee = s + (len == 45 ? 60 : (int) floor(len * 1.33));
+		ee = s + ((len + 2) / 3) * 4;
 		/* sanity check */
 		if (ee > e) {
 			goto err;
@@ -224,7 +220,7 @@ PHP_FUNCTION(convert_uudecode)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if ((dest = php_uudecode(ZSTR_VAL(src), ZSTR_LEN(src))) == NULL) {
-		php_error_docref(NULL, E_WARNING, "Argument #1 ($data) is not a valid uuencoded string");
+		php_error_docref(NULL, E_WARNING, "Argument #1 ($string) is not a valid uuencoded string");
 		RETURN_FALSE;
 	}
 

@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (IR verification)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  */
 
@@ -147,6 +147,8 @@ bool ir_check(const ir_ctx *ctx)
 	uint32_t flags;
 	bool ok = 1;
 	ir_check_ctx check_ctx;
+	ir_ref last_bb_start = IR_UNUSED;
+	ir_ref last_control = IR_UNUSED;
 
 	if (ctx->insns_count < 1 || ctx->ir_base[1].op != IR_START) {
 		fprintf(stderr, "ir_base[1].op invalid opcode (%d)\n",
@@ -165,6 +167,212 @@ bool ir_check(const ir_ctx *ctx)
 			break;
 		}
 		flags = ir_op_flags[insn->op];
+
+		if (flags & IR_OP_FLAG_DATA) {
+			IR_ASSERT((flags & (IR_OP_FLAG_MEM|IR_OP_FLAG_CONTROL)) == 0);
+			if (insn->type == IR_VOID) {
+				fprintf(stderr, "ir_base[%d].type must be set (instruction %s)\n", i, ir_op_name[insn->op]);
+				ok = 0;
+			} else {
+				switch (insn->op) {
+					case IR_EQ:
+					case IR_NE:
+					case IR_LT:
+					case IR_GE:
+					case IR_LE:
+					case IR_GT:
+					case IR_ULT:
+					case IR_UGE:
+					case IR_ULE:
+					case IR_UGT:
+					case IR_ORDERED:
+					case IR_UNORDERED:
+						if (insn->type != IR_BOOL && !IR_IS_TYPE_VECTOR(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be bool or vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_SEXT:
+					case IR_ZEXT:
+					case IR_TRUNC:
+					case IR_FP2INT:
+						if (!IR_IS_TYPE_INT(insn->type)
+						 && (!IR_IS_TYPE_VECTOR(insn->type) || !IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(insn->type)))) {
+							fprintf(stderr, "ir_base[%d].type must be integer or vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_INT2FP:
+					case IR_FP2FP:
+						if (!IR_IS_TYPE_FP(insn->type)
+						 && (!IR_IS_TYPE_VECTOR(insn->type) || !IR_IS_TYPE_FP(IR_VECTOR_BASE_TYPE(insn->type)))) {
+							fprintf(stderr, "ir_base[%d].type must be real number or vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_PROTO:
+					case IR_VADDR:
+					case IR_FRAME_ADDR:
+					case IR_ARGVAL:
+						if (insn->type != IR_ADDR) {
+							fprintf(stderr, "ir_base[%d].type must be uintptr_t (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_ADD_OV:
+					case IR_SUB_OV:
+					case IR_MUL_OV:
+						if (!IR_IS_TYPE_INT(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be integer (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_OVERFLOW:
+						if (insn->type != IR_BOOL) {
+							fprintf(stderr, "ir_base[%d].type must be bool (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_NOT:
+						if (insn->type != IR_BOOL && !IR_IS_TYPE_INT(insn->type) && !IR_IS_TYPE_VECTOR(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be bool, integer or vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_OR:
+					case IR_AND:
+					case IR_XOR:
+					case IR_SHL:
+					case IR_SHR:
+					case IR_SAR:
+						if (!IR_IS_TYPE_INT(insn->type)
+						 && (!IR_IS_TYPE_VECTOR(insn->type) || !IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(insn->type)))) {
+							fprintf(stderr, "ir_base[%d].type must be integer or vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_ROL:
+					case IR_ROR:
+					case IR_BSWAP:
+						if (!IR_IS_TYPE_INT(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be integer (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_CTPOP:
+					case IR_CTLZ:
+					case IR_CTTZ:
+						if (!IR_IS_TYPE_INT(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be integer (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						} else if (ir_type_size[insn->type] > sizeof(void*)) {
+							fprintf(stderr, "ir_base[%d].type size must fit into a %d-bit integer (instruction %s)\n", i, (int)sizeof(void*) * 8, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_EXTRACT:
+						if (!IR_IS_TYPE_INT(insn->type) && !IR_IS_TYPE_FP(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be integer or real (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					case IR_REPLACE:
+					case IR_SPLAT:
+					case IR_SHUFFLE:
+						if (!IR_IS_TYPE_VECTOR(insn->type)) {
+							fprintf(stderr, "ir_base[%d].type must be vector (instruction %s)\n", i, ir_op_name[insn->op]);
+							ok = 0;
+						}
+						break;
+					default:
+						break;
+				}
+			}
+		} else if (flags & IR_OP_FLAG_MEM) {
+			IR_ASSERT(flags & IR_OP_FLAG_CONTROL);
+			if ((flags & IR_OP_FLAG_MEM_MASK) == IR_OP_FLAG_MEM_LOAD) {
+				if (insn->type == IR_VOID) {
+					fprintf(stderr, "ir_base[%d].type must be set (instruction %s)\n", i, ir_op_name[insn->op]);
+					ok = 0;
+				}
+			} else if ((flags & IR_OP_FLAG_MEM_MASK) == IR_OP_FLAG_MEM_ALLOC) {
+				if (insn->type == IR_VOID) {
+					fprintf(stderr, "ir_base[%d].type must be set (instruction %s)\n", i, ir_op_name[insn->op]);
+					ok = 0;
+				} else if (insn->type != IR_ADDR) {
+					fprintf(stderr, "ir_base[%d].type must be uintptr_t (instruction %s)\n", i, ir_op_name[insn->op]);
+					ok = 0;
+				}
+			} else if ((flags & IR_OP_FLAG_MEM_MASK) == IR_OP_FLAG_MEM_STORE) {
+				if (insn->type != IR_VOID) {
+					fprintf(stderr, "ir_base[%d].type must be empty (instruction %s)\n", i, ir_op_name[insn->op]);
+					ok = 0;
+				}
+			} else {
+				IR_ASSERT((flags & IR_OP_FLAG_MEM_MASK) == IR_OP_FLAG_MEM_CALL);
+			}
+		} else if (flags & IR_OP_FLAG_CONTROL) {
+			if (insn->type != IR_VOID) {
+				fprintf(stderr, "ir_base[%d].type must be empty (instruction %s)\n", i, ir_op_name[insn->op]);
+				ok = 0;
+			}
+		}
+
+		/* check the linear instruction order */
+		if ((ctx->flags2 & IR_LINEAR) || (ctx->flags & IR_NO_OPT)) {
+			if (flags & IR_OP_FLAG_BB_START) {
+				if (last_bb_start) {
+					fprintf(stderr, "ir_base[%d] starts basic block before %d ends\n", i, last_bb_start);
+					ok = 0;
+				}
+				last_bb_start = i;
+				last_control = i;
+			} else if (flags & IR_OP_FLAG_CONTROL) {
+				if (!last_bb_start) {
+					fprintf(stderr, "ir_base[%d] instruction between basic blocks\n", i);
+					ok = 0;
+				} else if (insn->op1 != last_control) {
+					if ((ctx->flags & IR_NO_OPT)
+					 && ((insn->op == IR_ALLOCA && IR_IS_CONST_REF(insn->op2))
+					  || (ctx->ir_base[insn->op1].op == IR_ALLOCA && IR_IS_CONST_REF(ctx->ir_base[insn->op1].op2))
+					  || (ctx->ir_base[last_control].op == IR_ALLOCA && IR_IS_CONST_REF(ctx->ir_base[last_control].op2)))) {
+						/* When compile with -O0, STATIC_ALLOCA may be anywere */
+					} else {
+						fprintf(stderr, "ir_base[%d].op1 incorrect control order (%d insted of %d)\n", i, insn->op1, last_control);
+						ok = 0;
+					}
+				} else if ((ctx->flags2 & IR_LINEAR) && ctx->cfg_map[i] != ctx->cfg_map[last_bb_start]) {
+					fprintf(stderr, "ir_base[%d] incorrect placement/mapping (%d insted of %d)\n", i, ctx->cfg_map[i], ctx->cfg_map[last_bb_start]);
+					ok = 0;
+				}
+				if (flags & IR_OP_FLAG_BB_END) {
+					last_bb_start = IR_UNUSED;
+					last_control = IR_UNUSED;
+				} else {
+					last_control = i;
+				}
+			} else {
+				if (!last_bb_start) {
+					if ((ctx->flags & IR_NO_OPT) && insn->op == IR_NOP) {
+						/* When compile with -O0, NOP may be anywere */
+					} else {
+						fprintf(stderr, "ir_base[%d] instruction between basic blocks\n", i);
+						ok = 0;
+					}
+				} else if ((flags & IR_OP_FLAG_PINNED) && insn->op1 != last_bb_start) {
+					if ((ctx->flags & IR_NO_OPT) && insn->op == IR_VAR) {
+						/* When compile with -O0, VAR may be anywere */
+					} else {
+						fprintf(stderr, "ir_base[%d].op1 incorrect pinning (%d insted of %d)\n", i, insn->op1, last_bb_start);
+						ok = 0;
+					}
+				} else if ((ctx->flags2 & IR_LINEAR) && ctx->cfg_map[i] != ctx->cfg_map[last_bb_start]) {
+					fprintf(stderr, "ir_base[%d] incorrect placement/mapping (%d insted of %d)\n", i, ctx->cfg_map[i], ctx->cfg_map[last_bb_start]);
+					ok = 0;
+				}
+			}
+		}
+
 		n = ir_input_edges_count(ctx, insn);
 		for (j = 1, p = insn->ops + 1; j <= n; j++, p++) {
 			use = *p;
@@ -173,7 +381,7 @@ bool ir_check(const ir_ctx *ctx)
 					if (IR_OPND_KIND(flags, j) != IR_OPND_DATA) {
 						fprintf(stderr, "ir_base[%d].ops[%d] reference (%d) must not be constant\n", i, j, use);
 						ok = 0;
-					} else if (use >= ctx->consts_count) {
+					} else if (-use >= ctx->consts_count) {
 						fprintf(stderr, "ir_base[%d].ops[%d] constant reference (%d) is out of range\n", i, j, use);
 						ok = 0;
 					}
@@ -181,6 +389,7 @@ bool ir_check(const ir_ctx *ctx)
 					if (use >= ctx->insns_count) {
 						fprintf(stderr, "ir_base[%d].ops[%d] insn reference (%d) is out of range\n", i, j, use);
 						ok = 0;
+						continue;
 					}
 					use_insn = &ctx->ir_base[use];
 					switch (IR_OPND_KIND(flags, j)) {
@@ -237,11 +446,12 @@ bool ir_check(const ir_ctx *ctx)
 											  || insn->op == IR_SAR
 											  || insn->op == IR_ROL
 											  || insn->op == IR_ROR)
-											 && ir_type_size[use_insn->type] < ir_type_size[insn->type]) {
+											 && IR_IS_TYPE_INT(use_insn->type)
+											 && (IR_IS_TYPE_INT(insn->type) || IR_IS_TYPE_VECTOR(insn->type))) {
 												/* second argument of SHIFT may be incompatible with result */
 												break;
 											}
-											if (insn->op == IR_NOT && insn->type == IR_BOOL) {
+											if (insn->op == IR_NOT && insn->type == IR_BOOL && IR_IS_TYPE_INT(use_insn->type)) {
 												/* boolean not */
 												break;
 											}
@@ -351,7 +561,7 @@ bool ir_check(const ir_ctx *ctx)
 				if (type != IR_ADDR
 				 && (!IR_IS_TYPE_INT(type) || ir_type_size[type] != ir_type_size[IR_ADDR])) {
 					fprintf(stderr, "ir_base[%d].op2 must have ADDR type (%s)\n",
-						i, ir_type_name[type]);
+						i, IR_IS_TYPE_VECTOR(type) ? "VECTOR" : ir_type_name[type]);
 					ok = 0;
 				}
 				break;
@@ -485,6 +695,45 @@ bool ir_check(const ir_ctx *ctx)
 #ifndef IR_CHECK_NO_ABORT
 	IR_ASSERT(ok);
 #endif
+
+	return ok;
+}
+
+bool ir_check_prototype(const ir_ctx *ctx, uint32_t flags, uint8_t ret_type, uint32_t params_count, uint8_t *param_types)
+{
+	bool ok = 1;
+	ir_ref ref = 2;
+	uint32_t n = 0;
+
+	while (ref < ctx->insns_count && ctx->ir_base[ref].op == IR_PARAM) {
+		if (n >= params_count) {
+			fprintf(stderr, "parameter count doesn't match function signature\n");
+			ok = 0;
+			break;
+		} else if (ctx->ir_base[ref].type != param_types[n]) {
+			fprintf(stderr, "parameter %d type doesn't match function signature\n", n);
+			ok = 0;
+		}
+		ref++;
+		n++;
+	}
+
+	if (n < params_count) {
+		fprintf(stderr, "parameter count doesn't match function signature\n");
+		ok = 0;
+	}
+	if ((flags & IR_VARARG_FUNC) != (ctx->flags & IR_VARARG_FUNC)) {
+		fprintf(stderr, "IR_VARARG_FUNC flag doesn't match function signature\n");
+		ok = 0;
+	}
+	if (ret_type != ctx->ret_type) {
+		fprintf(stderr, "return type doesn't match function signature\n");
+		ok = 0;
+	}
+	if ((flags & IR_CALL_CONV_MASK) != (ctx->flags & IR_CALL_CONV_MASK)) {
+		fprintf(stderr, "calling convention doesn't match function signature\n");
+		ok = 0;
+	}
 
 	return ok;
 }

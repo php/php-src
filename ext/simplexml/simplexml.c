@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Authors: Sterling Hughes <sterling@php.net>                          |
   |          Marcus Boerger <helly@php.net>                              |
@@ -40,6 +38,11 @@ PHP_SXE_API zend_class_entry *sxe_get_element_class_entry(void) /* {{{ */
 	return ce_SimpleXMLElement;
 }
 /* }}} */
+
+typedef enum sxe_access_mode {
+	SXE_ACCESS_ELEMENTS,
+	SXE_ACCESS_ATTRIBS,
+} sxe_access_mode;
 
 static php_sxe_object* php_sxe_object_new(zend_class_entry *ce, zend_function *fptr_count);
 static xmlNodePtr php_sxe_reset_iterator(php_sxe_object *sxe);
@@ -207,7 +210,7 @@ static xmlNodePtr sxe_get_element_by_name(php_sxe_object *sxe, xmlNodePtr node, 
 /* }}} */
 
 /* {{{ sxe_prop_dim_read() */
-static zval *sxe_prop_dim_read(zend_object *object, zval *member, bool elements, bool attribs, int type, zval *rv)
+static zval *sxe_prop_dim_read(zend_object *object, zval *member, sxe_access_mode access_mode, int type, zval *rv)
 {
 	php_sxe_object *sxe;
 	zend_string    *name;
@@ -231,8 +234,7 @@ static zval *sxe_prop_dim_read(zend_object *object, zval *member, bool elements,
 		if (Z_TYPE_P(member) == IS_LONG) {
 			if (sxe->iter.type != SXE_ITER_ATTRLIST) {
 long_dim:
-				attribs = 0;
-				elements = 1;
+				access_mode = SXE_ACCESS_ELEMENTS;
 			}
 			name = NULL;
 		} else {
@@ -251,8 +253,7 @@ long_dim:
 	GET_NODE(sxe, node);
 
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
-		attribs = 1;
-		elements = 0;
+		access_mode = SXE_ACCESS_ATTRIBS;
 		node = php_sxe_get_first_node_non_destructive(sxe, node);
 		attr = (xmlAttrPtr)node;
 		test = sxe->iter.name != NULL;
@@ -268,10 +269,10 @@ long_dim:
 		}
 	}
 
-	ZVAL_UNDEF(rv);
+	ZVAL_NULL(rv);
 
 	if (node) {
-		if (attribs) {
+		if (access_mode == SXE_ACCESS_ATTRIBS) {
 			if (Z_TYPE_P(member) != IS_LONG || sxe->iter.type == SXE_ITER_ATTRLIST) {
 				if (Z_TYPE_P(member) == IS_LONG) {
 					while (attr && nodendx <= Z_LVAL_P(member)) {
@@ -294,9 +295,7 @@ long_dim:
 					}
 				}
 			}
-		}
-
-		if (elements) {
+		} else {
 			if (!sxe->node) {
 				php_libxml_increment_node_ptr((php_libxml_node_object *)sxe, node, NULL);
 			}
@@ -342,10 +341,6 @@ long_dim:
 		zval_ptr_dtor_str(&tmp_zv);
 	}
 
-	if (Z_ISUNDEF_P(rv)) {
-		ZVAL_NULL(rv);
-	}
-
 	return rv;
 }
 /* }}} */
@@ -355,14 +350,14 @@ static zval *sxe_property_read(zend_object *object, zend_string *name, int type,
 {
 	zval member;
 	ZVAL_STR(&member, name);
-	return sxe_prop_dim_read(object, &member, 1, 0, type, rv);
+	return sxe_prop_dim_read(object, &member, SXE_ACCESS_ELEMENTS, type, rv);
 }
 /* }}} */
 
 /* {{{ sxe_dimension_read() */
 static zval *sxe_dimension_read(zend_object *object, zval *offset, int type, zval *rv)
 {
-	return sxe_prop_dim_read(object, offset, 0, 1, type, rv);
+	return sxe_prop_dim_read(object, offset, SXE_ACCESS_ATTRIBS, type, rv);
 }
 /* }}} */
 
@@ -378,8 +373,17 @@ static void change_node_zval(xmlNodePtr node, zend_string *value)
 }
 /* }}} */
 
+static bool sxe_throw_if_document_read_only(const php_sxe_object *sxe)
+{
+	if (php_libxml_is_node_read_only(sxe->document, sxe->node ? sxe->node->node : NULL)) {
+		zend_throw_error(NULL, "Cannot modify a node while an XPath evaluation or XSLT transformation that uses it is in progress");
+		return true;
+	}
+	return false;
+}
+
 /* {{{ sxe_property_write() */
-static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, bool elements, bool attribs, xmlNodePtr *pnewnode)
+static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, sxe_access_mode access_mode, xmlNodePtr *pnewnode)
 {
 	php_sxe_object *sxe;
 	xmlNodePtr      node;
@@ -398,6 +402,10 @@ static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, 
 
 	sxe = php_sxe_fetch_object(object);
 
+	if (sxe_throw_if_document_read_only(sxe)) {
+		return &EG(error_zval);
+	}
+
 	if (!member) {
 		if (sxe->iter.type == SXE_ITER_ATTRLIST) {
 			/* This happens when the user did: $sxe[] = $value
@@ -413,8 +421,7 @@ static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, 
 		if (Z_TYPE_P(member) == IS_LONG) {
 			if (sxe->iter.type != SXE_ITER_ATTRLIST) {
 long_dim:
-				attribs = 0;
-				elements = 1;
+				access_mode = SXE_ACCESS_ELEMENTS;
 			}
 		} else {
 			if (Z_TYPE_P(member) != IS_STRING) {
@@ -429,7 +436,7 @@ long_dim:
 			}
 
 			if (!Z_STRLEN_P(member)) {
-				zend_value_error("Cannot create %s with an empty name", attribs ? "attribute" : "element");
+				zend_value_error("Cannot create %s with an empty name", access_mode == SXE_ACCESS_ATTRIBS ? "attribute" : "element");
 				if (member == &tmp_zv) {
 					zval_ptr_dtor_str(&tmp_zv);
 				}
@@ -441,8 +448,7 @@ long_dim:
 	GET_NODE(sxe, node);
 
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
-		attribs = 1;
-		elements = 0;
+		access_mode = SXE_ACCESS_ATTRIBS;
 		attr = (xmlAttrPtr)php_sxe_get_first_node_non_destructive(sxe, node);
 		test = sxe->iter.name != NULL;
 	} else if (sxe->iter.type != SXE_ITER_CHILD) {
@@ -459,7 +465,7 @@ long_dim:
 			zend_value_error("Cannot append to an attribute list");
 			return &EG(error_zval);
 		}
-		if (attribs && !node && sxe->iter.type == SXE_ITER_ELEMENT) {
+		if (access_mode == SXE_ACCESS_ATTRIBS && !node && sxe->iter.type == SXE_ITER_ELEMENT) {
 			node = xmlNewChild(mynode, mynode->ns, BAD_CAST ZSTR_VAL(sxe->iter.name), NULL);
 			attr = node->properties;
 		}
@@ -492,7 +498,7 @@ long_dim:
 				if (member == &tmp_zv) {
 					zval_ptr_dtor_str(&tmp_zv);
 				}
-				zend_type_error("It's not possible to assign a complex type to %s, %s given", attribs ? "attributes" : "properties", zend_zval_value_name(value));
+				zend_type_error("It's not possible to assign a complex type to %s, %s given", access_mode == SXE_ACCESS_ATTRIBS ? "attributes" : "properties", zend_zval_value_name(value));
 				return &EG(error_zval);
 		}
 	}
@@ -500,7 +506,7 @@ long_dim:
 	if (node) {
 		php_libxml_invalidate_node_list_cache_from_doc(node->doc);
 
-		if (attribs) {
+		if (access_mode == SXE_ACCESS_ATTRIBS) {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				while (attr && nodendx <= Z_LVAL_P(member)) {
 					if ((!test || xmlStrEqual(attr->name, BAD_CAST ZSTR_VAL(sxe->iter.name))) && match_ns((xmlNodePtr) attr, sxe->iter.nsprefix, sxe->iter.isprefix)) {
@@ -523,10 +529,7 @@ long_dim:
 					attr = attr->next;
 				}
 			}
-
-		}
-
-		if (elements) {
+		} else {
 			if (!member || Z_TYPE_P(member) == IS_LONG) {
 				if (node->type == XML_ATTRIBUTE_NODE) {
 					zend_throw_error(NULL, "Cannot create duplicate attribute");
@@ -577,7 +580,7 @@ next_iter:
 		} else if (counter > 1) {
 			php_error_docref(NULL, E_WARNING, "Cannot assign to an array of nodes (duplicate subnodes or attr detected)");
 			value = &EG(error_zval);
-		} else if (elements) {
+		} else if (access_mode == SXE_ACCESS_ELEMENTS) {
 			if (!node) {
 				if (!member || Z_TYPE_P(member) == IS_LONG) {
 					newnode = xmlNewTextChild(mynode->parent, mynode->ns, mynode->name, value_str ? (xmlChar *)ZSTR_VAL(value_str) : NULL);
@@ -597,7 +600,7 @@ next_iter:
 					newnode = xmlNewTextChild(mynode->parent, mynode->ns, mynode->name, value_str ? (xmlChar *)ZSTR_VAL(value_str) : NULL);
 				}
 			}
-		} else if (attribs) {
+		} else {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				php_error_docref(NULL, E_WARNING, "Cannot change attribute number " ZEND_LONG_FMT " when only %d attributes exist", Z_LVAL_P(member), nodendx);
 			} else {
@@ -625,7 +628,7 @@ static zval *sxe_property_write(zend_object *object, zend_string *name, zval *va
 {
 	zval member;
 	ZVAL_STR(&member, name);
-	zval *retval = sxe_prop_dim_write(object, &member, value, 1, 0, NULL);
+	zval *retval = sxe_prop_dim_write(object, &member, value, SXE_ACCESS_ELEMENTS, NULL);
 	return retval == &EG(error_zval) ? &EG(uninitialized_zval) : retval;
 }
 /* }}} */
@@ -633,7 +636,7 @@ static zval *sxe_property_write(zend_object *object, zend_string *name, zval *va
 /* {{{ sxe_dimension_write() */
 static void sxe_dimension_write(zend_object *object, zval *offset, zval *value)
 {
-	sxe_prop_dim_write(object, offset, value, 0, 1, NULL);
+	sxe_prop_dim_write(object, offset, value, SXE_ACCESS_ATTRIBS, NULL);
 }
 /* }}} */
 
@@ -661,7 +664,7 @@ static zval *sxe_property_get_adr(zend_object *object, zend_string *zname, int f
 		return NULL;
 	}
 	ZVAL_STR(&member, zname);
-	if (sxe_prop_dim_write(object, &member, NULL, 1, 0, &node) == &EG(error_zval)) {
+	if (sxe_prop_dim_write(object, &member, NULL, SXE_ACCESS_ELEMENTS, &node) == &EG(error_zval)) {
 		return &EG(error_zval);
 	}
 	type = SXE_ITER_NONE;
@@ -679,7 +682,7 @@ static zval *sxe_property_get_adr(zend_object *object, zend_string *zname, int f
 /* }}} */
 
 /* {{{ sxe_prop_dim_exists() */
-static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empty, bool elements, bool attribs)
+static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empty, sxe_access_mode access_mode)
 {
 	php_sxe_object *sxe;
 	xmlNodePtr      node;
@@ -703,8 +706,7 @@ static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empt
 
 	if (Z_TYPE_P(member) == IS_LONG) {
 		if (sxe->iter.type != SXE_ITER_ATTRLIST) {
-			attribs = 0;
-			elements = 1;
+			access_mode = SXE_ACCESS_ELEMENTS;
 			if (sxe->iter.type == SXE_ITER_CHILD) {
 				node = php_sxe_get_first_node_non_destructive(sxe, node);
 			}
@@ -712,8 +714,7 @@ static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empt
 	}
 
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
-		attribs = 1;
-		elements = 0;
+		access_mode = SXE_ACCESS_ATTRIBS;
 		node = php_sxe_get_first_node_non_destructive(sxe, node);
 		attr = (xmlAttrPtr)node;
 		test = sxe->iter.name != NULL;
@@ -724,7 +725,7 @@ static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empt
 	}
 
 	if (node) {
-		if (attribs) {
+		if (access_mode == SXE_ACCESS_ATTRIBS) {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				int	nodendx = 0;
 
@@ -753,9 +754,7 @@ static int sxe_prop_dim_exists(zend_object *object, zval *member, int check_empt
 				/* Attribute with no content in its text node */
 				exists = 0;
 			}
-		}
-
-		if (elements) {
+		} else {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				if (sxe->iter.type == SXE_ITER_CHILD) {
 					node = php_sxe_get_first_node_non_destructive(sxe, node);
@@ -788,19 +787,19 @@ static int sxe_property_exists(zend_object *object, zend_string *name, int check
 {
 	zval member;
 	ZVAL_STR(&member, name);
-	return sxe_prop_dim_exists(object, &member, check_empty, 1, 0);
+	return sxe_prop_dim_exists(object, &member, check_empty, SXE_ACCESS_ELEMENTS);
 }
 /* }}} */
 
 /* {{{ sxe_dimension_exists() */
 static int sxe_dimension_exists(zend_object *object, zval *member, int check_empty)
 {
-	return sxe_prop_dim_exists(object, member, check_empty, 0, 1);
+	return sxe_prop_dim_exists(object, member, check_empty, SXE_ACCESS_ATTRIBS);
 }
 /* }}} */
 
 /* {{{ sxe_prop_dim_delete() */
-static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements, bool attribs)
+static void sxe_prop_dim_delete(zend_object *object, zval *member, sxe_access_mode access_mode)
 {
 	php_sxe_object *sxe;
 	xmlNodePtr      node;
@@ -809,6 +808,12 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements
 	xmlAttrPtr      anext;
 	zval            tmp_zv;
 	int             test = 0;
+
+	sxe = php_sxe_fetch_object(object);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		return;
+	}
 
 	if (Z_TYPE_P(member) != IS_STRING && Z_TYPE_P(member) != IS_LONG) {
 		zend_string *str = zval_try_get_string_func(member);
@@ -819,14 +824,11 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements
 		member = &tmp_zv;
 	}
 
-	sxe = php_sxe_fetch_object(object);
-
 	GET_NODE(sxe, node);
 
 	if (Z_TYPE_P(member) == IS_LONG) {
 		if (sxe->iter.type != SXE_ITER_ATTRLIST) {
-			attribs = 0;
-			elements = 1;
+			access_mode = SXE_ACCESS_ELEMENTS;
 			if (sxe->iter.type == SXE_ITER_CHILD) {
 				node = php_sxe_get_first_node_non_destructive(sxe, node);
 			}
@@ -834,8 +836,7 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements
 	}
 
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
-		attribs = 1;
-		elements = 0;
+		access_mode = SXE_ACCESS_ATTRIBS;
 		node = php_sxe_get_first_node_non_destructive(sxe, node);
 		attr = (xmlAttrPtr)node;
 		test = sxe->iter.name != NULL;
@@ -848,7 +849,7 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements
 	if (node) {
 		php_libxml_invalidate_node_list_cache_from_doc(node->doc);
 
-		if (attribs) {
+		if (access_mode == SXE_ACCESS_ATTRIBS) {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				int	nodendx = 0;
 
@@ -872,9 +873,7 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, bool elements
 					attr = anext;
 				}
 			}
-		}
-
-		if (elements) {
+		} else {
 			if (Z_TYPE_P(member) == IS_LONG) {
 				if (sxe->iter.type == SXE_ITER_CHILD) {
 					node = php_sxe_get_first_node_non_destructive(sxe, node);
@@ -912,14 +911,14 @@ static void sxe_property_delete(zend_object *object, zend_string *name, void **c
 {
 	zval member;
 	ZVAL_STR(&member, name);
-	sxe_prop_dim_delete(object, &member, 1, 0);
+	sxe_prop_dim_delete(object, &member, SXE_ACCESS_ELEMENTS);
 }
 /* }}} */
 
 /* {{{ sxe_dimension_unset() */
 static void sxe_dimension_delete(zend_object *object, zval *offset)
 {
-	sxe_prop_dim_delete(object, offset, 0, 1);
+	sxe_prop_dim_delete(object, offset, SXE_ACCESS_ATTRIBS);
 }
 /* }}} */
 
@@ -961,7 +960,6 @@ static bool get_base_node_value(php_sxe_object *sxe_ref, xmlNodePtr node, zval *
 		php_libxml_increment_node_ptr((php_libxml_node_object *)subnode, node, NULL);
 
 		ZVAL_OBJ(value, &subnode->zo);
-		/*zval_add_ref(value);*/
 	}
 	return true;
 }
@@ -969,22 +967,16 @@ static bool get_base_node_value(php_sxe_object *sxe_ref, xmlNodePtr node, zval *
 
 static void sxe_properties_add(HashTable *rv, char *name, int namelen, zval *value) /* {{{ */
 {
-	zend_string *key;
-	zval  *data_ptr;
-	zval  newptr;
-
-	key = zend_string_init(name, namelen, 0);
-	if ((data_ptr = zend_hash_find(rv, key)) != NULL) {
+	zend_string *key = zend_string_init(name, namelen, 0);
+	zval *data_ptr = zend_hash_lookup(rv, key);
+	if (!Z_ISNULL_P(data_ptr)) {
 		if (Z_TYPE_P(data_ptr) == IS_ARRAY) {
 			zend_hash_next_index_insert_new(Z_ARRVAL_P(data_ptr), value);
 		} else {
-			array_init(&newptr);
-			zend_hash_next_index_insert_new(Z_ARRVAL(newptr), data_ptr);
-			zend_hash_next_index_insert_new(Z_ARRVAL(newptr), value);
-			ZVAL_ARR(data_ptr, Z_ARR(newptr));
+			ZVAL_ARR(data_ptr, zend_new_pair(data_ptr, value));
 		}
 	} else {
-		zend_hash_add_new(rv, key, value);
+		ZVAL_COPY_VALUE(data_ptr, value);
 	}
 	zend_string_release_ex(key, 0);
 }
@@ -1255,8 +1247,11 @@ static int sxe_objects_compare(zval *object1, zval *object2) /* {{{ */
 	sxe2 = Z_SXEOBJ_P(object2);
 
 	if (sxe1->node != NULL && sxe2->node != NULL) {
+		xmlNodePtr node1 = php_sxe_get_first_node_non_destructive(sxe1, sxe1->node->node);
+		xmlNodePtr node2 = php_sxe_get_first_node_non_destructive(sxe2, sxe2->node->node);
+
 		/* Both nodes set: Only support equality comparison between nodes. */
-		if (sxe1->node == sxe2->node) {
+		if (node1 == node2 && (node1 != NULL || sxe1->node == sxe2->node)) {
 			return 0;
 		}
 		return ZEND_UNCOMPARABLE;
@@ -1274,6 +1269,21 @@ static int sxe_objects_compare(zval *object1, zval *object2) /* {{{ */
 	return ZEND_UNCOMPARABLE;
 }
 /* }}} */
+
+static const char *sxe_get_object_type_name(xmlXPathObjectType type)
+{
+	switch (type) {
+		case XPATH_BOOLEAN: return "bool";
+		case XPATH_NUMBER: return "number";
+		case XPATH_STRING: return "string";
+#ifdef LIBXML_XPTR_LOCS_ENABLED
+		case XPATH_POINT: return "point";
+		case XPATH_RANGE: return "range";
+		case XPATH_LOCATIONSET: return "location set";
+#endif
+		default: return "undefined";
+	}
+}
 
 /* {{{ Runs XPath query on the XML data */
 PHP_METHOD(SimpleXMLElement, xpath)
@@ -1328,6 +1338,13 @@ PHP_METHOD(SimpleXMLElement, xpath)
 	}
 
 	if (!retval) {
+		RETURN_FALSE;
+	}
+
+	if (UNEXPECTED(retval->type != XPATH_NODESET)) {
+		php_error_docref(NULL, E_WARNING, "XPath expression must return a node set, %s returned",
+			sxe_get_object_type_name(retval->type));
+		xmlXPathFreeObject(retval);
 		RETURN_FALSE;
 	}
 
@@ -1461,14 +1478,10 @@ PHP_METHOD(SimpleXMLElement, asXML)
 
 static inline void sxe_add_namespace_name_raw(zval *return_value, const char *prefix, const char *href)
 {
-	zend_string *key = zend_string_init(prefix, strlen(prefix), 0);
-	zval zv;
-
-	if (!zend_hash_exists(Z_ARRVAL_P(return_value), key)) {
-		ZVAL_STRING(&zv, href);
-		zend_hash_add_new(Z_ARRVAL_P(return_value), key, &zv);
+	zval *zv = zend_hash_str_lookup(Z_ARRVAL_P(return_value), prefix, strlen(prefix));
+	if (Z_ISNULL_P(zv)) {
+		ZVAL_STRING(zv, href);
 	}
-	zend_string_release_ex(key, 0);
 }
 
 static inline void sxe_add_namespace_name(zval *return_value, xmlNsPtr ns) /* {{{ */
@@ -1537,7 +1550,7 @@ static inline void sxe_object_free_iterxpath(php_sxe_object *sxe)
 /* {{{ Return all namespaces in use */
 PHP_METHOD(SimpleXMLElement, getNamespaces)
 {
-	bool           recursive = 0;
+	bool           recursive = false;
 	php_sxe_object     *sxe;
 	xmlNodePtr          node;
 
@@ -1599,7 +1612,7 @@ static void sxe_add_registered_namespaces(php_sxe_object *sxe, xmlNodePtr node, 
 /* {{{ Return all namespaces registered with document */
 PHP_METHOD(SimpleXMLElement, getDocNamespaces)
 {
-	bool           recursive = 0, from_root = 1;
+	bool           recursive = false, from_root = true;
 	php_sxe_object     *sxe;
 	xmlNodePtr          node;
 
@@ -1637,7 +1650,7 @@ PHP_METHOD(SimpleXMLElement, children)
 	php_sxe_object *sxe;
 	zend_string    *nsprefix = NULL;
 	xmlNodePtr      node;
-	bool       isprefix = 0;
+	bool       isprefix = false;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "|S!b", &nsprefix, &isprefix) == FAILURE) {
 		RETURN_THROWS();
@@ -1666,9 +1679,7 @@ PHP_METHOD(SimpleXMLElement, getName)
 	xmlNodePtr      node;
 	int             namelen;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	sxe = Z_SXEOBJ_P(ZEND_THIS);
 
@@ -1693,7 +1704,7 @@ PHP_METHOD(SimpleXMLElement, attributes)
 	php_sxe_object *sxe;
 	zend_string    *nsprefix = NULL;
 	xmlNodePtr      node;
-	bool       isprefix = 0;
+	bool       isprefix = false;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "|S!b", &nsprefix, &isprefix) == FAILURE) {
 		RETURN_THROWS();
@@ -1719,10 +1730,11 @@ PHP_METHOD(SimpleXMLElement, addChild)
 {
 	php_sxe_object *sxe;
 	char           *qname, *value = NULL, *nsuri = NULL;
-	size_t             qname_len, value_len = 0, nsuri_len = 0;
+	size_t          qname_len, value_len = 0, nsuri_len = 0;
 	xmlNodePtr      node, newnode;
 	xmlNsPtr        nsptr = NULL;
 	xmlChar        *localname, *prefix = NULL;
+	bool            free_localname = false;
 	const xmlChar  *retprefix = NULL;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|s!s!",
@@ -1737,6 +1749,10 @@ PHP_METHOD(SimpleXMLElement, addChild)
 
 	sxe = Z_SXEOBJ_P(ZEND_THIS);
 	GET_NODE(sxe, node);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		RETURN_THROWS();
+	}
 
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
 		php_error_docref(NULL, E_WARNING, "Cannot add element to attributes");
@@ -1754,7 +1770,9 @@ PHP_METHOD(SimpleXMLElement, addChild)
 
 	localname = xmlSplitQName2((xmlChar *)qname, &prefix);
 	if (localname == NULL) {
-		localname = xmlStrdup((xmlChar *)qname);
+		localname = (xmlChar *)qname;
+	} else {
+		free_localname = true;
 	}
 
 	newnode = xmlNewChild(node, NULL, localname, (xmlChar *)value);
@@ -1778,7 +1796,9 @@ PHP_METHOD(SimpleXMLElement, addChild)
 
 	node_as_zval_str(sxe, newnode, return_value, SXE_ITER_NONE, localname, retprefix, 1);
 
-	xmlFree(localname);
+	if (free_localname) {
+		xmlFree(localname);
+	}
 	if (prefix != NULL) {
 		xmlFree(prefix);
 	}
@@ -1808,6 +1828,10 @@ PHP_METHOD(SimpleXMLElement, addAttribute)
 
 	sxe = Z_SXEOBJ_P(ZEND_THIS);
 	GET_NODE(sxe, node);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		RETURN_THROWS();
+	}
 
 	node = php_sxe_get_first_node_non_destructive(sxe, node);
 
@@ -1958,9 +1982,7 @@ static zend_result sxe_object_cast(zend_object *readobj, zval *writeobj, int typ
 /* {{{ Returns the string content */
 PHP_METHOD(SimpleXMLElement, __toString)
 {
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (sxe_object_cast_ex(Z_OBJ_P(ZEND_THIS), return_value, IS_STRING) != SUCCESS) {
 		zval_ptr_dtor(return_value);
@@ -2009,9 +2031,7 @@ PHP_METHOD(SimpleXMLElement, count)
 {
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	RETURN_LONG(php_sxe_count_elements_helper(sxe));
 }
@@ -2021,9 +2041,7 @@ PHP_METHOD(SimpleXMLElement, count)
 /* {{{ Rewind to first element */
 PHP_METHOD(SimpleXMLElement, rewind)
 {
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	php_sxe_rewind_iterator(Z_SXEOBJ_P(ZEND_THIS));
 }
@@ -2034,9 +2052,7 @@ PHP_METHOD(SimpleXMLElement, valid)
 {
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	RETURN_BOOL(!Z_ISUNDEF(sxe->iter.data));
 }
@@ -2047,9 +2063,7 @@ PHP_METHOD(SimpleXMLElement, current)
 {
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (Z_ISUNDEF(sxe->iter.data)) {
 		zend_throw_error(NULL, "Iterator not initialized or already consumed");
@@ -2067,9 +2081,7 @@ PHP_METHOD(SimpleXMLElement, key)
 	php_sxe_object *intern;
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (Z_ISUNDEF(sxe->iter.data)) {
 		zend_throw_error(NULL, "Iterator not initialized or already consumed");
@@ -2082,7 +2094,7 @@ PHP_METHOD(SimpleXMLElement, key)
 		RETURN_THROWS();
 	}
 
-	curnode = (xmlNodePtr)((php_libxml_node_ptr *)intern->node)->node;
+	curnode = intern->node->node;
 	RETURN_FSTRINGL((const char *)curnode->name, xmlStrlen(curnode->name));
 }
 /* }}} */
@@ -2090,9 +2102,7 @@ PHP_METHOD(SimpleXMLElement, key)
 /* {{{ Move to next element */
 PHP_METHOD(SimpleXMLElement, next)
 {
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	php_sxe_move_forward_iterator(Z_SXEOBJ_P(ZEND_THIS));
 }
@@ -2105,9 +2115,7 @@ PHP_METHOD(SimpleXMLElement, hasChildren)
 	php_sxe_object *child;
 	xmlNodePtr      node;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (Z_ISUNDEF(sxe->iter.data) || sxe->iter.type == SXE_ITER_ATTRLIST) {
 		RETURN_FALSE;
@@ -2130,9 +2138,7 @@ PHP_METHOD(SimpleXMLElement, getChildren)
 {
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (Z_ISUNDEF(sxe->iter.data) || sxe->iter.type == SXE_ITER_ATTRLIST) {
 		return; /* return NULL */
@@ -2211,27 +2217,14 @@ static void sxe_object_free_storage(zend_object *object)
 /* {{{ php_sxe_find_fptr_count() */
 static zend_function* php_sxe_find_fptr_count(zend_class_entry *ce)
 {
-	zend_function *fptr_count = NULL;
-	zend_class_entry *parent = ce;
-	int inherited = 0;
-
-	while (parent) {
-		if (parent == ce_SimpleXMLElement) {
-			break;
-		}
-		parent = parent->parent;
-		inherited = 1;
-	}
-
-	if (inherited) {
-		/* Find count() method */
-		fptr_count = zend_hash_find_ptr(&ce->function_table, ZSTR_KNOWN(ZEND_STR_COUNT));
-		if (fptr_count->common.scope == parent) {
-			fptr_count = NULL;
+	if (ce->type == ZEND_USER_CLASS) {
+		zend_function *fptr_count = zend_hash_find_ptr(&ce->function_table, ZSTR_KNOWN(ZEND_STR_COUNT));
+		if (fptr_count->common.scope != ce_SimpleXMLElement) {
+			return fptr_count;
 		}
 	}
 
-	return fptr_count;
+	return NULL;
 }
 /* }}} */
 
@@ -2276,13 +2269,13 @@ PHP_FUNCTION(simplexml_load_file)
 	zend_long            options = 0;
 	zend_class_entry *ce= ce_SimpleXMLElement;
 	zend_function    *fptr_count;
-	bool       isprefix = 0;
+	bool       isprefix = false;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "p|C!lSb", &filename, &filename_len, &ce, &options, &ns, &isprefix) == FAILURE) {
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_value_error(3, "is too large");
 		RETURN_THROWS();
 	}
@@ -2326,21 +2319,21 @@ PHP_FUNCTION(simplexml_load_string)
 	zend_long            options = 0;
 	zend_class_entry *ce= ce_SimpleXMLElement;
 	zend_function    *fptr_count;
-	bool       isprefix = 0;
+	bool       isprefix = false;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|C!lSb", &data, &data_len, &ce, &options, &ns, &isprefix) == FAILURE) {
 		RETURN_THROWS();
 	}
 
-	if (ZEND_SIZE_T_INT_OVFL(data_len)) {
+	if (!ZEND_IN_RANGE_OF(data_len, int)) {
 		zend_argument_value_error(1, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(ns))) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(ns), int)) {
 		zend_argument_value_error(4, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_value_error(3, "is too large");
 		RETURN_THROWS();
 	}
@@ -2377,32 +2370,31 @@ PHP_FUNCTION(simplexml_load_string)
 PHP_METHOD(SimpleXMLElement, __construct)
 {
 	php_sxe_object *sxe = Z_SXEOBJ_P(ZEND_THIS);
-	char           *data;
+	zend_string    *data;
 	zend_string    *ns = zend_empty_string;
-	size_t             data_len;
 	xmlDocPtr       docp;
 	zend_long            options = 0;
-	bool       is_url = 0, isprefix = 0;
+	bool       is_url = false, isprefix = false;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s|lbSb", &data, &data_len, &options, &is_url, &ns, &isprefix) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "P|lbSb", &data, &options, &is_url, &ns, &isprefix) == FAILURE) {
 		RETURN_THROWS();
 	}
 
-	if (ZEND_SIZE_T_INT_OVFL(data_len)) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(data), int)) {
 		zend_argument_error(zend_ce_exception, 1, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(ns))) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(ns), int)) {
 		zend_argument_error(zend_ce_exception, 4, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_error(zend_ce_exception, 2, "is invalid");
 		RETURN_THROWS();
 	}
 
 	PHP_LIBXML_SANITIZE_GLOBALS(read_file_or_memory);
-	docp = is_url ? xmlReadFile(data, NULL, (int)options) : xmlReadMemory(data, (int)data_len, NULL, NULL, (int)options);
+	docp = is_url ? xmlReadFile(ZSTR_VAL(data), NULL, (int)options) : xmlReadMemory(ZSTR_VAL(data), (int)ZSTR_LEN(data), NULL, NULL, (int)options);
 	PHP_LIBXML_RESTORE_GLOBALS(read_file_or_memory);
 
 	if (!docp) {
@@ -2581,7 +2573,7 @@ static void php_sxe_iterator_current_key(zend_object_iterator *iter, zval *key) 
 
 	xmlNodePtr curnode = NULL;
 	if (intern != NULL && intern->node != NULL) {
-		curnode = (xmlNodePtr)((php_libxml_node_ptr *)intern->node)->node;
+		curnode = intern->node->node;
 	}
 
 	if (curnode) {
@@ -2737,7 +2729,7 @@ PHP_MINIT_FUNCTION(simplexml)
 	ce_SimpleXMLElement->get_iterator = php_sxe_get_iterator;
 
 	memcpy(&sxe_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
-	sxe_object_handlers.offset = XtOffsetOf(php_sxe_object, zo);
+	sxe_object_handlers.offset = offsetof(php_sxe_object, zo);
 	sxe_object_handlers.free_obj = sxe_object_free_storage;
 	sxe_object_handlers.clone_obj = sxe_object_clone;
 	sxe_object_handlers.read_property = sxe_property_read;

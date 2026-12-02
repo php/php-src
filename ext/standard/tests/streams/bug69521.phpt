@@ -1,5 +1,5 @@
 --TEST--
-Bug #69521	Segfault in gc_collect_cycles()
+Bug #69521 (Segfault in gc_collect_cycles())
 --FILE--
 <?php
 $sock = stream_socket_server("tcp://127.0.0.1:0", $errno, $errstr, STREAM_SERVER_BIND | STREAM_SERVER_LISTEN);

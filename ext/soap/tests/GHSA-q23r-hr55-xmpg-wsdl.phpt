@@ -32,7 +32,7 @@ class ReplayClient extends SoapClient
         parent::__construct(WSDL);
     }
 
-    public function __doRequest($request, $location, $action, $version, $oneWay = 0): ?string {
+    public function __doRequest($request, $location, $action, $version, $oneWay = false, ?string $uriParserClass = null): ?string {
         return <<<XML
             <?xml version="1.0"?>
             <env:Envelope

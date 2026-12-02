@@ -4,6 +4,17 @@ mbstring stores conversion-buffer pointers when growth fails
 mbstring
 --INI--
 memory_limit=8M
+--SKIPIF--
+<?php
+// This regression test was written to cover a memory-corruption bug, but it only
+// actually detects the bug when we run the test under a memory sanitizer like ASan.
+if (!getenv('SKIP_ASAN')) {
+    die('skip only discriminates under an ASan-instrumented build');
+}
+if (PHP_INT_SIZE !== 8) {
+    die('skip 64-bit only');
+}
+?>
 --FILE--
 <?php
 // A single batch expands from 128 to 384 bytes, requiring two buffer growths.

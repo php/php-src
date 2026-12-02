@@ -7,7 +7,6 @@ zend_test
 
 class TestUserWithConstructorArgs {
     public function __construct(int $int_param, string $string_param) {
-        return new stdClass();
     }
     public function __destruct() {
         echo 'Destructor for ', __CLASS__, PHP_EOL;
@@ -16,7 +15,6 @@ class TestUserWithConstructorArgs {
 
 class TestUserWithConstructorNoParams {
     public function __construct() {
-        return new stdClass();
     }
     public function __destruct() {
         echo 'Destructor for ', __CLASS__, PHP_EOL;

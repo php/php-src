@@ -29,7 +29,7 @@ PHP;
 php_cli_server_start($code, null, $args);
 
 $body = file_get_contents('http://' . PHP_CLI_SERVER_ADDRESS, false, stream_context_create(['http' => ['ignore_errors' => true]]));
-echo $http_response_header[0], "\n", $body, "\n";
+echo http_get_last_response_headers()[0], "\n", $body, "\n";
 ?>
 --EXPECT--
 HTTP/1.1 404 Custom Reason

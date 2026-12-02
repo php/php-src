@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Stig Sæther Bakken <ssb@php.net>                             |
    +----------------------------------------------------------------------+
@@ -24,12 +22,11 @@
 
 /* {{{ php_canonicalize_version() */
 
-PHPAPI char *
-php_canonicalize_version(const char *version)
+static char *
+php_canonicalize_version_ex(const char *version, size_t len)
 {
-	size_t len = strlen(version);
-	char *buf = safe_emalloc(len, 2, 1), *q, lp, lq;
-	const char *p;
+	char *buf = safe_emalloc(len * 2, sizeof(char), 1), *q, lp, lq;
+	const char *p, *end = version + len;
 
 	if (len == 0) {
 		*buf = '\0';
@@ -39,8 +36,11 @@ php_canonicalize_version(const char *version)
 	p = version;
 	q = buf;
 	*q++ = lp = *p++;
+	if (lp == '\0') {
+		q[-1] = '.';
+	}
 
-	while (*p) {
+	while (p < end) {
 /*  s/[-_+]/./g;
  *  s/([^\d\.])([^\D\.])/$1.$2/g;
  *  s/([^\D\.])([^\d\.])/$1.$2/g;
@@ -50,7 +50,7 @@ php_canonicalize_version(const char *version)
 #define isspecialver(x) ((x)=='-'||(x)=='_'||(x)=='+')
 
 		lq = *(q - 1);
-		if (isspecialver(*p)) {
+		if (*p == '\0' || isspecialver(*p)) {
 			if (lq != '.') {
 				*q++ = '.';
 			}
@@ -78,6 +78,12 @@ php_canonicalize_version(const char *version)
 	}
 
 	return buf;
+}
+
+PHPAPI char *
+php_canonicalize_version(const char *version)
+{
+	return php_canonicalize_version_ex(version, strlen(version));
 }
 
 /* }}} */
@@ -145,30 +151,47 @@ static int compare_numeric_version_forms(const char *num1, const char *num2)
 
 /* {{{ php_version_compare() */
 
+static char *php_prepare_version_for_compare(const char *version, size_t len)
+{
+	if (version[0] != '#') {
+		return php_canonicalize_version_ex(version, len);
+	}
+
+	/* Keep #-prefixed components verbatim, using NUL as a component separator. */
+	char *buf = emalloc(len + 1);
+	char *q = buf;
+	*q++ = '#';
+	for (size_t i = 1; i < len; i++) {
+		if (version[i] == '\0') {
+			continue;
+		}
+		if (version[i - 1] == '\0' && q[-1] != '.' && version[i] != '.') {
+			*q++ = '.';
+		}
+		*q++ = version[i];
+	}
+	*q = '\0';
+	return buf;
+}
+
 PHPAPI int
-php_version_compare(const char *orig_ver1, const char *orig_ver2)
+php_version_compare_ex(const char *orig_ver1, size_t ver1_len, const char *orig_ver2, size_t ver2_len)
 {
 	char *ver1;
 	char *ver2;
 	char *p1, *p2, *n1, *n2;
 	int compare = 0;
 
-	if (!*orig_ver1 || !*orig_ver2) {
-		if (!*orig_ver1 && !*orig_ver2) {
-			return 0;
-		} else {
-			return *orig_ver1 ? 1 : -1;
-		}
+	if (ver1_len == 0 || ver2_len == 0) {
+		return ZEND_THREEWAY_COMPARE(ver1_len, ver2_len);
 	}
-	if (orig_ver1[0] == '#') {
-		ver1 = estrdup(orig_ver1);
-	} else {
-		ver1 = php_canonicalize_version(orig_ver1);
-	}
-	if (orig_ver2[0] == '#') {
-		ver2 = estrdup(orig_ver2);
-	} else {
-		ver2 = php_canonicalize_version(orig_ver2);
+	ver1 = php_prepare_version_for_compare(orig_ver1, ver1_len);
+	ver2 = php_prepare_version_for_compare(orig_ver2, ver2_len);
+	if (!*ver1 || !*ver2) {
+		compare = ZEND_THREEWAY_COMPARE(*ver1 != '\0', *ver2 != '\0');
+		efree(ver1);
+		efree(ver2);
+		return compare;
 	}
 	p1 = n1 = ver1;
 	p2 = n2 = ver2;
@@ -223,6 +246,12 @@ php_version_compare(const char *orig_ver1, const char *orig_ver2)
 	return compare;
 }
 
+PHPAPI int
+php_version_compare(const char *orig_ver1, const char *orig_ver2)
+{
+	return php_version_compare_ex(orig_ver1, strlen(orig_ver1), orig_ver2, strlen(orig_ver2));
+}
+
 /* }}} */
 /* {{{ Compares two "PHP-standardized" version number strings */
 
@@ -240,7 +269,7 @@ PHP_FUNCTION(version_compare)
 		Z_PARAM_STR_OR_NULL(op)
 	ZEND_PARSE_PARAMETERS_END();
 
-	compare = php_version_compare(v1, v2);
+	compare = php_version_compare_ex(v1, v1_len, v2, v2_len);
 	if (!op) {
 		RETURN_LONG(compare);
 	}

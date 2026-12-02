@@ -19,6 +19,8 @@ Deprecated: Automatic conversion of false to array is deprecated in %s on line %
 
 Warning: Undefined variable $undefKey in %s on line %d
 
+Deprecated: Using null as an array offset is deprecated, use an empty string instead in %s on line %d
+
 Warning: Undefined variable $undef in %s on line %d
 array(1) {
   [""]=>

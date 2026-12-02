@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Benjamin Eberlei <beberlei@php.net>                         |
    |          Nora Dossche  <ndossche@php.net>                            |
@@ -22,8 +20,33 @@
 #include "php.h"
 #if defined(HAVE_LIBXML) && defined(HAVE_DOM)
 #include "../php_dom.h"
+#include "../obj_map.h"
 #include "../internal_helpers.h"
 #include "../dom_properties.h"
+
+zval *dom_parent_node_children(dom_object *obj)
+{
+	return dom_get_prop_checked_offset(obj, 0, "children");
+}
+
+zend_result dom_parent_node_children_read(dom_object *obj, zval *retval)
+{
+	zval *cached_children = dom_parent_node_children(obj);
+	if (Z_ISUNDEF_P(cached_children)) {
+		object_init_ex(cached_children, dom_html_collection_class_entry);
+		php_dom_create_obj_map(obj, Z_DOMOBJ_P(cached_children), NULL, NULL, NULL, &php_dom_obj_map_child_elements);
+
+		/* Handle cycles for potential TMPVARs (could also be CV but we can't differentiate).
+		 * RC == 2 because of 1 TMPVAR and 1 in HTMLCollection. */
+		if (GC_REFCOUNT(&obj->std) == 2) {
+			gc_possible_root(Z_COUNTED_P(cached_children));
+		}
+	}
+
+	ZVAL_OBJ_COPY(retval, Z_OBJ_P(cached_children));
+
+	return SUCCESS;
+}
 
 /* {{{ firstElementChild DomParentNode
 readonly=yes
@@ -442,7 +465,7 @@ static zend_result dom_sanity_check_node_list_types(zval *nodes, uint32_t nodesc
 			const zend_class_entry *ce = Z_OBJCE(nodes[i]);
 
 			if (!instanceof_function(ce, node_ce)) {
-				zend_argument_type_error(i + 1, "must be of type %s|string, %s given", ZSTR_VAL(node_ce->name), zend_zval_type_name(&nodes[i]));
+				zend_argument_type_error(i + 1, "must be of type %pS|string, %s given", node_ce->name, zend_zval_type_name(&nodes[i]));
 				return FAILURE;
 			}
 		} else if (type == IS_STRING) {
@@ -451,12 +474,30 @@ static zend_result dom_sanity_check_node_list_types(zval *nodes, uint32_t nodesc
 				return FAILURE;
 			}
 		} else {
-			zend_argument_type_error(i + 1, "must be of type %s|string, %s given", ZSTR_VAL(node_ce->name), zend_zval_type_name(&nodes[i]));
+			zend_argument_type_error(i + 1, "must be of type %pS|string, %s given", node_ce->name, zend_zval_type_name(&nodes[i]));
 			return FAILURE;
 		}
 	}
 
 	return SUCCESS;
+}
+
+static bool dom_throw_if_nodes_read_only(dom_object *context, const zval *nodes, uint32_t nodesc)
+{
+	if (dom_throw_if_node_read_only(context->document, dom_object_get_node(context))) {
+		return true;
+	}
+
+	for (uint32_t i = 0; i < nodesc; i++) {
+		if (Z_TYPE(nodes[i]) == IS_OBJECT) {
+			dom_object *intern = Z_DOMOBJ_P(&nodes[i]);
+			if (dom_throw_if_node_read_only(intern->document, dom_object_get_node(intern))) {
+				return true;
+			}
+		}
+	}
+
+	return false;
 }
 
 static void php_dom_pre_insert_helper(xmlNodePtr insertion_point, xmlNodePtr parentNode, xmlNodePtr newchild, xmlNodePtr last)
@@ -586,6 +627,10 @@ void dom_parent_node_append(dom_object *context, zval *nodes, uint32_t nodesc)
 		return;
 	}
 
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
+		return;
+	}
+
 	xmlNode *parentNode = dom_object_get_node(context);
 
 	php_libxml_invalidate_node_list_cache(context->document);
@@ -614,6 +659,10 @@ void dom_parent_node_prepend(dom_object *context, zval *nodes, uint32_t nodesc)
 		return;
 	}
 
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
+		return;
+	}
+
 	php_libxml_invalidate_node_list_cache(context->document);
 
 	/* 1. Let node be the result of converting nodes into a node given nodes and this’s node document. */
@@ -630,6 +679,10 @@ void dom_parent_node_prepend(dom_object *context, zval *nodes, uint32_t nodesc)
 void dom_parent_node_after(dom_object *context, zval *nodes, uint32_t nodesc)
 {
 	if (UNEXPECTED(dom_sanity_check_node_list_types(nodes, nodesc, dom_get_node_ce(php_dom_follow_spec_doc_ref(context->document))) != SUCCESS)) {
+		return;
+	}
+
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
 		return;
 	}
 
@@ -662,6 +715,10 @@ void dom_parent_node_after(dom_object *context, zval *nodes, uint32_t nodesc)
 void dom_parent_node_before(dom_object *context, zval *nodes, uint32_t nodesc)
 {
 	if (UNEXPECTED(dom_sanity_check_node_list_types(nodes, nodesc, dom_get_node_ce(php_dom_follow_spec_doc_ref(context->document))) != SUCCESS)) {
+		return;
+	}
+
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
 		return;
 	}
 
@@ -699,8 +756,12 @@ void dom_parent_node_before(dom_object *context, zval *nodes, uint32_t nodesc)
 
 static zend_result dom_child_removal_preconditions(const xmlNode *child, const dom_object *context)
 {
-	if (dom_node_is_read_only(child) == SUCCESS ||
-		(child->parent != NULL && dom_node_is_read_only(child->parent) == SUCCESS)) {
+	if (dom_throw_if_node_read_only(context->document, child)) {
+		return FAILURE;
+	}
+
+	if (dom_node_is_read_only(child) ||
+		(child->parent != NULL && dom_node_is_read_only(child->parent))) {
 		php_dom_throw_error(NO_MODIFICATION_ALLOWED_ERR, dom_get_strict_error(context->document));
 		return FAILURE;
 	}
@@ -730,6 +791,10 @@ void dom_child_node_remove(dom_object *context)
 void dom_child_replace_with(dom_object *context, zval *nodes, uint32_t nodesc)
 {
 	if (UNEXPECTED(dom_sanity_check_node_list_types(nodes, nodesc, dom_get_node_ce(php_dom_follow_spec_doc_ref(context->document))) != SUCCESS)) {
+		return;
+	}
+
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
 		return;
 	}
 
@@ -779,6 +844,10 @@ void dom_child_replace_with(dom_object *context, zval *nodes, uint32_t nodesc)
 void dom_parent_node_replace_children(dom_object *context, zval *nodes, uint32_t nodesc)
 {
 	if (UNEXPECTED(dom_sanity_check_node_list_types(nodes, nodesc, dom_get_node_ce(php_dom_follow_spec_doc_ref(context->document))) != SUCCESS)) {
+		return;
+	}
+
+	if (dom_throw_if_nodes_read_only(context, nodes, nodesc)) {
 		return;
 	}
 
