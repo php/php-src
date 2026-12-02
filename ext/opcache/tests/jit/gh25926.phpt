@@ -11,7 +11,12 @@ server
 --FILE--
 <?php
 include __DIR__ . '/../php_cli_server.inc';
-php_cli_server_start(getenv('TEST_PHP_EXTRA_ARGS') . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M');
+$ini = getenv('TEST_PHP_EXTRA_ARGS') . ' -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.jit=tracing -d opcache.jit_buffer_size=64M';
+$ext = ini_get('extension_dir');
+if (file_exists($ext . DIRECTORY_SEPARATOR . (PHP_OS_FAMILY === 'Windows' ? 'php_opcache.dll' : 'opcache.so'))) {
+    $ini .= ' -d extension_dir=' . $ext . ' -d zend_extension=opcache';
+}
+php_cli_server_start($ini);
 
 $url = 'http://' . PHP_CLI_SERVER_ADDRESS . '/jit/gh25926_server.php';
 foreach (['disable', 'garbage', '1265'] as $value) {
