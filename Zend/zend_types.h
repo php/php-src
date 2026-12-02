@@ -124,7 +124,7 @@ typedef struct {
 
 typedef struct {
 	uint32_t num_types;
-	zend_type types[];
+	ZEND_FLEXIBLE_ARRAY zend_type types[];
 } zend_type_list;
 
 #define _ZEND_TYPE_EXTRA_FLAGS_SHIFT 25
@@ -380,7 +380,7 @@ struct _zend_string {
 	zend_refcounted_h gc;
 	zend_ulong        h;                /* hash value */
 	size_t            len;
-	char              val[];
+	ZEND_FLEXIBLE_ARRAY char val[];
 };
 
 typedef struct _Bucket {
@@ -617,7 +617,7 @@ struct _zend_resource {
 typedef struct {
 	size_t num;
 	size_t num_allocated;
-	struct _zend_property_info *ptr[];
+	ZEND_FLEXIBLE_ARRAY struct _zend_property_info *ptr[];
 } zend_property_info_list;
 
 typedef union {

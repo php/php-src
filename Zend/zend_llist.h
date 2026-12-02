@@ -24,7 +24,7 @@
 typedef struct _zend_llist_element {
 	struct _zend_llist_element *next;
 	struct _zend_llist_element *prev;
-	char data[];
+	ZEND_FLEXIBLE_ARRAY char data[];
 } zend_llist_element;
 
 typedef void (*llist_dtor_func_t)(void *);
