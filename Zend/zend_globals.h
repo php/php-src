@@ -327,7 +327,9 @@ struct _zend_executor_globals {
 	zend_refcounted **deferred_garbage;
 	uint32_t deferred_garbage_count;
 	uint32_t deferred_garbage_size;
-	/* The frame whose release is draining the queue, if deferred_garbage_draining */
+	/* The frame whose release is draining the queue, if deferred_garbage_draining.
+	 * The queue is shared, but these two describe the loops of one native stack,
+	 * so every Fiber saves and restores them, see zend_fiber_vm_state. */
 	bool deferred_garbage_draining;
 	zend_execute_data *deferred_garbage_frame;
 #endif

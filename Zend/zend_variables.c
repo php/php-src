@@ -37,7 +37,14 @@
  * their own. A value released from such a frame is not left to the loop below
  * but starts a loop of its own, at the stack depth it is at. Otherwise
  * unbounded recursion through destructors would run forever at a constant
- * depth, instead of failing when it reaches the stack limit. */
+ * depth, instead of failing when it reaches the stack limit.
+ *
+ * The queue is shared by all Fibers, but the loops are not: each one lives on
+ * a native stack, and loops of different Fibers can end in any order. The
+ * draining state therefore belongs to the native stack, see
+ * zend_fiber_switch_context(). A stack that is not draining takes the values
+ * left in the queue by loops suspended on other stacks, which then end when
+ * they are resumed and find nothing above their base. */
 ZEND_COLD void ZEND_FASTCALL zend_defer_garbage(zend_refcounted *p)
 {
 	if (UNEXPECTED(GC_TYPE(p) == IS_NULL)) {
