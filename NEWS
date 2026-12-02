@@ -360,6 +360,8 @@ PHP                                                                        NEWS
 - Sysvshm:
   . Fixed shm_get_var() not unwrapping top-level references from unserialized
     values. (Ho Hoang Phu)
+  . Fixed shm_remove() failure warning printing the object pointer instead of
+    the shared memory id. (Ho Hoang Phu)
 
 - XML:
   . Fixed xml_error_string() returning the wrong message for libxml error
