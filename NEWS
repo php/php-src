@@ -14,6 +14,10 @@ PHP                                                                        NEWS
   . Fixed segfault when array_map() is called with a first-class callable and
     an array that becomes constant only after optimization. (Pawel Wankiewicz)
 
+- Opcache:
+  . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
+    branches. (ilutov, Arnaud)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
