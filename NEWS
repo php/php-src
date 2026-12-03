@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
 
+- Intl:
+  . Fixed stale or missing global error code and message in MessageFormatter
+    and IntlDateFormatter::formatObject(). (ChrisAbner)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
