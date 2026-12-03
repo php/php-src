@@ -22,6 +22,7 @@
 #include "zend_highlight.h"
 #include "zend_portability.h"
 #include "zend.h"
+#include "zend_exceptions.h"
 #include "ext/standard/basic_functions.h"
 #include "ext/standard/info.h"
 #include "ext/standard/head.h"
@@ -658,7 +659,7 @@ static int sapi_lsapi_activate(void)
 static sapi_module_struct lsapi_sapi_module =
 {
     "litespeed",
-    "LiteSpeed V8.5",
+    "LiteSpeed V8.6",
 
     php_lsapi_startup,              /* startup */
     php_module_shutdown_wrapper,    /* shutdown */
@@ -791,8 +792,74 @@ static void lsapi_clean_shutdown(void)
     } zend_end_try();
 }
 
+#define LSAPI_STOP_GRACE_SECS 2
+
+/* Set from request startup until php_request_shutdown() returns. */
+static volatile sig_atomic_t s_in_request = 0;
+/* 0: no stop, 1: stop requested, 2: script execution stopped */
+static volatile sig_atomic_t s_stop_requested = 0;
+static void (*lsapi_prev_interrupt_function)(zend_execute_data *execute_data) = NULL;
+
+static void lsapi_stop_timeout(int signal)
+{
+    _exit(1);
+}
+
+static void lsapi_interrupt_function(zend_execute_data *execute_data)
+{
+    if (lsapi_prev_interrupt_function)
+        lsapi_prev_interrupt_function(execute_data);
+    if (s_stop_requested != 1 || clean_onexit)
+        return;
+    if (EG(exception) || !EG(current_execute_data)) {
+        zend_atomic_bool_store_ex(&EG(vm_interrupt), true);
+        return;
+    }
+    s_stop_requested = 2;
+    zend_throw_unwind_exit();
+}
+
+/* With zend signals, the handler is held back while an extension has
+ * blocked interruptions, for example while it holds a shared lock. */
+static int lsapi_set_stop_handler(int signo, void (*handler)(int))
+{
+    struct sigaction act;
+
+    memset(&act, 0, sizeof(act));
+    sigemptyset(&act.sa_mask);
+    act.sa_handler = handler;
+#ifdef ZEND_SIGNALS
+    zend_sigaction(signo, &act, NULL);
+    return 0;
+#else
+    /* Serialize the first-stop check across SIGTERM, SIGINT and SIGQUIT. */
+    sigaddset(&act.sa_mask, SIGTERM);
+    sigaddset(&act.sa_mask, SIGINT);
+    sigaddset(&act.sa_mask, SIGQUIT);
+    return sigaction(signo, &act, NULL);
+#endif
+}
+
+/* Interrupt the VM at its next safe point. Take over the process alarm only
+ * on the first stop, in case PHP or an extension uses it during the request. */
+static void lsapi_defer_stop(void)
+{
+    if (s_stop_requested)
+        return;
+    s_stop_requested = 1;
+    if (lsapi_set_stop_handler(SIGALRM, lsapi_stop_timeout) == 0)
+        alarm(LSAPI_STOP_GRACE_SECS);
+    zend_atomic_bool_store_ex(&EG(vm_interrupt), true);
+}
+
 static void lsapi_sigterm(int signal)
 {
+    if (s_in_request
+        && (signal == SIGTERM || signal == SIGINT || signal == SIGQUIT))
+    {
+        lsapi_defer_stop();
+        return;
+    }
 
     // fprintf(stderr, "lsapi_sigterm: %d: clean_onexit %d\n", getpid(), clean_onexit );
     if(!clean_onexit)
@@ -833,13 +900,14 @@ static int lsapi_module_main(int show_source)
         sigemptyset(&act.sa_mask);
         act.sa_flags = SA_NODEFER;
         act.sa_handler = lsapi_sigterm;
-        (void)sigaction( SIGINT, &act, NULL);
-        (void)sigaction( SIGQUIT, &act, NULL);
         (void)sigaction( SIGILL, &act, NULL);
         (void)sigaction( SIGABRT, &act, NULL);
         (void)sigaction( SIGBUS, &act, NULL);
         (void)sigaction( SIGSEGV, &act, NULL);
-        (void)sigaction( SIGTERM, &act, NULL);
+        lsapi_set_stop_handler(SIGINT, lsapi_sigterm);
+        lsapi_set_stop_handler(SIGQUIT, lsapi_sigterm);
+        lsapi_set_stop_handler(SIGTERM, lsapi_sigterm);
+        s_in_request = 1;
 
         clean_onexit = 0;
     }
@@ -861,6 +929,7 @@ static int lsapi_module_main(int show_source)
         if (argv0)
             memset( argv0, 0, argv0_suffix_capacity );
     } zend_end_try();
+    s_in_request = 0;
     return 0;
 }
 
@@ -1741,6 +1810,11 @@ int main( int argc, char * argv[] )
 
             }
         }
+        if ( s_stop_requested ) {
+            /* Close the connection without ending the response, as when
+             * the process is ended by the signal itself. */
+            exit( 1 );
+        }
         LSAPI_Finish();
         if ( ret ) {
             break;
@@ -1764,6 +1838,9 @@ PHP_MINFO_FUNCTION(litespeed);
 static PHP_MINIT_FUNCTION(litespeed)
 {
     user_config_cache_init();
+
+    lsapi_prev_interrupt_function = zend_interrupt_function;
+    zend_interrupt_function = lsapi_interrupt_function;
 
     const char *p = getenv("LSPHP_ENABLE_USER_INI");
     if (p && 0 == strcasecmp(p, "on"))
