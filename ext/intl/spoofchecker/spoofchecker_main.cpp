@@ -116,6 +116,25 @@ PHP_METHOD(Spoofchecker, setAllowedLocales)
 }
 /* }}} */
 
+/* {{{ Get the configured list of allowed locales. */
+PHP_METHOD(Spoofchecker, getAllowedLocales)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	const char *locales = uspoof_getAllowedLocales(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (UNEXPECTED(locales == nullptr)) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve allowed locales", 0);
+		RETURN_THROWS();
+	}
+	RETURN_STRING(locales);
+}
+/* }}} */
+
 /* {{{ Set the checks to run */
 PHP_METHOD(Spoofchecker, setChecks)
 {
