@@ -54,8 +54,8 @@
 #endif
 
 #ifdef HAVE_COMMONCRYPTO_COMMONRANDOM_H
-# include <AvailabilityMacros.h>
-# if MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
+# include <Availability.h>
+# if !defined(__MAC_OS_X_VERSION_MIN_REQUIRED) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
 #  define PHP_USE_CCRANDOMGENERATEBYTES 1
 #  include <CommonCrypto/CommonCryptoError.h>
 #  include <CommonCrypto/CommonRandom.h>
