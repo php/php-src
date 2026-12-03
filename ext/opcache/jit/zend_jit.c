@@ -2632,7 +2632,7 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 						if ((op1_info & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) != MAY_BE_ARRAY) {
 							break;
 						}
-						if (!zend_jit_fe_reset(&ctx, opline, op1_info)) {
+						if (!zend_jit_fe_reset(&ctx, opline, op1_info, NULL)) {
 							goto jit_failure;
 						}
 						goto done;
