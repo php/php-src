@@ -3734,22 +3734,25 @@ static int zend_jit_parse_config_num(zend_long jit)
 	if (jit < 0) return FAILURE;
 
 	if (jit % 10 == 0 || jit % 10 > 5) return FAILURE;
-	JIT_G(opt_level) = jit % 10;
+	uint8_t opt_level = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 5 || jit % 10 == 4) return FAILURE;
-	JIT_G(trigger) = jit % 10;
+	uint8_t trigger = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 2) return FAILURE;
-	JIT_G(opt_flags) = jit % 10;
+	uint32_t opt_flags = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 1) return FAILURE;
-	JIT_G(opt_flags) |= ((jit % 10) ? ZEND_JIT_CPU_AVX : 0);
+	opt_flags |= ((jit % 10) ? ZEND_JIT_CPU_AVX : 0);
 
 	if (jit / 10 != 0) return FAILURE;
 
+	JIT_G(opt_level) = opt_level;
+	JIT_G(trigger) = trigger;
+	JIT_G(opt_flags) = opt_flags;
 	JIT_G(on) = 1;
 
 	return SUCCESS;
@@ -3765,7 +3768,9 @@ int zend_jit_config(zend_string *jit, int stage)
 	}
 
 	if (zend_string_equals_literal_ci(jit, "disable")) {
-		JIT_G(enabled) = 0;
+		if (stage == ZEND_INI_STAGE_STARTUP) {
+			JIT_G(enabled) = 0;
+		}
 		JIT_G(on) = 0;
 		return SUCCESS;
 	} else if (ZSTR_LEN(jit) == 0
@@ -3806,8 +3811,10 @@ int zend_jit_config(zend_string *jit, int stage)
 
 failure:
 	zend_error(E_WARNING, "Invalid \"opcache.jit\" setting. Should be \"disable\", \"on\", \"off\", \"tracing\", \"function\" or 4-digit number");
-	JIT_G(enabled) = 0;
-	JIT_G(on) = 0;
+	if (stage == ZEND_INI_STAGE_STARTUP) {
+		JIT_G(enabled) = 0;
+		JIT_G(on) = 0;
+	}
 	return FAILURE;
 }
 
