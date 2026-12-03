@@ -79,7 +79,7 @@ for ($reader = 0; $reader < $numReaders; ++$reader) {
         if (function_exists('pcntl_getcpuaffinity') && function_exists('pcntl_setcpuaffinity')) {
             $cpus = @pcntl_getcpuaffinity();
             if ($cpus) {
-                pcntl_setcpuaffinity(null, [$cpus[$reader % count($cpus)]]);
+                @pcntl_setcpuaffinity(null, [$cpus[$reader % count($cpus)]]);
             }
         }
         pcntl_alarm(60);
