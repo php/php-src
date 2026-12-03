@@ -1716,7 +1716,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_accept_from_http)
 }
 /* }}} */
 
-U_CFUNC PHP_FUNCTION(locale_is_right_to_left)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 {
 	char *locale;
 	size_t locale_len;
