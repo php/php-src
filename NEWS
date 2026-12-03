@@ -45,6 +45,7 @@ PHP                                                                        NEWS
 
 - Intl:
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
+  . Added Spoofchecker::getAllowedLocales(). (Weilin Du)
   . Added Spoofchecker::getRestrictionLevel(). (Weilin Du)
   . Added Collator::getRules() and collator_get_rules(). (Weilin Du)
   . Added IntlRelativeDateTimeFormatter for locale-aware relative date and time
