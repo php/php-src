@@ -77,7 +77,7 @@ for ($reader = 0; $reader < $numReaders; ++$reader) {
         }
         // Keep readers on different available CPUs where supported.
         if (function_exists('pcntl_getcpuaffinity') && function_exists('pcntl_setcpuaffinity')) {
-            $cpus = pcntl_getcpuaffinity();
+            $cpus = @pcntl_getcpuaffinity();
             if ($cpus) {
                 pcntl_setcpuaffinity(null, [$cpus[$reader % count($cpus)]]);
             }
