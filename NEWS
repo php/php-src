@@ -7,6 +7,8 @@ PHP                                                                        NEWS
     returning null with libenchant 2. Both now return false. (lacatoire)
 
 - Intl:
+  . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
+    stale global intl error after a successful call. (ChrisAbner)
   . Fixed NULL pointer dereference in IntlListFormatter::format() on an
     unconstructed object. (hohphu8)
 
