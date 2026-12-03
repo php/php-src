@@ -156,6 +156,25 @@ PHP_METHOD(Spoofchecker, setChecks)
 }
 /* }}} */
 
+/* {{{ Get the enabled checks as a bitmask. */
+PHP_METHOD(Spoofchecker, getChecks)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	int32_t checks = uspoof_getChecks(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve enabled checks", 0);
+		RETURN_THROWS();
+	}
+	RETURN_LONG(checks);
+}
+/* }}} */
+
 /* TODO Document this method on PHP.net */
 /* {{{ Set the loosest restriction level allowed for strings. */
 PHP_METHOD(Spoofchecker, setRestrictionLevel)
