@@ -10,6 +10,11 @@ PHP                                                                        NEWS
   . Fixed stale or missing global error code and message in MessageFormatter
     and IntlDateFormatter::formatObject(). (ChrisAbner)
 
+- Opcache:
+  . Fixed bug GH-25926 (Cross-request UAF read in opcache_get_configuration()
+    via dangling JIT_G(options) after runtime ini_set('opcache.jit')).
+    (David Carlier)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
