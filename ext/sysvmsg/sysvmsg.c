@@ -308,6 +308,10 @@ PHP_FUNCTION(msg_receive)
 
 	if (result >= 0) {
 		/* got it! */
+		/* The unserializer may read the byte that follows the message.
+		 * NB: php_msgbuf is 1 char bigger than a long, so the buffer has room
+		 * for it. */
+		messagebuffer->mtext[result] = '\0';
 		ZEND_TRY_ASSIGN_REF_LONG(out_msgtype, messagebuffer->mtype);
 		if (zerrcode) {
 			ZEND_TRY_ASSIGN_REF_LONG(zerrcode, 0);
