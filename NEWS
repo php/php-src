@@ -23,6 +23,10 @@ PHP                                                                        NEWS
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 
+- Sysvmsg:
+  . Fixed msg_receive() reading past the end of the received message when
+    unserializing it. (Sebastian Bergmann)
+
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
