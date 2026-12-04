@@ -261,8 +261,8 @@ PHP 8.7 UPGRADE NOTES
     json_decode(), unserialize() and others).
 
 - Date:
-  . Improved performance of date() and DateTimeInterface::format() when the
-    format prints no time zone offset, abbreviation or DST flag.
+  . Improved performance of date(), DateTimeInterface::format() and
+    DateInterval::format().
 
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
