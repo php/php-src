@@ -39,6 +39,42 @@
 		RETURN_THROWS(); \
 	} \
 
+static const char pdo_repeated_named_param_msg[] = "PDO refuses to handle repeating the same :named parameter for multiple positions with this driver, as it might be unsafe to do so.  Consider using a separate name for each parameter instead";
+
+/* statements with at least this many parameters map names to positions with bound_param_names */
+#define PDO_BOUND_PARAM_NAMES_MIN 16
+
+/* Same as the bound_param_map scan in rewrite_name_to_position(): finds the first position of the name. */
+static zend_never_inline bool rewrite_name_to_position_by_table(pdo_stmt_t *stmt, struct pdo_bound_param_data *param)
+{
+	zval *position;
+
+	if (!stmt->bound_param_names) {
+		zend_string *name;
+		zval zpos;
+
+		ALLOC_HASHTABLE(stmt->bound_param_names);
+		zend_hash_init(stmt->bound_param_names, zend_hash_num_elements(stmt->bound_param_map), NULL, NULL, 0);
+		ZVAL_LONG(&zpos, 0);
+		ZEND_HASH_FOREACH_PTR(stmt->bound_param_map, name) {
+			zend_hash_add(stmt->bound_param_names, name, &zpos);
+			Z_LVAL(zpos)++;
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	position = zend_hash_find(stmt->bound_param_names, param->name);
+	if (!position) {
+		pdo_raise_impl_error(stmt->dbh, stmt, "HY093", "parameter was not defined");
+		return false;
+	}
+	if (param->paramno >= 0) {
+		pdo_raise_impl_error(stmt->dbh, stmt, "IM001", pdo_repeated_named_param_msg);
+		return false;
+	}
+	param->paramno = (int) Z_LVAL_P(position);
+	return true;
+}
+
 static inline bool rewrite_name_to_position(pdo_stmt_t *stmt, struct pdo_bound_param_data *param) /* {{{ */
 {
 	if (stmt->bound_param_map) {
@@ -66,6 +102,10 @@ static inline bool rewrite_name_to_position(pdo_stmt_t *stmt, struct pdo_bound_p
 			return false;
 		}
 
+		if (UNEXPECTED(zend_hash_num_elements(stmt->bound_param_map) >= PDO_BOUND_PARAM_NAMES_MIN)) {
+			return rewrite_name_to_position_by_table(stmt, param);
+		}
+
 		ZEND_HASH_FOREACH_PTR(stmt->bound_param_map, name) {
 			if (!zend_string_equals(name, param->name)) {
 				position++;
@@ -73,7 +113,7 @@ static inline bool rewrite_name_to_position(pdo_stmt_t *stmt, struct pdo_bound_p
 			}
 			if (param->paramno >= 0) {
 				/* TODO Error? */
-				pdo_raise_impl_error(stmt->dbh, stmt, "IM001", "PDO refuses to handle repeating the same :named parameter for multiple positions with this driver, as it might be unsafe to do so.  Consider using a separate name for each parameter instead");
+				pdo_raise_impl_error(stmt->dbh, stmt, "IM001", pdo_repeated_named_param_msg);
 				return false;
 			}
 			param->paramno = position;
@@ -2100,6 +2140,11 @@ PDO_API void php_pdo_free_statement(pdo_stmt_t *stmt)
 		zend_hash_destroy(stmt->bound_param_map);
 		FREE_HASHTABLE(stmt->bound_param_map);
 		stmt->bound_param_map = NULL;
+	}
+	if (stmt->bound_param_names) {
+		zend_hash_destroy(stmt->bound_param_names);
+		FREE_HASHTABLE(stmt->bound_param_names);
+		stmt->bound_param_names = NULL;
 	}
 	if (stmt->bound_columns) {
 		zend_hash_destroy(stmt->bound_columns);

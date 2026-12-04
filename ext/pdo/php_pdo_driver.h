@@ -582,6 +582,9 @@ struct _pdo_stmt_t {
 	HashTable *bound_params;
 	/* When rewriting from named to positional, this maps positions to names */
 	HashTable *bound_param_map;
+	/* When rewriting from named to positional, this maps names to their first
+	 * position; built from bound_param_map on the first lookup by name */
+	HashTable *bound_param_names;
 	/* keep track of PHP variables bound to named (or positional) columns
 	 * in the result set */
 	HashTable *bound_columns;

@@ -418,6 +418,12 @@ rewrite:
 			zend_hash_init(stmt->bound_param_map, 13, NULL, free_param_name, 0);
 		}
 
+		if (stmt->bound_param_names) {
+			zend_hash_destroy(stmt->bound_param_names);
+			FREE_HASHTABLE(stmt->bound_param_names);
+			stmt->bound_param_names = NULL;
+		}
+
 		for (plc = placeholders; plc; plc = plc->next) {
 			zend_string *name = zend_string_init(plc->pos, plc->len, 0);
 			zend_hash_index_update_ptr(stmt->bound_param_map, plc->bindno, name);

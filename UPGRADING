@@ -312,6 +312,8 @@ PHP 8.7 UPGRADE NOTES
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_BOTH, the default
     fetch mode, for results with more than 4 columns.
+  . Improved performance of binding named parameters for statements with many
+    of them in PDO_MySQL with native prepared statements and in PDO_ODBC.
 
 - PDO_PGSQL:
   . Improved performance of the SQL parser that handles placeholders in
