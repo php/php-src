@@ -17,6 +17,12 @@ PHP                                                                        NEWS
   . Added capitalization hints to "Unknown named parameter" errors.
     (Weilin Du)
 
+- Core:
+  . On i386 builds compiled with SSE2 floating point math (e.g. gcc
+    -mfpmath=sse, clang), the x87 FPU precision is no longer switched to 53
+    bits. This restores the default extended precision expected by libm
+    (e.g. musl cos(), sin(), tan()). (Andy Postnikov)
+
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
     curl_setopt() to return false. (Sjoerd Langkemper)
