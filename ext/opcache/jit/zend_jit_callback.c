@@ -852,7 +852,7 @@ static bool zend_jit_cb_resolve(const zend_op_array  *op_array,
 	}
 }
 
-static ir_ref zend_jit_idx_addr(ir_ref index)
+static ir_ref zend_jit_idx_addr(zend_jit_ctx *jit, ir_ref index)
 {
 	if (sizeof(void *) == 8) {
 		return ir_ZEXT_A(index);
@@ -860,14 +860,14 @@ static ir_ref zend_jit_idx_addr(ir_ref index)
 	return ir_BITCAST_A(index);
 }
 
-static ir_ref zend_jit_zval_at(ir_ref base, ir_ref index)
+static ir_ref zend_jit_zval_at(zend_jit_ctx *jit, ir_ref base, ir_ref index)
 {
-	return ir_ADD_A(base, ir_MUL_A(zend_jit_idx_addr(index), ir_CONST_ADDR(sizeof(zval))));
+	return ir_ADD_A(base, ir_MUL_A(zend_jit_idx_addr(jit, index), ir_CONST_ADDR(sizeof(zval))));
 }
 
-static ir_ref zend_jit_bucket_at(ir_ref base, ir_ref index)
+static ir_ref zend_jit_bucket_at(zend_jit_ctx *jit, ir_ref base, ir_ref index)
 {
-	return ir_ADD_A(base, ir_MUL_A(zend_jit_idx_addr(index), ir_CONST_ADDR(sizeof(Bucket))));
+	return ir_ADD_A(base, ir_MUL_A(zend_jit_idx_addr(jit, index), ir_CONST_ADDR(sizeof(Bucket))));
 }
 
 static void zend_jit_emit_interrupt(zend_jit_ctx *jit)
@@ -921,7 +921,7 @@ static void zend_jit_cb_fail(zend_jit_ctx   *jit,
 	zend_jit_cb_ijmp(jit, do_op);
 }
 
-static ir_ref zend_jit_emit_spaceship(ir_ref a, ir_ref b)
+static ir_ref zend_jit_emit_spaceship(zend_jit_ctx *jit, ir_ref a, ir_ref b)
 {
 	ir_ref vals = IR_UNUSED;
 	ir_ref if_lt = ir_IF(ir_LT(a, b));
@@ -950,7 +950,7 @@ static ir_ref zend_jit_load_body_long(zend_jit_ctx  *jit,
 	return ir_LOAD_L(src == 0 ? arg0 : arg1);
 }
 
-static ir_ref zend_jit_emit_bool_op(ir_ref a, ir_ref b, uint8_t opcode)
+static ir_ref zend_jit_emit_bool_op(zend_jit_ctx *jit, ir_ref a, ir_ref b, uint8_t opcode)
 {
 	switch (opcode) {
 		case ZEND_IS_SMALLER:
@@ -985,8 +985,9 @@ static bool zend_jit_cb_is_arith_op(uint8_t opcode)
 	return opcode == ZEND_ADD || opcode == ZEND_SUB || opcode == ZEND_MUL;
 }
 
-static void zend_jit_emit_push_long(int        kind,
-                                    ir_ref     out,
+static void zend_jit_emit_push_long(zend_jit_ctx *jit,
+                                    int           kind,
+                                    ir_ref        out,
                                     ir_ref     packed_bucket,
                                     ir_ref     idx,
                                     ir_ref     key_bucket,
@@ -1029,23 +1030,26 @@ static void zend_jit_emit_arith(zend_jit_ctx            *jit,
 {
 	ir_ref res;
 	ir_ref done = IR_UNUSED;
-	ir_ref (*bin_d)(ir_ref, ir_ref) = ir_ADD_D;
 
 	if (body->opcode == ZEND_SUB) {
 		res = ir_SUB_OV_L(a, b);
-		bin_d = ir_SUB_D;
 	} else if (body->opcode == ZEND_MUL) {
 		res = ir_MUL_OV_L(a, b);
-		bin_d = ir_MUL_D;
 	} else {
 		res = ir_ADD_OV_L(a, b);
-		bin_d = ir_ADD_D;
 	}
 	{
 		ir_ref ifo = ir_IF(ir_OVERFLOW(res));
 		ir_IF_TRUE_cold(ifo);
 		{
-			ir_ref d = bin_d(ir_INT2D(a), ir_INT2D(b));
+			ir_ref d;
+			if (body->opcode == ZEND_SUB) {
+				d = ir_SUB_D(ir_INT2D(a), ir_INT2D(b));
+			} else if (body->opcode == ZEND_MUL) {
+				d = ir_MUL_D(ir_INT2D(a), ir_INT2D(b));
+			} else {
+				d = ir_ADD_D(ir_INT2D(a), ir_INT2D(b));
+			}
 			if (kind == ZEND_JIT_CB_MAP) {
 				if (packed) {
 					ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_packed_append_double), out, d);
@@ -1060,7 +1064,7 @@ static void zend_jit_emit_arith(zend_jit_ctx            *jit,
 		}
 		ir_END_list(done);
 		ir_IF_FALSE(ifo);
-		zend_jit_emit_push_long(kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, res, 0);
+		zend_jit_emit_push_long(jit, kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, res, 0);
 		ir_END_list(done);
 		ir_MERGE_list(done);
 	}
@@ -1074,7 +1078,7 @@ static ir_ref zend_jit_emit_cmp_vals(zend_jit_ctx              *jit,
                                      bool                       inline_longs)
 {
 	if (inline_longs) {
-		return zend_jit_emit_spaceship(ir_LOAD_L(left), ir_LOAD_L(right));
+		return zend_jit_emit_spaceship(jit, ir_LOAD_L(left), ir_LOAD_L(right));
 	}
 	if (target->closure) {
 		return ir_CALL_3(IR_I32, ir_CONST_FC_FUNC(zend_jit_cb_cmp_closure), obj, left, right);
@@ -1083,7 +1087,8 @@ static ir_ref zend_jit_emit_cmp_vals(zend_jit_ctx              *jit,
 		ir_CONST_ADDR(target->func), ir_CONST_ADDR(target->obj), ir_CONST_ADDR(target->scope), left, right);
 }
 
-static ir_ref zend_jit_emit_invoke1(const zend_jit_cb_target  *target,
+static ir_ref zend_jit_emit_invoke1(zend_jit_ctx              *jit,
+                                    const zend_jit_cb_target  *target,
                                     ir_ref                     obj,
                                     ir_ref                     arg,
                                     ir_ref                     retval)
@@ -1095,21 +1100,21 @@ static ir_ref zend_jit_emit_invoke1(const zend_jit_cb_target  *target,
 		ir_CONST_ADDR(target->func), ir_CONST_ADDR(target->obj), ir_CONST_ADDR(target->scope), arg, retval);
 }
 
-static void zend_jit_emit_copy_range(ir_ref src, ir_ref from, ir_ref to, ir_ref dst, ir_ref at)
+static void zend_jit_emit_copy_range(zend_jit_ctx *jit, ir_ref src, ir_ref from, ir_ref to, ir_ref dst, ir_ref at)
 {
 	ir_ref loop = ir_LOOP_BEGIN(ir_END());
 	ir_ref i = ir_PHI_2(IR_U32, from, IR_UNUSED);
 	ir_ref j = ir_PHI_2(IR_U32, at, IR_UNUSED);
 	ir_ref ifc = ir_IF(ir_ULT(i, to));
 	ir_IF_TRUE(ifc);
-	ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(dst, j), zend_jit_zval_at(src, i));
+	ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(jit, dst, j), zend_jit_zval_at(jit, src, i));
 	ir_PHI_SET_OP(i, 2, ir_ADD_U32(i, ir_CONST_U32(1)));
 	ir_PHI_SET_OP(j, 2, ir_ADD_U32(j, ir_CONST_U32(1)));
 	ir_MERGE_SET_OP(loop, 2, ir_LOOP_END());
 	ir_IF_FALSE(ifc);
 }
 
-static ir_ref zend_jit_sat_add_min(ir_ref a, ir_ref b, ir_ref n)
+static ir_ref zend_jit_sat_add_min(zend_jit_ctx *jit, ir_ref a, ir_ref b, ir_ref n)
 {
 	ir_ref sum = ir_ADD_U32(a, b);
 	ir_ref vals = IR_UNUSED;
@@ -1139,27 +1144,27 @@ static void zend_jit_emit_merge(zend_jit_ctx              *jit,
 	ir_ref tails = IR_UNUSED;
 
 	ir_IF_FALSE(if_p);
-	zend_jit_emit_copy_range(src, q, right, tmp, k);
+	zend_jit_emit_copy_range(jit, src, q, right, tmp, k);
 	ir_END_list(tails);
 	ir_IF_TRUE(if_p);
 	{
 		ir_ref if_q = ir_IF(ir_ULT(q, right));
 		ir_IF_FALSE(if_q);
-		zend_jit_emit_copy_range(src, p, mid, tmp, k);
+		zend_jit_emit_copy_range(jit, src, p, mid, tmp, k);
 		ir_END_list(tails);
 		ir_IF_TRUE(if_q);
 		{
-			ir_ref lp = zend_jit_zval_at(src, p);
-			ir_ref rp = zend_jit_zval_at(src, q);
+			ir_ref lp = zend_jit_zval_at(jit, src, p);
+			ir_ref rp = zend_jit_zval_at(jit, src, q);
 			ir_ref cmp = zend_jit_emit_cmp_vals(jit, target, cmp_obj, lp, rp, longs);
 			ir_ref if_le = ir_IF(ir_LE(cmp, ir_CONST_I32(0)));
 			ir_ref took = IR_UNUSED;
 			ir_ref take_left;
 			ir_IF_TRUE(if_le);
-			ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(tmp, k), lp);
+			ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(jit, tmp, k), lp);
 			ir_END_PHI_list(took, ir_CONST_U32(1));
 			ir_IF_FALSE(if_le);
-			ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(tmp, k), rp);
+			ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_zval_move), zend_jit_zval_at(jit, tmp, k), rp);
 			ir_END_PHI_list(took, ir_CONST_U32(0));
 			take_left = ir_PHI_list(took);
 			ir_PHI_SET_OP(p, 2, ir_ADD_U32(p, take_left));
@@ -1242,8 +1247,8 @@ static void zend_jit_emit_usort(zend_jit_ctx              *jit,
 				ir_ref if_i = ir_IF(ir_ULT(i, n));
 				ir_IF_TRUE(if_i);
 				{
-					ir_ref mid = zend_jit_sat_add_min(i, width, n);
-					ir_ref right = zend_jit_sat_add_min(mid, width, n);
+					ir_ref mid = zend_jit_sat_add_min(jit, i, width, n);
+					ir_ref right = zend_jit_sat_add_min(jit, mid, width, n);
 					zend_jit_emit_merge(jit, target, obj, inline_cmp, src, tmp, i, mid, right);
 					ir_PHI_SET_OP(i, 2, right);
 				}
@@ -1316,7 +1321,7 @@ static void zend_jit_emit_apply(zend_jit_ctx              *jit,
 		use_body = 0;
 	}
 	if (!use_body) {
-		ir_ref ok = zend_jit_emit_invoke1(target, obj, elem, retval);
+		ir_ref ok = zend_jit_emit_invoke1(jit, target, obj, elem, retval);
 		ir_ref if_ok = ir_IF(ir_NE(ok, ir_CONST_I32(0)));
 		ir_IF_FALSE_cold(if_ok);
 		if (retval) {
@@ -1381,14 +1386,14 @@ static void zend_jit_emit_apply(zend_jit_ctx              *jit,
 		ir_ref b = body->op2 == -2 ? ir_CONST_LONG(0)
 				: zend_jit_load_body_long(jit, body->op2, body->c2, elem, elem);
 		if (body->opcode == ZEND_SPACESHIP) {
-			ir_ref s = zend_jit_emit_spaceship(a, b);
+			ir_ref s = zend_jit_emit_spaceship(jit, a, b);
 			ir_ref l = sizeof(zend_long) == 8 ? ir_SEXT_L(s) : s;
-			zend_jit_emit_push_long(kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, l, 0);
+			zend_jit_emit_push_long(jit, kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, l, 0);
 		} else if (zend_jit_cb_is_arith_op(body->opcode)) {
 			zend_jit_emit_arith(jit, kind, body, a, b, out, elem, idx, bucket, packed);
 		} else if (zend_jit_cb_is_bool_op(body->opcode)) {
-			ir_ref bit = zend_jit_emit_bool_op(a, b, body->opcode);
-			zend_jit_emit_push_long(kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, bit, 1);
+			ir_ref bit = zend_jit_emit_bool_op(jit, a, b, body->opcode);
+			zend_jit_emit_push_long(jit, kind, out, packed ? elem : IR_UNUSED, idx, bucket, 0, bit, 1);
 		}
 	}
 }
@@ -1562,7 +1567,7 @@ static ir_ref zend_jit_emit_packed_iter(zend_jit_ctx              *jit,
 	if_i = ir_IF(ir_ULT(i, n));
 	ir_IF_TRUE(if_i);
 	{
-		ir_ref elem = zend_jit_zval_at(base, i);
+		ir_ref elem = zend_jit_zval_at(jit, base, i);
 		ir_ref if_def = ir_IF(ir_NE(jit_Z_TYPE_ref(jit, elem), ir_CONST_U8(IS_UNDEF)));
 		ir_ref step = IR_UNUSED;
 		ir_IF_FALSE(if_def);
@@ -1607,7 +1612,7 @@ static ir_ref zend_jit_emit_hash_iter(zend_jit_ctx              *jit,
 	if_i = ir_IF(ir_ULT(i, n));
 	ir_IF_TRUE(if_i);
 	{
-		ir_ref bucket = zend_jit_bucket_at(base, i);
+		ir_ref bucket = zend_jit_bucket_at(jit, base, i);
 		ir_ref if_def = ir_IF(ir_NE(jit_Z_TYPE_ref(jit, bucket), ir_CONST_U8(IS_UNDEF)));
 		ir_ref step = IR_UNUSED;
 		ir_IF_FALSE(if_def);
