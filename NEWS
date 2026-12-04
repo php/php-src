@@ -381,6 +381,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25693 (Use-after-free of the last response headers in a
     stream wrapper closed at shutdown). (lazerg)
 
+- Standard:
+  . Fixed var_dump() and debug_zval_dump() printing the full name of anonymous
+    classes, including the NUL byte. (Jorg Sowa)
+
 - Streams:
   . Fixed in-place URL decoding of interned strings in the HTTP and FTP
     wrappers. (Alejandro Pacheco)
