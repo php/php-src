@@ -165,14 +165,14 @@ static HashTable *ZEND_FASTCALL zend_jit_new_packed_size(uint32_t n)
 {
 	HashTable *ht = zend_new_array(n);
 	zend_hash_real_init_packed(ht);
-	gc_possible_root(&ht->gc);
+	gc_possible_root((zend_refcounted *) ht);
 	return ht;
 }
 
 static HashTable *ZEND_FASTCALL zend_jit_new_ht(uint32_t n)
 {
 	HashTable *ht = zend_new_array(n);
-	gc_possible_root(&ht->gc);
+	gc_possible_root((zend_refcounted *) ht);
 	return ht;
 }
 
@@ -231,6 +231,12 @@ static void ZEND_FASTCALL zend_jit_throw_bad_cb(uint32_t arg_num)
 	zend_argument_type_error(arg_num, "must be a valid callback");
 }
 
+/* IS_UNDEF and bools leave the value word unset. ZVAL_COPY_VALUE still loads it. */
+static zend_always_inline void zend_jit_zval_clear_value(zval *z)
+{
+	Z_COUNTED_P(z) = NULL;
+}
+
 static void ZEND_FASTCALL zend_jit_packed_append(HashTable *ht, zval *val)
 {
 	if (ht->nNumUsed >= ht->nTableSize) {
@@ -250,6 +256,7 @@ static void ZEND_FASTCALL zend_jit_packed_append_undef(HashTable *ht)
 {
 	zval undef;
 	ZVAL_UNDEF(&undef);
+	zend_jit_zval_clear_value(&undef);
 	zend_jit_packed_append(ht, &undef);
 }
 
@@ -271,6 +278,7 @@ static void ZEND_FASTCALL zend_jit_packed_append_bool(HashTable *ht, uint32_t v)
 {
 	zval z;
 	ZVAL_BOOL(&z, v);
+	zend_jit_zval_clear_value(&z);
 	zend_jit_packed_append(ht, &z);
 }
 
@@ -309,6 +317,7 @@ static void ZEND_FASTCALL zend_jit_hash_insert_bool(HashTable *ht, Bucket *b, ui
 {
 	zval z;
 	ZVAL_BOOL(&z, v);
+	zend_jit_zval_clear_value(&z);
 	zend_jit_hash_insert(ht, b, &z);
 }
 
@@ -395,7 +404,7 @@ static zend_jit_usort_buf *ZEND_FASTCALL zend_jit_usort_prepare(zval *array)
 	dup = zend_array_dup(src);
 	out = zend_new_array(n);
 	zend_hash_real_init_packed(out);
-	gc_possible_root(&out->gc);
+	gc_possible_root((zend_refcounted *) out);
 	i = 0;
 	ZEND_HASH_FOREACH_VAL(dup, v) {
 		ZVAL_COPY_VALUE(&out->arPacked[i], v);
