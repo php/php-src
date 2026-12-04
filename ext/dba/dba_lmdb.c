@@ -122,6 +122,11 @@ DBA_OPEN_FUNC(lmdb)
 
 DBA_CLOSE_FUNC(lmdb)
 {
+	if (LMDB_IT(cur)) {
+		mdb_cursor_close(LMDB_IT(cur));
+		LMDB_IT(cur) = NULL;
+		mdb_txn_abort(LMDB_IT(txn));
+	}
 	mdb_dbi_close(LMDB_IT(env), LMDB_IT(dbi));
 	mdb_env_close(LMDB_IT(env));
 
@@ -152,7 +157,11 @@ DBA_FETCH_FUNC(lmdb)
 		if (MDB_NOTFOUND != rc) {
 			php_error_docref(NULL, E_WARNING, "%s", mdb_strerror(rc));
 		}
-		mdb_txn_abort(LMDB_IT(txn));
+		if (LMDB_IT(cur)) {
+			mdb_txn_reset(LMDB_IT(txn));
+		} else {
+			mdb_txn_abort(LMDB_IT(txn));
+		}
 		return NULL;
 	}
 
@@ -227,7 +236,11 @@ DBA_EXISTS_FUNC(lmdb)
 		if (MDB_NOTFOUND != rc) {
 			php_error_docref(NULL, E_WARNING, "%s", mdb_strerror(rc));
 		}
-		mdb_txn_abort(LMDB_IT(txn));
+		if (LMDB_IT(cur)) {
+			mdb_txn_reset(LMDB_IT(txn));
+		} else {
+			mdb_txn_abort(LMDB_IT(txn));
+		}
 		return FAILURE;
 	}
 
@@ -277,6 +290,12 @@ DBA_FIRSTKEY_FUNC(lmdb)
 	MDB_val k, v;
 	zend_string *ret = NULL;
 
+	if (LMDB_IT(cur)) {
+		mdb_cursor_close(LMDB_IT(cur));
+		LMDB_IT(cur) = NULL;
+		mdb_txn_abort(LMDB_IT(txn));
+	}
+
 	rc = mdb_txn_begin(LMDB_IT(env), NULL, MDB_RDONLY, &LMDB_IT(txn));
 	if (rc) {
 		php_error_docref(NULL, E_WARNING, "%s", mdb_strerror(rc));
@@ -292,9 +311,9 @@ DBA_FIRSTKEY_FUNC(lmdb)
 
 	rc = mdb_cursor_get(LMDB_IT(cur), &k, &v, MDB_FIRST);
 	if (rc) {
-		mdb_txn_abort(LMDB_IT(txn));
 		mdb_cursor_close(LMDB_IT(cur));
 		LMDB_IT(cur) = NULL;
+		mdb_txn_abort(LMDB_IT(txn));
 		if (MDB_NOTFOUND != rc) {
 			php_error_docref(NULL, E_WARNING, "%s", mdb_strerror(rc));
 		}
@@ -324,9 +343,9 @@ DBA_NEXTKEY_FUNC(lmdb)
 
 	rc = mdb_cursor_get(LMDB_IT(cur), &k, &v, MDB_NEXT);
 	if (rc) {
-		mdb_txn_abort(LMDB_IT(txn));
 		mdb_cursor_close(LMDB_IT(cur));
 		LMDB_IT(cur) = NULL;
+		mdb_txn_abort(LMDB_IT(txn));
 		if (MDB_NOTFOUND != rc) {
 			php_error_docref(NULL, E_WARNING, "%s", mdb_strerror(rc));
 		}
