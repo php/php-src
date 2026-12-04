@@ -491,6 +491,8 @@ jobs:
           echo opcache.jit_hot_return=1 >> /etc/php.d/opcache.ini
           echo opcache.jit_hot_side_exit=1 >> /etc/php.d/opcache.ini
           php -v
+      - name: Disable composer cooldown
+        run: php /usr/bin/composer config --global policy.cooldown.block false
       - name: Test AMPHP
         if: ${{ !cancelled() }}
         run: |
