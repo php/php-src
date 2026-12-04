@@ -12,6 +12,10 @@ PHP                                                                        NEWS
   . Fixed NULL pointer dereference in IntlListFormatter::format() on an
     unconstructed object. (hohphu8)
 
+- ODBC:
+  . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
+    dropped). (merrillh, Ilia Alshanetsky)
+
 - Opcache:
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
