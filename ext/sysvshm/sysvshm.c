@@ -248,7 +248,7 @@ PHP_FUNCTION(shm_remove)
 	}
 
 	if (shmctl(shm_list_ptr->id, IPC_RMID, NULL) < 0) {
-		php_error_docref(NULL, E_WARNING, "Failed for key 0x%x, id " ZEND_LONG_FMT ": %s", shm_list_ptr->key, Z_LVAL_P(shm_id), strerror(errno));
+		php_error_docref(NULL, E_WARNING, "Failed for key 0x%x, id " ZEND_LONG_FMT ": %s", shm_list_ptr->key, shm_list_ptr->id, strerror(errno));
 		RETURN_FALSE;
 	}
 
@@ -342,6 +342,10 @@ PHP_FUNCTION(shm_get_var)
 		php_error_docref(NULL, E_WARNING, "Variable data in shared memory is corrupted");
 		zval_ptr_dtor(return_value);
 		RETURN_FALSE;
+	}
+
+	if (Z_ISREF_P(return_value)) {
+		zend_unwrap_reference(return_value);
 	}
 }
 /* }}} */

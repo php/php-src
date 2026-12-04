@@ -78,6 +78,8 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 	DateFormat::EStyle	dateStyle = DateFormat::kDefault,
 						timeStyle = DateFormat::kDefault;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(1, 3)
 		Z_PARAM_OBJ(object)
 		Z_PARAM_OPTIONAL
@@ -177,7 +179,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 			RETURN_FALSE;
 		}
 	} else {
-		intl_error_set(NULL, status, "the passed object must be an instance "
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR, "the passed object must be an instance "
 			"of either IntlCalendar or DateTimeInterface");
 		RETURN_FALSE;
 	}

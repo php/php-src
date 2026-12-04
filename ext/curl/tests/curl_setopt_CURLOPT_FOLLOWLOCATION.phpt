@@ -23,13 +23,12 @@ foreach ([
 	var_dump(curl_exec($ch));
 }
 ?>
---EXPECTF--
+--EXPECT--
 bool(true)
-string(%d) "%s"
+string(0) ""
 bool(true)
-string(%d) "%s"
+string(23) "Caddy is up and running"
 bool(true)
-string(%d) "%s"
+string(23) "Caddy is up and running"
 bool(true)
-string(%d) "%s"
-
+string(23) "Caddy is up and running"

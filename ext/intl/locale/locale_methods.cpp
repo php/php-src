@@ -1645,6 +1645,8 @@ U_CFUNC PHP_FUNCTION(locale_is_right_to_left)
 	char *locale;
 	size_t locale_len;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();

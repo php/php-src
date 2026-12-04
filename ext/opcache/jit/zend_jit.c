@@ -2632,7 +2632,7 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 						if ((op1_info & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) != MAY_BE_ARRAY) {
 							break;
 						}
-						if (!zend_jit_fe_reset(&ctx, opline, op1_info)) {
+						if (!zend_jit_fe_reset(&ctx, opline, op1_info, NULL)) {
 							goto jit_failure;
 						}
 						goto done;
@@ -3001,6 +3001,48 @@ jit_failure:
 	return FAILURE;
 }
 
+/* Shared func_infos holding process-local data of the current compilation */
+typedef struct _zend_jit_func_info_list {
+	uint32_t        count;
+	zend_func_info *func_info[ZEND_JIT_TRACE_MAX_FUNCS];
+} zend_jit_func_info_list;
+
+static zend_jit_func_info_list *zend_jit_dirty_func_infos = NULL;
+
+static void zend_jit_reset_func_info(zend_func_info *func_info)
+{
+	func_info->num = 0;
+	func_info->flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
+		| ZEND_FUNC_JIT_ON_PROF_REQUEST
+		| ZEND_FUNC_JIT_ON_HOT_COUNTERS
+		| ZEND_FUNC_JIT_ON_HOT_TRACE
+		| ZEND_FUNC_JITED;
+	memset(&func_info->ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
+}
+
+static void zend_jit_record_dirty_func_info(zend_func_info *func_info)
+{
+	uint32_t count = zend_jit_dirty_func_infos->count;
+
+	if (UNEXPECTED(count >= ZEND_JIT_TRACE_MAX_FUNCS)) {
+		abort();
+	}
+	zend_jit_dirty_func_infos->func_info[count] = func_info;
+	ZEND_ATOMIC_FENCE_RELEASE();
+	zend_jit_dirty_func_infos->count = count + 1;
+	/* Record before writing, so the next compilation can reset what a killed process left */
+	ZEND_ATOMIC_FENCE_RELEASE();
+}
+
+static void zend_jit_reset_dirty_func_infos(void)
+{
+	for (uint32_t i = 0; i < zend_jit_dirty_func_infos->count; i++) {
+		zend_jit_reset_func_info(zend_jit_dirty_func_infos->func_info[i]);
+	}
+	ZEND_ATOMIC_FENCE_RELEASE();
+	zend_jit_dirty_func_infos->count = 0;
+}
+
 static void zend_jit_collect_calls(zend_op_array *op_array, zend_script *script)
 {
 	zend_func_info *func_info;
@@ -3010,6 +3052,8 @@ static void zend_jit_collect_calls(zend_op_array *op_array, zend_script *script)
 	    JIT_G(trigger) == ZEND_JIT_ON_HOT_COUNTERS) {
 	    func_info = ZEND_FUNC_INFO(op_array);
 	} else {
+		/* Runs before the script is visible to other processes, so a kill leaves nothing they can read */
+		ZEND_ASSERT(JIT_G(trigger) == ZEND_JIT_ON_SCRIPT_LOAD);
 		func_info = zend_arena_calloc(&CG(arena), 1, sizeof(zend_func_info));
 		ZEND_SET_FUNC_INFO(op_array, func_info);
 	}
@@ -3021,22 +3065,19 @@ static void zend_jit_cleanup_func_info(zend_op_array *op_array)
 	zend_func_info *func_info = ZEND_FUNC_INFO(op_array);
 	zend_call_info *caller_info, *callee_info;
 
+	if (JIT_G(trigger) == ZEND_JIT_ON_FIRST_EXEC ||
+	    JIT_G(trigger) == ZEND_JIT_ON_PROF_REQUEST ||
+	    JIT_G(trigger) == ZEND_JIT_ON_HOT_COUNTERS) {
+		/* With ZEND_CALL_TREE, the compilation wrote only to the recorded func_info */
+		zend_jit_reset_dirty_func_infos();
+		return;
+	}
+
 	if (func_info) {
 		caller_info = func_info->caller_info;
 		callee_info = func_info->callee_info;
 
-		if (JIT_G(trigger) == ZEND_JIT_ON_FIRST_EXEC ||
-		    JIT_G(trigger) == ZEND_JIT_ON_PROF_REQUEST ||
-		    JIT_G(trigger) == ZEND_JIT_ON_HOT_COUNTERS) {
-			func_info->num = 0;
-			func_info->flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
-				| ZEND_FUNC_JIT_ON_PROF_REQUEST
-				| ZEND_FUNC_JIT_ON_HOT_COUNTERS
-				| ZEND_FUNC_JIT_ON_HOT_TRACE;
-			memset(&func_info->ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
-		} else {
-			ZEND_SET_FUNC_INFO(op_array, NULL);
-		}
+		ZEND_SET_FUNC_INFO(op_array, NULL);
 
 		while (caller_info) {
 			if (caller_info->caller_op_array) {
@@ -3080,6 +3121,17 @@ static int zend_real_jit_func(zend_op_array *op_array, zend_script *script, cons
 			op_array = (zend_op_array*) jit_extension->op_array;
 		} else {
 			ZEND_ASSERT(!op_array->scope);
+		}
+	}
+
+	/* A process killed while compiling may have left process-local data in shared func_infos */
+	zend_jit_reset_dirty_func_infos();
+	if (trigger == ZEND_JIT_ON_FIRST_EXEC ||
+	    trigger == ZEND_JIT_ON_PROF_REQUEST ||
+	    trigger == ZEND_JIT_ON_HOT_COUNTERS) {
+		func_info = ZEND_FUNC_INFO(op_array);
+		if (func_info) {
+			zend_jit_record_dirty_func_info(func_info);
 		}
 	}
 
@@ -3443,6 +3495,9 @@ int zend_jit_script(zend_script *script)
 		return FAILURE;
 	}
 
+	/* The analysis reads the func_infos of preloaded callees */
+	zend_jit_reset_dirty_func_infos();
+
 	checkpoint = zend_arena_checkpoint(CG(arena));
 
 	call_graph.op_arrays_count = 0;
@@ -3666,22 +3721,25 @@ static int zend_jit_parse_config_num(zend_long jit)
 	if (jit < 0) return FAILURE;
 
 	if (jit % 10 == 0 || jit % 10 > 5) return FAILURE;
-	JIT_G(opt_level) = jit % 10;
+	uint8_t opt_level = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 5 || jit % 10 == 4) return FAILURE;
-	JIT_G(trigger) = jit % 10;
+	uint8_t trigger = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 2) return FAILURE;
-	JIT_G(opt_flags) = jit % 10;
+	uint32_t opt_flags = jit % 10;
 
 	jit /= 10;
 	if (jit % 10 > 1) return FAILURE;
-	JIT_G(opt_flags) |= ((jit % 10) ? ZEND_JIT_CPU_AVX : 0);
+	opt_flags |= ((jit % 10) ? ZEND_JIT_CPU_AVX : 0);
 
 	if (jit / 10 != 0) return FAILURE;
 
+	JIT_G(opt_level) = opt_level;
+	JIT_G(trigger) = trigger;
+	JIT_G(opt_flags) = opt_flags;
 	JIT_G(on) = 1;
 
 	return SUCCESS;
@@ -3697,7 +3755,9 @@ int zend_jit_config(zend_string *jit, int stage)
 	}
 
 	if (zend_string_equals_literal_ci(jit, "disable")) {
-		JIT_G(enabled) = 0;
+		if (stage == ZEND_INI_STAGE_STARTUP) {
+			JIT_G(enabled) = 0;
+		}
 		JIT_G(on) = 0;
 		return SUCCESS;
 	} else if (ZSTR_LEN(jit) == 0
@@ -3738,8 +3798,10 @@ int zend_jit_config(zend_string *jit, int stage)
 
 failure:
 	zend_error(E_WARNING, "Invalid \"opcache.jit\" setting. Should be \"disable\", \"on\", \"off\", \"tracing\", \"function\" or 4-digit number");
-	JIT_G(enabled) = 0;
-	JIT_G(on) = 0;
+	if (stage == ZEND_INI_STAGE_STARTUP) {
+		JIT_G(enabled) = 0;
+		JIT_G(on) = 0;
+	}
 	return FAILURE;
 }
 
@@ -3898,6 +3960,20 @@ void zend_jit_startup(void *buf, size_t size, bool reattached)
 		zend_jit_init_handlers();
 	}
 
+	if (!reattached) {
+		zend_jit_dirty_func_infos = (zend_jit_func_info_list*)zend_shared_alloc(sizeof(zend_jit_func_info_list));
+		if (!zend_jit_dirty_func_infos) {
+			zend_accel_error_noreturn(ACCEL_LOG_FATAL, "Could not allocate JIT func info buffer!");
+		}
+		zend_jit_dirty_func_infos->count = 0;
+		ZCSG(jit_dirty_func_infos) = zend_jit_dirty_func_infos;
+	} else {
+		zend_jit_dirty_func_infos = ZCSG(jit_dirty_func_infos);
+		if (!zend_jit_dirty_func_infos) {
+			zend_accel_error_noreturn(ACCEL_LOG_FATAL, "Could not obtain JIT func info buffer!");
+		}
+	}
+
 	zend_jit_trace_startup(reattached);
 
 	zend_jit_save_restart_point();
@@ -4027,6 +4103,9 @@ void zend_jit_restart(void)
 
 		/* restore JIT buffer pos */
 		dasm_ptr[0] = dasm_ptr[1];
+
+		/* Preloaded functions survive the restart, freed ones are not reused yet */
+		zend_jit_reset_dirty_func_infos();
 
 		zend_jit_trace_restart();
 
