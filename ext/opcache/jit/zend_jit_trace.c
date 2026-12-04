@@ -6055,7 +6055,9 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						if (!JIT_G(current_frame)
 						 || !JIT_G(current_frame)->call
 						 || !JIT_G(current_frame)->call->func
-						 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)) {
+						 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)
+						 || ((p+1)->op == ZEND_JIT_TRACE_END
+						  && (p+1)->stop == ZEND_JIT_TRACE_STOP_PROP_HOOK_CALL)) {
 							break;
 						}
 						ZEND_FALLTHROUGH;
