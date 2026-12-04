@@ -72,6 +72,8 @@ PHP                                                                        NEWS
   . Fixed UConverter::setSubstChars() truncating the substitution string
     length. (Weilin Du)
   . Added grapheme_str_pad(). (Chris Abner Herrera Navarro)
+  . Added Locale::COMPOSE_ADD_KEYWORDS flag to Locale::composeLocale() and
+    locale_compose() (GH-20393). (Chris Abner Herrera Navarro)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

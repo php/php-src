@@ -127,6 +127,13 @@ PHP 8.7 UPGRADE NOTES
     locales known to ICU, and the matching entry is returned as passed.
     A ValueError is thrown if the array is empty or contains an invalid
     locale, and a TypeError if it contains a non-string value.
+  . Locale::composeLocale() and locale_compose() now accept an optional $flags
+    argument. With Locale::COMPOSE_ADD_KEYWORDS, the array entries that are
+    not subtags are added as keywords, so the result of Locale::getKeywords()
+    can be composed back. Keys and values in BCP 47 form, such as
+    'tz' => 'nlams', are converted to the legacy form that
+    Locale::getKeywords() returns. An invalid keyword or value makes it return
+    false.
 
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are

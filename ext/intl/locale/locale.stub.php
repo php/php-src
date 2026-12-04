@@ -24,6 +24,8 @@ class Locale
     public const string GRANDFATHERED_LANG_TAG = UNKNOWN;
     /** @cvalue LOC_PRIVATE_TAG */
     public const string PRIVATE_TAG = UNKNOWN;
+    /** @cvalue LOC_COMPOSE_ADD_KEYWORDS */
+    public const int COMPOSE_ADD_KEYWORDS = UNKNOWN;
 
     /**
      * @tentative-return-type
@@ -106,7 +108,7 @@ class Locale
      * @tentative-return-type
      * @alias locale_compose
      */
-    public static function composeLocale(array $subtags): string|false {}
+    public static function composeLocale(array $subtags, int $flags = 0): string|false {}
 
     /**
      * @tentative-return-type

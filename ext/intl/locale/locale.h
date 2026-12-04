@@ -27,6 +27,9 @@
 #define LOC_PRIVATE_TAG "private"
 #define LOC_CANONICALIZE_TAG "canonicalize"
 
+/* locale_compose() flag: keep the array entries that are not subtags as keywords */
+#define LOC_COMPOSE_ADD_KEYWORDS 1
+
 #define LOCALE_INI_NAME "intl.default_locale"
 
 #endif // LOCALE_LOCALE_H
