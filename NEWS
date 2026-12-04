@@ -52,6 +52,7 @@ PHP                                                                        NEWS
 
 - Intl:
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
+  . Added Spoofchecker::getAllowedChars(). (Weilin Du)
   . Added Spoofchecker::getChecks(). (Weilin Du)
   . Added Spoofchecker::getAllowedLocales(). (Weilin Du)
   . Added Spoofchecker::getRestrictionLevel(). (Weilin Du)
