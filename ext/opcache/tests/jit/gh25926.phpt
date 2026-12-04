@@ -4,7 +4,7 @@ GH-25926 (Runtime opcache.jit change leaves JIT disabled and options dangling fo
 opcache
 --SKIPIF--
 <?php
-if (ini_get('opcache.jit') === false) die('skip PHP is compiled without JIT');
+if (!(opcache_get_status()['jit']['on'] ?? false)) die('skip JIT is not available');
 ?>
 --CONFLICTS--
 server
