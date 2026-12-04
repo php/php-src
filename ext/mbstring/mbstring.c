@@ -1950,11 +1950,16 @@ static size_t pointer_to_offset_utf8(unsigned char *start, unsigned char *pos) {
 	return mb_fast_strlen_utf8(start, pos - start);
 }
 
-static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const mbfl_encoding *enc, ssize_t offset, bool reverse)
+static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const mbfl_encoding *enc, zend_long offset, bool reverse)
 {
 	size_t result;
 	zend_string *haystack_u8 = NULL, *needle_u8 = NULL;
 	unsigned char *offset_pointer;
+
+	/* An offset beyond ssize_t can't be contained in any string */
+	if (!ZEND_IN_RANGE_OF(offset, ssize_t)) {
+		return MBFL_ERROR_OFFSET;
+	}
 
 	if (!php_mb_is_no_encoding_utf8(enc->no_encoding)) {
 		unsigned int num_errors = 0;
@@ -1965,7 +1970,7 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 		needle_u8 = needle;
 	}
 
-	offset_pointer = offset_to_pointer_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), offset, ZSTR_IS_VALID_UTF8(haystack_u8));
+	offset_pointer = offset_to_pointer_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), (ssize_t) offset, ZSTR_IS_VALID_UTF8(haystack_u8));
 	if (!offset_pointer) {
 		result = MBFL_ERROR_OFFSET;
 		goto out;
@@ -2210,7 +2215,8 @@ static zend_string* mb_get_substr(zend_string *input, size_t from, size_t len, c
 	if (flag) {
 		/* The value of the flag is 2 if each codepoint takes 2 bytes, or 4 if 4 bytes */
 		from *= flag;
-		len *= flag;
+		/* len * flag can overflow size_t for large lengths on any platform */
+		len = (len > in_len / flag) ? in_len : len * flag;
 		if (from >= in_len) {
 			return zend_empty_string;
 		}
@@ -2449,7 +2455,8 @@ PHP_FUNCTION(mb_substr)
 	/* if "from" position is negative, count start position from the end
 	 * of the string */
 	if (from >= 0) {
-		real_from = (size_t) from;
+		/* zend_long may be wider than size_t (64-bit integers on 32-bit platforms) */
+		real_from = ZEND_IN_RANGE_OF(from, size_t) ? (size_t) from : SIZE_MAX;
 	} else if (-from < mblen) {
 		real_from = mblen + from;
 	} else {
@@ -2461,7 +2468,7 @@ PHP_FUNCTION(mb_substr)
 	if (len_is_null) {
 		real_len = MBFL_SUBSTR_UNTIL_END;
 	} else if (len >= 0) {
-		real_len = (size_t) len;
+		real_len = ZEND_IN_RANGE_OF(len, size_t) ? (size_t) len : SIZE_MAX;
 	} else if (real_from < mblen && -len < mblen - real_from) {
 		real_len = (mblen - real_from) + len;
 	} else {
@@ -2517,6 +2524,8 @@ PHP_FUNCTION(mb_strcut)
 		if (len < 0) {
 			len = 0;
 		}
+	} else if (ZEND_LONG_GT_SIZE_T(len, string.len)) {
+		len = string.len;
 	}
 
 	if (from > string.len || len == 0) {
@@ -2796,7 +2805,10 @@ PHP_FUNCTION(mb_strimwidth)
 		}
 	}
 
-	zend_string *ret = mb_trim_string(str, trimmarker, enc, from, width);
+	/* zend_long may be wider than size_t (64-bit integers on 32-bit platforms).
+	 * No string is wider than SIZE_MAX, so a larger width doesn't trim either. */
+	zend_string *ret = mb_trim_string(str, trimmarker, enc, (size_t) from,
+		ZEND_IN_RANGE_OF(width, size_t) ? (size_t) width : SIZE_MAX);
 	if (UNEXPECTED(ret == NULL)) {
 		RETURN_OOM();
 	}
@@ -6208,6 +6220,11 @@ PHP_FUNCTION(mb_str_pad)
 		Z_PARAM_STR_OR_NULL(encoding_str)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (ZEND_LONG_ZSTR_LEN_OVFL(pad_to_length)) {
+		zend_argument_value_error(2, "must be less than or equal to %zu", ZSTR_MAX_LEN);
+		RETURN_THROWS();
+	}
+
 	const mbfl_encoding *encoding = php_mb_get_encoding(encoding_str, 5);
 	if (!encoding) {
 		RETURN_THROWS();
@@ -6238,7 +6255,7 @@ PHP_FUNCTION(mb_str_pad)
 		RETURN_THROWS();
 	}
 
-	size_t num_mb_pad_chars = pad_to_length - input_length;
+	size_t num_mb_pad_chars = (size_t) pad_to_length - input_length;
 
 	/* We need to figure out the left/right padding lengths. */
 	size_t left_pad = 0, right_pad = 0; /* Initialize here to silence compiler warnings. */

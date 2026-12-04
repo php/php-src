@@ -1158,7 +1158,8 @@ PHP_FUNCTION(unpack)
 							len -= argb % 2;
 						}
 
-						buf = zend_string_alloc(len, 0);
+						/* Two digits per remaining input byte may exceed size_t where zend_long is wider */
+						buf = zend_string_safe_alloc(2, (size_t) (len / 2), (size_t) (len % 2), 0);
 
 						for (ipos = opos = 0; opos < len; opos++) {
 							char cc = (input[inputpos + ipos] >> nibbleshift) & 0xf;

@@ -370,6 +370,12 @@ static int odbc_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *p
 
 			case PDO_PARAM_EVT_ALLOC:
 			{
+				/* The length is passed to ODBC as SQLLEN, which may be narrower than zend_long */
+				if (param->max_value_len > 0 && !ZEND_IN_RANGE_OF(param->max_value_len, SQLLEN)) {
+					zend_argument_value_error(4, "must be less than or equal to " ZEND_LONG_FMT, (zend_long) ZEND_TYPE_MAX(SQLLEN));
+					return 0;
+				}
+
 				/* figure out what we're doing */
 				switch (PDO_PARAM_TYPE(param->param_type)) {
 					case PDO_PARAM_LOB:
@@ -404,7 +410,7 @@ static int odbc_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *p
 					nullable = 1;
 
 					if (param->max_value_len > 0) {
-						precision = param->max_value_len;
+						precision = (SQLULEN) param->max_value_len;
 					}
 				}
 				if (sqltype == SQL_BINARY || sqltype == SQL_VARBINARY || sqltype == SQL_LONGVARBINARY) {
@@ -437,7 +443,7 @@ static int odbc_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *p
 				if (P->paramtype != SQL_PARAM_INPUT) {
 					if (PDO_PARAM_TYPE(param->param_type) != PDO_PARAM_NULL) {
 						/* need an explicit buffer to hold result */
-						P->len = param->max_value_len > 0 ? param->max_value_len : precision;
+						P->len = param->max_value_len > 0 ? (SQLLEN) param->max_value_len : precision;
 						if (P->is_unicode) {
 							P->len *= 2;
 						}

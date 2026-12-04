@@ -2198,9 +2198,12 @@ PHP_METHOD(SplFileObject, setMaxLineLen)
 	if (max_len < 0) {
 		zend_argument_value_error(1, "must be greater than or equal to 0");
 		RETURN_THROWS();
+	} else if (!ZEND_IN_RANGE_OF(max_len, size_t)) {
+		zend_argument_value_error(1, "must be less than or equal to %zu", SIZE_MAX);
+		RETURN_THROWS();
 	}
 
-	intern->u.file.max_line_len = max_len;
+	intern->u.file.max_line_len = (size_t) max_len;
 } /* }}} */
 
 /* {{{ Get maximum line length */
@@ -2577,9 +2580,12 @@ PHP_METHOD(SplFileObject, fread)
 	if (length <= 0) {
 		zend_argument_value_error(1, "must be greater than 0");
 		RETURN_THROWS();
+	} else if (ZEND_LONG_ZSTR_LEN_OVFL(length)) {
+		zend_argument_value_error(1, "must be less than or equal to %zu", ZSTR_MAX_LEN);
+		RETURN_THROWS();
 	}
 
-	str = php_stream_read_to_str(intern->u.file.stream, length);
+	str = php_stream_read_to_str(intern->u.file.stream, (size_t) length);
 	if (!str) {
 		RETURN_FALSE;
 	}
@@ -2614,15 +2620,17 @@ PHP_METHOD(SplFileObject, ftruncate)
 	if (size < 0) {
 		zend_argument_value_error(1, "must be greater than or equal to 0");
 		RETURN_THROWS();
+	} else if (!ZEND_IN_RANGE_OF(size, size_t)) {
+		zend_argument_value_error(1, "must be less than or equal to %zu", SIZE_MAX);
+		RETURN_THROWS();
 	}
-
 
 	if (!php_stream_truncate_supported(intern->u.file.stream)) {
 		zend_throw_exception_ex(spl_ce_LogicException, 0, "Can't truncate file %pS", intern->file_name);
 		RETURN_THROWS();
 	}
 
-	RETURN_BOOL(0 == php_stream_truncate_set_size(intern->u.file.stream, size));
+	RETURN_BOOL(0 == php_stream_truncate_set_size(intern->u.file.stream, (size_t) size));
 } /* }}} */
 
 /* {{{ Seek to specified line */

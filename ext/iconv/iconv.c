@@ -1971,9 +1971,11 @@ PHP_FUNCTION(iconv_strpos)
 		RETURN_FALSE;
 	}
 
+	/* zend_long may be wider than size_t (64-bit integers on 32-bit platforms).
+	 * An offset beyond size_t is out of bounds as well, so clamp it to SIZE_MAX. */
 	err = _php_iconv_strpos(
 		&retval, ZSTR_VAL(haystk), ZSTR_LEN(haystk), ZSTR_VAL(ndl), ZSTR_LEN(ndl),
-		offset, charset, /* reverse */ false);
+		ZEND_IN_RANGE_OF(offset, size_t) ? (size_t) offset : SIZE_MAX, charset, /* reverse */ false);
 	_php_iconv_show_error(err, GENERIC_SUPERSET_NAME, charset);
 
 	if (err == PHP_ICONV_ERR_SUCCESS && retval != (size_t)-1) {
@@ -2093,6 +2095,10 @@ PHP_FUNCTION(iconv_mime_encode)
 			line_len = zval_get_long(pzval);
 			if (line_len < 0) {
 				line_len = 0;
+			} else if (!ZEND_IN_RANGE_OF(line_len, ssize_t)) {
+				/* Not SIZE_MAX: the line buffer size (line-length + scratch space)
+				 * would overflow instead of exceeding the memory limit like on 64-bit */
+				line_len = (zend_long) SSIZE_MAX;
 			}
 		}
 
@@ -2110,7 +2116,7 @@ PHP_FUNCTION(iconv_mime_encode)
 	}
 
 	err = _php_iconv_mime_encode(&retval, ZSTR_VAL(field_name), ZSTR_LEN(field_name),
-		ZSTR_VAL(field_value), ZSTR_LEN(field_value), line_len, lfchars, scheme_id,
+		ZSTR_VAL(field_value), ZSTR_LEN(field_value), (size_t) line_len, lfchars, scheme_id,
 		out_charset, in_charset);
 	_php_iconv_show_error(err, out_charset, in_charset);
 

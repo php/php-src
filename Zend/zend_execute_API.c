@@ -1294,7 +1294,7 @@ ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *
 					ALLOC_HASHTABLE(CG(unlinked_uses));
 					zend_hash_init(CG(unlinked_uses), 0, NULL, NULL, 0);
 				}
-				zend_hash_index_add_empty_element(CG(unlinked_uses), (zend_ulong)(uintptr_t)ce);
+				zend_hash_index_add_empty_element(CG(unlinked_uses), ZEND_PTR_TO_ZEND_ULONG(ce));
 				return ce;
 			}
 			return NULL;
@@ -1997,7 +1997,7 @@ ZEND_API zend_result zend_set_local_var(zend_string *name, zval *value, bool for
 
 	if (execute_data) {
 		if (!(EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE)) {
-			zend_ulong h = zend_string_hash_val(name);
+			size_t h = zend_string_hash_val(name);
 			const zend_op_array *op_array = &execute_data->func->op_array;
 
 			if (EXPECTED(op_array->last_var)) {
@@ -2043,7 +2043,7 @@ ZEND_API zend_result zend_set_local_var_str(const char *name, size_t len, zval *
 
 	if (execute_data) {
 		if (!(EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE)) {
-			zend_ulong h = zend_hash_func(name, len);
+			size_t h = zend_hash_func(name, len);
 			const zend_op_array *op_array = &execute_data->func->op_array;
 			if (EXPECTED(op_array->last_var)) {
 				zend_string **str = op_array->vars;

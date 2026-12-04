@@ -780,7 +780,7 @@ static inline zend_result process_named_entity_html(const char **buf, const char
 static zend_result resolve_named_entity_html(const char *start, size_t length, const entity_ht *ht, unsigned *uni_cp1, unsigned *uni_cp2)
 {
 	const entity_cp_map *s;
-	zend_ulong hash = zend_inline_hash_func(start, length);
+	size_t hash = zend_inline_hash_func(start, length);
 
 	s = ht->buckets[hash % ht->num_elems];
 	while (s->entity) {

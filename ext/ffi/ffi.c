@@ -4331,6 +4331,7 @@ ZEND_METHOD(FFI, arrayType) /* {{{ */
 
 	ZEND_HASH_REVERSE_FOREACH_VAL(dims, val) {
 		zend_long n = zval_get_long(val);
+		size_t element_size = ZEND_FFI_TYPE(type)->size;
 		zend_ffi_type *new_type;
 
 		if (n < 0) {
@@ -4341,12 +4342,16 @@ ZEND_METHOD(FFI, arrayType) /* {{{ */
 			zend_throw_error(zend_ffi_exception_ce, "only the leftmost array can be undimensioned");
 			zend_ffi_type_dtor(type);
 			RETURN_THROWS();
+		} else if (n > (element_size ? SIZE_MAX / element_size : SIZE_MAX)) {
+			zend_throw_error(zend_ffi_exception_ce, "array size is too large");
+			zend_ffi_type_dtor(type);
+			RETURN_THROWS();
 		}
 
 		new_type = emalloc(sizeof(zend_ffi_type));
 		new_type->kind = ZEND_FFI_TYPE_ARRAY;
 		new_type->attr = 0;
-		new_type->size = n * ZEND_FFI_TYPE(type)->size;
+		new_type->size = (size_t) n * element_size;
 		new_type->align = ZEND_FFI_TYPE(type)->align;
 		new_type->array.type = type;
 		new_type->array.length = n;
@@ -4530,7 +4535,12 @@ ZEND_METHOD(FFI, memcpy) /* {{{ */
 		RETURN_THROWS();
 	}
 
-	memcpy(ptr1, ptr2, size);
+	if (UNEXPECTED(!ZEND_IN_RANGE_OF(size, size_t))) {
+		zend_argument_value_error(3, "must be less than or equal to %zu", SIZE_MAX);
+		RETURN_THROWS();
+	}
+
+	memcpy(ptr1, ptr2, (size_t) size);
 }
 /* }}} */
 
@@ -4603,7 +4613,12 @@ ZEND_METHOD(FFI, memcmp) /* {{{ */
 		RETURN_THROWS();
 	}
 
-	ret = memcmp(ptr1, ptr2, size);
+	if (UNEXPECTED(!ZEND_IN_RANGE_OF(size, size_t))) {
+		zend_argument_value_error(3, "must be less than or equal to %zu", SIZE_MAX);
+		RETURN_THROWS();
+	}
+
+	ret = memcmp(ptr1, ptr2, (size_t) size);
 	if (ret == 0) {
 		RETVAL_LONG(0);
 	} else if (ret < 0) {
@@ -4646,7 +4661,12 @@ ZEND_METHOD(FFI, memset) /* {{{ */
 		}
 	}
 
-	memset(ptr, ch, size);
+	if (UNEXPECTED(!ZEND_IN_RANGE_OF(size, size_t))) {
+		zend_argument_value_error(3, "must be less than or equal to %zu", SIZE_MAX);
+		RETURN_THROWS();
+	}
+
+	memset(ptr, ch, (size_t) size);
 }
 /* }}} */
 
@@ -4675,14 +4695,18 @@ ZEND_METHOD(FFI, string) /* {{{ */
 		}
 		if (type->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr = *(void**)cdata->ptr;
+			if (UNEXPECTED(ZEND_LONG_GT_SIZE_T(size, ZSTR_MAX_LEN))) {
+				/* Fail like the allocation of such a string fails on 64-bit */
+				zend_error_noreturn(E_ERROR, "Possible integer overflow in memory allocation (" ZEND_LONG_FMT " + %zu)", size, ZSTR_MAX_OVERHEAD);
+			}
 		} else {
 			ptr = cdata->ptr;
-			if (type->kind != ZEND_FFI_TYPE_POINTER && size > type->size) {
+			if (type->kind != ZEND_FFI_TYPE_POINTER && ZEND_LONG_GT_SIZE_T(size, type->size)) {
 				zend_throw_error(zend_ffi_exception_ce, "attempt to read over data boundary");
 				RETURN_THROWS();
 			}
 		}
-		RETURN_STRINGL((char*)ptr, size);
+		RETURN_STRINGL((char*)ptr, (size_t) size);
 	} else {
 		if (type->kind == ZEND_FFI_TYPE_POINTER && ZEND_FFI_TYPE(type->pointer.type)->kind == ZEND_FFI_TYPE_CHAR) {
 			ptr = *(void**)cdata->ptr;
@@ -6453,10 +6477,16 @@ void zend_ffi_make_array_type(zend_ffi_dcl *dcl, const zend_ffi_val *len) /* {{{
 		LONGJMP(FFI_G(bailout), FAILURE);
 	}
 
+	if (length > (element_type->size ? SIZE_MAX / element_type->size : SIZE_MAX)) {
+		zend_ffi_cleanup_dcl(dcl);
+		zend_ffi_parser_error("Array size is too large at line %d", FFI_G(line));
+		return;
+	}
+
 	type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
 	type->kind = ZEND_FFI_TYPE_ARRAY;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_ARRAY_ATTRS);
-	type->size = length * element_type->size;
+	type->size = (size_t) length * element_type->size;
 	type->align = element_type->align;
 	type->array.type = dcl->type;
 	type->array.length = length;
@@ -7101,7 +7131,12 @@ static zend_result zend_ffi_nested_type(zend_ffi_type *type, zend_ffi_type *nest
 					return FAILURE;
 				}
 			}
-			nested_type->size = nested_type->array.length * ZEND_FFI_TYPE(nested_type->array.type)->size;
+			size_t element_size = ZEND_FFI_TYPE(nested_type->array.type)->size;
+			if (nested_type->array.length > (element_size ? SIZE_MAX / element_size : SIZE_MAX)) {
+				zend_ffi_throw_parser_error("Array size is too large at line %d", FFI_G(line));
+				return FAILURE;
+			}
+			nested_type->size = (size_t) nested_type->array.length * element_size;
 			nested_type->align = ZEND_FFI_TYPE(nested_type->array.type)->align;
 			return SUCCESS;
 		case ZEND_FFI_TYPE_FUNC:

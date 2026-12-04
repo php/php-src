@@ -2168,11 +2168,29 @@ static zend_never_inline void zend_assign_to_string_offset(zval *str, zval *dim,
 		}
 	}
 
-	if ((size_t)offset >= ZSTR_LEN(s)) {
-		/* Extend string if needed */
-		zend_long old_len = ZSTR_LEN(s);
-		ZVAL_NEW_STR(str, zend_string_extend(s, (size_t)offset + 1, 0));
-		memset(Z_STRVAL_P(str) + old_len, ' ', offset - old_len);
+	if (ZEND_SIZE_T_LTE_ZEND_LONG(ZSTR_LEN(s), offset)) {
+#if SIZEOF_SIZE_T < SIZEOF_ZEND_LONG
+		if (UNEXPECTED(offset >= (zend_long) ZSTR_MAX_LEN)) {
+			zend_throw_error(NULL, "String size overflow");
+			if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return;
+		}
+#endif
+		/* Extend string if needed. The offset is user controlled, so allocate
+		 * fallibly: if the memory limit doesn't allow the new size, the string
+		 * is left untouched and an out of memory error is raised. */
+		size_t old_len = ZSTR_LEN(s);
+		zend_string *extended = zend_string_fextend(s, (size_t)offset + 1, 0, /* fallible */ true);
+		if (UNEXPECTED(!extended)) {
+			if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
+				ZVAL_UNDEF(EX_VAR(opline->result.var));
+			}
+			return;
+		}
+		ZVAL_NEW_STR(str, extended);
+		memset(Z_STRVAL_P(str) + old_len, ' ', (size_t)offset - old_len);
 		Z_STRVAL_P(str)[offset+1] = 0;
 	} else {
 		zend_string_forget_hash_val(Z_STR_P(str));
@@ -3168,7 +3186,7 @@ try_string_offset:
 		}
 		out:
 
-		if (UNEXPECTED(ZSTR_LEN(str) < ((offset < 0) ? -(size_t)offset : ((size_t)offset + 1)))) {
+		if (UNEXPECTED(ZEND_SIZE_T_LT_ZEND_ULONG(ZSTR_LEN(str), ((offset < 0) ? -(zend_ulong)offset : ((zend_ulong)offset + 1))))) {
 			if (type != BP_VAR_IS) {
 				zend_error(E_WARNING, "Uninitialized string offset " ZEND_LONG_FMT, offset);
 				ZVAL_EMPTY_STRING(result);
@@ -3329,7 +3347,7 @@ str_offset:
 			if (UNEXPECTED(lval < 0)) { /* Handle negative offset */
 				lval += (zend_long)Z_STRLEN_P(container);
 			}
-			if (EXPECTED(lval >= 0) && (size_t)lval < Z_STRLEN_P(container)) {
+			if (EXPECTED(lval >= 0) && ZEND_SIZE_T_GT_ZEND_LONG(Z_STRLEN_P(container), lval)) {
 				return 1;
 			} else {
 				return 0;
@@ -3368,7 +3386,7 @@ str_offset:
 			if (UNEXPECTED(lval < 0)) { /* Handle negative offset */
 				lval += (zend_long)Z_STRLEN_P(container);
 			}
-			if (EXPECTED(lval >= 0) && (size_t)lval < Z_STRLEN_P(container)) {
+			if (EXPECTED(lval >= 0) && ZEND_SIZE_T_GT_ZEND_LONG(Z_STRLEN_P(container), lval)) {
 				return (Z_STRVAL_P(container)[lval] == '0');
 			} else {
 				return 1;

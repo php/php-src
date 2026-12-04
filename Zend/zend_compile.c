@@ -534,7 +534,7 @@ static zend_always_inline uint32_t get_temporary_variable(void) /* {{{ */
 static uint32_t lookup_cv(zend_string *name) /* {{{ */{
 	zend_op_array *op_array = CG(active_op_array);
 	int i = 0;
-	zend_ulong hash_value = zend_string_hash_val(name);
+	size_t hash_value = zend_string_hash_val(name);
 
 	while (i < op_array->last_var) {
 		if (ZSTR_H(op_array->vars[i]) == hash_value
@@ -13158,7 +13158,7 @@ static void zend_eval_const_expr(zend_ast **ast_ptr) /* {{{ */
 				} else if (Z_TYPE_P(dim) != IS_STRING || is_numeric_string(Z_STRVAL_P(dim), Z_STRLEN_P(dim), &offset, NULL, 1) != IS_LONG) {
 					return;
 				}
-				if (offset < 0 || (size_t)offset >= Z_STRLEN_P(container)) {
+				if (offset < 0 || ZEND_SIZE_T_LTE_ZEND_LONG(Z_STRLEN_P(container), offset)) {
 					return;
 				}
 				c = (uint8_t) Z_STRVAL_P(container)[offset];

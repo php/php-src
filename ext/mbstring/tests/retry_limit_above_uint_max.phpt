@@ -8,7 +8,7 @@ if (!function_exists('mb_ereg')) die('skip mb_ereg not available');
 if (@version_compare(MB_ONIGURUMA_VERSION, '6.9.3') < 0) {
     die('skip requires Oniguruma >= 6.9.3');
 }
-if (PHP_INT_SIZE <= 4) die('skip a limit beyond an unsigned int needs a wider PHP integer');
+if (PHP_SYS_SIZE <= 4) die('skip a limit beyond an unsigned int needs a wider unsigned long');
 if (PHP_OS_FAMILY === 'Windows') die('skip an unsigned long is 4 bytes wide on Windows');
 if (getenv('SKIP_SLOW_TESTS')) die('skip slow test');
 ?>
