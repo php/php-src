@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
 
+- FPM:
+  . Fixed bug GH-26066 (fpm_request_end() releases the scoreboard writer lock
+    without acquiring it). (Deepak Jain)
+
 - Intl:
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
