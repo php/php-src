@@ -147,6 +147,9 @@ PHP 8.7 UPGRADE NOTES
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that
     socket_last_error($socket) and socket_clear_error($socket) see it.
+  . socket_recvmsg() now records a failure on the Socket, so that
+    socket_last_error($socket) reports it, and no longer emits a warning for
+    EAGAIN on a non-blocking socket, as socket_recv() and socket_sendmsg() do.
 
 - Standard:
   . stream_select() no longer fails once a watched descriptor exceeds

@@ -208,6 +208,8 @@ PHP                                                                        NEWS
 - Sockets:
   . Fixed socket_accept() storing its error on the discarded socket instead of
     the listening one. (lacatoire)
+  . Fixed socket_recvmsg() not recording the error on the Socket and warning
+    for EAGAIN. (lacatoire)
 
 - SPL:
   . Fixed bug GH-23385 (SplDoublyLinkedList::serialize() use-after-free when
