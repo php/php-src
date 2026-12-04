@@ -1,5 +1,11 @@
 --TEST--
 array_flatten() does not reach the hard memory limit
+--SKIPIF--
+<?php
+if (getenv("USE_ZEND_ALLOC") === "0" && getenv("USE_TRACKED_ALLOC") !== "1") {
+    die("skip Zend MM disabled");
+}
+?>
 --INI--
 memory_limit=8M
 --FILE--

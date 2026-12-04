@@ -4589,84 +4589,123 @@ PHP_FUNCTION(array_values)
 }
 /* }}} */
 
-/* Adds "num" to the number of values in the array_flatten() result. A packed
- * array must have fewer than HT_MAX_SIZE elements, so this function throws an
- * Error when the total gets to HT_MAX_SIZE. */
-static zend_always_inline zend_result php_array_flatten_add_count(uint32_t *count, uint32_t num)
+/* Value that the first pass of array_flatten() returns after a failure. It is
+ * not a possible count, because a count is never more than HT_MAX_SIZE. */
+#define PHP_ARRAY_FLATTEN_FAILURE UINT32_MAX
+
+/* The timer for max_execution_time sets EG(timed_out) and then
+ * EG(vm_interrupt). The VM reads these flags only after an internal function
+ * returns. array_flatten() can run for a long time when arrays share nested
+ * arrays, so each pass reads the flags one time for each array that it goes
+ * into. Signals and other sources also set EG(vm_interrupt). Thus a pass stops
+ * only if EG(timed_out) is set too. */
+static zend_always_inline bool php_array_flatten_timed_out(void)
 {
-	if (UNEXPECTED(num >= HT_MAX_SIZE - *count)) {
-		zend_throw_error(NULL, "The total number of elements must be lower than %u", HT_MAX_SIZE);
-		return FAILURE;
-	}
-	*count += num;
-	return SUCCESS;
+	return UNEXPECTED(atomic_load(&EG(vm_interrupt))) && atomic_load(&EG(timed_out));
 }
 
-/* First pass of array_flatten(): counts the result values that come from "ht".
- * While "depth" is more than 0, it counts the values of nested arrays instead
- * of the arrays. This pass does the recursion and size checks, so the second
- * pass cannot fail on them. */
-static zend_result php_array_flatten_count(HashTable *ht, zend_long depth, uint32_t *count)
+/* Adds "num" to "count", the number of values that the first pass of
+ * array_flatten() found, and returns the new number. As in array_merge(), the
+ * total must be lower than HT_MAX_SIZE. If the total gets to HT_MAX_SIZE, this
+ * function throws an Error and returns PHP_ARRAY_FLATTEN_FAILURE. */
+static zend_always_inline uint32_t php_array_flatten_add_count(uint32_t count, uint32_t num)
 {
-	zend_result result = SUCCESS;
+	/* "num" is the size of one array at most, so the subtraction cannot wrap. */
+	ZEND_ASSERT(num <= HT_MAX_SIZE);
+	if (UNEXPECTED(count >= HT_MAX_SIZE - num)) {
+		zend_throw_error(NULL, "The total number of elements must be lower than %u", HT_MAX_SIZE);
+		return PHP_ARRAY_FLATTEN_FAILURE;
+	}
+	return count + num;
+}
+
+/* First pass of array_flatten(): adds the number of result values that come
+ * from "ht" to "count" and returns the new number. While "depth" is more than
+ * 0, it counts the values of nested arrays instead of the arrays. This pass
+ * does the recursion and size checks, so the second pass cannot fail on them.
+ * After a failure, it returns PHP_ARRAY_FLATTEN_FAILURE. A failure without an
+ * exception is a timeout. */
+static uint32_t php_array_flatten_count(HashTable *ht, zend_long depth, uint32_t count)
+{
 	zval *entry;
 
 #ifdef ZEND_CHECK_STACK_LIMIT
 	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
 		zend_call_stack_size_error();
-		return FAILURE;
+		return PHP_ARRAY_FLATTEN_FAILURE;
 	}
 #endif
 
-	/* Each array on the current path has the recursion flag. If this array has
-	 * the flag too, it contains itself. */
-	if (UNEXPECTED(GC_IS_RECURSIVE(ht))) {
+	/* Each array that this pass is in has the recursion flag. If this array
+	 * has the flag too, it contains itself. At the depth limit, this pass does
+	 * not go into "ht", so the flag is not an error there. */
+	if (UNEXPECTED(GC_IS_RECURSIVE(ht)) && depth != 0) {
 		zend_throw_error(NULL, "Recursion detected");
-		return FAILURE;
+		return PHP_ARRAY_FLATTEN_FAILURE;
 	}
 
-	/* At the depth limit, nested arrays stay as values. Each value counts as one. */
+	/* At the depth limit, nested arrays stay as values. Each value counts as
+	 * one. */
 	if (depth == 0) {
 		return php_array_flatten_add_count(count, zend_hash_num_elements(ht));
+	}
+
+	if (php_array_flatten_timed_out()) {
+		return PHP_ARRAY_FLATTEN_FAILURE;
 	}
 
 	GC_TRY_PROTECT_RECURSION(ht);
 	ZEND_HASH_FOREACH_VAL(ht, entry) {
 		ZVAL_DEREF(entry);
+		/* After a failure, break instead of return, so that the code after the
+		 * loop removes the recursion flag. */
 		if (Z_TYPE_P(entry) == IS_ARRAY) {
-			result = php_array_flatten_count(Z_ARRVAL_P(entry), depth - 1, count);
-		} else {
-			result = php_array_flatten_add_count(count, 1);
-		}
-		/* Break instead of return, so that the code after the loop removes the
-		 * recursion flag. */
-		if (UNEXPECTED(result == FAILURE)) {
+			count = php_array_flatten_count(Z_ARRVAL_P(entry), depth - 1, count);
+			if (UNEXPECTED(count == PHP_ARRAY_FLATTEN_FAILURE)) {
+				break;
+			}
+		} else if (UNEXPECTED(count >= HT_MAX_SIZE - 1)) {
+			/* The result is full, so this call throws the Error. */
+			count = php_array_flatten_add_count(count, 1);
 			break;
+		} else {
+			count++;
 		}
 	} ZEND_HASH_FOREACH_END();
 	GC_TRY_UNPROTECT_RECURSION(ht);
 
-	return result;
+	return count;
 }
 
-/* Second pass of array_flatten(): copies the result values from "ht" into
- * "dest". The caller allocated "dest" with the count of the first pass, so
- * "dest" does not grow. */
-static zend_result php_array_flatten_fill(HashTable *dest, const HashTable *ht, zend_long depth)
+/* Second pass of array_flatten(): copies the result values from "ht" to the
+ * packed storage at "*cursor" and moves "*cursor" forward. "end" is the end of
+ * the storage that the caller allocated with the count of the first pass. The
+ * two passes always agree, but this pass still tests "end" before it writes.
+ * A failure without an exception is a timeout. */
+static zend_result php_array_flatten_fill(zval **cursor, const zval *end, const HashTable *ht, zend_long depth)
 {
 	zval *entry;
+	zval *pos = *cursor;
+
+	if (php_array_flatten_timed_out()) {
+		return FAILURE;
+	}
 
 	/* At the depth limit, nested arrays stay as values. */
 	if (depth == 0) {
-		ZEND_HASH_FILL_PACKED(dest) {
-			ZEND_HASH_FOREACH_VAL(ht, entry) {
-				if (UNEXPECTED(Z_ISREF_P(entry) && Z_REFCOUNT_P(entry) == 1)) {
-					entry = Z_REFVAL_P(entry);
-				}
-				Z_TRY_ADDREF_P(entry);
-				ZEND_HASH_FILL_ADD(entry);
-			} ZEND_HASH_FOREACH_END();
-		} ZEND_HASH_FILL_END();
+		/* This loop writes one value for each element. */
+		if (UNEXPECTED((size_t) (end - pos) < zend_hash_num_elements(ht))) {
+			goto size_mismatch;
+		}
+		ZEND_HASH_FOREACH_VAL(ht, entry) {
+			if (UNEXPECTED(Z_ISREF_P(entry) && Z_REFCOUNT_P(entry) == 1)) {
+				entry = Z_REFVAL_P(entry);
+			}
+			Z_TRY_ADDREF_P(entry);
+			ZVAL_COPY_VALUE(pos, entry);
+			pos++;
+		} ZEND_HASH_FOREACH_END();
+		*cursor = pos;
 		return SUCCESS;
 	}
 
@@ -4684,7 +4723,12 @@ static zend_result php_array_flatten_fill(HashTable *dest, const HashTable *ht, 
 
 		ZVAL_DEREF(value);
 		if (Z_TYPE_P(value) == IS_ARRAY) {
-			if (UNEXPECTED(php_array_flatten_fill(dest, Z_ARRVAL_P(value), depth - 1) == FAILURE)) {
+			zend_result result;
+
+			*cursor = pos;
+			result = php_array_flatten_fill(cursor, end, Z_ARRVAL_P(value), depth - 1);
+			pos = *cursor;
+			if (UNEXPECTED(result == FAILURE)) {
 				return FAILURE;
 			}
 			continue;
@@ -4695,11 +4739,21 @@ static zend_result php_array_flatten_fill(HashTable *dest, const HashTable *ht, 
 		if (UNEXPECTED(Z_ISREF_P(entry) && Z_REFCOUNT_P(entry) == 1)) {
 			entry = Z_REFVAL_P(entry);
 		}
+		if (UNEXPECTED(pos == end)) {
+			goto size_mismatch;
+		}
 		Z_TRY_ADDREF_P(entry);
-		zend_hash_next_index_insert_new(dest, entry);
+		ZVAL_COPY_VALUE(pos, entry);
+		pos++;
 	} ZEND_HASH_FOREACH_END();
 
+	*cursor = pos;
 	return SUCCESS;
+
+size_mismatch:
+	*cursor = pos;
+	zend_throw_error(NULL, "Internal error: array_flatten() found more values than it counted");
+	return FAILURE;
 }
 
 /* {{{ Flatten nested arrays into a list */
@@ -4708,10 +4762,14 @@ PHP_FUNCTION(array_flatten)
 	zval *input;
 	zend_long depth = ZEND_LONG_MAX;
 	HashTable *arrval;
+	HashTable *dest;
 	uint32_t num_elements;
-	uint32_t count = 0;
+	uint32_t count;
+	uint32_t filled;
 	bool has_nested_array = false;
+	zend_result result;
 	zval *entry;
+	zval *cursor;
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_ARRAY(input)
@@ -4740,33 +4798,59 @@ PHP_FUNCTION(array_flatten)
 		} ZEND_HASH_FOREACH_END();
 	}
 
-	/* If there is nothing to flatten, return the same result as array_values(). */
 	if (!has_nested_array) {
+		/* If there is nothing to flatten, return the same result as
+		 * array_values(). */
 		if (HT_IS_PACKED(arrval) && HT_IS_WITHOUT_HOLES(arrval) &&
 			arrval->nNextFreeElement == num_elements) {
 			RETURN_COPY(input);
 		}
-		RETURN_ARR(zend_array_to_list(arrval));
-	}
-
-	if (UNEXPECTED(php_array_flatten_count(arrval, depth, &count) == FAILURE)) {
-		RETURN_THROWS();
-	}
-
-	if (count == 0) {
-		RETURN_EMPTY_ARRAY();
+		/* The second pass copies each element as a value. As in
+		 * array_values(), the result can have HT_MAX_SIZE values here. */
+		count = num_elements;
+		depth = 0;
+	} else {
+		count = php_array_flatten_count(arrval, depth, 0);
+		if (UNEXPECTED(count == PHP_ARRAY_FLATTEN_FAILURE)) {
+			if (!EG(exception)) {
+				/* Timeout. The return type needs an array. The script does not
+				 * get it, because the caller calls zend_timeout() before the
+				 * script continues. The optimizer has no such check, so this
+				 * function must not have @compile-time-eval. */
+				RETURN_EMPTY_ARRAY();
+			}
+			RETURN_THROWS();
+		}
+		if (count == 0) {
+			RETURN_EMPTY_ARRAY();
+		}
 	}
 
 	if (UNEXPECTED(!array_finit_size_packed(return_value, count))) {
 		RETURN_OOM();
 	}
 
-	/* If this fails, the engine frees the partial result. */
-	if (UNEXPECTED(php_array_flatten_fill(Z_ARRVAL_P(return_value), arrval, depth) == FAILURE)) {
+	dest = Z_ARRVAL_P(return_value);
+	cursor = dest->arPacked;
+	result = php_array_flatten_fill(&cursor, cursor + count, arrval, depth);
+
+	/* Set the size also after a failure, so that the engine can free the
+	 * partial result. */
+	filled = (uint32_t) (cursor - dest->arPacked);
+	dest->nNumUsed = filled;
+	dest->nNumOfElements = filled;
+	dest->nNextFreeElement = filled;
+
+	if (UNEXPECTED(result == FAILURE)) {
+		if (!EG(exception)) {
+			/* Timeout. The partial result is a valid array, and the script
+			 * does not get it. */
+			return;
+		}
 		RETURN_THROWS();
 	}
 
-	ZEND_ASSERT(zend_hash_num_elements(Z_ARRVAL_P(return_value)) == count);
+	ZEND_ASSERT(filled == count);
 }
 /* }}} */
 
