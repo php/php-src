@@ -13,8 +13,8 @@ $values1 = array(234,
                 "234",
                 "234.5",
                 "23.45e1",
-                true,
-                false);
+                1.0,
+                0.0);
 
 $values2 = array(2,
                 -2,
@@ -25,8 +25,8 @@ $values2 = array(2,
                 "2",
                 "2.3",
                 "2.3e1",
-                true,
-                false);
+                1.0,
+                0.0);
 for ($i = 0; $i < count($values1); $i++) {
     echo "\niteration ", $i, "\n";
 

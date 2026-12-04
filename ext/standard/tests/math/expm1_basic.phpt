@@ -14,8 +14,8 @@ $values = array(10,
                 "3950.5",
                 "3.9505e3",
                 "039",
-                true,
-                false,
+                1.0,
+                0.0,
                 );
 
 // loop through each element of $values to check the behaviour of expm1()

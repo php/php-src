@@ -24,8 +24,8 @@ if (!file_exists('/proc/meminfo')) {
  * swapping, which is what makes this test time out on constrained machines. */
 $free_ram = 0;
 if ($f = fopen("/proc/meminfo","r")) {
-    while (!feof($f)) {
-        if (preg_match('/MemFree[^\d]*(\d+)/i', fgets($f), $m)) {
+    while (($line = fgets($f)) !== false) {
+        if (preg_match('/MemFree[^\d]*(\d+)/i', $line, $m)) {
             $free_ram = max($free_ram, $m[1]/1024/1024);
             if ($free_ram > 6) {
                 $enough_free_ram = true;

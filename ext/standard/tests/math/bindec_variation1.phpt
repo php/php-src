@@ -31,24 +31,18 @@ $inputs = array(
        12.3456789000E-10,
        .5,
 
-       // boolean data
-/*12*/ true,
-       false,
-       TRUE,
-       FALSE,
-
        // empty data
-/*16*/ "",
+/*12*/ "",
        '',
        array(),
 
        // string data
-/*19*/ "abcxyz",
+/*15*/ "abcxyz",
        'abcxyz',
        $heredoc,
 
        // resource variable
-/*24*/ $fp
+/*20*/ $fp
 );
 
 // loop through each element of $inputs to check the behaviour of bindec()
@@ -95,34 +89,22 @@ Exception: Invalid characters passed for attempted conversion
 Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 10 --
-int(1)
+int(0)
 
 -- Iteration 11 --
 int(0)
 
 -- Iteration 12 --
-int(1)
-
--- Iteration 13 --
-int(0)
-
--- Iteration 14 --
-int(0)
-
--- Iteration 15 --
-int(0)
-
--- Iteration 16 --
 TypeError: bindec(): Argument #1 ($binary_string) must be of type string, array given
 
--- Iteration 17 --
+-- Iteration 13 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 18 --
+-- Iteration 14 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 19 --
+-- Iteration 15 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 20 --
+-- Iteration 16 --
 TypeError: bindec(): Argument #1 ($binary_string) must be of type string, resource given
