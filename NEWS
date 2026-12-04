@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.3.38
 
+- FPM:
+  . Fixed bug GH-26067 (NULL dereference in fpm_status_export_to_zval() when
+    the scoreboard copy returns NULL). (Deepak Jain)
+
 - SOAP:
   . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
     (Jakub Zelenka, ndossche)
