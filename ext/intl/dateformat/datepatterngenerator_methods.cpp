@@ -64,7 +64,7 @@ static zend_result dtpg_ctor(INTERNAL_FUNCTION_PARAMETERS, zend_error_handling *
 	if (locale.isBogus()
 			|| (locale_len > 1 && locale.getISO3Language()[0] == '\0')) {
 		intl_errors_set(DTPATTERNGEN_ERROR_P(dtpgo), U_ILLEGAL_ARGUMENT_ERROR,
-				"Invalid locale");
+				"Invalid locale", 0);
 		return FAILURE;
 	}
 
