@@ -128,6 +128,10 @@ PHP                                                                        NEWS
   . Fixed FFI::string(), FFI::memcpy(), FFI::memcmp() and FFI::memset()
     reading or writing out of bounds for a negative size. (Marc Bennewitz)
 
+- FFI:
+  . Fixed array types whose size overflows size_t being accepted with a
+    wrapped-around size. (Marc Bennewitz)
+
 - Filter:
   . Fixed stack overflow in filter_var() and filter_var_array() with deeply
     nested arrays. (Eyüp Can Akman)
