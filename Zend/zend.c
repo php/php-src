@@ -459,10 +459,10 @@ static void print_flat_hash(smart_str *buf, HashTable *ht) /* {{{ */
 ZEND_API bool zend_make_printable_zval(zval *expr, zval *expr_copy) /* {{{ */
 {
 	if (Z_TYPE_P(expr) == IS_STRING) {
-		return 0;
+		return false;
 	} else {
 		ZVAL_STR(expr_copy, zval_get_string_func(expr));
-		return 1;
+		return true;
 	}
 }
 /* }}} */

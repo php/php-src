@@ -89,7 +89,7 @@ PHP_COM_DOTNET_API bool php_com_safearray_get_elem(VARIANT *array, VARIANT *dest
 	VARTYPE vt;
 
 	if (!V_ISARRAY(array)) {
-		return 0;
+		return false;
 	}
 
 	dims = SafeArrayGetDim(V_ARRAY(array));
@@ -98,7 +98,7 @@ PHP_COM_DOTNET_API bool php_com_safearray_get_elem(VARIANT *array, VARIANT *dest
 		/* TODO Promote to ValueError? */
 		php_error_docref(NULL, E_WARNING,
 			   "Can only handle single dimension variant arrays (this array has %d)", dims);
-		return 0;
+		return false;
 	}
 
 	if (FAILED(SafeArrayGetVartype(V_ARRAY(array), &vt)) || vt == VT_EMPTY) {
@@ -112,7 +112,7 @@ PHP_COM_DOTNET_API bool php_com_safearray_get_elem(VARIANT *array, VARIANT *dest
 	/* check bounds */
 	if (dim1 < lbound || dim1 > ubound) {
 		php_com_throw_exception(DISP_E_BADINDEX, "index out of bounds");
-		return 0;
+		return false;
 	}
 
 	/* now fetch that element */
@@ -130,5 +130,5 @@ PHP_COM_DOTNET_API bool php_com_safearray_get_elem(VARIANT *array, VARIANT *dest
 		SafeArrayGetElement(V_ARRAY(array), indices, &dest->lVal);
 	}
 
-	return 1;
+	return true;
 }

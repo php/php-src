@@ -306,7 +306,7 @@ static UBool enumCharNames_callback(enumCharNames_data *context,
 		intl_error_set_custom_msg(NULL, "enumCharNames callback failed");
 		zval_ptr_dtor(&retval);
 		zval_ptr_dtor_str(&args[2]);
-		return 0;
+		return false;
 	}
 	zval_ptr_dtor(&retval);
 	zval_ptr_dtor_str(&args[2]);
