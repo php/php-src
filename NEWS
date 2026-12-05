@@ -354,6 +354,8 @@ PHP                                                                        NEWS
     (Tomasz Kowalczyk)
 
 - Standard:
+  . Fixed bug GH-25955 (Stream filter line-length values above UINT_MAX are
+    truncated). (Jing Lu)
   . Fixed bug GH-25474 (version_compare() treats large numeric parts as equal
     on 64-bit Windows). (lazerg, timwolla)
   . Fixed dns_get_record() returning partially built records for malformed
