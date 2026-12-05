@@ -41,6 +41,10 @@ PHP                                                                        NEWS
   . Use recommended TYPE, HELP order for OpenMetrics metadata.
     (Marcel Hernandez)
 
+- FTP:
+  . Improved performance of downloads in FTP_ASCII mode by writing each
+    received buffer at once. (Alexander Danilov)
+
 - GD:
   . Fixed imagecolormatch() and imagejpeg() ValueError messages. (lacatoire)
 
