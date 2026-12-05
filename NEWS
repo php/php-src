@@ -50,6 +50,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25957 (Segfault when a stream finalizes the HashContext
     during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
+- Core:
+  . Fixed bug GH-23725 (use-after-free when __toString() destroys an argument
+    of a frameless function call). (Ilia Alshanetsky)
+
 - Intl:
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
   . Added Spoofchecker::getChecks(). (Weilin Du)
