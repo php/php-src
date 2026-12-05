@@ -56,6 +56,15 @@ static zend_result dtpg_ctor(INTERNAL_FUNCTION_PARAMETERS)
 		locale_str = (char *) intl_locale_get_default();
 	}
 	Locale locale = Locale::createFromName(locale_str);
+	/* Reject locales that ICU cannot resolve. On ICU 70 an invalid
+	 * locale reaches createInstance() and crashes inside
+	 * SimpleDateFormat::construct() instead of returning U_FAILURE. */
+	if (locale.isBogus()
+			|| (locale_len > 1 && locale.getISO3Language()[0] == '\0')) {
+		intl_errors_set(DTPATTERNGEN_ERROR_P(dtpgo), U_ILLEGAL_ARGUMENT_ERROR,
+				"Invalid locale");
+		return FAILURE;
+	}
 
 	dtpgo->dtpg = DateTimePatternGenerator::createInstance(
 		locale,
