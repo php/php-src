@@ -653,6 +653,7 @@ static void php_filter_array_handler(zval *input, HashTable *op_ht, zend_long op
 			} else {
 				zval nval;
 				ZVAL_DEREF(tmp);
+				ZVAL_DEREF(arg_elm);
 				ZVAL_DUP(&nval, tmp);
 
 				if (Z_TYPE_P(arg_elm) != IS_ARRAY) {
