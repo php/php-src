@@ -5,6 +5,8 @@ intl
 --FILE--
 <?php
 $checker = new Spoofchecker();
+var_dump($checker->getAllowedChars());
+
 $copy = new Spoofchecker();
 $copy->setChecks(Spoofchecker::CHAR_LIMIT);
 
@@ -37,6 +39,7 @@ try {
 }
 ?>
 --EXPECT--
+string(19) "[\u0000-\U0010FFFF]"
 string(2) "[]"
 string(9) "[a-c{ch}]"
 string(8) "[\uD800]"
