@@ -1761,7 +1761,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 	 * exclusive lock) */
 	bucket = zend_accel_hash_find_entry(&ZCSG(hash), new_persistent_script->script.filename);
 	if (bucket) {
-		zend_persistent_script *existing_persistent_script = (zend_persistent_script *)bucket->data;
+		zend_persistent_script *existing_persistent_script = zend_accel_hash_entry_data(bucket);
 
 		if (!existing_persistent_script->corrupted) {
 			if (key &&
@@ -2232,6 +2232,7 @@ const zend_op_array *zend_accel_pfa_cache_get(
 			}
 		}
 	} else {
+		ZEND_ASSERT(EG(active));
 		op_array = zend_hash_find_ptr(&EG(partial_function_application_cache), key);
 	}
 
@@ -2329,8 +2330,33 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 			op_array->num_dynamic_func_defs = num_retained;
 		}
 
+		ZEND_ASSERT(EG(active));
 		zend_hash_add_new_ptr(&EG(partial_function_application_cache), key, op_array);
-		zend_string_release(key);
+
+		if (!declaring_op_array && !zend_accel_in_shm((void*)declaring_lineno_ptr)) {
+			/* Also index the op_array by declaring_lineno_ptr so that zend_ast_destroy() can find and invalidate the
+			 * entry when declaring_lineno_ptr is going to be freed. */
+			zval *zv = zend_hash_index_lookup(&EG(partial_function_application_cache), (zend_ulong)(uintptr_t)declaring_lineno_ptr);
+			if (Z_TYPE_P(zv) == IS_NULL) {
+				ZVAL_STR(zv, key);
+			} else {
+				zend_array *ht;
+				if (Z_TYPE_P(zv) == IS_STRING) {
+					ht = zend_new_array(2);
+					zend_hash_next_index_insert(ht, zv);
+					ZVAL_ARR(zv, ht);
+				} else {
+					ZEND_ASSERT(Z_TYPE_P(zv) == IS_ARRAY);
+					ht = Z_ARRVAL_P(zv);
+				}
+
+				zval value;
+				ZVAL_STR(&value, key);
+				zend_hash_next_index_insert(ht, &value);
+			}
+		} else {
+			zend_string_release(key);
+		}
 
 		zend_emit_recorded_errors();
 		zend_free_recorded_errors();
@@ -2461,7 +2487,7 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 				bucket = zend_accel_hash_find_entry(&ZCSG(hash), file_handle->opened_path);
 
 				if (bucket) {
-					persistent_script = (zend_persistent_script *)bucket->data;
+					persistent_script = zend_accel_hash_entry_data(bucket);
 
 					if (key && !persistent_script->corrupted) {
 						HANDLE_BLOCK_INTERRUPTIONS();
@@ -2964,7 +2990,7 @@ static zend_string* persistent_zend_resolve_path(zend_string *filename)
 				if (key) {
 					const zend_accel_hash_entry *bucket = zend_accel_hash_find_entry(&ZCSG(hash), key);
 					if (bucket != NULL) {
-						zend_persistent_script *persistent_script = (zend_persistent_script *)bucket->data;
+						zend_persistent_script *persistent_script = zend_accel_hash_entry_data(bucket);
 						if (!persistent_script->corrupted) {
 							ZCG(cache_opline) = EG(current_execute_data) ? EG(current_execute_data)->opline : NULL;
 							ZCG(cache_persistent_script) = persistent_script;
@@ -2985,7 +3011,7 @@ static zend_string* persistent_zend_resolve_path(zend_string *filename)
 				/* lookup by real path */
 				zend_accel_hash_entry *bucket = zend_accel_hash_find_entry(&ZCSG(hash), resolved_path);
 				if (bucket) {
-					zend_persistent_script *persistent_script = (zend_persistent_script *)bucket->data;
+					zend_persistent_script *persistent_script = zend_accel_hash_entry_data(bucket);
 					if (!persistent_script->corrupted) {
 						if (key) {
 							/* add another "key" for the same bucket */
@@ -5342,7 +5368,7 @@ static zend_result accel_finish_startup_preload(bool in_child)
 	int (*orig_header_handler)(sapi_header_struct *sapi_header, sapi_header_op_enum op, sapi_headers_struct *sapi_headers) = sapi_module.header_handler;
 	int (*orig_send_headers)(sapi_headers_struct *sapi_headers) = sapi_module.send_headers;
 	void (*orig_send_header)(sapi_header_struct *sapi_header, void *server_context)= sapi_module.send_header;
-	char *(*orig_getenv)(const char *name, size_t name_len) = sapi_module.getenv;
+	zend_string *(*orig_getenv)(const char *name, size_t name_len) = sapi_module.getenv;
 	size_t (*orig_ub_write)(const char *str, size_t str_length) = sapi_module.ub_write;
 	void (*orig_flush)(void *server_context) = sapi_module.flush;
 #ifdef ZEND_SIGNALS

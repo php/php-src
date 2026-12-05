@@ -22,6 +22,8 @@ PHP 8.7 UPGRADE NOTES
 - Core:
   . Block declaration support for the encoding declare has been removed as it
     did not function properly.
+  . Float to string conversion no longer leaves a trailing zero when rounding
+    an exact tie down: sprintf('%.3G', 370500.0) now returns "3.7E+5".
 
 - Curl:
   . curl_multi_exec() now throws a TypeError when $still_running cannot be
@@ -95,6 +97,11 @@ PHP 8.7 UPGRADE NOTES
 2. New Features
 ========================================
 
+- Core:
+  . The "Unknown named parameter" error now includes the declared name when
+    the supplied name has a unique ASCII case-insensitive match and the
+    matching parameter has yet to receive an argument.
+
 - Curl:
   . Multiple files can now be uploaded with the same field name by passing an
     array of CURLFile or CURLStringFile objects to CURLOPT_POSTFIELDS.
@@ -120,6 +127,13 @@ PHP 8.7 UPGRADE NOTES
     locales known to ICU, and the matching entry is returned as passed.
     A ValueError is thrown if the array is empty or contains an invalid
     locale, and a TypeError if it contains a non-string value.
+  . Locale::composeLocale() and locale_compose() now accept an optional $flags
+    argument. With Locale::COMPOSE_ADD_KEYWORDS, the array entries that are
+    not subtags are added as keywords, so the result of Locale::getKeywords()
+    can be composed back. Keys and values in BCP 47 form, such as
+    'tz' => 'nlams', are converted to the legacy form that
+    Locale::getKeywords() returns. An invalid keyword or value makes it return
+    false.
 
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
@@ -136,6 +150,13 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 5. Changed Functions
 ========================================
+
+- Sockets:
+  . socket_accept() now records a failure on the listening socket, so that
+    socket_last_error($socket) and socket_clear_error($socket) see it.
+  . socket_recvmsg() now records a failure on the Socket, so that
+    socket_last_error($socket) reports it, and no longer emits a warning for
+    EAGAIN on a non-blocking socket, as socket_recv() and socket_sendmsg() do.
 
 - Standard:
   . stream_select() no longer fails once a watched descriptor exceeds
@@ -158,8 +179,16 @@ PHP 8.7 UPGRADE NOTES
     to the root collation order; the full root/UCA rules are not included. An
     empty string is returned if no tailoring rules are available, or false if
     the rules cannot be converted to UTF-8.
+  . Added IntlNumberFormatter::toSkeleton() to export the formatter settings
+    as a normalized, locale-independent ICU number skeleton.
+  . Added Spoofchecker::getChecks() to retrieve the enabled checks as a bitmask.
+  . Added Spoofchecker::getAllowedLocales() to retrieve the configured locale
+    list.
   . Added Spoofchecker::getRestrictionLevel() to retrieve the configured
     restriction level as one of the Spoofchecker restriction level constants.
+  . Added grapheme_str_pad() to pad a string to a length counted in grapheme
+    clusters, the grapheme counterpart of str_pad() and mb_str_pad().
+    RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
 ========================================
 7. New Classes and Interfaces
@@ -233,6 +262,10 @@ PHP 8.7 UPGRADE NOTES
     traversed the whole graph again after every 10000 possible roots.
   . Improved performance of integer to string conversion (string casts, echo,
     implode(), json_encode(), serialize(), var_export() and others).
+  . Improved performance of float to string conversion (string casts,
+    sprintf(), number_format(), json_encode(), serialize(), var_export() and
+    others) and of converting long numeric strings to float ((float) casts,
+    json_decode(), unserialize() and others).
 
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
@@ -259,6 +292,12 @@ PHP 8.7 UPGRADE NOTES
     encoding.
   . Improved performance of in_array() and array_search() in strict mode when
     searching for a string.
+  . Improved performance of the string.toupper and string.tolower stream
+    filters.
+
+- JSON:
+  . Improved performance of json_encode() for strings with non-ASCII
+    characters.
 
 - MBString:
   . Improved performance of mb_strlen for UTF-8 strings.

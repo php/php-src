@@ -55,6 +55,10 @@ ZEND_EXTERN_MODULE_GLOBALS( intl )
 #define MAX_NO_LOOKUP_LANG_TAG  100
 
 #define LOC_NOT_FOUND 1
+#define LOC_INVALID_KEYWORD 2
+#define LOC_SUBTAG_KEY_CASE 3
+#define LOC_DUPLICATE_KEYWORD 4
+#define LOC_GRANDFATHERED_KEYWORD 5
 
 /* Sizes required for the strings "variant15" , "extlang3", "private12" etc. */
 #define VARIANT_KEYNAME_LEN  11
@@ -980,6 +984,212 @@ static int append_multiple_key_values(smart_str* loc_name, HashTable* hash_arr, 
 }
 /* }}} */
 
+/* Whether key is tag, optionally followed by a number (variant, variant0...).
+ * With ignore_case, "Variant0" and "VARIANT" match too. */
+static bool is_numbered_tag_key(const zend_string *key, const char *tag, bool ignore_case = false)
+{
+	size_t tag_len = strlen(tag);
+	if (ZSTR_LEN(key) < tag_len) {
+		return false;
+	}
+	if (ignore_case ? zend_binary_strncasecmp(ZSTR_VAL(key), tag_len, tag, tag_len, tag_len) != 0
+			: memcmp(ZSTR_VAL(key), tag, tag_len) != 0) {
+		return false;
+	}
+	for (const char *p = ZSTR_VAL(key) + tag_len; p < ZSTR_VAL(key) + ZSTR_LEN(key); p++) {
+		if (*p < '0' || *p > '9') {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Whether key is one of the subtag keys that locale_compose() reads itself:
+ * language, script, region, grandfathered, and variant, extlang and private
+ * with or without a number (variant0, variant1...) */
+static bool is_compose_subtag_key(const zend_string *key, bool ignore_case = false)
+{
+	static const char *const single_tags[] = {LOC_LANG_TAG, LOC_SCRIPT_TAG, LOC_REGION_TAG, LOC_GRANDFATHERED_LANG_TAG};
+	static const char *const multiple_tags[] = {LOC_VARIANT_TAG, LOC_EXTLANG_TAG, LOC_PRIVATE_TAG};
+
+	for (const char *tag : single_tags) {
+		if (ignore_case ? zend_string_equals_cstr_ci(key, tag, strlen(tag)) : zend_string_equals_cstr(key, tag, strlen(tag))) {
+			return true;
+		}
+	}
+	for (const char *tag : multiple_tags) {
+		if (is_numbered_tag_key(key, tag, ignore_case)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Whether hash_arr has a string key that append_keywords() would add as a keyword */
+static bool has_keyword_keys(HashTable* hash_arr)
+{
+	zend_string *key;
+
+	ZEND_HASH_FOREACH_STR_KEY(hash_arr, key) {
+		if (key && !is_compose_subtag_key(key)) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
+/* Whether hash_arr has the "x" keyword, the private use part as locale_get_keywords() returns it */
+static bool has_private_use_keyword(HashTable* hash_arr)
+{
+	zend_string *key;
+
+	ZEND_HASH_FOREACH_STR_KEY(hash_arr, key) {
+		if (key && zend_string_equals_literal_ci(key, PRIVATE_PREFIX)) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
+/* Appends the "x" keyword (the private use part, as locale_get_keywords() returns it
+ * for "en-US-x-abc-def") as private subtags, in the same form as the private keys */
+static int append_private_use_keyword(smart_str* loc_name, const zend_string *value)
+{
+	const char *p = ZSTR_VAL(value);
+	const char *end = p + ZSTR_LEN(value);
+
+	if (p == end) {
+		return LOC_INVALID_KEYWORD;
+	}
+	for (const char *c = p; c < end; c++) {
+		bool is_separator = *c == '-' || *c == '_';
+		if (!is_separator && !isalnum(static_cast<unsigned char>(*c))) {
+			return LOC_INVALID_KEYWORD;
+		}
+		if (is_separator && (c == p || c + 1 == end || c[1] == '-' || c[1] == '_')) {
+			return LOC_INVALID_KEYWORD;
+		}
+	}
+
+	add_prefix(loc_name, LOC_PRIVATE_TAG);
+	while (p < end) {
+		const char *subtag_end = p;
+		while (subtag_end < end && *subtag_end != '-' && *subtag_end != '_') {
+			subtag_end++;
+		}
+		smart_str_appendl(loc_name, SEPARATOR, sizeof(SEPARATOR) - 1);
+		smart_str_appendl(loc_name, p, subtag_end - p);
+		p = subtag_end + 1;
+	}
+	return SUCCESS;
+}
+
+struct locale_keyword {
+	const char *key;
+	const char *type;
+};
+
+/* Called from locale_compose() with LOC_COMPOSE_ADD_KEYWORDS.
+ * Adds the entries of hash_arr that are not subtags as keywords (@key=value;...).
+ * The BCP 47 forms ("tz" => "nlams") are converted to the legacy ones that
+ * locale_get_keywords() returns ("timezone" => "Europe/Amsterdam"), and ICU sorts them.
+ * The "x" keyword is the private use part: it is added as private subtags, and
+ * locale_compose() then skips the private keys (locale_parse() returns both for
+ * "en-US-x-abc", but only the first subtag of "en-US-x-a-b").
+ * A key that differs from a subtag key only in case ("Region"), and two keys that give
+ * the same keyword ("tz" and "timezone"), are rejected instead of being guessed.
+ * Returns SUCCESS, FAILURE if a value is not a string, LOC_INVALID_KEYWORD,
+ * LOC_SUBTAG_KEY_CASE or LOC_DUPLICATE_KEYWORD. */
+static int append_keywords(smart_str* loc_name, HashTable* hash_arr)
+{
+	zend_string *key;
+	zval *ele_value;
+	/* emalloc'd rather than a std::vector, so that a bailout in emalloc() below cannot leak it */
+	std::unique_ptr<locale_keyword, char_deleter> keywords(static_cast<locale_keyword *>(
+		safe_emalloc(zend_hash_num_elements(hash_arr), sizeof(locale_keyword), 0)));
+	size_t keyword_count = 0;
+	zend_string *private_use = nullptr;
+
+	ZEND_HASH_FOREACH_STR_KEY_VAL(hash_arr, key, ele_value) {
+		if (!key || is_compose_subtag_key(key)) {
+			continue;
+		}
+		if (is_compose_subtag_key(key, true)) {
+			return LOC_SUBTAG_KEY_CASE;
+		}
+		ZVAL_DEREF(ele_value);
+		if (Z_TYPE_P(ele_value) != IS_STRING) {
+			return FAILURE;
+		}
+		if (ZSTR_LEN(key) != strlen(ZSTR_VAL(key)) || Z_STRLEN_P(ele_value) != strlen(Z_STRVAL_P(ele_value))) {
+			return LOC_INVALID_KEYWORD;
+		}
+		if (zend_string_equals_literal_ci(key, PRIVATE_PREFIX)) {
+			if (private_use) {
+				return LOC_DUPLICATE_KEYWORD;
+			}
+			private_use = Z_STR_P(ele_value);
+			continue;
+		}
+		const char *legacy_key = uloc_toLegacyKey(ZSTR_VAL(key));
+		const char *legacy_type = legacy_key ? uloc_toLegacyType(legacy_key, Z_STRVAL_P(ele_value)) : nullptr;
+		if (!legacy_type) {
+			return LOC_INVALID_KEYWORD;
+		}
+		/* ICU keeps the case of a legacy value ("EUR", "Europe/Amsterdam"): only use
+		 * the converted one when it is really different, e.g. "nlams" */
+		if (zend_binary_strcasecmp(legacy_type, strlen(legacy_type), Z_STRVAL_P(ele_value), Z_STRLEN_P(ele_value)) == 0) {
+			legacy_type = Z_STRVAL_P(ele_value);
+		}
+		for (size_t i = 0; i < keyword_count; i++) {
+			if (strcasecmp(keywords.get()[i].key, legacy_key) == 0) {
+				return LOC_DUPLICATE_KEYWORD;
+			}
+		}
+		keywords.get()[keyword_count++] = {legacy_key, legacy_type};
+	} ZEND_HASH_FOREACH_END();
+
+	if (private_use) {
+		int result = append_private_use_keyword(loc_name, private_use);
+		if (result != SUCCESS) {
+			return result;
+		}
+	}
+	if (keyword_count == 0) {
+		return SUCCESS;
+	}
+
+	size_t base_len = loc_name->s ? ZSTR_LEN(loc_name->s) : 0;
+	size_t capacity = base_len + 2;
+	for (size_t i = 0; i < keyword_count; i++) {
+		capacity += strlen(keywords.get()[i].key) + strlen(keywords.get()[i].type) + 2;
+	}
+	if (capacity > INT32_MAX) {
+		return LOC_INVALID_KEYWORD;
+	}
+
+	char *buf = static_cast<char *>(emalloc(capacity));
+	if (base_len) {
+		memcpy(buf, ZSTR_VAL(loc_name->s), base_len);
+	}
+	buf[base_len] = '\0';
+
+	UErrorCode status = U_ZERO_ERROR;
+	int32_t len = static_cast<int32_t>(base_len);
+	for (size_t i = 0; i < keyword_count; i++) {
+		len = uloc_setKeywordValue(keywords.get()[i].key, keywords.get()[i].type, buf, static_cast<int32_t>(capacity), &status);
+		if (U_FAILURE(status)) {
+			efree(buf);
+			return LOC_INVALID_KEYWORD;
+		}
+	}
+
+	smart_str_free(loc_name);
+	smart_str_appendl(loc_name, buf, len);
+	efree(buf);
+	return SUCCESS;
+}
+
 /*{{{
 * If applicable sets error message and aborts locale_compose gracefully
 * returns 0  if locale_compose needs to be aborted
@@ -991,6 +1201,20 @@ static int handleAppendResult( int result, smart_str* loc_name)
 	if( result == FAILURE) {
 		intl_error_set( nullptr, U_ILLEGAL_ARGUMENT_ERROR,
 			 "parameter array element is not a string");
+		smart_str_free(loc_name);
+		return 0;
+	}
+	if (result == LOC_INVALID_KEYWORD || result == LOC_SUBTAG_KEY_CASE || result == LOC_DUPLICATE_KEYWORD
+			|| result == LOC_GRANDFATHERED_KEYWORD) {
+		const char *msg = "parameter array contains an invalid keyword or keyword value";
+		if (result == LOC_SUBTAG_KEY_CASE) {
+			msg = "parameter array contains a key that differs from a subtag key only in case";
+		} else if (result == LOC_DUPLICATE_KEYWORD) {
+			msg = "parameter array contains two keys for the same keyword";
+		} else if (result == LOC_GRANDFATHERED_KEYWORD) {
+			msg = "parameter array contains keywords for a grandfathered tag";
+		}
+		intl_error_set(nullptr, U_ILLEGAL_ARGUMENT_ERROR, msg);
 		smart_str_free(loc_name);
 		return 0;
 	}
@@ -1010,10 +1234,18 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 	zval*			arr	= nullptr;
 	HashTable*		hash_arr = nullptr;
 	int 			result = 0;
+	zend_long		flags = 0;
 
-	ZEND_PARSE_PARAMETERS_START(1, 1)
+	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_ARRAY(arr)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(flags)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (flags & ~LOC_COMPOSE_ADD_KEYWORDS) {
+		zend_argument_value_error(2, "must be 0 or Locale::COMPOSE_ADD_KEYWORDS");
+		RETURN_THROWS();
+	}
 
 	hash_arr = Z_ARRVAL_P( arr );
 
@@ -1023,6 +1255,11 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 	/* Check for grandfathered first */
 	result = append_key_value(loc_name, hash_arr,  LOC_GRANDFATHERED_LANG_TAG);
 	if( result == SUCCESS){
+		/* A grandfathered tag cannot take keywords: do not drop them without a word */
+		if ((flags & LOC_COMPOSE_ADD_KEYWORDS) && has_keyword_keys(hash_arr)) {
+			handleAppendResult(LOC_GRANDFATHERED_KEYWORD, loc_name);
+			RETURN_FALSE;
+		}
 		RETURN_SMART_STR(loc_name);
 	}
 	if( !handleAppendResult( result, loc_name)){
@@ -1064,10 +1301,20 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 		RETURN_FALSE;
 	}
 
-	/* Private */
-	result = append_multiple_key_values( loc_name, hash_arr , LOC_PRIVATE_TAG);
-	if( !handleAppendResult( result, loc_name)){
-		RETURN_FALSE;
+	/* Private, unless append_keywords() adds the whole private use part from the "x" keyword */
+	if (!(flags & LOC_COMPOSE_ADD_KEYWORDS) || !has_private_use_keyword(hash_arr)) {
+		result = append_multiple_key_values( loc_name, hash_arr , LOC_PRIVATE_TAG);
+		if( !handleAppendResult( result, loc_name)){
+			RETURN_FALSE;
+		}
+	}
+
+	/* Keywords */
+	if (flags & LOC_COMPOSE_ADD_KEYWORDS) {
+		result = append_keywords(loc_name, hash_arr);
+		if (!handleAppendResult(result, loc_name)) {
+			RETURN_FALSE;
+		}
 	}
 
 	RETURN_SMART_STR(loc_name);
@@ -1716,7 +1963,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_accept_from_http)
 }
 /* }}} */
 
-U_CFUNC PHP_FUNCTION(locale_is_right_to_left)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 {
 	char *locale;
 	size_t locale_len;

@@ -112,6 +112,29 @@ PHP_METHOD(IntlNumberFormatter, createFromSkeleton)
 	NUMBERFORMATTER_OBJECT(Z_INTL_INTLNUMBERFORMATTER_P(return_value)) = new LocalizedNumberFormatter(nf.locale(icu::Locale::createCanonical(locale)));
 }
 
+PHP_METHOD(IntlNumberFormatter, toSkeleton)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	IntlNumberFormatter_object *nfo = Z_INTL_INTLNUMBERFORMATTER_P(ZEND_THIS);
+	intl_errors_reset(INTL_DATA_ERROR_P(nfo));
+
+	UErrorCode status = U_ZERO_ERROR;
+	UnicodeString skeleton = NUMBERFORMATTER_OBJECT(nfo)->toSkeleton(status);
+	if (U_FAILURE(status)) {
+		intl_errors_set(INTL_DATA_ERROR_P(nfo), status, "Failed to export number skeleton");
+		RETURN_FALSE;
+	}
+
+	zend_string *result = intl_charFromString(skeleton, &status);
+	if (!result) {
+		intl_errors_set(INTL_DATA_ERROR_P(nfo), status, "Error converting skeleton to UTF-8");
+		RETURN_FALSE;
+	}
+
+	RETURN_STR(result);
+}
+
 PHP_METHOD(IntlNumberFormatter, format)
 {
 	zval *value;

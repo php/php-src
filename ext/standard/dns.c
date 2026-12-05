@@ -498,7 +498,9 @@ static uint8_t *php_parserr(uint8_t *cp, uint8_t *end, querybuf *answer, int typ
 
 	switch (type) {
 		case DNS_T_A:
-			CHECKCP(4);
+			if (dlen < 4) {
+				goto fail;
+			}
 			add_assoc_string(subarray, "type", "A");
 			snprintf(name, sizeof(name), "%d.%d.%d.%d", cp[0], cp[1], cp[2], cp[3]);
 			add_assoc_string(subarray, "ip", name);
@@ -1059,7 +1061,7 @@ PHP_FUNCTION(dns_get_mx)
 	querybuf answer = {0};
 	char buf[MAXHOSTNAMELEN] = {0};
 	HEADER *hp;
-	uint8_t *cp, *end;
+	uint8_t *cp, *end, *rdend;
 	int i;
 #if defined(HAVE_DNS_SEARCH)
 	struct sockaddr_storage from;
@@ -1124,6 +1126,10 @@ PHP_FUNCTION(dns_get_mx)
 			RETURN_FALSE;
 		}
 		cp += i;
+		if (cp + 10 > end) {
+			php_dns_free_handle(handle);
+			RETURN_FALSE;
+		}
 		GETSHORT(type, cp);
 		cp += INT16SZ + INT32SZ;
 		GETSHORT(i, cp);
@@ -1131,12 +1137,17 @@ PHP_FUNCTION(dns_get_mx)
 			cp += i;
 			continue;
 		}
-		GETSHORT(weight, cp);
-		if ((i = dn_expand(answer.qb2, end, cp, buf, sizeof(buf)-1)) < 0) {
+		rdend = cp + i;
+		if (i < 2 || rdend > end) {
 			php_dns_free_handle(handle);
 			RETURN_FALSE;
 		}
-		cp += i;
+		GETSHORT(weight, cp);
+		if ((i = dn_expand(answer.qb2, rdend, cp, buf, sizeof(buf)-1)) < 0) {
+			php_dns_free_handle(handle);
+			RETURN_FALSE;
+		}
+		cp = rdend;
 		add_next_index_string(mx_list, buf);
 		if (weight_list) {
 			add_next_index_long(weight_list, weight);

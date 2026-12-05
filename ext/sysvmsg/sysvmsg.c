@@ -315,6 +315,10 @@ PHP_FUNCTION(msg_receive)
 
 	if (result >= 0) {
 		/* got it! */
+		/* The unserializer may read the byte that follows the message.
+		 * NB: php_msgbuf is 1 char bigger than a long, so the buffer has room
+		 * for it. */
+		messagebuffer->mtext[result] = '\0';
 		ZEND_TRY_ASSIGN_REF_LONG(out_msgtype, messagebuffer->mtype);
 		if (zerrcode) {
 			ZEND_TRY_ASSIGN_REF_LONG(zerrcode, 0);
@@ -326,15 +330,21 @@ PHP_FUNCTION(msg_receive)
 			zval tmp;
 			const unsigned char *p = (const unsigned char *) messagebuffer->mtext;
 
+			ZVAL_UNDEF(&tmp);
 			PHP_VAR_UNSERIALIZE_INIT(var_hash);
-			if (!php_var_unserialize(&tmp, &p, p + result, &var_hash)) {
+			int res = php_var_unserialize(&tmp, &p, p + result, &var_hash);
+			PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
+			if (!res) {
+				zval_ptr_dtor(&tmp);
 				php_error_docref(NULL, E_WARNING, "Message corrupted");
 				ZEND_TRY_ASSIGN_REF_FALSE(out_message);
 				RETVAL_FALSE;
 			} else {
+				if (Z_ISREF(tmp)) {
+					zend_unwrap_reference(&tmp);
+				}
 				ZEND_TRY_ASSIGN_REF_TMP(out_message, &tmp);
 			}
-			PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 		} else {
 			ZEND_TRY_ASSIGN_REF_STRINGL(out_message, messagebuffer->mtext, result);
 		}

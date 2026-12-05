@@ -473,6 +473,7 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 
 	/* Free last http headers */
 	zval_ptr_dtor(&BG(last_http_headers));
+	ZVAL_UNDEF(&BG(last_http_headers));
 
 	BG(page_uid) = -1;
 	BG(page_gid) = -1;
@@ -732,13 +733,9 @@ PHP_FUNCTION(getenv)
 	}
 
 	if (!local_only) {
-		/* SAPI method returns an emalloc()'d string */
-		char *ptr = sapi_getenv(str, str_len);
+		zend_string *ptr = sapi_getenv(str, str_len);
 		if (ptr) {
-			// TODO: avoid reallocation ???
-			RETVAL_STRING(ptr);
-			efree(ptr);
-			return;
+			RETURN_STR(ptr);
 		}
 	}
 

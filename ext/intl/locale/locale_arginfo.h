@@ -1,5 +1,5 @@
 /* This is a generated file, edit locale.stub.php instead.
- * Stub hash: 2f2de79772630fd0a2399b88120bd968bfed1144 */
+ * Stub hash: e97ec6e00ca483b42672fbd12df2f5aff0dcc183 */
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_Locale_getDefault, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -46,6 +46,7 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_MASK_EX(arginfo_class_Locale_composeLocale, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, subtags, IS_ARRAY, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, flags, IS_LONG, 0, "0")
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_Locale_parseLocale, 0, 1, IS_ARRAY, 1)
@@ -208,6 +209,12 @@ static zend_class_entry *register_class_Locale(void)
 	zend_string *const_PRIVATE_TAG_name = zend_string_init_interned("PRIVATE_TAG", sizeof("PRIVATE_TAG") - 1, true);
 	zend_declare_typed_class_constant(class_entry, const_PRIVATE_TAG_name, &const_PRIVATE_TAG_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
 	zend_string_release_ex(const_PRIVATE_TAG_name, true);
+
+	zval const_COMPOSE_ADD_KEYWORDS_value;
+	ZVAL_LONG(&const_COMPOSE_ADD_KEYWORDS_value, LOC_COMPOSE_ADD_KEYWORDS);
+	zend_string *const_COMPOSE_ADD_KEYWORDS_name = zend_string_init_interned("COMPOSE_ADD_KEYWORDS", sizeof("COMPOSE_ADD_KEYWORDS") - 1, true);
+	zend_declare_typed_class_constant(class_entry, const_COMPOSE_ADD_KEYWORDS_name, &const_COMPOSE_ADD_KEYWORDS_value, ZEND_ACC_PUBLIC, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_LONG));
+	zend_string_release_ex(const_COMPOSE_ADD_KEYWORDS_name, true);
 
 	return class_entry;
 }

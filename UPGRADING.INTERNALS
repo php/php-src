@@ -164,6 +164,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     an exception and returns FAILURE if the input contains invalid characters
     for the given base.
   . php_dl() has been removed, use php_load_extension() instead.
+  . Added php_next_utf8_char_fast() to ext/standard/html.h. It has the same
+    contract as php_next_utf8_char() and decodes valid UTF-8 at the call
+    site.
 
 ========================
 4. OpCode changes
@@ -182,6 +185,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The get_fd method has been removed.
   . The get_target_uid and get_target_gid methods have been removed.
   . The default_post_reader method has been removed.
+
+- The sapi_getenv method now returns an allocated zend_string. Previously, it
+  returned a pointer to the system environment buffer on Unix and an allocated
+  string on Windows.
 
 - Per-thread TSRM resources are now released best-effort at normal thread exit,
   because native TLS resource destructors can only run on their owning thread and

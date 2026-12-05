@@ -725,6 +725,7 @@ PHP_FUNCTION(hash_update_stream)
 		if ((n = php_stream_read(stream, buf, toread)) <= 0) {
 			RETURN_LONG(didread);
 		}
+		PHP_HASHCONTEXT_VERIFY(hash);
 		hash->ops->hash_update(hash->context, (unsigned char *) buf, n);
 		length -= n;
 		didread += n;
@@ -760,6 +761,11 @@ PHP_FUNCTION(hash_update_file)
 	}
 
 	while ((n = php_stream_read(stream, buf, sizeof(buf))) > 0) {
+		if (!hash->context) {
+			php_stream_close(stream);
+			zend_argument_type_error(1, "must be a valid, non-finalized HashContext");
+			RETURN_THROWS();
+		}
 		hash->ops->hash_update(hash->context, (unsigned char *) buf, n);
 	}
 	php_stream_close(stream);
