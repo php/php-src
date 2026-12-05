@@ -25,6 +25,11 @@ PHP                                                                        NEWS
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
 
+- Reflection:
+  . Fixed bug GH-24729 (Use-after-free in
+    ReflectionClass::setStaticPropertyValue() when the old value's destructor
+    unbinds the property). (Lazizbek Ergashev)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
@@ -728,11 +733,6 @@ PHP                                                                        NEWS
 - Readline:
   . Fixed a crash in readline_info() when completion_append_character
     contains a non-ASCII byte. (Weilin Du)
-
-- Reflection:
-  . Fixed bug GH-24729 (Use-after-free in
-    ReflectionClass::setStaticPropertyValue() when the old value's destructor
-    unbinds the property). (Lazizbek Ergashev)
 
 - SAPI:
   . Fixed infinite loop in sapi_header_op() for headers of 4 GiB or more.
