@@ -197,7 +197,7 @@ void init_executor(void) /* {{{ */
 	EG(filename_override) = NULL;
 	EG(lineno_override) = -1;
 
-	zend_max_execution_timer_init();
+	zend_max_execution_timer_request_startup();
 	zend_fiber_init();
 	zend_weakrefs_init();
 
@@ -1520,6 +1520,10 @@ ZEND_NORETURN ZEND_API void ZEND_FASTCALL zend_timeout(void) /* {{{ */
 
 #ifndef ZEND_WIN32
 # ifdef ZEND_MAX_EXECUTION_TIMERS
+/* The handler we displaced is process-wide. A null sigaction selects the one-argument handler. */
+static _Atomic(void (*)(int, siginfo_t *, void *)) previous_sigaction;
+static _Atomic(void (*)(int)) previous_handler;
+
 static void zend_timeout_handler(int dummy, siginfo_t *si, void *uc) /* {{{ */
 {
 #ifdef ZTS
@@ -1530,17 +1534,21 @@ static void zend_timeout_handler(int dummy, siginfo_t *si, void *uc) /* {{{ */
 	}
 #endif
 
-	if (si->si_value.sival_ptr != &EG(max_execution_timer_timer)) {
+	if (si->si_value.sival_ptr != &EG(timed_out)) {
 #ifdef MAX_EXECUTION_TIMERS_DEBUG
 		fprintf(stderr, "Executing previous handler (if set) for unexpected signal SIGRTMIN received on thread %d\n", (pid_t) syscall(SYS_gettid));
 #endif
 
-		if (EG(oldact).sa_sigaction) {
-			EG(oldact).sa_sigaction(dummy, si, uc);
+		void (*action)(int, siginfo_t *, void *) = atomic_load(&previous_sigaction);
+		if (action) {
+			action(dummy, si, uc);
 
 			return;
 		}
-		if (EG(oldact).sa_handler) EG(oldact).sa_handler(dummy);
+		void (*handler)(int) = atomic_load(&previous_handler);
+		if (handler != SIG_IGN && handler != SIG_DFL) {
+			handler(dummy);
+		}
 
 		return;
 	}
@@ -1657,15 +1665,25 @@ static void zend_set_timeout_ex(zend_long seconds, bool reset_signals) /* {{{ */
 	}
 
 	if (reset_signals) {
+		int signo = SIGRTMIN;
+		struct sigaction old;
+		if (sigaction(signo, NULL, &old) == 0
+				&& !((old.sa_flags & SA_SIGINFO) && old.sa_sigaction == zend_timeout_handler)) {
+			if ((old.sa_flags & SA_SIGINFO) && old.sa_handler != SIG_DFL && old.sa_handler != SIG_IGN) {
+				atomic_store(&previous_sigaction, old.sa_sigaction);
+			} else {
+				atomic_store(&previous_handler, old.sa_handler);
+				atomic_store(&previous_sigaction, NULL);
+			}
+			struct sigaction act;
+			act.sa_sigaction = zend_timeout_handler;
+			sigemptyset(&act.sa_mask);
+			act.sa_flags = SA_ONSTACK | SA_SIGINFO;
+			sigaction(signo, &act, NULL);
+		}
 		sigset_t sigset;
-		struct sigaction act;
-
-		act.sa_sigaction = zend_timeout_handler;
-		sigemptyset(&act.sa_mask);
-		act.sa_flags = SA_ONSTACK | SA_SIGINFO;
-		sigaction(SIGRTMIN, &act, NULL);
 		sigemptyset(&sigset);
-		sigaddset(&sigset, SIGRTMIN);
+		sigaddset(&sigset, signo);
 		sigprocmask(SIG_UNBLOCK, &sigset, NULL);
 	}
 #elif defined(HAVE_SETITIMER)
@@ -1723,6 +1741,11 @@ void zend_set_timeout(zend_long seconds, bool reset_signals) /* {{{ */
 {
 
 	EG(timeout_seconds) = seconds;
+#ifdef ZEND_MAX_EXECUTION_TIMERS
+	if (seconds <= 0) {
+		zend_max_execution_timer_settime(0);
+	}
+#endif
 	zend_set_timeout_ex(seconds, reset_signals);
 	atomic_store(&EG(timed_out), false);
 }
@@ -1740,9 +1763,7 @@ void zend_unset_timeout(void) /* {{{ */
 		tq_timer = NULL;
 	}
 #elif defined(ZEND_MAX_EXECUTION_TIMERS)
-	if (EG(timeout_seconds)) {
-		zend_max_execution_timer_settime(0);
-	}
+	zend_max_execution_timer_settime(0);
 #elif defined(HAVE_SETITIMER)
 	if (EG(timeout_seconds)) {
 		struct itimerval no_timeout;
