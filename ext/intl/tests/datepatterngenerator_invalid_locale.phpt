@@ -10,5 +10,5 @@ try {
     echo $e->getMessage(), "\n";
 }
 ?>
---EXPECT--
-IntlDatePatternGenerator::__construct(): Invalid locale
+--EXPECTF--
+Invalid locale: %s
