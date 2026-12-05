@@ -75,6 +75,11 @@ EVP_PKEY_CTX *php_openssl_pkey_new_from_name(const char *name, int id)
 	return EVP_PKEY_CTX_new_id(id, NULL);
 }
 
+const char *php_openssl_pkey_get_alg_name(int key_type)
+{
+	return NULL;
+}
+
 EVP_PKEY_CTX *php_openssl_pkey_new_from_pkey(EVP_PKEY *pkey)
 {
 	return EVP_PKEY_CTX_new(pkey, NULL);
