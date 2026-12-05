@@ -335,6 +335,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed php_serialize session data with a top-level reference making
+    $_SESSION a reference to a reference. (jorgsowa)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
