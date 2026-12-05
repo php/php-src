@@ -3458,7 +3458,8 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 					if (!Z_ISUNDEF(progress->data)) {
 						SEPARATE_ARRAY(&progress->data);
 						add_assoc_bool_ex(&progress->data, "done", sizeof("done") - 1, 1);
-						Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
+						/* post_bytes_processed still points into the array before separation */
+						add_assoc_long_ex(&progress->data, "bytes_processed", sizeof("bytes_processed") - 1, data->post_bytes_processed);
 						php_session_rfc1867_update(progress, 1);
 					}
 				}
