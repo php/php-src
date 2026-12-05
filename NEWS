@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
 
+- Filter:
+  . Fixed bug GH-26058 (Creating a reference to a filter_var_array option
+    breaks the filtering). (Harp404)
+
 - Intl:
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
