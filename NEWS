@@ -27,6 +27,11 @@ PHP                                                                        NEWS
     as an argument to a run-time-resolved call (FETCH_OBJ_FUNC_ARG) in a hot
     loop). (David Carlier)
 
+- Reflection:
+  . Fixed bug GH-24729 (Use-after-free in
+    ReflectionClass::setStaticPropertyValue() when the old value's destructor
+    unbinds the property). (Lazizbek Ergashev)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
