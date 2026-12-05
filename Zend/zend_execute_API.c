@@ -708,6 +708,18 @@ ZEND_API zend_string *zend_get_executed_filename_ex(void) /* {{{ */
 }
 /* }}} */
 
+static bool zend_is_frame_opline(const zend_op_array *op_array, const zend_op *opline)
+{
+	/* Trampolines and dummy frames (e.g. for attributes) point outside their opcodes */
+	if (op_array->fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+		return opline != NULL;
+	}
+	if ((uintptr_t)opline - (uintptr_t)op_array->opcodes < op_array->last * sizeof(zend_op)) {
+		return true;
+	}
+	return (uintptr_t)opline - (uintptr_t)EG(exception_op) < sizeof(EG(exception_op));
+}
+
 ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 {
 	zend_long lineno_override = EG(lineno_override);
@@ -721,7 +733,7 @@ ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 		ex = ex->prev_execute_data;
 	}
 	if (ex) {
-		if (!ex->opline) {
+		if (!zend_is_frame_opline(&ex->func->op_array, ex->opline)) {
 			/* Missing SAVE_OPLINE()? Falling back to first line of function */
 			return ex->func->op_array.opcodes[0].lineno;
 		}
