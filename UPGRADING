@@ -92,6 +92,7 @@ PHP 8.7 UPGRADE NOTES
   . The number of filters that can be chained in a php://filter URL is limited
     to 16 by default. Set the stream context option max_filter_count to change
     this.
+  . umask() now throws a ValueError for masks outside the range 0..07777.
 
 ========================================
 2. New Features
