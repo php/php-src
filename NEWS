@@ -26,6 +26,8 @@ PHP                                                                        NEWS
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
+  . Fixed bug GH-26041 (convert.quoted-printable-encode splits UTF-8
+    characters across lines in text mode). (Ilia Alshanetsky)
 
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
