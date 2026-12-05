@@ -3620,7 +3620,11 @@ ZEND_API zend_class_entry *zend_do_link_class(zend_class_entry *ce, zend_string 
 			}
 			if (UNEXPECTED(iface->ce_flags & ZEND_ACC_DEPRECATED)) {
 				if (ce->ce_flags & ZEND_ACC_INTERFACE) {
-					zend_extending_deprecated_interface(iface, ce->name);
+					// Don't warn about extending a deprecated interface if
+					// the extending interface is itself deprecated
+					if (!(ce->ce_flags & ZEND_ACC_DEPRECATED)) {
+						zend_extending_deprecated_interface(iface, ce->name);
+					}
 				} else {
 					zend_implementation_of_deprecated_interface(iface, ce->name);
 				}
