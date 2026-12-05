@@ -69,6 +69,15 @@ do {                                                                 \
   FOR##_mark = NULL;                                                 \
 } while (0)
 
+#define CALLBACK_HEADER(FOR)                                         \
+do {                                                                 \
+  if (parser->flags & F_TRAILING) {                                  \
+    FOR##_mark = NULL;                                               \
+  } else {                                                           \
+    CALLBACK(FOR);                                                   \
+  }                                                                  \
+} while (0)
+
 
 #define PROXY_CONNECTION "proxy-connection"
 #define CONNECTION "connection"
@@ -1125,19 +1134,19 @@ size_t php_http_parser_execute (php_http_parser *parser,
         }
 
         if (ch == ':') {
-          CALLBACK(header_field);
+          CALLBACK_HEADER(header_field);
           state = s_header_value_start;
           break;
         }
 
         if (ch == CR) {
           state = s_header_almost_done;
-          CALLBACK(header_field);
+          CALLBACK_HEADER(header_field);
           break;
         }
 
         if (ch == LF) {
-          CALLBACK(header_field);
+          CALLBACK_HEADER(header_field);
           state = s_header_field_start;
           break;
         }
@@ -1157,14 +1166,14 @@ size_t php_http_parser_execute (php_http_parser *parser,
         c = LOWER(ch);
 
         if (ch == CR) {
-          CALLBACK(header_value);
+          CALLBACK_HEADER(header_value);
           header_state = h_general;
           state = s_header_almost_done;
           break;
         }
 
         if (ch == LF) {
-          CALLBACK(header_value);
+          CALLBACK_HEADER(header_value);
           state = s_header_field_start;
           break;
         }
@@ -1213,13 +1222,13 @@ size_t php_http_parser_execute (php_http_parser *parser,
         c = LOWER(ch);
 
         if (ch == CR) {
-          CALLBACK(header_value);
+          CALLBACK_HEADER(header_value);
           state = s_header_almost_done;
           break;
         }
 
         if (ch == LF) {
-          CALLBACK(header_value);
+          CALLBACK_HEADER(header_value);
           goto header_almost_done;
         }
 
