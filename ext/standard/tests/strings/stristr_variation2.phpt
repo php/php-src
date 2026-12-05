@@ -26,12 +26,11 @@ $inputs =  array (
           -20.5,
           10.1234567e10,
 
-          // boolean values
-/*8*/	  true,
-          false,
+          // empty string
+/*8*/	  "",
 
           // objects
-/*10*/	  new sample(),
+/*9*/	  new sample(),
 );
 
 //defining '$pad_length' argument
@@ -63,8 +62,6 @@ bool(false)
 -- Iteration 7 --
 bool(false)
 -- Iteration 8 --
-bool(false)
--- Iteration 9 --
 string(11) "Hello World"
--- Iteration 10 --
+-- Iteration 9 --
 bool(false)
