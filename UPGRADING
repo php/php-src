@@ -181,6 +181,8 @@ PHP 8.7 UPGRADE NOTES
     the rules cannot be converted to UTF-8.
   . Added IntlNumberFormatter::toSkeleton() to export the formatter settings
     as a normalized, locale-independent ICU number skeleton.
+  . Added Spoofchecker::getAllowedChars() to export the allowed character set
+    as a UnicodeSet pattern that can be passed to setAllowedChars().
   . Added Spoofchecker::getChecks() to retrieve the enabled checks as a bitmask.
   . Added Spoofchecker::getAllowedLocales() to retrieve the configured locale
     list.

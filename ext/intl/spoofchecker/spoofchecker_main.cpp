@@ -18,8 +18,10 @@
 
 #if __cplusplus >= 201703L
 #include <string_view>
-#include <unicode/unistr.h>
 #endif
+
+#include <unicode/uniset.h>
+#include <unicode/uspoof.h>
 
 #include "php_intl.h"
 #include "intl_convert.h"
@@ -277,6 +279,39 @@ PHP_METHOD(Spoofchecker, setAllowedChars)
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 	}
 }
+
+/* {{{ Get the allowed character set as a UnicodeSet pattern. */
+PHP_METHOD(Spoofchecker, getAllowedChars)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	UErrorCode status = U_ZERO_ERROR;
+	const icu::UnicodeSet *allowed = uspoof_getAllowedUnicodeSet(co->uspoof, &status);
+	if (U_SUCCESS(status)) {
+		// Generate a pattern from the actual elements. ICU can cache a pattern
+		// whose meaning depends on the options originally passed to setAllowedChars().
+		icu::UnicodeSet chars;
+		icu::UnicodeString pattern;
+		chars.addAll(*allowed).toPattern(pattern, /* escapeUnprintable */ true);
+		if (chars.isBogus() || pattern.isBogus()) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+		} else {
+			zend_string *result = intl_convert_utf16_to_utf8(pattern.getBuffer(), pattern.length(), &status);
+			if (result != nullptr) {
+				RETURN_STR(result);
+			}
+		}
+	}
+
+	intl_errors_set_code(SPOOFCHECKER_ERROR_P(co), status);
+	zend_throw_exception(IntlException_ce_ptr, "Failed to export allowed characters", 0);
+	RETURN_THROWS();
+}
+/* }}} */
 
 /* {{{ Runs an ICU skeleton generator over a UTF-8 string, preflighting the result buffer */
 template <typename F>
