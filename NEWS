@@ -22,6 +22,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26058 (Creating a reference to a filter_var_array option
     breaks the filtering). (Harp404)
 
+- FPM:
+  . Fixed bug GH-26069 (getenv() does not find FastCGI params with
+    3-character names). (Harp404)
+
 - Intl:
   . Fixed stale or missing global error code and message in MessageFormatter
     and IntlDateFormatter::formatObject(). (ChrisAbner)
