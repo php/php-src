@@ -980,7 +980,9 @@ static bool zend_dfa_try_to_replace_result(zend_op_array *op_array, zend_ssa *ss
 		 && op_array->opcodes[use].opcode != ZEND_SEND_VAL
 		 && op_array->opcodes[use].opcode != ZEND_SEND_VAL_EX
 		 && op_array->opcodes[use].opcode != ZEND_VERIFY_RETURN_TYPE
-		 && op_array->opcodes[use].opcode != ZEND_YIELD) {
+		 && op_array->opcodes[use].opcode != ZEND_YIELD
+		 /* CASE_STRICT does not accept a CV op1 */
+		 && op_array->opcodes[use].opcode != ZEND_CASE_STRICT) {
 			if (use > def) {
 				int i = use;
 				const zend_op *opline = &op_array->opcodes[use];
