@@ -107,6 +107,30 @@ Brief instructions are as follow:
 There are a few environment variables that can be tweaked to control the
 behavior of LSAPI application.
 
+* `LSAPI_ENABLE_ADMIN_OVERRIDE` (default: 1)
+
+  Controls whether per-request special environment variables may apply
+  `php_admin_value`/`php_admin_flag` overrides (`ZEND_INI_SYSTEM`). By default,
+  these overrides are applied. Set this variable to `0` or `Off` in the PHP
+  process startup environment to ignore them; `1` or `On` enables them. `On`
+  and `Off` are case-insensitive, as with `LSAPI_CLEAN_SHUTDOWN`. This setting
+  is read only at startup; request environment variables cannot change it.
+  Restart PHP processes after changing it. Ordinary `php_value` and `php_flag`
+  overrides are unaffected.
+
+* `LSAPI_CLEAN_SHUTDOWN` (default: 1)
+
+  Controls what happens when a PHP process gets `SIGTERM`, `SIGINT` or
+  `SIGQUIT` while it serves a request. When enabled, the running script is
+  stopped as if it had called `exit()`: destructors and shutdown functions
+  still run, the response is not marked complete, and the process then exits.
+  The worker takes over `SIGALRM` when it handles the first stop signal. It
+  sets a 2-second alarm to terminate the process if execution or cleanup is
+  still blocked. Further stop signals leave the deadline in place. With Zend
+  signals, an extension can defer the stop or the alarm while it holds a lock.
+  Set it to `0` or `Off` to let these signals end the process without running
+  shutdown functions. `On` and `Off` are case-insensitive.
+
 * `LSAPI_CHILDREN` or `PHP_LSAPI_CHILDREN` (default: 0)
 
   There are two ways to let PHP handle multiple requests concurrently, Server
