@@ -147,6 +147,8 @@ PHP                                                                        NEWS
 - FPM:
   . Fixed stack buffer overflow when logging an error with errno text and
     log_limit above 2048. (Jorg Sowa)
+  . Fixed bug GH-21974 (Crash on worker shutdown in ZTS builds when
+    disable_functions is set in a pool configuration). (Sree24-ui)
 
 - GD:
   . Fixed use-after-free when drawing with a brush or tile image that was
