@@ -17,6 +17,10 @@ PHP                                                                        NEWS
   . Added capitalization hints to "Unknown named parameter" errors.
     (Weilin Du)
 
+- CLI:
+  . Added --loglevel for the built-in development server to select process,
+    error, or request logs (GH-16855). (mvanhorn)
+
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
     curl_setopt() to return false. (Sjoerd Langkemper)
