@@ -26,6 +26,11 @@ PHP                                                                        NEWS
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
 
+- Reflection:
+  . Fixed bug GH-24729 (Use-after-free in
+    ReflectionClass::setStaticPropertyValue() when the old value's destructor
+    unbinds the property). (Lazizbek Ergashev)
+
 - Session:
   . Fixed new empty sessions never being stored with lazy_write and strict
     mode. (Jorg Sowa)
