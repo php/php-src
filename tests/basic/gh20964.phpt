@@ -19,4 +19,4 @@ fclose($stream);
 int(-1)
 bool(false)
 int(-1)
-bool(false)
+int(0)
