@@ -9138,8 +9138,13 @@ ZEND_VM_HANDLER(203, ZEND_BIND_INIT_STATIC_OR_JMP, CV, JMP_ADDR)
 	} else {
 		SAVE_OPLINE();
 		zval_ptr_dtor(variable_ptr);
-		ZEND_ASSERT(Z_TYPE_P(value) == IS_REFERENCE);
-		Z_ADDREF_P(value);
+		if (UNEXPECTED(!Z_ISREF_P(value))) {
+			/* The static variables of a cloned or rebound closure are copied
+			 * with zend_array_dup(), which unwraps references with refcount 1. */
+			ZVAL_MAKE_REF_EX(value, 2);
+		} else {
+			Z_ADDREF_P(value);
+		}
 		ZVAL_REF(variable_ptr, Z_REF_P(value));
 		ZEND_VM_JMP_EX(OP_JMP_ADDR(opline, opline->op2), 1);
 	}
