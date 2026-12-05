@@ -2488,21 +2488,7 @@ PHP_FUNCTION(openssl_pkey_new)
 			return;
 #endif
 #if PHP_OPENSSL_API_VERSION >= 0x30000
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("x25519"))) != NULL &&
-			Z_TYPE_P(data) == IS_ARRAY) {
-			php_openssl_pkey_object_curve_25519_448(return_value, "X25519", data);
-			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("ed25519"))) != NULL &&
-			Z_TYPE_P(data) == IS_ARRAY) {
-			php_openssl_pkey_object_curve_25519_448(return_value, "ED25519", data);
-			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("x448"))) != NULL &&
-			Z_TYPE_P(data) == IS_ARRAY) {
-			php_openssl_pkey_object_curve_25519_448(return_value, "X448", data);
-			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("ed448"))) != NULL &&
-			Z_TYPE_P(data) == IS_ARRAY) {
-			php_openssl_pkey_object_curve_25519_448(return_value, "ED448", data);
+		} else if (php_openssl_pkey_object_alg(return_value, args)) {
 			return;
 #endif
 		}

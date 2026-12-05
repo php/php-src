@@ -1458,16 +1458,6 @@ static const char *php_openssl_get_evp_pkey_name(int key_type) {
 	case OPENSSL_KEYTYPE_EC:
 		return "EC";
 #endif
-#if PHP_OPENSSL_API_VERSION >= 0x30000
-	case OPENSSL_KEYTYPE_X25519:
-		return "X25519";
-	case OPENSSL_KEYTYPE_ED25519:
-		return "ED25519";
-	case OPENSSL_KEYTYPE_X448:
-		return "X448";
-	case OPENSSL_KEYTYPE_ED448:
-		return "ED448";
-#endif
 	default:
 		return "";
 	}
@@ -1485,11 +1475,16 @@ EVP_PKEY *php_openssl_generate_private_key(struct php_x509_request * req)
 	}
 
 	int type = php_openssl_get_evp_pkey_type(req->priv_key_type);
+	const char *name = php_openssl_get_evp_pkey_name(req->priv_key_type);
+	const char *alg_name = php_openssl_pkey_get_alg_name(req->priv_key_type);
+	if (alg_name != NULL) {
+		name = alg_name;
+		type = EVP_PKEY_NONE;
+	}
 	if (type < 0) {
 		php_error_docref(NULL, E_WARNING, "Unsupported private key type");
 		return NULL;
 	}
-	const char *name = php_openssl_get_evp_pkey_name(req->priv_key_type);
 
 	int egdsocket, seeded;
 	char *randfile = php_openssl_conf_get_string(req->req_config, req->section_name, "RANDFILE");
@@ -1503,7 +1498,7 @@ EVP_PKEY *php_openssl_generate_private_key(struct php_x509_request * req)
 		goto cleanup;
 	}
 
-	if (type != EVP_PKEY_RSA) {
+	if (type != EVP_PKEY_RSA && type != EVP_PKEY_NONE) {
 		if (EVP_PKEY_paramgen_init(ctx) <= 0) {
 			php_openssl_store_errors();
 			goto cleanup;
@@ -1538,16 +1533,6 @@ EVP_PKEY *php_openssl_generate_private_key(struct php_x509_request * req)
 				php_openssl_store_errors();
 				goto cleanup;
 			}
-			break;
-#endif
-#if PHP_OPENSSL_API_VERSION >= 0x30000
-		case EVP_PKEY_X25519:
-			break;
-		case EVP_PKEY_ED25519:
-			break;
-		case EVP_PKEY_X448:
-			break;
-		case EVP_PKEY_ED448:
 			break;
 #endif
 		default: ZEND_UNREACHABLE();
