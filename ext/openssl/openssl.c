@@ -2504,6 +2504,8 @@ PHP_FUNCTION(openssl_pkey_new)
 			Z_TYPE_P(data) == IS_ARRAY) {
 			php_openssl_pkey_object_curve_25519_448(return_value, "ED448", data);
 			return;
+		} else if (php_openssl_pkey_object_alg(return_value, args)) {
+			return;
 #endif
 		}
 	}

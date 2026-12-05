@@ -496,12 +496,29 @@ cleanup:
 }
 #endif
 
-void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *name, zval *data) {
+static bool php_openssl_push_octet_string_param(
+		OSSL_PARAM_BLD *bld, zval *data, const char *name, size_t name_len, const char *param,
+		bool *found)
+{
+	zval *zv = zend_hash_str_find_deref(Z_ARRVAL_P(data), name, name_len);
+	*found = zv != NULL;
+	if (zv == NULL) {
+		return true;
+	}
+	if (Z_TYPE_P(zv) != IS_STRING || Z_STRLEN_P(zv) == 0) {
+		return false;
+	}
+	return OSSL_PARAM_BLD_push_octet_string(bld, param, Z_STRVAL_P(zv), Z_STRLEN_P(zv));
+}
+
+static void php_openssl_pkey_object_octet_strings(
+		zval *return_value, const char *name, zval *data, bool use_seed)
+{
 	EVP_PKEY *pkey = NULL;
 	EVP_PKEY_CTX *ctx = NULL;
 	OSSL_PARAM *params = NULL;
 	OSSL_PARAM_BLD *bld = OSSL_PARAM_BLD_new();
-	bool is_private;
+	bool has_seed = false, has_priv_key, has_pub_key;
 
 	RETVAL_FALSE;
 
@@ -509,18 +526,15 @@ void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *nam
 		goto cleanup;
 	}
 
-	zval *priv_key = zend_hash_str_find(Z_ARRVAL_P(data), "priv_key", sizeof("priv_key") - 1);
-	if (priv_key && Z_TYPE_P(priv_key) == IS_STRING && Z_STRLEN_P(priv_key) > 0) {
-		if (!OSSL_PARAM_BLD_push_octet_string(bld, OSSL_PKEY_PARAM_PRIV_KEY, Z_STRVAL_P(priv_key), Z_STRLEN_P(priv_key))) {
-			goto cleanup;
-		}
+	if (use_seed && !php_openssl_push_octet_string_param(
+			bld, data, ZEND_STRL("seed"), "seed", &has_seed)) {
+		goto cleanup;
 	}
-
-	zval *pub_key = zend_hash_str_find(Z_ARRVAL_P(data), "pub_key", sizeof("pub_key") - 1);
-	if (pub_key && Z_TYPE_P(pub_key) == IS_STRING && Z_STRLEN_P(pub_key) > 0) {
-		if (!OSSL_PARAM_BLD_push_octet_string(bld, OSSL_PKEY_PARAM_PUB_KEY, Z_STRVAL_P(pub_key), Z_STRLEN_P(pub_key))) {
-			goto cleanup;
-		}
+	if (!php_openssl_push_octet_string_param(
+			bld, data, ZEND_STRL("priv_key"), OSSL_PKEY_PARAM_PRIV_KEY, &has_priv_key) ||
+			!php_openssl_push_octet_string_param(
+				bld, data, ZEND_STRL("pub_key"), OSSL_PKEY_PARAM_PUB_KEY, &has_pub_key)) {
+		goto cleanup;
 	}
 
 	params = OSSL_PARAM_BLD_to_param(bld);
@@ -529,21 +543,17 @@ void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *nam
 		goto cleanup;
 	}
 
-	if (pub_key || priv_key) {
+	if (has_seed || has_priv_key || has_pub_key) {
 		if (EVP_PKEY_fromdata_init(ctx) <= 0 ||
 				EVP_PKEY_fromdata(ctx, &pkey, EVP_PKEY_KEYPAIR, params) <= 0) {
 			goto cleanup;
 		}
-		is_private = priv_key != NULL;
-	} else {
-		is_private = true;
-		if (EVP_PKEY_keygen_init(ctx) <= 0 || EVP_PKEY_keygen(ctx, &pkey) <= 0) {
-			goto cleanup;
-		}
+	} else if (EVP_PKEY_keygen_init(ctx) <= 0 || EVP_PKEY_keygen(ctx, &pkey) <= 0) {
+		goto cleanup;
 	}
 
 	if (pkey) {
-		php_openssl_pkey_object_init(return_value, pkey, is_private);
+		php_openssl_pkey_object_init(return_value, pkey, has_seed || has_priv_key || !has_pub_key);
 	}
 
 cleanup:
@@ -551,6 +561,80 @@ cleanup:
 	EVP_PKEY_CTX_free(ctx);
 	OSSL_PARAM_free(params);
 	OSSL_PARAM_BLD_free(bld);
+}
+
+void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *name, zval *data) {
+	php_openssl_pkey_object_octet_strings(return_value, name, data, false);
+}
+
+struct php_openssl_pkey_alg {
+	int key_type;
+	int nid;
+	const char *name;
+	const char *assoc_name;
+	bool has_seed;
+};
+
+static const struct php_openssl_pkey_alg php_openssl_pkey_algs[] = {
+#ifdef HAVE_EVP_PKEY_ML_DSA
+	{ OPENSSL_KEYTYPE_ML_DSA_44, EVP_PKEY_ML_DSA_44, "ML-DSA-44", "ml_dsa_44", true },
+	{ OPENSSL_KEYTYPE_ML_DSA_65, EVP_PKEY_ML_DSA_65, "ML-DSA-65", "ml_dsa_65", true },
+	{ OPENSSL_KEYTYPE_ML_DSA_87, EVP_PKEY_ML_DSA_87, "ML-DSA-87", "ml_dsa_87", true },
+#endif
+#ifdef HAVE_EVP_PKEY_SLH_DSA
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_128S, EVP_PKEY_SLH_DSA_SHA2_128S,
+		"SLH-DSA-SHA2-128s", "slh_dsa_sha2_128s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_128F, EVP_PKEY_SLH_DSA_SHA2_128F,
+		"SLH-DSA-SHA2-128f", "slh_dsa_sha2_128f", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_192S, EVP_PKEY_SLH_DSA_SHA2_192S,
+		"SLH-DSA-SHA2-192s", "slh_dsa_sha2_192s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_192F, EVP_PKEY_SLH_DSA_SHA2_192F,
+		"SLH-DSA-SHA2-192f", "slh_dsa_sha2_192f", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_256S, EVP_PKEY_SLH_DSA_SHA2_256S,
+		"SLH-DSA-SHA2-256s", "slh_dsa_sha2_256s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHA2_256F, EVP_PKEY_SLH_DSA_SHA2_256F,
+		"SLH-DSA-SHA2-256f", "slh_dsa_sha2_256f", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128S, EVP_PKEY_SLH_DSA_SHAKE_128S,
+		"SLH-DSA-SHAKE-128s", "slh_dsa_shake_128s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128F, EVP_PKEY_SLH_DSA_SHAKE_128F,
+		"SLH-DSA-SHAKE-128f", "slh_dsa_shake_128f", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192S, EVP_PKEY_SLH_DSA_SHAKE_192S,
+		"SLH-DSA-SHAKE-192s", "slh_dsa_shake_192s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192F, EVP_PKEY_SLH_DSA_SHAKE_192F,
+		"SLH-DSA-SHAKE-192f", "slh_dsa_shake_192f", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256S, EVP_PKEY_SLH_DSA_SHAKE_256S,
+		"SLH-DSA-SHAKE-256s", "slh_dsa_shake_256s", false },
+	{ OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256F, EVP_PKEY_SLH_DSA_SHAKE_256F,
+		"SLH-DSA-SHAKE-256f", "slh_dsa_shake_256f", false },
+#endif
+#ifdef HAVE_EVP_PKEY_ML_KEM
+	{ OPENSSL_KEYTYPE_ML_KEM_512, NID_ML_KEM_512, "ML-KEM-512", "ml_kem_512", true },
+	{ OPENSSL_KEYTYPE_ML_KEM_768, NID_ML_KEM_768, "ML-KEM-768", "ml_kem_768", true },
+	{ OPENSSL_KEYTYPE_ML_KEM_1024, NID_ML_KEM_1024, "ML-KEM-1024", "ml_kem_1024", true },
+#endif
+	{ 0, NID_undef, NULL, NULL, false },
+};
+
+const char *php_openssl_pkey_get_alg_name(int key_type)
+{
+	for (const struct php_openssl_pkey_alg *alg = php_openssl_pkey_algs; alg->name != NULL; alg++) {
+		if (alg->key_type == key_type) {
+			return alg->name;
+		}
+	}
+	return NULL;
+}
+
+bool php_openssl_pkey_object_alg(zval *return_value, zval *args)
+{
+	for (const struct php_openssl_pkey_alg *alg = php_openssl_pkey_algs; alg->name != NULL; alg++) {
+		zval *data = zend_hash_str_find(Z_ARRVAL_P(args), alg->assoc_name, strlen(alg->assoc_name));
+		if (data != NULL && Z_TYPE_P(data) == IS_ARRAY) {
+			php_openssl_pkey_object_octet_strings(return_value, alg->name, data, alg->has_seed);
+			return true;
+		}
+	}
+	return false;
 }
 
 static void php_openssl_copy_bn_param(
@@ -577,14 +661,19 @@ static zend_string *php_openssl_get_utf8_param(
 static void php_openssl_copy_octet_string_param(
 		zval *ary, EVP_PKEY *pkey, const char *param, const char *name)
 {
-	unsigned char buf[64];
 	size_t len;
-	if (EVP_PKEY_get_octet_string_param(pkey, param, buf, sizeof(buf), &len) > 0) {
-		zend_string *str = zend_string_alloc(len, 0);
-		memcpy(ZSTR_VAL(str), buf, len);
-		ZSTR_VAL(str)[len] = '\0';
-		add_assoc_str(ary, name, str);
+	if (EVP_PKEY_get_octet_string_param(pkey, param, NULL, 0, &len) <= 0) {
+		return;
 	}
+	zend_string *str = zend_string_alloc(len, 0);
+	if (EVP_PKEY_get_octet_string_param(
+			pkey, param, (unsigned char *) ZSTR_VAL(str), len, &len) <= 0) {
+		zend_string_efree(str);
+		return;
+	}
+	ZSTR_LEN(str) = len;
+	ZSTR_VAL(str)[len] = '\0';
+	add_assoc_str(ary, name, str);
 }
 
 static void php_openssl_copy_curve_25519_448_params(
@@ -597,10 +686,30 @@ static void php_openssl_copy_curve_25519_448_params(
 	php_openssl_copy_octet_string_param(&ary, pkey, OSSL_PKEY_PARAM_PUB_KEY, "pub_key");
 }
 
+static zend_long php_openssl_pkey_get_alg_details(zval *return_value, EVP_PKEY *pkey, int nid)
+{
+	for (const struct php_openssl_pkey_alg *alg = php_openssl_pkey_algs; alg->name != NULL; alg++) {
+		if (alg->nid != nid) {
+			continue;
+		}
+		zval ary;
+		array_init(&ary);
+		add_assoc_zval(return_value, alg->assoc_name, &ary);
+		php_openssl_copy_octet_string_param(&ary, pkey, OSSL_PKEY_PARAM_PRIV_KEY, "priv_key");
+		php_openssl_copy_octet_string_param(&ary, pkey, OSSL_PKEY_PARAM_PUB_KEY, "pub_key");
+		if (alg->has_seed) {
+			php_openssl_copy_octet_string_param(&ary, pkey, "seed", "seed");
+		}
+		return alg->key_type;
+	}
+	return -1;
+}
+
 zend_long php_openssl_pkey_get_details(zval *return_value, EVP_PKEY *pkey)
 {
 	zval ary;
 	int base_id = 0;
+	int nid = NID_undef;
 	zend_long ktype;
 
 	if (EVP_PKEY_id(pkey) != EVP_PKEY_KEYMGMT) {
@@ -608,7 +717,7 @@ zend_long php_openssl_pkey_get_details(zval *return_value, EVP_PKEY *pkey)
 	} else {
 		const char *type_name = EVP_PKEY_get0_type_name(pkey);
 		if (type_name) {
-			int nid = OBJ_txt2nid(type_name);
+			nid = OBJ_txt2nid(type_name);
 			if (nid != NID_undef) {
 				base_id = EVP_PKEY_type(nid);
 			}
@@ -698,8 +807,9 @@ zend_long php_openssl_pkey_get_details(zval *return_value, EVP_PKEY *pkey)
 			php_openssl_copy_curve_25519_448_params(return_value, "ed448", pkey);
 			break;
 		}
-        default:
-			ktype = -1;
+		default:
+			ktype = php_openssl_pkey_get_alg_details(
+				return_value, pkey, nid != NID_undef ? nid : base_id);
 			break;
     }
 
