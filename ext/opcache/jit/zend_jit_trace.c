@@ -5317,6 +5317,53 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 					case ZEND_INIT_FCALL:
 					case ZEND_INIT_FCALL_BY_NAME:
 					case ZEND_INIT_NS_FCALL_BY_NAME:
+						if (opline->opcode == ZEND_INIT_FCALL) {
+							const zend_op *last = op_array->opcodes + op_array->last - 1;
+							const zend_op *limit = opline + 8;
+							int cb_kind;
+							const zend_op *cb_send, *arr_send, *span;
+
+							if (limit > last) {
+								limit = last;
+							}
+							if (op_array_ssa && op_array_ssa->cfg.map && op_array_ssa->cfg.blocks) {
+								uint32_t bb_num = op_array_ssa->cfg.map[opline - op_array->opcodes];
+								if (bb_num < op_array_ssa->cfg.blocks_count) {
+									zend_basic_block *bb = &op_array_ssa->cfg.blocks[bb_num];
+									const zend_op *bb_end = op_array->opcodes + bb->start + bb->len - 1;
+									if (bb_end >= opline) {
+										limit = bb_end;
+									}
+								}
+							}
+							span = zend_jit_callback_span(opline, limit, &cb_kind, &cb_send, &arr_send);
+							if (span && ssa_op) {
+								const zend_ssa_op *ds = ssa_op;
+								const zend_op *op = opline;
+								bool result_in_reg = false;
+								zend_jit_trace_rec *np = p;
+
+								while (op < span) {
+									ds += zend_jit_trace_op_len(op);
+									op += zend_jit_trace_op_len(op);
+								}
+								if (ra && ds->result_def >= 0 && RA_HAS_REG(ds->result_def)) {
+									result_in_reg = true;
+								}
+								if (!result_in_reg && zend_jit_trace_cover_callback(&np, opline, span)) {
+									const zend_op *done_op = zend_jit_inline_callback_builtin(
+											&ctx, op_array, op_array_ssa, stack, opline, limit);
+
+									if (done_op) {
+										ssa_op = ds;
+										opline = done_op;
+										p = np;
+										frame_flags = 0;
+										goto done;
+									}
+								}
+							}
+						}
 						frame_flags = TRACE_FRAME_MASK_NESTED;
 						if (!zend_jit_init_fcall(&ctx, opline, op_array_ssa->cfg.map ? op_array_ssa->cfg.map[opline - op_array->opcodes] : -1, op_array, ssa, ssa_op, frame->call_level, p + 1, peek_checked_stack - checked_stack)) {
 							goto jit_failure;
