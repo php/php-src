@@ -13,5 +13,5 @@ try {
 var_dump(IntlDatePatternGenerator::create('aaaaaaaaaaaa'));
 ?>
 --EXPECT--
-IntlDatePatternGenerator::__construct(): Invalid locale: U_ILLEGAL_ARGUMENT_ERROR
+Invalid locale: U_ILLEGAL_ARGUMENT_ERROR
 NULL
