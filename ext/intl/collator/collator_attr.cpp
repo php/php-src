@@ -21,6 +21,7 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
 #include "php_intl.h"
 #include "collator_class.h"
@@ -49,7 +50,7 @@ U_CFUNC PHP_FUNCTION( collator_get_attribute )
 		RETURN_THROWS();
 	}
 
-	value = ucol_getAttribute( co->ucoll, static_cast<UColAttribute>(attribute), COLLATOR_ERROR_CODE_P( co ) );
+	value = co->ucoll->getAttribute( static_cast<UColAttribute>(attribute), COLLATOR_ERROR_CODE( co ) );
 	COLLATOR_CHECK_STATUS( co, "Error getting attribute value" );
 
 	RETURN_LONG( value );
@@ -78,7 +79,7 @@ U_CFUNC PHP_FUNCTION( collator_set_attribute )
 	}
 
 	/* Set new value for the given attribute. */
-	ucol_setAttribute( co->ucoll, static_cast<UColAttribute>(attribute), static_cast<UColAttributeValue>(value), COLLATOR_ERROR_CODE_P( co ) );
+	co->ucoll->setAttribute( static_cast<UColAttribute>(attribute), static_cast<UColAttributeValue>(value), COLLATOR_ERROR_CODE( co ) );
 	COLLATOR_CHECK_STATUS( co, "Error setting attribute value" );
 
 	RETURN_TRUE;
@@ -105,7 +106,8 @@ U_CFUNC PHP_FUNCTION( collator_get_strength )
 	}
 
 	/* Get current strength and return it. */
-	RETURN_LONG( ucol_getStrength( co->ucoll ) );
+	UErrorCode status = U_ZERO_ERROR;
+	RETURN_LONG( co->ucoll->getAttribute( UCOL_STRENGTH, status ) );
 }
 /* }}} */
 
@@ -131,7 +133,8 @@ U_CFUNC PHP_FUNCTION( collator_set_strength )
 	}
 
 	/* Set given strength. */
-	ucol_setStrength( co->ucoll, static_cast<UColAttributeValue>(strength) );
+	UErrorCode status = U_ZERO_ERROR;
+	co->ucoll->setAttribute( UCOL_STRENGTH, static_cast<UColAttributeValue>(strength), status );
 
 	RETURN_TRUE;
 }

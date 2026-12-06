@@ -21,6 +21,7 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
 #include "php_intl.h"
 #include "intl_convert.h"
@@ -96,10 +97,10 @@ U_CFUNC PHP_FUNCTION( collator_compare )
 	}
 
 	/* Then compare them. */
-	result = ucol_strcoll(
-		co->ucoll,
+	UErrorCode status = U_ZERO_ERROR;
+	result = co->ucoll->compare(
 		ustr1, ustr1_len,
-		ustr2, ustr2_len );
+		ustr2, ustr2_len, status );
 
 	if( ustr1 )
 		efree( ustr1 );

@@ -21,6 +21,7 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
 #include "php_intl.h"
 #include "intl_convert.h"

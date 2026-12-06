@@ -24,8 +24,6 @@ END_EXTERN_C()
 #include "collator_sort.h"
 #include "collator_convert.h"
 
-#include <unicode/ucol.h>
-
 
 zend_class_entry *Collator_ce_ptr = nullptr;
 static zend_object_handlers Collator_handlers;
@@ -42,7 +40,7 @@ static void collator_object_destroy( Collator_object* co )
 
 	if( co->ucoll )
 	{
-		ucol_close( co->ucoll );
+		delete co->ucoll;
 		co->ucoll = nullptr;
 	}
 
