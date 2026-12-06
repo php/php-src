@@ -37,6 +37,8 @@ PHP                                                                        NEWS
     (David Carlier)
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
+  . Fixed missing "Undefined variable" warning for a dead array literal
+    element removed by DCE. (fQwQf)
 
 - PCRE:
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
