@@ -24,6 +24,8 @@ PHP                                                                        NEWS
     dropped). (merrillh, Ilia Alshanetsky)
 
 - Opcache:
+  . Fixed bug GH-26046 (OPcache: "Invalid opcode 196/8/1" for match with an
+    assignment or ++/-- subject and a single arm condition). (Harp404)
   . Fixed bug GH-25926 (Cross-request UAF read in opcache_get_configuration()
     via dangling JIT_G(options) after runtime ini_set('opcache.jit')).
     (David Carlier)
