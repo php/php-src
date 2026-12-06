@@ -83,8 +83,8 @@ U_CFUNC PHP_FUNCTION(collator_get_rules)
 	}
 
 	icu::UnicodeString rules;
-	if (auto *rbc = dynamic_cast<const icu::RuleBasedCollator *>(co->ucoll)) {
-		rules = rbc->getRules();
+	if (co->ucoll->getDynamicClassID() == icu::RuleBasedCollator::getStaticClassID()) {
+		rules = static_cast<const icu::RuleBasedCollator *>(co->ucoll)->getRules();
 	}
 	zend_string *result = intl_convert_utf16_to_utf8(rules.getBuffer(), rules.length(), COLLATOR_ERROR_CODE_P(co));
 	COLLATOR_CHECK_STATUS(co, "Error converting collation rules to UTF-8");
