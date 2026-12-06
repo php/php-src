@@ -101,6 +101,26 @@ U_CFUNC void grapheme_substr_ascii(char *str, size_t str_len, int32_t f, int32_t
 		goto finish; \
 	}
 
+/* Find the next match that starts at or after "from". When "from" falls inside
+ * a contraction, such as a Thai prevowel and its consonant, ICU returns the match
+ * that starts at the contraction, before "from". Search again from each following
+ * grapheme boundary, so that a match overlapping the skipped one is not missed. */
+static int32_t grapheme_usearch_next_from(UStringSearch *src, UBreakIterator *bi, int32_t from, UErrorCode *status)
+{
+	int32_t pos = usearch_next(src, status);
+	int32_t boundary = from;
+
+	while (U_SUCCESS(*status) && pos != USEARCH_DONE && pos < from) {
+		boundary = ubrk_following(bi, boundary);
+		if (boundary == UBRK_DONE) {
+			return USEARCH_DONE;
+		}
+		usearch_setOffset(src, boundary, status);
+		pos = usearch_next(src, status);
+	}
+
+	return pos;
+}
 
 /* {{{ grapheme_strpos_utf16 - strrpos using utf16*/
 U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char *needle, size_t needle_len, int32_t offset, int32_t *puchar_pos, int f_ignore_case, int last, const char* locale)
@@ -185,14 +205,15 @@ U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char 
 		} else {
 			/* searching backwards is broken, so we search forwards, albeit it's less efficient */
 			int32_t prev_pos = USEARCH_DONE;
+			int32_t next_pos = 0;
 			do {
-				char_pos = usearch_next(src, &status);
+				char_pos = grapheme_usearch_next_from(src, bi, next_pos, &status);
 				if (char_pos == USEARCH_DONE || char_pos > offset_pos) {
 					char_pos = prev_pos;
 					break;
 				}
 				prev_pos = char_pos;
-				int32_t next_pos = ubrk_following(bi, char_pos);
+				next_pos = ubrk_following(bi, char_pos);
 				if (next_pos == UBRK_DONE) {
 					break;
 				}
@@ -201,7 +222,7 @@ U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char 
 			} while(1);
 		}
 	} else {
-		char_pos = usearch_next(src, &status);
+		char_pos = grapheme_usearch_next_from(src, bi, offset_pos, &status);
 	}
 	STRPOS_CHECK_STATUS(status, "Error looking up string");
 	if(char_pos != USEARCH_DONE && ubrk_isBoundary(bi, char_pos)) {
