@@ -1,16 +1,18 @@
 --TEST--
-Test Uri\WhatWg\UrlBuilder::setHost() - error - contains a null byte
+Test Uri\WhatWg\UrlBuilder::build() - error - host contains a null byte
 --FILE--
 <?php
 
-$builder = new Uri\WhatWg\UrlBuilder();
+$builder = (new Uri\WhatWg\UrlBuilder())
+    ->setScheme("https")
+    ->setHost("\0bébé.be");
 
 try {
-    $builder->setHost("\0bébé.be");
+    $builder->build();
 } catch (Throwable $e) {
     echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 ?>
 --EXPECT--
-Uri\WhatWg\InvalidUrlException: The specified host is malformed (HostInvalidCodePoint)
+Uri\WhatWg\InvalidUrlException: The specified host is malformed (DomainInvalidCodePoint)
