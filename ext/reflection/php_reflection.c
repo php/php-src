@@ -3428,11 +3428,12 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 
 	lcname = zend_str_tolower_dup(method_name, method_name_len);
 
+	bool is_closure_invoke_method = false;
 	if (ce == zend_ce_closure && orig_obj && (method_name_len == sizeof(ZEND_INVOKE_FUNC_NAME)-1)
 		&& memcmp(lcname, ZEND_INVOKE_FUNC_NAME, sizeof(ZEND_INVOKE_FUNC_NAME)-1) == 0
 		&& (mptr = zend_get_closure_invoke_method(orig_obj)) != NULL)
 	{
-		/* do nothing, mptr already set */
+		is_closure_invoke_method = true;
 	} else if ((mptr = zend_hash_str_find_ptr(&ce->function_table, lcname, method_name_len)) == NULL) {
 		efree(lcname);
 		// %S is used for zend_string pointers by smart str printing, but normally
@@ -3454,6 +3455,8 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 		_free_function(intern->ptr);
 		zval_ptr_dtor(reflection_prop_name(object));
 		zval_ptr_dtor(reflection_prop_class(object));
+		zval_ptr_dtor(&intern->obj);
+		ZVAL_UNDEF(&intern->obj);
 	}
 
 	ZVAL_STR_COPY(reflection_prop_name(object), mptr->common.function_name);
@@ -3461,6 +3464,9 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	intern->ptr = mptr;
 	intern->ref_type = REF_TYPE_FUNCTION;
 	intern->ce = ce;
+	if (is_closure_invoke_method) {
+		ZVAL_OBJ_COPY(&intern->obj, orig_obj);
+	}
 }
 
 /* {{{ Constructor. Throws an Exception in case the given method does not exist */
@@ -4630,9 +4636,7 @@ ZEND_METHOD(ReflectionClass, getMethod)
 	if (!Z_ISUNDEF(intern->obj) && is_closure_invoke(ce, lc_name)
 		&& (mptr = zend_get_closure_invoke_method(Z_OBJ(intern->obj))) != NULL)
 	{
-		/* don't assign closure_object since we only reflect the invoke handler
-		   method and not the closure definition itself */
-		reflection_method_factory(ce, mptr, NULL, return_value);
+		reflection_method_factory(ce, mptr, &intern->obj, return_value);
 	} else if (Z_ISUNDEF(intern->obj) && is_closure_invoke(ce, lc_name)
 		&& object_init_ex(&obj_tmp, ce) == SUCCESS && (mptr = zend_get_closure_invoke_method(Z_OBJ(obj_tmp))) != NULL) {
 		/* don't assign closure_object since we only reflect the invoke handler
@@ -4653,7 +4657,7 @@ ZEND_METHOD(ReflectionClass, getMethod)
 /* }}} */
 
 /* {{{ _addmethod */
-static bool _addmethod(zend_function *mptr, zend_class_entry *ce, HashTable *ht, zend_long filter)
+static bool _addmethod(zend_function *mptr, zend_class_entry *ce, HashTable *ht, zend_long filter, zval *closure_object)
 {
 	if ((mptr->common.fn_flags & ZEND_ACC_PRIVATE) && mptr->common.scope != ce) {
 		return false;
@@ -4661,7 +4665,7 @@ static bool _addmethod(zend_function *mptr, zend_class_entry *ce, HashTable *ht,
 
 	if (mptr->common.fn_flags & filter) {
 		zval method;
-		reflection_method_factory(ce, mptr, NULL, &method);
+		reflection_method_factory(ce, mptr, closure_object, &method);
 		zend_hash_next_index_insert_new(ht, &method);
 		return true;
 	}
@@ -4690,7 +4694,7 @@ ZEND_METHOD(ReflectionClass, getMethods)
 
 	array_init(return_value);
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->function_table, mptr) {
-		_addmethod(mptr, ce, Z_ARRVAL_P(return_value), filter);
+		_addmethod(mptr, ce, Z_ARRVAL_P(return_value), filter, NULL);
 	} ZEND_HASH_FOREACH_END();
 
 	if (instanceof_function(ce, zend_ce_closure)) {
@@ -4705,7 +4709,7 @@ ZEND_METHOD(ReflectionClass, getMethods)
 		}
 		zend_function *closure = zend_get_closure_invoke_method(obj);
 		if (closure) {
-			if (!_addmethod(closure, ce, Z_ARRVAL_P(return_value), filter)) {
+			if (!_addmethod(closure, ce, Z_ARRVAL_P(return_value), filter, has_obj ? &intern->obj : NULL)) {
 				_free_function(closure);
 			}
 		}
