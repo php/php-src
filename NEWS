@@ -38,6 +38,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed new empty sessions never being stored with lazy_write and strict
     mode. (Jorg Sowa)
+  . Fixed upload progress cleanup creating a session and sending a session
+    cookie when no file was uploaded. (Ho Hoang Phu)
 
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).

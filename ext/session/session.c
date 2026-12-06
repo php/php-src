@@ -3405,16 +3405,14 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 		case MULTIPART_EVENT_END: {
 			const multipart_event_end *data = event_data;
 
-			if (Z_TYPE(progress->sid) && progress->key.s) {
+			if (Z_TYPE(progress->sid) && progress->key.s && !Z_ISUNDEF(progress->data)) {
 				if (PS(rfc1867_cleanup)) {
 					php_session_rfc1867_cleanup(progress);
 				} else {
-					if (!Z_ISUNDEF(progress->data)) {
-						SEPARATE_ARRAY(&progress->data);
-						add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
-						Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
-						php_session_rfc1867_update(progress, true);
-					}
+					SEPARATE_ARRAY(&progress->data);
+					add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
+					Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
+					php_session_rfc1867_update(progress, true);
 				}
 				php_rshutdown_session_globals();
 			}
