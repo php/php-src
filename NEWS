@@ -18,6 +18,8 @@ PHP                                                                        NEWS
   . Fixed stale or missing global error code and message in MessageFormatter
     and IntlDateFormatter::formatObject(). (ChrisAbner)
   . Fixed grapheme searches with an offset inside a contraction. (ChrisAbner)
+  . Fixed bug GH-26082 (IntlDatePatternGenerator crash with an invalid locale
+    on ICU 70). (br1p4v3s1)
 
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
