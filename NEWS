@@ -45,6 +45,10 @@ PHP                                                                        NEWS
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 
+- Streams:
+  . Fixed exceptions thrown by TLS PSK callbacks being wrapped in a
+    StreamException in exception error mode. (Ilia Alshanetsky)
+
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
