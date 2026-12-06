@@ -13,6 +13,7 @@ $dir = __DIR__ . '/gh25130';
 file_put_contents($dir . '/prepend.php', <<<'PHP'
 <?php
 class Interceptor {
+    public $context;
     public function url_stat(string $path, int $flags): array|false {
         $logFile = __DIR__ . '/stat_calls.log';
         file_put_contents($logFile, basename($path) . "\n", FILE_APPEND);
