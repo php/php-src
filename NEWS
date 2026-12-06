@@ -9,6 +9,8 @@ PHP                                                                        NEWS
 - DOM:
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
     Dom\HTMLDocument creates attributes without a name). (lazerg)
+  . Fixed bug GH-26111 (Dom\Document::adoptNode() of a DocumentFragment leaves
+    its children on the old document's namespaces). (lazerg, joemax-o360)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
