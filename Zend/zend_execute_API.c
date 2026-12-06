@@ -704,10 +704,10 @@ static bool zend_is_frame_opline(const zend_op_array *op_array, const zend_op *o
 	if (op_array->fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
 		return opline != NULL;
 	}
-	if ((uintptr_t)opline - (uintptr_t)op_array->opcodes < op_array->last * sizeof(zend_op)) {
+	if (opline >= op_array->opcodes && opline < op_array->opcodes + op_array->last) {
 		return true;
 	}
-	return (uintptr_t)opline - (uintptr_t)EG(exception_op) < sizeof(EG(exception_op));
+	return opline >= EG(exception_op) && opline < EG(exception_op) + sizeof(EG(exception_op)) / sizeof(zend_op);
 }
 
 ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
