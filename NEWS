@@ -144,6 +144,8 @@ PHP                                                                        NEWS
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
+  . Added openssl_pkey_encapsulate() and openssl_pkey_decapsulate() for key
+    encapsulation (KEM). (Alexander Danilov)
 
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid
