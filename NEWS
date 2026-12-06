@@ -43,6 +43,8 @@ PHP                                                                        NEWS
     branches. (ilutov, Arnaud)
   . Fixed missing "Undefined variable" warning for a dead array literal
     element removed by DCE. (fQwQf)
+  . Fixed $i++ < $n being optimized to ++$i <= $n for non-integer operands or
+    on integer overflow. (ChrisAbner)
 
 - PCRE:
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
