@@ -528,8 +528,10 @@ static inline bool may_break_varargs(const zend_op_array *op_array, const zend_s
 	return false;
 }
 
-static inline bool may_throw_dce_exception(const zend_op *opline) {
-	return opline->opcode == ZEND_ADD_ARRAY_ELEMENT && opline->op2_type == IS_UNUSED;
+static inline bool may_throw_dce_exception(const zend_op *opline, const zend_ssa_op *ssa_op, const zend_ssa *ssa) {
+	return opline->opcode == ZEND_ADD_ARRAY_ELEMENT
+		&& opline->op2_type == IS_UNUSED
+		&& !(opline->op1_type == IS_CV && (ssa->var_info[ssa_op->op1_use].type & MAY_BE_UNDEF));
 }
 
 int dce_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *optimizer_ctx, zend_ssa *ssa, bool reorder_dtor_effects) {
@@ -596,7 +598,7 @@ int dce_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *optimizer
 				}
 			} else if (may_have_side_effects(op_array, ssa, &op_array->opcodes[i], &ssa->ops[i], ctx.reorder_dtor_effects)
 					|| (zend_may_throw(&op_array->opcodes[i], &ssa->ops[i], op_array, ssa)
-						&& !may_throw_dce_exception(&op_array->opcodes[i]))
+						&& !may_throw_dce_exception(&op_array->opcodes[i], &ssa->ops[i], ssa))
 					|| (has_varargs && may_break_varargs(op_array, ssa, &ssa->ops[i]))) {
 				if (op_array->opcodes[i].opcode == ZEND_NEW
 						&& op_array->opcodes[i+1].opcode == ZEND_DO_FCALL

@@ -29,6 +29,8 @@ PHP                                                                        NEWS
 - Opcache:
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
+  . Fixed missing "Undefined variable" warning for a dead array literal
+    element removed by DCE. (fQwQf)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
