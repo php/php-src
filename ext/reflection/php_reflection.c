@@ -2580,8 +2580,9 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				if (Z_TYPE_P(classref) == IS_OBJECT && is_closure_invoke(ce, lcname)
 					&& (fptr = zend_get_closure_invoke_method(Z_OBJ_P(classref))) != NULL)
 				{
-					/* nothing to do. don't set is_closure since is the invoke handler,
-					   not the closure itself */
+					reference = classref;
+					Z_ADDREF_P(reference);
+					is_closure = 1;
 				} else if ((fptr = zend_hash_find_ptr(&ce->function_table, lcname)) == NULL) {
 					// %S is used for zend_string pointers by smart str printing, but normally
 					// is for wide character strings and so compilers complain if this is inline
