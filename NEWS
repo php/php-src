@@ -233,6 +233,8 @@ PHP                                                                        NEWS
   . Fixed JIT leaving state after killed processes. (dunglas)
   . Fixed bug GH-25744 (Optimizer folds $float + 0.0 to a copy, giving wrong
     result for -0.0). (ChrisAbner)
+  . Fixed segfault when storing a script with a closure in an attribute on a
+    promoted property in the file cache. (Evgenij Efimov)
 
 - OpenSSL:
   . Fixed bug GH-20920 (LibreSSL build regression with PHP 8.5).
