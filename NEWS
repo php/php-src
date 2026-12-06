@@ -30,6 +30,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26048 (Tracing JIT: segfault when a hooked property is passed
     as an argument to a run-time-resolved call (FETCH_OBJ_FUNC_ARG) in a hot
     loop). (David Carlier)
+  . Fixed missing "Undefined variable" warning for a dead array literal
+    element removed by DCE. (fQwQf)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
