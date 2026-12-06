@@ -35,6 +35,8 @@ PHP                                                                        NEWS
     branches. (ilutov, Arnaud)
   . Fixed missing "Undefined variable" warning for a dead array literal
     element removed by DCE. (fQwQf)
+  . Fixed $i++ < $n being optimized to ++$i <= $n for non-integer operands or
+    on integer overflow. (ChrisAbner)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
