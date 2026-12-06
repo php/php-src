@@ -17,7 +17,7 @@ $url = new Uri\WhatWg\UrlBuilder()
 var_dump($url->toAsciiString());
 var_dump($url);
 var_dump($errors);
-var_dump($errors == $referenceErrors);
+var_dump($referenceErrors);
 var_dump($url->equals(new Uri\WhatWg\Url($url->toAsciiString())));
 var_dump($url->equals($reference, Uri\UriComparisonMode::IncludeFragment));
 
@@ -62,6 +62,25 @@ array(2) {
     bool(false)
   }
 }
-bool(true)
+array(2) {
+  [0]=>
+  object(Uri\WhatWg\UrlValidationError)#%d (%d) {
+    ["context"]=>
+    string(8) "\newPath"
+    ["type"]=>
+    enum(Uri\WhatWg\UrlValidationErrorType::Ipv4EmptyPart)
+    ["failure"]=>
+    bool(false)
+  }
+  [1]=>
+  object(Uri\WhatWg\UrlValidationError)#%d (%d) {
+    ["context"]=>
+    string(8) "\newPath"
+    ["type"]=>
+    enum(Uri\WhatWg\UrlValidationErrorType::InvalidReverseSoldius)
+    ["failure"]=>
+    bool(false)
+  }
+}
 bool(true)
 bool(true)

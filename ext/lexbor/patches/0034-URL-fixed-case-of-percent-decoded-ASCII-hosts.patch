@@ -1,0 +1,44 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alexander Borisov <lex.borisov@gmail.com>
+Date: Thu, 12 Nov 2026 21:03:30 +0100
+Subject: [PATCH 34/59] URL: fixed case of percent-decoded ASCII hosts.
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+A host with a percent-encoded byte was percent-decoded but not
+lowercased when the result was ASCII, so "https://EXAMPLE%2Ecom"
+gave the host "EXAMPLE.com", and "file://LOCAL%48OST/" kept the
+host "LOCALHOST" instead of the empty host.
+
+Per report from Armağan Yıldırak (@armaganyildirak).
+
+This relates to #438 issue on GitHub.
+
+Upstream: https://github.com/lexbor/lexbor/commit/d33d145c79ac13030e6811af4ad0c68a523f5f43
+---
+ source/lexbor/url/url.c | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/source/lexbor/url/url.c b/source/lexbor/url/url.c
+index c88f8e7..b075d39 100644
+--- a/source/lexbor/url/url.c
++++ b/source/lexbor/url/url.c
+@@ -4164,7 +4164,7 @@ lxb_url_percent_decode(const lxb_char_t *data, const lxb_char_t *end,
+         c = *p++;
+ 
+         if (c != '%') {
+-            *dp++ = c;
++            *dp++ = lexbor_str_res_map_lowercase[c];
+             continue;
+         }
+ 
+@@ -4179,7 +4179,7 @@ lxb_url_percent_decode(const lxb_char_t *data, const lxb_char_t *end,
+             }
+         }
+ 
+-        *dp++ = c;
++        *dp++ = lexbor_str_res_map_lowercase[c];
+     }
+ 
+     *dp = '\0';
