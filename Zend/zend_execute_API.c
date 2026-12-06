@@ -197,6 +197,15 @@ void init_executor(void) /* {{{ */
 	EG(filename_override) = NULL;
 	EG(lineno_override) = -1;
 
+#ifdef ZEND_CHECK_STACK_LIMIT
+	/* A bailout while draining leaves this state behind, see zend_defer_garbage(). */
+	EG(deferred_garbage) = NULL;
+	EG(deferred_garbage_count) = 0;
+	EG(deferred_garbage_size) = 0;
+	EG(deferred_garbage_draining) = false;
+	EG(deferred_garbage_frame) = NULL;
+#endif
+
 	zend_max_execution_timer_init();
 	zend_fiber_init();
 	zend_weakrefs_init();
@@ -477,6 +486,19 @@ void shutdown_executor(void) /* {{{ */
 	} zend_end_try();
 
 	zend_shutdown_executor_values(fast_shutdown);
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+	/* Values still queued here were abandoned by a bailout while draining. They
+	 * are released with the request memory, only the queue itself is freed. */
+	if (EG(deferred_garbage)) {
+		efree(EG(deferred_garbage));
+	}
+	EG(deferred_garbage) = NULL;
+	EG(deferred_garbage_count) = 0;
+	EG(deferred_garbage_size) = 0;
+	EG(deferred_garbage_draining) = false;
+	EG(deferred_garbage_frame) = NULL;
+#endif
 
 	zend_weakrefs_shutdown();
 	zend_max_execution_timer_shutdown();
