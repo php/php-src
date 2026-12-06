@@ -1173,7 +1173,13 @@ bool php_dom_adopt_node(xmlNodePtr nodep, dom_object *dom_object_new_document, x
 			xmlUnlinkNode(nodep);
 			xmlSetTreeDoc(nodep, new_document);
 			php_dom_libxml_ns_mapper *ns_mapper = php_dom_get_ns_mapper(dom_object_new_document);
-			php_dom_libxml_reconcile_modern(ns_mapper, nodep);
+			if (nodep->type == XML_DOCUMENT_FRAG_NODE) {
+				for (xmlNodePtr child = nodep->children; child != NULL; child = child->next) {
+					php_dom_libxml_reconcile_modern(ns_mapper, child);
+				}
+			} else {
+				php_dom_libxml_reconcile_modern(ns_mapper, nodep);
+			}
 		} else {
 			int ret = xmlDOMWrapAdoptNode(NULL, old_doc, nodep, new_document, NULL, /* options, unused */ 0);
 			if (UNEXPECTED(ret != 0)) {
