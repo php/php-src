@@ -681,7 +681,7 @@ auto_globals_jit = On
 ; and $_FILES to always be empty; the only way you will be able to read the
 ; POST data will be through the php://input stream wrapper. This can be useful
 ; to proxy requests or to process the POST data in a memory efficient fashion.
-; https://php.net/enable-post-data-reading
+; https://www.php.net/manual/en/ini.core.php#ini.enable-post-data-reading
 ;enable_post_data_reading = Off
 
 ; Maximum size of POST data that PHP will accept.
@@ -711,18 +711,18 @@ default_charset = "UTF-8"
 
 ; PHP internal character encoding is set to empty.
 ; If empty, default_charset is used.
-; https://php.net/internal-encoding
+; https://www.php.net/manual/en/ini.core.php#ini.internal-encoding
 ;internal_encoding =
 
 ; PHP input character encoding is set to empty.
 ; If empty, default_charset is used.
-; https://php.net/input-encoding
+; https://www.php.net/manual/en/ini.core.php#ini.input-encoding
 ;input_encoding =
 
 ; PHP output character encoding is set to empty.
 ; If empty, default_charset is used.
 ; See also output_buffer.
-; https://php.net/output-encoding
+; https://www.php.net/manual/en/ini.core.php#ini.output-encoding
 ;output_encoding =
 
 ;;;;;;;;;;;;;;;;;;;;;;;;;
@@ -828,7 +828,7 @@ enable_dl = Off
 ; (shebang) at the top of the running script. This line might be needed if the
 ; script support running both as stand-alone script and via PHP CGI<. PHP in CGI
 ; mode skips this line and ignores its content if this directive is turned on.
-; https://php.net/cgi.check-shebang-line
+; https://www.php.net/manual/en/ini.core.php#ini.cgi.check-shebang-line
 ;cgi.check_shebang_line=1
 
 ;;;;;;;;;;;;;;;;
@@ -1144,7 +1144,7 @@ odbc.defaultbinmode = 1
 [MySQLi]
 
 ; Maximum number of persistent links.  -1 means no limit.
-; https://php.net/mysqli.max-persistent
+; https://www.php.net/manual/en/mysqli.configuration.php#ini.mysqli.max-persistent
 mysqli.max_persistent = -1
 
 ; Allow accessing, from PHP's perspective, local files with LOAD DATA statements
@@ -1207,7 +1207,7 @@ mysqlnd.collect_memory_statistics = On
 
 ; Records communication from all extensions using mysqlnd to the specified log
 ; file.
-; https://php.net/mysqlnd.debug
+; https://www.php.net/manual/en/mysqlnd.config.php#ini.mysqlnd.debug
 ;mysqlnd.debug =
 
 ; Defines which queries will be logged.
@@ -1493,7 +1493,7 @@ session.trans_sid_tags = "a=href,area=href,frame=src,form="
 ;session.upload_progress.min_freq = "1"
 
 ; Only write session data when session data is changed. Enabled by default.
-; https://php.net/session.lazy-write
+; https://www.php.net/manual/en/session.configuration.php#ini.session.lazy-write
 ;session.lazy_write = On
 
 [Assertion]
@@ -1826,7 +1826,7 @@ ldap.max_links = -1
 
 ; Preloading code as root is not allowed for security reasons. This directive
 ; facilitates to let the preloading to be run as another user.
-; https://php.net/opcache.preload_user
+; https://www.php.net/manual/en/opcache.configuration.php#ini.opcache.preload-user
 ;opcache.preload_user=
 
 ; Prevents caching files that are less than this number of seconds old. It
