@@ -40,9 +40,19 @@ extern zend_module_entry intl_module_entry;
 #include "TSRM.h"
 #endif
 
+#ifdef __cplusplus
+U_NAMESPACE_BEGIN
+class Collator;
+U_NAMESPACE_END
+#endif
+
 BEGIN_EXTERN_C()
 ZEND_BEGIN_MODULE_GLOBALS(intl)
-	struct UCollator *current_collator;
+#ifdef __cplusplus
+	icu::Collator *current_collator;
+#else
+	void *current_collator;
+#endif
 	intl_error *current_collator_error;
 	char* default_locale;
 	collator_compare_func_t compare_func;
