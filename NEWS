@@ -46,6 +46,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
     unbinds the property). (Lazizbek Ergashev)
+  . Fixed bug GH-26098 (ReflectionAttribute::getName() UAF when a closure's
+    op_array is destroyed). (Pawel Wankiewicz)
 
 - Session:
   . Fixed upload progress cleanup creating a session and sending a session
