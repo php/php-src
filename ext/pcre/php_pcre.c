@@ -471,7 +471,7 @@ static PHP_RINIT_FUNCTION(pcre)
 }
 /* }}} */
 
-static PHP_RSHUTDOWN_FUNCTION(pcre)
+static ZEND_MODULE_POST_ZEND_DEACTIVATE_D(pcre)
 {
 	pcre_cache_entry *pce;
 	ZEND_HASH_MAP_FOREACH_PTR(&PCRE_G(pcre_cache), pce) {
@@ -481,6 +481,11 @@ static PHP_RSHUTDOWN_FUNCTION(pcre)
 		}
 	} ZEND_HASH_FOREACH_END();
 
+	return SUCCESS;
+}
+
+static PHP_RSHUTDOWN_FUNCTION(pcre)
+{
 	pcre2_general_context_free(PCRE_G(gctx_zmm));
 	PCRE_G(gctx_zmm) = NULL;
 
@@ -3170,7 +3175,7 @@ zend_module_entry pcre_module_entry = {
 	PHP_MODULE_GLOBALS(pcre),
 	PHP_GINIT(pcre),
 	PHP_GSHUTDOWN(pcre),
-	NULL,
+	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(pcre),
 	STANDARD_MODULE_PROPERTIES_EX
 };
 
