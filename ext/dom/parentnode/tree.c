@@ -596,6 +596,11 @@ bool php_dom_pre_insert(php_libxml_ref_obj *document, xmlNodePtr node, xmlNodePt
 	}
 }
 
+bool php_dom_pre_insert_is_valid_before_adopt(php_libxml_ref_obj *document, xmlNodePtr node, xmlNodePtr parent, xmlNodePtr insertion_point)
+{
+	return dom_is_pre_insert_valid_without_step_1(document, parent, node, insertion_point, node->doc);
+}
+
 /* https://dom.spec.whatwg.org/#concept-node-append */
 void php_dom_node_append(php_libxml_ref_obj *document, xmlNodePtr node, xmlNodePtr parent)
 {
