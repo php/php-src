@@ -41,6 +41,10 @@ PHP                                                                        NEWS
   . Fixed upload progress cleanup creating a session and sending a session
     cookie when no file was uploaded. (Ho Hoang Phu)
 
+- SQLite3:
+  . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH
+    names with open_basedir). (lazerg, br1p4v3s1)
+
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
