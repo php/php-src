@@ -96,6 +96,12 @@ char pgsql_libpq_version[16];
 		RETURN_THROWS(); \
 	}
 
+#define CHECK_PGSQL_LINK_NOT_IN_NOTICE(link_handle) \
+	if (link_handle->in_notice) { \
+		zend_throw_error(NULL, "%s(): Cannot close PostgreSQL connection while it is processing a notice", get_active_function_name()); \
+		RETURN_THROWS(); \
+	}
+
 #define CHECK_PGSQL_RESULT(result_handle) \
 	if (result_handle->result == NULL) { \
 		zend_throw_error(NULL, "PostgreSQL result has already been closed"); \
@@ -337,7 +343,10 @@ static void _php_pgsql_notice_handler(void *l, const char *message)
 
 	zend_string *trimmed_message = _php_pgsql_trim_message(message);
 	if (PGG(log_notices)) {
+		bool was_in_notice = link->in_notice;
+		link->in_notice = true;
 		php_error_docref(NULL, E_NOTICE, "%s", ZSTR_VAL(trimmed_message));
+		link->in_notice = was_in_notice;
 	}
 
 	ZVAL_STR(&tmp, trimmed_message);
@@ -895,6 +904,7 @@ PHP_FUNCTION(pg_close)
 	if (!pgsql_link) {
 		link = FETCH_DEFAULT_LINK();
 		CHECK_DEFAULT_LINK(link);
+		CHECK_PGSQL_LINK_NOT_IN_NOTICE(link);
 		zend_object_release(PGG(default_link));
 		PGG(default_link) = NULL;
 		RETURN_TRUE;
@@ -902,6 +912,7 @@ PHP_FUNCTION(pg_close)
 
 	link = Z_PGSQL_LINK_P(pgsql_link);
 	CHECK_PGSQL_LINK(link);
+	CHECK_PGSQL_LINK_NOT_IN_NOTICE(link);
 
 	if (link == FETCH_DEFAULT_LINK_NO_WARNING()) {
 		GC_DELREF(PGG(default_link));
