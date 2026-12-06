@@ -1506,11 +1506,14 @@ ZEND_API ZEND_COLD void zend_error_zstr_at(
 		}
 	}
 
-	// Always clear the last backtrace.
-	if (EG(active)) {
-		zval_ptr_dtor(&EG(last_fatal_error_backtrace));
-	}
+	// Always clear the last backtrace. Unset it before releasing it, as
+	// releasing it can call a destructor that reads it with error_get_last().
+	zval backtrace;
+	ZVAL_COPY_VALUE(&backtrace, &EG(last_fatal_error_backtrace));
 	ZVAL_UNDEF(&EG(last_fatal_error_backtrace));
+	if (EG(active)) {
+		zval_ptr_dtor(&backtrace);
+	}
 
 	/* Report about uncaught exception in case of fatal errors */
 	if (EG(exception) && EXPECTED(EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING)) {
