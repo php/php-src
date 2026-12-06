@@ -8,6 +8,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
     (lazerg)
 
+- Embed:
+  . Don't link phpembed.lib with /GL anymore, so LLVM-toolchain embedders
+    can consume the symbols. (henderkes)
+
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
