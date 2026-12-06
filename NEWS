@@ -399,6 +399,9 @@ PHP                                                                        NEWS
   . Report the right argument number for an invalid name in method calls.
     (lacatoire)
 
+- URI:
+  . Fixed bug GH-25604 (Accepted IPv4 hosts report a fatal range error).
+    (Akouh Mohamed Amine)
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
     cannot be instantiated. (Ilia Alshanetsky)
