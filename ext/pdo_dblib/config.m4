@@ -36,10 +36,11 @@ if test "$PHP_PDO_DBLIB" != "no"; then
 
   PDO_DBLIB_DEFS="-DPDO_DBLIB_FLAVOUR=\\\"freetds\\\""
   PHP_NEW_EXTENSION([pdo_dblib],
-    [pdo_dblib.c dblib_driver.c dblib_stmt.c],
+    [pdo_dblib.c dblib_driver.c dblib_stmt.c dblib_sql_parser.c],
     [$ext_shared],,
     [$PDO_DBLIB_DEFS -DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])
   PHP_SUBST([PDO_DBLIB_SHARED_LIBADD])
 
   PHP_ADD_EXTENSION_DEP(pdo_dblib, pdo)
+  PHP_ADD_MAKEFILE_FRAGMENT
 fi
