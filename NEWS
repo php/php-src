@@ -18,6 +18,10 @@ PHP                                                                        NEWS
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
 
+- MBString:
+  . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
+    returns a string with a wrong length). (lazerg, joemax-o360)
+
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
     dropped). (merrillh, Ilia Alshanetsky)
