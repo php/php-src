@@ -3,7 +3,6 @@ SCCP must not propagate array writes with null keys (emits deprecation at run-ti
 --INI--
 opcache.enable=1
 opcache.enable_cli=1
-opcache.optimization_level=0x7FFEBFFF
 opcache.jit=0
 --EXTENSIONS--
 opcache
