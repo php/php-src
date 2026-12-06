@@ -2562,10 +2562,6 @@ PHP_FUNCTION(parse_ini_string)
 		RETURN_THROWS();
 	}
 
-	if (INT_MAX - str_len < ZEND_MMAP_AHEAD) {
-		RETVAL_FALSE;
-	}
-
 	/* Set callback function */
 	if (process_sections) {
 		ZVAL_UNDEF(&BG(active_ini_file_section));
