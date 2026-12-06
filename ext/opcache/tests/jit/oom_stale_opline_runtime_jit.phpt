@@ -6,6 +6,7 @@ opcache
 <?php
 if (getenv("USE_ZEND_ALLOC") === "0") die("skip Zend MM disabled");
 if (PHP_INT_SIZE != 8) die("skip the VM stack layout below assumes 64-bit");
+if ((opcache_get_status()['jit']['on'] ?? false) === false) die('skip JIT is not available');
 ?>
 --INI--
 memory_limit=8M
