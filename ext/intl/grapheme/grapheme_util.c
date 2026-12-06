@@ -122,6 +122,7 @@ int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char *needle,
 	UBreakIterator* bi = NULL;
 	UErrorCode status;
 	UStringSearch* src = NULL;
+	UCollator* coll = NULL;
 
 	if(puchar_pos) {
 		*puchar_pos = -1;
@@ -163,16 +164,21 @@ int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char *needle,
 	}
 
 	status = U_ZERO_ERROR;
-	src = usearch_open(uneedle, uneedle_len, uhaystack, uhaystack_len, locale, bi, &status);
+	coll = ucol_open(locale, &status);
+	STRPOS_CHECK_STATUS(status, "Error creating search object");
+
+	/* ICU string search does not support numeric collation, which a locale like
+	 * "en-u-kn-true" turns on. Digits are compared one by one instead. */
+	ucol_setAttribute(coll, UCOL_NUMERIC_COLLATION, UCOL_OFF, &status);
 	STRPOS_CHECK_STATUS(status, "Error creating search object");
 
 	if(f_ignore_case) {
-		UCollator *coll = usearch_getCollator(src);
-		status = U_ZERO_ERROR;
 		ucol_setAttribute(coll, UCOL_STRENGTH, UCOL_SECONDARY, &status);
 		STRPOS_CHECK_STATUS(status, "Error setting collation strength");
-		usearch_reset(src);
 	}
+
+	src = usearch_openFromCollator(uneedle, uneedle_len, uhaystack, uhaystack_len, coll, bi, &status);
+	STRPOS_CHECK_STATUS(status, "Error creating search object");
 
 	if(offset != 0) {
 		offset_pos = grapheme_get_haystack_offset(bi, offset);
@@ -238,6 +244,9 @@ finish:
 	}
 	if (src) {
 		usearch_close (src);
+	}
+	if (coll) {
+		ucol_close (coll);
 	}
 
 	return ret_pos;
