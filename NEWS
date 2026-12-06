@@ -30,6 +30,10 @@ PHP                                                                        NEWS
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
 
+- PCRE:
+  . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
+    table). (David Carlier)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
