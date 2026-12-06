@@ -135,6 +135,10 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- OpenSSL:
+  . Added the "groups" SSL stream context option to set the TLS key exchange
+    groups, e.g. "X25519MLKEM768:X25519".
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.
