@@ -1674,8 +1674,26 @@ static void zend_accel_add_key(zend_string *key, zend_accel_hash_entry *bucket)
 /* Must perform the same check as phar_compile_file(). */
 static zend_always_inline bool is_phar_file(const zend_string *filename)
 {
-	return filename && strstr(ZSTR_VAL(filename), ".phar") &&
-		!strstr(ZSTR_VAL(filename), "://");
+	if (!filename || strstr(ZSTR_VAL(filename), "://")) {
+		return false;
+	}
+
+	const char *path = ZSTR_VAL(filename);
+	const char *basename = zend_memrchr(path, '/', ZSTR_LEN(filename));
+#if defined(PHP_WIN32) || defined(ZEND_WIN32)
+	const char *backslash = zend_memrchr(path, '\\', ZSTR_LEN(filename));
+	if (backslash && (!basename || backslash > basename)) {
+		basename = backslash;
+	}
+#endif
+	const char *marker = basename ? basename + 1 : path;
+	while ((marker = strstr(marker, ".phar"))) {
+		marker += sizeof(".phar") - 1;
+		if (*marker == '\0' || *marker == '.') {
+			return true;
+		}
+	}
+	return false;
 }
 
 static zend_persistent_script *store_script_in_file_cache(zend_persistent_script *new_persistent_script)
@@ -2644,6 +2662,10 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 #endif
 #endif
 
+		persistent_script->dynamic_members.last_used = ZCG(request_time);
+		SHM_PROTECT();
+		HANDLE_UNBLOCK_INTERRUPTIONS();
+
 		/* see bug #15471 (old BTS) */
 		if (persistent_script->script.filename) {
 			if (!EG(current_execute_data) ||
@@ -2667,9 +2689,6 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 				}
 			}
 		}
-		persistent_script->dynamic_members.last_used = ZCG(request_time);
-		SHM_PROTECT();
-		HANDLE_UNBLOCK_INTERRUPTIONS();
 
 		zend_emit_recorded_errors_ex(persistent_script->num_warnings, persistent_script->warnings);
 		from_shared_memory = true;
