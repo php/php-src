@@ -2493,6 +2493,10 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 #endif
 #endif
 
+		persistent_script->dynamic_members.last_used = ZCG(request_time);
+		SHM_PROTECT();
+		HANDLE_UNBLOCK_INTERRUPTIONS();
+
 		/* see bug #15471 (old BTS) */
 		if (persistent_script->script.filename) {
 			if (!EG(current_execute_data) ||
@@ -2516,9 +2520,6 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 				}
 			}
 		}
-		persistent_script->dynamic_members.last_used = ZCG(request_time);
-		SHM_PROTECT();
-		HANDLE_UNBLOCK_INTERRUPTIONS();
 
 		zend_emit_recorded_errors_ex(persistent_script->num_warnings, persistent_script->warnings);
 		from_shared_memory = true;
