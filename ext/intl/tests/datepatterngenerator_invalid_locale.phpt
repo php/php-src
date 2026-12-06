@@ -9,6 +9,9 @@ try {
 } catch (IntlException $e) {
     echo $e->getMessage(), "\n";
 }
+
+var_dump(IntlDatePatternGenerator::create('aaaaaaaaaaaa'));
 ?>
---EXPECTF--
-Invalid locale: %s
+--EXPECT--
+IntlDatePatternGenerator::__construct(): Invalid locale: U_ILLEGAL_ARGUMENT_ERROR
+NULL
