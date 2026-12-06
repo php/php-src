@@ -1151,7 +1151,7 @@ static void libxml_fixup_name_and_content_outer(xmlDocPtr src_doc, xmlDocPtr dst
 		}
 	}
 
-	if (node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE) {
+	if (node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE || node->type == XML_DOCUMENT_FRAG_NODE) {
 		for (xmlNodePtr child = node->children; child != NULL; child = child->next) {
 			libxml_fixup_name_and_content_outer(src_doc, dst_doc, child);
 		}
