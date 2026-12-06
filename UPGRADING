@@ -135,6 +135,11 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- OpenSSL:
+  . Added support for ML-DSA, SLH-DSA and ML-KEM keys when built with
+    OpenSSL 3.5 or later. Each algorithm has its own key type constant, for
+    example OPENSSL_KEYTYPE_ML_DSA_65.
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.
@@ -150,6 +155,17 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 5. Changed Functions
 ========================================
+
+- OpenSSL:
+  . openssl_pkey_new() now accepts the ML-DSA, SLH-DSA and ML-KEM private key
+    types. It also accepts an array named after the algorithm (for example
+    "ml_dsa_65") with optional "priv_key", "pub_key" and "seed" ("seed" is not
+    used for SLH-DSA) to create a key from raw data.
+  . openssl_csr_new() now accepts the ML-DSA and SLH-DSA private key types.
+    The "digest_alg" option needs to be set to "null" for those keys.
+  . openssl_pkey_get_details() now returns the matching key type and the
+    array named after the algorithm for ML-DSA, SLH-DSA and ML-KEM keys
+    instead of the type -1.
 
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that
@@ -229,6 +245,18 @@ PHP 8.7 UPGRADE NOTES
     CURLOPT_SERVER_RESPONSE_TIMEOUT_MS.
   . CURLOPT_MAIL_RCPT_ALLOWFAILS is the correctly spelled alternative to
     CURLOPT_MAIL_RCPT_ALLLOWFAILS.
+
+- OpenSSL:
+  . OPENSSL_KEYTYPE_ML_DSA_44, OPENSSL_KEYTYPE_ML_DSA_65,
+    OPENSSL_KEYTYPE_ML_DSA_87.
+  . OPENSSL_KEYTYPE_SLH_DSA_SHA2_128S, OPENSSL_KEYTYPE_SLH_DSA_SHA2_128F,
+    OPENSSL_KEYTYPE_SLH_DSA_SHA2_192S, OPENSSL_KEYTYPE_SLH_DSA_SHA2_192F,
+    OPENSSL_KEYTYPE_SLH_DSA_SHA2_256S, OPENSSL_KEYTYPE_SLH_DSA_SHA2_256F,
+    OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128S, OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128F,
+    OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192S, OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192F,
+    OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256S, OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256F.
+  . OPENSSL_KEYTYPE_ML_KEM_512, OPENSSL_KEYTYPE_ML_KEM_768,
+    OPENSSL_KEYTYPE_ML_KEM_1024.
 
 ========================================
 11. Changes to INI File Handling
