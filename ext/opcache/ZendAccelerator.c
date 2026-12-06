@@ -2812,8 +2812,7 @@ static zend_class_entry* zend_accel_inheritance_cache_add(zend_class_entry *ce, 
 
 	memset(&dummy, 0, sizeof(dummy));
 	dummy.size = ZEND_ALIGNED_SIZE(
-		sizeof(zend_inheritance_cache_entry) -
-		sizeof(void*) +
+		offsetof(zend_inheritance_cache_entry, traits_and_interfaces) +
 		(sizeof(void*) * (proto->num_traits + proto->num_interfaces)));
 	if (dependencies) {
 		dummy.size += ZEND_ALIGNED_SIZE(zend_hash_num_elements(dependencies) * sizeof(zend_class_dependency));
@@ -2851,8 +2850,7 @@ static zend_class_entry* zend_accel_inheritance_cache_add(zend_class_entry *ce, 
 	entry = (zend_inheritance_cache_entry*)ZCG(mem);
 	ZCG(mem) = (char*)ZCG(mem) +
 		ZEND_ALIGNED_SIZE(
-			(sizeof(zend_inheritance_cache_entry) -
-			 sizeof(void*) +
+			(offsetof(zend_inheritance_cache_entry, traits_and_interfaces) +
 			 (sizeof(void*) * (proto->num_traits + proto->num_interfaces))));
 	entry->parent = parent;
 	for (i = 0; i < proto->num_traits + proto->num_interfaces; i++) {

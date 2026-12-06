@@ -38,7 +38,7 @@ typedef struct {
 
 struct php_msgbuf {
 	zend_long mtype;
-	char mtext[1];
+	char mtext[];
 };
 
 /* {{{ sysvmsg_module_entry */
@@ -309,15 +309,14 @@ PHP_FUNCTION(msg_receive)
 
 	mq = Z_SYSVMSG_QUEUE_P(queue);
 
-	messagebuffer = (struct php_msgbuf *) safe_emalloc(maxsize, 1, sizeof(struct php_msgbuf));
+	/* One more byte for the terminating NUL. */
+	messagebuffer = (struct php_msgbuf *) safe_emalloc(maxsize, 1, offsetof(struct php_msgbuf, mtext) + 1);
 
 	result = msgrcv(mq->id, messagebuffer, maxsize, desiredmsgtype, realflags);
 
 	if (result >= 0) {
 		/* got it! */
-		/* The unserializer may read the byte that follows the message.
-		 * NB: php_msgbuf is 1 char bigger than a long, so the buffer has room
-		 * for it. */
+		/* The unserializer may read the byte that follows the message. */
 		messagebuffer->mtext[result] = '\0';
 		ZEND_TRY_ASSIGN_REF_LONG(out_msgtype, messagebuffer->mtype);
 		if (zerrcode) {
@@ -394,9 +393,8 @@ PHP_FUNCTION(msg_send)
 
 		zend_string *str = smart_str_extract(&msg_var);
 		message_len = ZSTR_LEN(str);
-		/* NB: php_msgbuf is 1 char bigger than a long, so there is no need to
-		 * allocate the extra byte. */
-		messagebuffer = safe_emalloc(message_len, 1, sizeof(struct php_msgbuf));
+		/* One more byte for the terminating NUL. */
+		messagebuffer = safe_emalloc(message_len, 1, offsetof(struct php_msgbuf, mtext) + 1);
 		memcpy(messagebuffer->mtext, ZSTR_VAL(str), message_len + 1);
 		zend_string_release_ex(str, false);
 		smart_str_free(&msg_var);
@@ -427,7 +425,7 @@ PHP_FUNCTION(msg_send)
 				RETURN_THROWS();
 		}
 
-		messagebuffer = safe_emalloc(message_len, 1, sizeof(struct php_msgbuf));
+		messagebuffer = safe_emalloc(message_len, 1, offsetof(struct php_msgbuf, mtext) + 1);
 		memcpy(messagebuffer->mtext, p, message_len + 1);
 
 		if (Z_TYPE_P(message) == IS_LONG || Z_TYPE_P(message) == IS_DOUBLE) {
