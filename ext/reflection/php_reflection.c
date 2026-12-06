@@ -2582,7 +2582,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				{
 					reference = classref;
 					Z_ADDREF_P(reference);
-					is_closure = 1;
+					is_closure = true;
 				} else if ((fptr = zend_hash_find_ptr(&ce->function_table, lcname)) == NULL) {
 					// %S is used for zend_string pointers by smart str printing, but normally
 					// is for wide character strings and so compilers complain if this is inline
