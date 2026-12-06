@@ -624,7 +624,7 @@ PHP 8.6 UPGRADE NOTES
   . It is now deprecated to pass an object that does not implement the
     create_sid() and validateId() methods.
     RFC: https://wiki.php.net/rfc/deprecations_php_8_6#deprecate_passing_a_sessionhandler_object_to_session_set_save_handler_which_does_not_contain_the_create_sid_and_validateid
-  . A deprecation is now emitted when implementing SessionHandlerInterface on a
+  . An E_WARNING is now emitted when implementing SessionHandlerInterface on a
     class which doesn't define the create_sid() or validateId() methods, as
     those will be moved from SessionUpdateTimestampHandlerInterface and
     SessionIdInterface to SessionHandlerInterface.
