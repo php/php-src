@@ -38,6 +38,10 @@ PHP                                                                        NEWS
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
     branches. (ilutov, Arnaud)
 
+- OpenSSL:
+  . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
+    failed TLS setup. (adapik)
+
 - PCRE:
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
     table). (David Carlier)
