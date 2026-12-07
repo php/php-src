@@ -446,6 +446,12 @@ static zend_result php_session_initialize(void)
 		return FAILURE;
 	}
 
+	if (!PS(serializer)) {
+		PS(session_status) = php_session_disabled;
+		php_error_docref(NULL, E_WARNING, "No session serializer chosen - failed to initialize session");
+		return FAILURE;
+	}
+
 	/* Open session handler first */
 	const zend_result open_status = PS(mod)->s_open(&PS(mod_data), PS(save_path), PS(session_name));
 	/* NOTE: PS(mod_data) might be null if the session is a custom userland session handler */
