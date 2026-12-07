@@ -378,16 +378,18 @@ struct _zend_refcounted {
 
 struct _zend_string {
 	zend_refcounted_h gc;
-	zend_ulong        h;                /* hash value */
+	size_t            h;                /* hash value (native word, widened in Bucket.h) */
 	size_t            len;
 	char              val[1];
 };
 
-typedef struct _Bucket {
+/* ZEND_BIND_* stores byte offsets into arData in opline extended values, with
+ * flags encoded in the low three bits. */
+typedef ZEND_SET_ALIGNED(8, struct _Bucket {
 	zval              val;
 	zend_ulong        h;                /* hash value (or numeric index)   */
 	zend_string      *key;              /* string key or NULL for numerics */
-} Bucket;
+}) Bucket;
 
 typedef struct _zend_array HashTable;
 

@@ -40,8 +40,8 @@ ZEND_API extern zend_string_init_interned_func_t zend_string_init_interned;
 /* Init an interned string if it already exists, but do not create a new one if it does not. */
 ZEND_API extern zend_string_init_existing_interned_func_t zend_string_init_existing_interned;
 
-ZEND_API zend_ulong ZEND_FASTCALL zend_string_hash_func(zend_string *str);
-ZEND_API zend_ulong ZEND_FASTCALL zend_hash_func(const char *str, size_t len);
+ZEND_API size_t ZEND_FASTCALL zend_string_hash_func(zend_string *str);
+ZEND_API size_t ZEND_FASTCALL zend_hash_func(const char *str, size_t len);
 ZEND_API zend_string* ZEND_FASTCALL zend_interned_string_find_permanent(zend_string *str);
 ZEND_API zend_string* ZEND_FASTCALL zend_string_finit_existing_interned(const char *str, size_t len, bool permanent, bool fallible);
 ZEND_API void ZEND_FASTCALL zend_bin2hex(char *out, const unsigned char *in, size_t in_len);
@@ -128,7 +128,11 @@ static zend_always_inline zend_string *ZSTR_KNOWN(size_t idx) {
 
 #define _ZSTR_STRUCT_SIZE(len) (_ZSTR_HEADER_SIZE + len + 1)
 
-#define ZSTR_MAX_OVERHEAD (ZEND_MM_ALIGNED_SIZE(_ZSTR_HEADER_SIZE + 1))
+/* Allocation rounds _ZSTR_STRUCT_SIZE() up to ZEND_MM_ALIGNMENT, so the padding
+ * depends on the length, not on the header, and is up to ZEND_MM_ALIGNMENT - 1
+ * bytes. Rounding the header alone is only equivalent while the header is a
+ * multiple of the alignment, which a 64-bit hash on a 32-bit platform is not. */
+#define ZSTR_MAX_OVERHEAD (_ZSTR_HEADER_SIZE + 1 + (ZEND_MM_ALIGNMENT - 1))
 #define ZSTR_MAX_LEN (SIZE_MAX - ZSTR_MAX_OVERHEAD)
 
 /* Offset for safe_*alloc(n, m, offset) to size the string like zend_string_alloc(n * m + l). */
@@ -140,6 +144,22 @@ static zend_always_inline size_t zend_string_safe_offset(size_t n, size_t m, siz
 	/* Works even if n * m wraps, allocator detects that overflow. */
 	return ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(n * m + l)) - n * m;
 }
+
+/* True when a zend_long is too large to be used as a zend_string length.
+ * zend_string_alloc() adds the header and the terminating NUL to the
+ * requested length without checking for overflow, so a length above
+ * ZSTR_MAX_LEN wraps to a tiny allocation carrying a huge ZSTR_LEN. Callers
+ * must reject negative values separately.
+ *
+ * Always false where zend_long is no wider than size_t: a non-negative
+ * zend_long cannot exceed ZSTR_MAX_LEN there. Note that the same is not true
+ * of a size_t operand, which is why plain comparisons against ZSTR_MAX_LEN are
+ * used for those. */
+#if SIZEOF_SIZE_T < SIZEOF_ZEND_LONG
+# define ZEND_LONG_ZSTR_LEN_OVFL(zlong) UNEXPECTED((zlong) > (zend_long) ZSTR_MAX_LEN)
+#else
+# define ZEND_LONG_ZSTR_LEN_OVFL(zlong) (0)
+#endif
 
 #define ZSTR_ALLOCA_ALLOC(str, _len, use_heap) do { \
 	(str) = (zend_string *)do_alloca(ZEND_MM_ALIGNED_SIZE_EX(_ZSTR_STRUCT_SIZE(_len), 8), (use_heap)); \
@@ -161,7 +181,7 @@ static zend_always_inline size_t zend_string_safe_offset(size_t n, size_t m, siz
 
 /*---*/
 
-static zend_always_inline zend_ulong zend_string_hash_val(zend_string *s)
+static zend_always_inline size_t zend_string_hash_val(zend_string *s)
 {
 	return ZSTR_H(s) ? ZSTR_H(s) : zend_string_hash_func(s);
 }
@@ -199,6 +219,7 @@ static zend_always_inline uint32_t zend_string_delref(zend_string *s)
 /* Fallible variant of zend_string_alloc */
 static zend_always_inline zend_string *zend_string_falloc(size_t len, bool persistent, bool fallible)
 {
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	zend_string *ret = (zend_string *)fpemalloc(ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(len)), persistent, fallible);
 	if (ZEND_CONST_COND(fallible, true) && UNEXPECTED(ret == NULL)) {
 		return ret;
@@ -309,6 +330,7 @@ static zend_always_inline zend_string *zend_string_frealloc(zend_string *s, size
 {
 	zend_string *ret;
 
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	if (!ZSTR_IS_INTERNED(s)) {
 		if (EXPECTED(GC_REFCOUNT(s) == 1)) {
 			ret = (zend_string *)safe_fperealloc(s, len, sizeof(char), ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(0)), persistent, fallible);
@@ -341,6 +363,7 @@ static zend_always_inline zend_string *zend_string_fextend(zend_string *s, size_
 	zend_string *ret;
 
 	ZEND_ASSERT(len >= ZSTR_LEN(s));
+	ZEND_ASSERT(len <= ZSTR_MAX_LEN);
 	if (!ZSTR_IS_INTERNED(s)) {
 		if (EXPECTED(GC_REFCOUNT(s) == 1)) {
 			ret = (zend_string *)safe_fperealloc(s, len, sizeof(char), ZEND_MM_ALIGNED_SIZE(_ZSTR_STRUCT_SIZE(0)), persistent, fallible);
@@ -646,9 +669,9 @@ static zend_always_inline bool zend_string_ends_with_ci(const zend_string *str, 
  *                  -- Ralf S. Engelschall <rse@engelschall.com>
  */
 
-static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size_t len)
+static zend_always_inline size_t zend_inline_hash_func(const char *str, size_t len)
 {
-	zend_ulong hash = Z_UL(5381);
+	size_t hash = 5381;
 
 #if defined(_WIN32) || defined(__i386__) || defined(__x86_64__) || defined(__aarch64__)
 	/* Version with multiplication works better on modern CPU */
@@ -673,25 +696,25 @@ static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size
 			((chunk >> (8 * 7)) & 0xff);
 # else
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[0] * Z_L(33 * 33 * 33) +
-			str[1] * Z_L(33 * 33) +
-			str[2] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[0] * (size_t) (33 * 33 * 33) +
+			str[1] * (size_t) (33 * 33) +
+			str[2] * (size_t) 33 +
 			str[3];
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[4] * Z_L(33 * 33 * 33) +
-			str[5] * Z_L(33 * 33) +
-			str[6] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[4] * (size_t) (33 * 33 * 33) +
+			str[5] * (size_t) (33 * 33) +
+			str[6] * (size_t) 33 +
 			str[7];
 # endif
 	}
 	if (len >= 4) {
 		hash =
-			hash   * Z_L(33 * 33 * 33 * 33) +
-			str[0] * Z_L(33 * 33 * 33) +
-			str[1] * Z_L(33 * 33) +
-			str[2] * Z_L(33) +
+			hash   * (size_t) (33 * 33 * 33 * 33) +
+			str[0] * (size_t) (33 * 33 * 33) +
+			str[1] * (size_t) (33 * 33) +
+			str[2] * (size_t) 33 +
 			str[3];
 		len -= 4;
 		str += 4;
@@ -699,18 +722,18 @@ static zend_always_inline zend_ulong zend_inline_hash_func(const char *str, size
 	if (len >= 2) {
 		if (len > 2) {
 			hash =
-				hash   * Z_L(33 * 33 * 33) +
-				str[0] * Z_L(33 * 33) +
-				str[1] * Z_L(33) +
+				hash   * (size_t) (33 * 33 * 33) +
+				str[0] * (size_t) (33 * 33) +
+				str[1] * (size_t) 33 +
 				str[2];
 		} else {
 			hash =
-				hash   * Z_L(33 * 33) +
-				str[0] * Z_L(33) +
+				hash   * (size_t) (33 * 33) +
+				str[0] * (size_t) 33 +
 				str[1];
 		}
 	} else if (len != 0) {
-		hash = hash * Z_L(33) + *str;
+		hash = hash * (size_t) 33 + *str;
 	}
 #else
 	/* variant with the hash unrolled eight times */
@@ -738,12 +761,12 @@ default: ZEND_UNREACHABLE();
 #endif
 
 	/* Hash value can't be zero, so we always set the high bit */
-#if SIZEOF_ZEND_LONG == 8
-	return hash | Z_UL(0x8000000000000000);
-#elif SIZEOF_ZEND_LONG == 4
-	return hash | Z_UL(0x80000000);
+#if SIZEOF_SIZE_T == 8
+	return hash | UINT64_C(0x8000000000000000);
+#elif SIZEOF_SIZE_T == 4
+	return hash | UINT32_C(0x80000000);
 #else
-# error "Unknown SIZEOF_ZEND_LONG"
+# error "Unknown SIZEOF_SIZE_T"
 #endif
 }
 

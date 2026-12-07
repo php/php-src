@@ -1061,7 +1061,7 @@ add_to_hash:
 	return &p->val;
 }
 
-ZEND_ATTRIBUTE_NONNULL_ARGS(1, 2) static zend_always_inline zval *_zend_hash_str_add_or_update_i(HashTable *ht, const char *str, size_t len, zend_ulong h, zval *pData, uint32_t flag)
+ZEND_ATTRIBUTE_NONNULL_ARGS(1, 2) static zend_always_inline zval *_zend_hash_str_add_or_update_i(HashTable *ht, const char *str, size_t len, size_t h, zval *pData, uint32_t flag)
 {
 	zend_string *key;
 	uint32_t nIndex;
@@ -1211,35 +1211,35 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_add_or_update(
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_update(HashTable *ht, const char *str, size_t len, zval *pData)
 {
-	zend_ulong h = zend_hash_func(str, len);
+	size_t h = zend_hash_func(str, len);
 
 	return _zend_hash_str_add_or_update_i(ht, str, len, h, pData, HASH_UPDATE);
 }
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_update_ind(HashTable *ht, const char *str, size_t len, zval *pData)
 {
-	zend_ulong h = zend_hash_func(str, len);
+	size_t h = zend_hash_func(str, len);
 
 	return _zend_hash_str_add_or_update_i(ht, str, len, h, pData, HASH_UPDATE | HASH_UPDATE_INDIRECT);
 }
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_add(HashTable *ht, const char *str, size_t len, zval *pData)
 {
-	zend_ulong h = zend_hash_func(str, len);
+	size_t h = zend_hash_func(str, len);
 
 	return _zend_hash_str_add_or_update_i(ht, str, len, h, pData, HASH_ADD);
 }
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_add_new(HashTable *ht, const char *str, size_t len, zval *pData)
 {
-	zend_ulong h = zend_hash_func(str, len);
+	size_t h = zend_hash_func(str, len);
 
 	return _zend_hash_str_add_or_update_i(ht, str, len, h, pData, HASH_ADD_NEW);
 }
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API zval* ZEND_FASTCALL zend_hash_str_lookup(HashTable *ht, const char *str, size_t len)
 {
-	zend_ulong h = zend_hash_func(str, len);
+	size_t h = zend_hash_func(str, len);
 
 	return _zend_hash_str_add_or_update_i(ht, str, len, h, NULL, HASH_LOOKUP);
 }

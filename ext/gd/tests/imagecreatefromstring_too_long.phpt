@@ -4,7 +4,7 @@ imagecreatefromstring(): a string longer than INT_MAX throws without decoding it
 gd
 --SKIPIF--
 <?php
-if (PHP_INT_SIZE != 8) die('skip 64-bit only');
+if (PHP_SYS_SIZE != 8) die('skip 64-bit only');
 if (getenv("SKIP_SLOW_TESTS")) die('skip slow test');
 ?>
 --INI--

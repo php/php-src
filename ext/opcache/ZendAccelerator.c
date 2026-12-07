@@ -557,7 +557,7 @@ static void accel_interned_strings_save_state(void)
 
 static zend_always_inline zend_string *accel_find_interned_string(zend_string *str)
 {
-	zend_ulong   h;
+	size_t       h;
 	zend_string_table_pos_t pos;
 	zend_string *s;
 
@@ -592,7 +592,7 @@ static zend_always_inline zend_string *accel_find_interned_string(zend_string *s
 
 zend_string* ZEND_FASTCALL accel_new_interned_string(zend_string *str)
 {
-	zend_ulong   h;
+	size_t       h;
 	zend_string_table_pos_t pos, *hash_slot;
 	zend_string *s;
 
@@ -674,7 +674,7 @@ static zend_string* ZEND_FASTCALL accel_new_interned_string_for_php(zend_string 
 	return str;
 }
 
-static zend_always_inline zend_string *accel_find_interned_string_ex(zend_ulong h, const char *str, size_t size)
+static zend_always_inline zend_string *accel_find_interned_string_ex(size_t h, const char *str, size_t size)
 {
 	zend_string_table_pos_t pos;
 
@@ -697,7 +697,7 @@ static zend_string* ZEND_FASTCALL accel_init_interned_string_for_php(const char 
 	zend_string *ret;
 
 	if (ZCG(counted)) {
-	    zend_ulong h = zend_inline_hash_func(str, size);
+	    size_t h = zend_inline_hash_func(str, size);
 		ret = accel_find_interned_string_ex(h, str, size);
 
 		if (ret) {
@@ -3711,7 +3711,9 @@ static zend_result accel_post_startup(void)
 /********************************************/
 	file_cache_only = ZCG(accel_directives).file_cache_only;
 	if (!file_cache_only) {
-		size_t shm_size = ZCG(accel_directives).memory_consumption;
+		/* SIZE_MAX is beyond any shared memory that can be allocated, just like any size beyond size_t */
+		size_t shm_size = ZEND_IN_RANGE_OF(ZCG(accel_directives).memory_consumption, size_t)
+			? (size_t) ZCG(accel_directives).memory_consumption : SIZE_MAX;
 		size_t jit_size = 0;
 #ifdef HAVE_JIT
 		size_t jit_buffer_size = 0;
@@ -3726,7 +3728,8 @@ static zend_result accel_post_startup(void)
 				zend_accel_error_noreturn(ACCEL_LOG_FATAL, "Failure to initialize shared memory structures - can't get page size.");
 				abort();
 			}
-			jit_buffer_size = JIT_G(buffer_size);
+			/* Not truncated, zend_jit_check_support() fails with zend_long wider than size_t */
+			jit_buffer_size = (size_t) JIT_G(buffer_size);
 			jit_buffer_size = ZEND_MM_ALIGNED_SIZE_EX(jit_buffer_size, page_size);
 # ifndef ZEND_JIT_USE_APPLE_MAP_JIT
 			jit_size = jit_buffer_size;

@@ -12,7 +12,7 @@ if (getenv("USE_ZEND_ALLOC") === "0") {
  *  and expected type for '$input'
 */
 
-echo "*** Testing str_pad() function: with large value for for 'pad_length' argument ***\n";
+echo "*** Testing str_pad() function: with large value for 'pad_length' argument ***\n";
 
 //defining '$input' argument
 $input = "Test string";
@@ -24,13 +24,12 @@ try {
     echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
-$php_int_max_pad_length = PHP_INT_MAX;
-var_dump( str_pad($input, $php_int_max_pad_length) );
-
+// INT32_MAX
+var_dump( str_pad($input, 2147483647) );
 
 ?>
 --EXPECTF--
-*** Testing str_pad() function: with large value for for 'pad_length' argument ***
+*** Testing str_pad() function: with large value for 'pad_length' argument ***
 TypeError: str_pad(): Argument #2 ($length) must be of type int, float given
 
 Fatal error: Allowed memory size of 134217728 bytes exhausted%s(tried to allocate %d bytes) in %s on line %d

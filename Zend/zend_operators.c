@@ -3605,11 +3605,30 @@ static zend_always_inline char *zend_print_ulong_digits(char *buf, zend_ulong nu
 {
 	uint32_t rem;
 
+#if SIZEOF_ZEND_LONG > SIZEOF_SIZE_T
+	/* zend_long is wider than the native word, so every division of num is a
+	 * library call. Split off eight digits per division, at most twice, until
+	 * the rest fits into 32bit, and finish with native arithmetic. */
+	while (num > UINT32_MAX) {
+		zend_ulong quot = num / 100000000;
+		uint32_t low = (uint32_t) (num - quot * 100000000);
+
+		buf = zend_print_quad(buf, low % 10000);
+		buf = zend_print_quad(buf, low / 10000);
+		num = quot;
+	}
+	rem = (uint32_t) num;
+	while (rem >= 10000) {
+		buf = zend_print_quad(buf, rem % 10000);
+		rem /= 10000;
+	}
+#else
 	while (num >= 10000) {
 		buf = zend_print_quad(buf, (uint32_t) (num % 10000));
 		num /= 10000;
 	}
 	rem = (uint32_t) num;
+#endif
 	if (rem >= 100) {
 		const char *lo = &zend_two_digits[(rem % 100) * 2];
 		rem /= 100;

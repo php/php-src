@@ -2814,7 +2814,13 @@ PHP_FUNCTION(pg_lo_read)
 		RETURN_THROWS();
 	}
 
-	buf = zend_string_alloc(buffer_length, 0);
+	/* Where zend_long is wider than size_t, larger lengths would wrap the
+	 * allocation size. libpq rejects lengths above INT_MAX anyway. */
+	if (ZEND_LONG_ZSTR_LEN_OVFL(buffer_length)) {
+		RETURN_FALSE;
+	}
+
+	buf = zend_string_alloc((size_t) buffer_length, 0);
 	if ((nbytes = lo_read((PGconn *)pgsql->conn, pgsql->lofd, ZSTR_VAL(buf), ZSTR_LEN(buf)))<0) {
 		zend_string_efree(buf);
 		RETURN_FALSE;
@@ -3110,7 +3116,10 @@ PHP_FUNCTION(pg_lo_truncate)
 	if (PQserverVersion((PGconn *)pgsql->conn) >= 90300) {
 		result = lo_truncate64((PGconn *)pgsql->conn, pgsql->lofd, size);
 	} else {
-		result = lo_truncate((PGconn *)pgsql->conn, pgsql->lofd, size);
+		/* Saturate rather than wrap where zend_long is wider than size_t,
+		 * libpq rejects sizes above INT_MAX. */
+		size_t len = ZEND_IN_RANGE_OF(size, size_t) ? (size_t) size : SIZE_MAX;
+		result = lo_truncate((PGconn *)pgsql->conn, pgsql->lofd, len);
 	}
 	if (!result) {
 		RETURN_TRUE;

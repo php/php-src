@@ -46,9 +46,11 @@
 #if (defined(__sun) && !defined(_LP64)) || defined(_AIX)
 #define POSIX_PID_MIN LONG_MIN
 #define POSIX_PID_MAX LONG_MAX
+#define POSIX_PID_FMT "%ld"
 #else
 #define POSIX_PID_MIN INT_MIN
 #define POSIX_PID_MAX INT_MAX
+#define POSIX_PID_FMT "%d"
 #endif
 
 #include "posix_arginfo.h"
@@ -134,8 +136,8 @@ ZEND_GET_MODULE(posix)
 	RETURN_TRUE;
 
 #define PHP_POSIX_CHECK_PID(pid, arg, lower, upper)										\
-	if (pid < lower || pid > upper) {										\
-		zend_argument_value_error(arg, "must be between " ZEND_LONG_FMT " and " ZEND_LONG_FMT, lower, upper);	\
+	if (UNEXPECTED(pid < lower || pid > upper)) {										\
+		zend_argument_value_error(arg, "must be between " POSIX_PID_FMT " and " POSIX_PID_FMT, lower, upper);	\
 		RETURN_THROWS();											\
 	}
 
@@ -1236,6 +1238,10 @@ PHP_FUNCTION(posix_getrlimit)
 # define POSIX_RLIM_VALID(v) ((v) >= -1)
 #endif
 
+/* rlim_t can be narrower than zend_long, e.g. on 32-bit glibc without _FILE_OFFSET_BITS=64.
+ * A limit beyond it means no limit, as getrlimit() reports such limits there. */
+#define POSIX_TO_RLIM(v) (((v) < 0 || ZEND_IN_RANGE_OF(v, rlim_t)) ? (rlim_t) (v) : RLIM_INFINITY)
+
 /* Set system resource consumption limits (POSIX.1-2001) */
 PHP_FUNCTION(posix_setrlimit)
 {
@@ -1258,13 +1264,13 @@ PHP_FUNCTION(posix_setrlimit)
 		RETURN_THROWS();
 	}
 
-	if (max > -1 && cur > max) {
+	if (max > -1 && max != (zend_long) RLIM_INFINITY && cur > max) {
 		zend_argument_value_error(2, "must be lower or equal to " ZEND_LONG_FMT, max);
 		RETURN_THROWS();
 	}
 
-	rl.rlim_cur = cur;
-	rl.rlim_max = max;
+	rl.rlim_cur = POSIX_TO_RLIM(cur);
+	rl.rlim_max = POSIX_TO_RLIM(max);
 
 	if (setrlimit(res, &rl) == -1) {
 		POSIX_G(last_error) = errno;
