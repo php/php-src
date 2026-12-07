@@ -56,6 +56,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
     table). (David Carlier)
 
+- Random:
+  . Fixed bug GH-25450 (php8-fpm is crashing with CommonCrypto on 10.11
+    El Capitan). (David Carlier, quwax)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
