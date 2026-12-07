@@ -110,11 +110,26 @@ extern "C" {
 
 #define lxb_html_tokenizer_state_token_attr_add_m(tkz, attr, v_return)         \
     do {                                                                       \
-        if (!(tkz->opt & LXB_HTML_TOKENIZER_OPT_ATTR_KEEP_DUPLICATE)) {        \
-            lxb_html_tokenizer_attr_last_duplicate(tkz);                       \
+        if (tkz->token->attr_last == NULL) {                                   \
+            if (tkz->opt & (LXB_HTML_TOKENIZER_OPT_ATTR_REWIND                 \
+                            | LXB_HTML_TOKENIZER_OPT_ATTR_REWIND_TREE))        \
+            {                                                                  \
+                attr = lxb_html_tokenizer_attr_first(tkz);                     \
+            }                                                                  \
+            else {                                                             \
+                attr = lxb_html_token_attr_append(tkz->token,                  \
+                                                  tkz->dobj_token_attr);       \
+            }                                                                  \
+        }                                                                      \
+        else {                                                                 \
+            if (!(tkz->opt & LXB_HTML_TOKENIZER_OPT_ATTR_KEEP_DUPLICATE)) {    \
+                lxb_html_tokenizer_attr_last_duplicate(tkz);                   \
+            }                                                                  \
+                                                                               \
+            attr = lxb_html_token_attr_append(tkz->token,                      \
+                                              tkz->dobj_token_attr);           \
         }                                                                      \
                                                                                \
-        attr = lxb_html_token_attr_append(tkz->token, tkz->dobj_token_attr);   \
         if (attr == NULL) {                                                    \
             tkz->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;                  \
             return v_return;                                                   \
