@@ -1682,10 +1682,7 @@ after_open_fp:
 			data->internal_file->flags = ssb.sb.st_mode & PHAR_ENT_PERM_MASK ;
 		} else {
 #ifndef _WIN32
-			mode_t mask;
-			mask = umask(0);
-			umask(mask);
-			data->internal_file->flags &= ~mask;
+			data->internal_file->flags &= ~php_get_umask();
 #endif
 		}
 	}
@@ -3749,10 +3746,7 @@ static void phar_add_file(phar_archive_data **pphar, zend_string *file_name, con
 			data->internal_file->flags = ssb.sb.st_mode & PHAR_ENT_PERM_MASK ;
 		} else {
 #ifndef _WIN32
-			mode_t mask;
-			mask = umask(0);
-			umask(mask);
-			data->internal_file->flags &= ~mask;
+			data->internal_file->flags &= ~php_get_umask();
 #endif
 		}
 
