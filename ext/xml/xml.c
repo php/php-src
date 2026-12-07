@@ -1506,8 +1506,8 @@ PHP_FUNCTION(xml_parse_into_struct)
 		ZVAL_COPY(&parser->info, info);
 	}
 
-	parser->level = 0;
 	xml_parser_free_ltags(parser);
+	parser->level = 0;
 	parser->ltags = ecalloc(XML_MAXLEVEL, sizeof(zend_string *));
 
 	XML_SetElementHandler(parser->parser, xml_startElementHandler, xml_endElementHandler);
