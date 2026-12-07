@@ -83,6 +83,8 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     zend_signal_globals_offset, accel_globals_offset, jit_globals_offset and
     ini_scanner_globals_offset symbols have been removed.
   . php_reserve_tsrm_memory() has been removed.
+  . The REGISTER_INI_DISPLAYER() and REGISTER_INI_BOOLEAN() macros, which were
+    unused, have been removed.
 
 - Changed:
   . The signature of zend_is_callable() has been changed to
