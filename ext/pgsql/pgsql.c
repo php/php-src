@@ -222,8 +222,31 @@ static zend_function *pgsql_result_get_constructor(zend_object *object) {
 	return NULL;
 }
 
+static void pgsql_field_names_free(zend_string **names, int num_fields)
+{
+	for (int i = 0; i < num_fields; i++) {
+		zend_string_release_ex(names[i], false);
+	}
+	efree(names);
+}
+
+static zend_string **pgsql_field_names_build(PGresult *result, int num_fields)
+{
+	zend_string **names = safe_emalloc(num_fields, sizeof(zend_string *), 0);
+	for (int i = 0; i < num_fields; i++) {
+		const char *name = PQfname(result, i);
+		names[i] = zend_string_init(name, strlen(name), false);
+		zend_string_hash_val(names[i]);
+	}
+	return names;
+}
+
 static void pgsql_result_free(pgsql_result_handle *pg_result)
 {
+	if (pg_result->field_names) {
+		pgsql_field_names_free(pg_result->field_names, PQnfields(pg_result->result));
+		pg_result->field_names = NULL;
+	}
 	PQclear(pg_result->result);
 	pg_result->result = NULL;
 }
@@ -1951,7 +1974,6 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 	PGresult            *pgsql_result;
 	pgsql_result_handle *pg_result;
 	int             i, num_fields, pgsql_row;
-	char            *field_name;
 
 	if (!row_is_null && row < 0) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");
@@ -1987,30 +2009,33 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 		pg_result->row++;
 	}
 
-	array_init(return_value);
-	for (i = 0, num_fields = PQnfields(pgsql_result); i < num_fields; i++) {
+	num_fields = PQnfields(pgsql_result);
+	if ((result_type & PGSQL_ASSOC) && !pg_result->field_names) {
+		pg_result->field_names = pgsql_field_names_build(pgsql_result, num_fields);
+	}
+	zend_string **names = pg_result->field_names;
+
+	array_init_size(return_value, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+	HashTable *ht = Z_ARRVAL_P(return_value);
+	for (i = 0; i < num_fields; i++) {
+		zval zv;
 		if (PQgetisnull(pgsql_result, pgsql_row, i)) {
-			if (result_type & PGSQL_NUM) {
-				add_index_null(return_value, i);
-			}
-			if (result_type & PGSQL_ASSOC) {
-				field_name = PQfname(pgsql_result, i);
-				add_assoc_null(return_value, field_name);
-			}
+			ZVAL_NULL(&zv);
 		} else {
 			const char *element = PQgetvalue(pgsql_result, pgsql_row, i);
-			if (element) {
-				const size_t element_len = strlen(element);
-
-				if (result_type & PGSQL_NUM) {
-					add_index_stringl(return_value, i, element, element_len);
-				}
-
-				if (result_type & PGSQL_ASSOC) {
-					field_name = PQfname(pgsql_result, i);
-					add_assoc_stringl(return_value, field_name, element, element_len);
-				}
+			if (!element) {
+				continue;
 			}
+			ZVAL_STRINGL(&zv, element, strlen(element));
+		}
+		if (result_type & PGSQL_NUM) {
+			zend_hash_index_update(ht, i, &zv);
+			if (result_type & PGSQL_ASSOC) {
+				Z_TRY_ADDREF(zv);
+			}
+		}
+		if (result_type & PGSQL_ASSOC) {
+			zend_symtable_update(ht, names[i], &zv);
 		}
 	}
 	return true;
@@ -6085,7 +6110,6 @@ PHP_FUNCTION(pg_delete)
 PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, long result_type)
 {
 	zval row;
-	char *field_name;
 	size_t num_fields;
 	int pg_numrows, pg_row;
 	uint32_t i;
@@ -6093,31 +6117,36 @@ PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, 
 	ZEND_ASSERT(Z_TYPE_P(ret_array) == IS_ARRAY);
 
 	pg_numrows = PQntuples(pg_result);
+	num_fields = PQnfields(pg_result);
+	zend_string **names = (result_type & PGSQL_ASSOC) ? pgsql_field_names_build(pg_result, (int) num_fields) : NULL;
 	for (pg_row = 0; pg_row < pg_numrows; pg_row++) {
-		array_init(&row);
-		for (i = 0, num_fields = PQnfields(pg_result); i < num_fields; i++) {
-			field_name = PQfname(pg_result, i);
+		array_init_size(&row, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+		HashTable *ht = Z_ARRVAL(row);
+		for (i = 0; i < num_fields; i++) {
+			zval zv;
 			if (PQgetisnull(pg_result, pg_row, i)) {
-				if (result_type & PGSQL_ASSOC) {
-					add_assoc_null(&row, field_name);
-				}
-				if (result_type & PGSQL_NUM) {
-					add_next_index_null(&row);
-				}
+				ZVAL_NULL(&zv);
 			} else {
 				char *element = PQgetvalue(pg_result, pg_row, i);
-				if (element) {
-					const size_t element_len = strlen(element);
-					if (result_type & PGSQL_ASSOC) {
-						add_assoc_stringl(&row, field_name, element, element_len);
-					}
-					if (result_type & PGSQL_NUM) {
-						add_next_index_stringl(&row, element, element_len);
-					}
+				if (!element) {
+					continue;
 				}
+				ZVAL_STRINGL(&zv, element, strlen(element));
+			}
+			if (result_type & PGSQL_ASSOC) {
+				zend_symtable_update(ht, names[i], &zv);
+				if (result_type & PGSQL_NUM) {
+					Z_TRY_ADDREF(zv);
+				}
+			}
+			if (result_type & PGSQL_NUM) {
+				zend_hash_next_index_insert(ht, &zv);
 			}
 		}
 		add_index_zval(ret_array, pg_row, &row);
+	}
+	if (names) {
+		pgsql_field_names_free(names, (int) num_fields);
 	}
 }
 /* }}} */

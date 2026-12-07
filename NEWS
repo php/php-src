@@ -169,6 +169,9 @@ PHP                                                                        NEWS
 
 - PGSQL:
   . Fixed pg_lo_write() rejecting data containing null bytes. (Ilia Alshanetsky)
+  . Improved performance of pg_fetch_assoc(), pg_fetch_array(),
+    pg_fetch_object() and pg_fetch_all() by creating the field names once per
+    result. (David Carlier)
 
 - phpdbg:
   . Fixed bug GH-13230 (use-after-free at phpdbg shutdown).
