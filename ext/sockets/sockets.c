@@ -285,6 +285,8 @@ static bool php_accept_connect(php_socket *in_sock, php_socket *out_sock, struct
 		PHP_SOCKET_ERROR(out_sock, "unable to accept incoming connection", errno);
 		return false;
 	}
+
+	out_sock->blocking = in_sock->blocking;
 #else
 	out_sock->bsd_socket = accept(in_sock->bsd_socket, la, la_len);
 
@@ -313,11 +315,20 @@ static bool php_accept_connect(php_socket *in_sock, php_socket *out_sock, struct
 			return false;
 		}
 	}
+
+	/* the accepted descriptor may inherit O_NONBLOCK from the listener */
+	if ((mode = fcntl(out_sock->bsd_socket, F_GETFL)) < 0) {
+		PHP_SOCKET_ERROR(out_sock, "unable to get fcntl mode on the socket", errno);
+		return 0;
+	}
+
+	out_sock->blocking = !(mode & O_NONBLOCK);
+#else
+	out_sock->blocking = in_sock->blocking;
 #endif
 #endif
 
 	out_sock->error = 0;
-	out_sock->blocking = 1;
 	out_sock->type = la->sa_family;
 
 	return true;
