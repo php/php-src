@@ -114,7 +114,10 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	if (offset >= 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
+	/* The ASCII shortcuts compare bytes in place of the root collation used without a locale.
+	 * A locale can tailor ASCII (Turkish i, Danish aa, collation strength), so with one
+	 * we always go through the collator. */
+	if (offset >= 0 && locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
 		/* quick check to see if the string might be there
 		 * I realize that 'offset' is 'grapheme count offset' but will work in spite of that
 		*/
@@ -169,7 +172,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = ( grapheme_ascii_check((unsigned char*)haystack, haystack_len) >= 0 );
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *haystack_dup, *needle_dup;
@@ -235,7 +238,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 
@@ -294,7 +297,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *needle_dup, *haystack_dup;
@@ -565,6 +568,7 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 	ZEND_PARSE_PARAMETERS_END();
 
 	if ( !f_ignore_case
+			&& locale_len == 0
 			&& grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0
 			&& grapheme_ascii_check((unsigned char *)needle, needle_len) >= 0 ) {
 
