@@ -760,6 +760,11 @@ void xml_endElementHandler(void *userData, const XML_Char *name)
 		zval_ptr_dtor_str(&args[1]);
 	}
 
+	if (parser->level <= 0) {
+		zend_string_release_ex(tag_name, false);
+		return;
+	}
+
 	if (!Z_ISUNDEF(parser->data) && !EG(exception)) {
 		zval tag;
 
