@@ -52,6 +52,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
     table). (David Carlier)
 
+- Phar:
+  . Fixed bug GH-26129 (Phar and move_uploaded_file() change the umask of
+    other threads). (Artem Ukrainskiy)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
@@ -68,6 +72,8 @@ PHP                                                                        NEWS
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
+  . Fixed bug GH-26129 (Phar and move_uploaded_file() change the umask of
+    other threads). (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 

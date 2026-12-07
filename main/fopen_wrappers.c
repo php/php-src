@@ -290,6 +290,58 @@ PHPAPI int php_check_specific_open_basedir(const char *basedir, const char *path
 }
 /* }}} */
 
+#ifndef PHP_WIN32
+#ifdef ZTS
+static pthread_mutex_t php_umask_mutex = PTHREAD_MUTEX_INITIALIZER;
+#endif
+
+/* Returns the file mode creation mask of the process. In ZTS builds on Linux
+ * it is read from the Umask: line of /proc/thread-self/status without
+ * changing it. Otherwise, and when that line can't be read, the mask is set
+ * to 077 for the moment it takes to read it. In ZTS builds callers of this
+ * function do that one at a time. */
+PHPAPI mode_t php_get_umask(void)
+{
+	mode_t mask;
+
+#if defined(ZTS) && defined(__linux__)
+	int fd = open("/proc/thread-self/status", O_RDONLY | O_CLOEXEC);
+
+	if (fd >= 0) {
+		char buf[1024];
+		ssize_t n = read(fd, buf, sizeof(buf) - 1);
+
+		close(fd);
+		if (n > 0) {
+			char *s, *end;
+			unsigned long value;
+
+			buf[n] = '\0';
+			s = strstr(buf, "\nUmask:");
+			if (s) {
+				s += sizeof("\nUmask:") - 1;
+				value = strtoul(s, &end, 8);
+				if (end != s && *end == '\n' && value <= 0777) {
+					return (mode_t) value;
+				}
+			}
+		}
+	}
+#endif
+
+#ifdef ZTS
+	pthread_mutex_lock(&php_umask_mutex);
+#endif
+	mask = umask(077);
+	umask(mask);
+#ifdef ZTS
+	pthread_mutex_unlock(&php_umask_mutex);
+#endif
+
+	return mask;
+}
+#endif
+
 PHPAPI int php_check_open_basedir(const char *path)
 {
 	return php_check_open_basedir_ex(path, 1);

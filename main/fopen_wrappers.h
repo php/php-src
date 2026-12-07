@@ -26,6 +26,10 @@ PHPAPI char *expand_filepath(const char *filepath, char *real_path);
 PHPAPI char *expand_filepath_ex(const char *filepath, char *real_path, const char *relative_to, size_t relative_to_len);
 PHPAPI char *expand_filepath_with_mode(const char *filepath, char *real_path, const char *relative_to, size_t relative_to_len, int use_realpath);
 
+#ifndef PHP_WIN32
+PHPAPI mode_t php_get_umask(void);
+#endif
+
 PHPAPI int php_check_open_basedir(const char *path);
 PHPAPI int php_check_open_basedir_ex(const char *path, int warn);
 PHPAPI int php_check_specific_open_basedir(const char *basedir, const char *path);

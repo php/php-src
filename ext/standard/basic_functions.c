@@ -2395,7 +2395,7 @@ PHP_FUNCTION(move_uploaded_file)
 	bool successful = 0;
 
 #ifndef PHP_WIN32
-	int oldmask; int ret;
+	int ret;
 #endif
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
@@ -2418,10 +2418,7 @@ PHP_FUNCTION(move_uploaded_file)
 	if (VCWD_RENAME(path, new_path) == 0) {
 		successful = 1;
 #ifndef PHP_WIN32
-		oldmask = umask(077);
-		umask(oldmask);
-
-		ret = VCWD_CHMOD(new_path, 0666 & ~oldmask);
+		ret = VCWD_CHMOD(new_path, 0666 & ~php_get_umask());
 
 		if (ret == -1) {
 			php_error_docref(NULL, E_WARNING, "%s", strerror(errno));
