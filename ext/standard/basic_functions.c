@@ -443,6 +443,7 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 
 	if (BG(umask) != -1) {
 		umask(BG(umask));
+		BG(umask) = -1;
 	}
 
 	/* Check if locale was changed and change it back

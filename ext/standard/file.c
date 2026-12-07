@@ -1209,16 +1209,20 @@ PHP_FUNCTION(umask)
 		Z_PARAM_LONG_OR_NULL(mask, mask_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	oldumask = umask(077);
+	if (mask_is_null) {
+#ifdef PHP_WIN32
+		oldumask = umask(077);
+		umask(oldumask);
+#else
+		oldumask = php_get_umask();
+#endif
+		RETURN_LONG(oldumask);
+	}
+
+	oldumask = umask((int) mask);
 
 	if (BG(umask) == -1) {
 		BG(umask) = oldumask;
-	}
-
-	if (mask_is_null) {
-		umask(oldumask);
-	} else {
-		umask((int) mask);
 	}
 
 	RETURN_LONG(oldumask);

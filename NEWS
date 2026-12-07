@@ -74,6 +74,8 @@ PHP                                                                        NEWS
     (Artem Ukrainskiy)
   . Fixed bug GH-26129 (Phar and move_uploaded_file() change the umask of
     other threads). (Artem Ukrainskiy)
+  . Fixed bug GH-26132 (umask() without an argument changes the umask of other
+    threads). (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 
