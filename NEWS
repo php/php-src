@@ -14,6 +14,9 @@ PHP                                                                        NEWS
     not a doctype. (Ilia Alshanetsky)
   . Fixed use-after-free reading entity references after the doctype was
     removed. (Ilia Alshanetsky)
+  . Fixed exponential backtracking in querySelector() and querySelectorAll()
+    with descendant combinators, ported from lexbor/lexbor@4c44b8c.
+    (alexandre-daubois)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
