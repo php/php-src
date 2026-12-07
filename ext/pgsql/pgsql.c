@@ -178,8 +178,10 @@ static void pgsql_link_free(pgsql_link_handle *link)
 {
 	PGresult *res;
 
-	while ((res = PQgetResult(link->conn))) {
-		PQclear(res);
+	if (!link->in_notice) {
+		while ((res = PQgetResult(link->conn))) {
+			PQclear(res);
+		}
 	}
 	if (!link->persistent) {
 		PQuntrace(link->conn);
@@ -189,11 +191,12 @@ static void pgsql_link_free(pgsql_link_handle *link)
 
 	zend_hash_del(&PGG(connections), link->hash);
 
-	if (link->persistent) {
+	if (link->persistent && zend_hash_find_ptr(&PGG(notice_links), link->hash) == link) {
 		/* Reset the notice processor context to NULL so that notices emitted
 		 * during a subsequent PQreset on this persistent PGconn are safely
 		 * ignored rather than written to a stale link handle. */
 		PQsetNoticeProcessor(link->conn, _php_pgsql_notice_handler, NULL);
+		zend_hash_del(&PGG(notice_links), link->hash);
 	}
 	link->conn = NULL;
 	zend_string_release(link->hash);
@@ -345,7 +348,17 @@ static void _php_pgsql_notice_handler(void *l, const char *message)
 
 	zend_string *trimmed_message = _php_pgsql_trim_message(message);
 	if (PGG(log_notices)) {
+		bool was_in_notice = link->in_notice;
+		GC_ADDREF(&link->std);
+		link->in_notice = true;
 		php_error_docref(NULL, E_NOTICE, "%s", ZSTR_VAL(trimmed_message));
+		if (GC_REFCOUNT(&link->std) == 1) {
+			OBJ_RELEASE(&link->std);
+			zend_string_release(trimmed_message);
+			return;
+		}
+		GC_DELREF(&link->std);
+		link->in_notice = was_in_notice;
 	}
 
 	ZVAL_STR(&tmp, trimmed_message);
@@ -511,6 +524,7 @@ static PHP_GINIT_FUNCTION(pgsql)
 	size_t i = 0;
 	memset(pgsql_globals, 0, sizeof(zend_pgsql_globals));
 	zend_hash_init(&pgsql_globals->connections, 0, NULL, NULL, 1);
+	zend_hash_init(&pgsql_globals->notice_links, 0, NULL, NULL, 1);
 
 #define ADD_REGEX(reg)									\
 	do {										\
@@ -623,6 +637,7 @@ PHP_MSHUTDOWN_FUNCTION(pgsql)
 {
 	UNREGISTER_INI_ENTRIES();
 	zend_hash_destroy(&PGG(connections));
+	zend_hash_destroy(&PGG(notice_links));
 
 	for (size_t i = 0; i < PGSQL_MAX_REGEXES; i ++)
 		zend_string_release_ex(PGG(regexes[i]), true);
@@ -840,6 +855,9 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 	/* set notice processor */
 	if (! PGG(ignore_notices) && Z_TYPE_P(return_value) == IS_OBJECT) {
 		PQsetNoticeProcessor(pgsql, _php_pgsql_notice_handler, link);
+		if (link->persistent) {
+			zend_hash_update_ptr(&PGG(notice_links), link->hash, link);
+		}
 	}
 	php_pgsql_set_default_link(Z_OBJ_P(return_value));
 
