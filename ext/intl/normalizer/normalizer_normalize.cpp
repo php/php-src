@@ -18,31 +18,31 @@
 
 #if __cplusplus >= 201703L
 #include <string_view>
-#include <unicode/unistr.h>
 #endif
+#include <unicode/normalizer2.h>
+#include <unicode/unistr.h>
 
 #include "php_intl.h"
-#include <unicode/unorm2.h>
 #include "normalizer.h"
 #include "normalizer_class.h"
 #include "intl_convert.h"
 #include <unicode/utf8.h>
 
 
-static const UNormalizer2 *intl_get_normalizer(zend_long form, UErrorCode *err)
+static const icu::Normalizer2 *intl_get_normalizer(zend_long form, UErrorCode *err)
 {/*{{{*/
 	switch (form)
 	{
 		case NORMALIZER_FORM_C:
-			return unorm2_getNFCInstance(err);
+			return icu::Normalizer2::getNFCInstance(*err);
 		case NORMALIZER_FORM_D:
-			return unorm2_getNFDInstance(err);
+			return icu::Normalizer2::getNFDInstance(*err);
 		case NORMALIZER_FORM_KC:
-			return unorm2_getNFKCInstance(err);
+			return icu::Normalizer2::getNFKCInstance(*err);
 		case NORMALIZER_FORM_KD:
-			return unorm2_getNFKDInstance(err);
+			return icu::Normalizer2::getNFKDInstance(*err);
 		case NORMALIZER_FORM_KC_CF:
-			return unorm2_getNFKCCasefoldInstance(err);
+			return icu::Normalizer2::getNFKCCasefoldInstance(*err);
 	}
 
 	*err = U_ILLEGAL_ARGUMENT_ERROR;
@@ -51,23 +51,27 @@ static const UNormalizer2 *intl_get_normalizer(zend_long form, UErrorCode *err)
 
 static int32_t intl_normalize(zend_long form, const UChar *src, int32_t src_len, UChar *dst, int32_t dst_len, UErrorCode *err)
 {/*{{{*/
-	const UNormalizer2 *norm = intl_get_normalizer(form, err);
+	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
 	if (UNEXPECTED(U_FAILURE(*err))) {
 		return -1;
 	}
 
-	return unorm2_normalize(norm, src, src_len, dst, dst_len, err);
+	icu::UnicodeString usrc(false, src, src_len);
+	icu::UnicodeString udst(dst, 0, dst_len);
+
+	norm->normalize(usrc, udst, *err);
+	return udst.extract(dst, dst_len, *err);
 }/*}}}*/
 
 static UBool intl_is_normalized(zend_long form, const UChar *uinput, int32_t uinput_len, UErrorCode *err)
 {/*{{{*/
-	const UNormalizer2 *norm = intl_get_normalizer(form, err);
+	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
 
 	if (UNEXPECTED(U_FAILURE(*err))) {
 		return false;
 	}
 
-	return unorm2_isNormalized(norm, uinput, uinput_len, err);
+	return norm->isNormalized(icu::UnicodeString(false, uinput, uinput_len), *err);
 }/*}}}*/
 
 /* {{{ Normalize a string. */
@@ -290,9 +294,8 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_get_raw_decomposition)
 	int32_t offset = 0;
 
 	UErrorCode status = U_ZERO_ERROR;
-	const UNormalizer2 *norm;
-	UChar decomposition[32];
-	int32_t decomposition_length;
+	const icu::Normalizer2 *norm;
+	icu::UnicodeString decomposition;
 
 	zend_long form = NORMALIZER_DEFAULT;
 
@@ -318,11 +321,10 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_get_raw_decomposition)
 		return;
 	}
 
-	decomposition_length = unorm2_getRawDecomposition(norm, codepoint, decomposition, 32, &status);
-	if (UNEXPECTED(decomposition_length == -1)) {
+	if (norm != NULL && !norm->getRawDecomposition(codepoint, decomposition)) {
 		RETURN_NULL();
 	}
 
-	RETVAL_NEW_STR(intl_convert_utf16_to_utf8(decomposition, decomposition_length, &status));
+	RETVAL_NEW_STR(intl_convert_utf16_to_utf8(decomposition.getBuffer(), decomposition.length(), &status));
 }
 /* }}} */
