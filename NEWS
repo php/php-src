@@ -36,6 +36,8 @@ PHP                                                                        NEWS
   . Fixed grapheme searches with an offset inside a contraction. (ChrisAbner)
   . Fixed bug GH-26082 (IntlDatePatternGenerator crash with an invalid locale
     on ICU 70). (br1p4v3s1)
+  . Fixed IntlDateFormatter::formatObject() crash with an invalid locale.
+    (ChrisAbner)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
