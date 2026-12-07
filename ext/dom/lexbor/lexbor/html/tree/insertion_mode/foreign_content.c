@@ -9,7 +9,6 @@
 #include "lexbor/html/interfaces/element.h"
 
 #ifndef LEXBOR_DISABLE_INTERNAL_EXTERN
-    LXB_EXTERN const lxb_char_t lexbor_str_res_ansi_replacement_character[4];
     LXB_EXTERN const unsigned char lexbor_tokenizer_chars_map[256];
 #endif
 
@@ -23,6 +22,8 @@ lxb_inline bool
 lxb_html_tree_insertion_mode_foreign_content_anything_else_closed(lxb_html_tree_t *tree,
                                                                   lxb_html_token_t *token)
 {
+    unsigned status;
+
     if (tree->open_elements->length == 0) {
         return tree->mode(tree, token);
     }
@@ -36,10 +37,12 @@ lxb_html_tree_insertion_mode_foreign_content_anything_else_closed(lxb_html_tree_
                                   LXB_HTML_RULES_ERROR_UNELINOPELST);
     }
 
+    status = LXB_STATUS_OK;
+
     while (idx != 0) {
         if (list[idx]->local_name == token->tag_id) {
-            lxb_html_tree_open_elements_pop_until_node(tree, list[idx], true);
-
+            status |= (unsigned) lxb_html_tree_open_elements_pop_until_node(tree,
+                                                                list[idx], true);
             return true;
         }
 
@@ -48,6 +51,11 @@ lxb_html_tree_insertion_mode_foreign_content_anything_else_closed(lxb_html_tree_
         if (list[idx]->ns == LXB_NS_HTML) {
             break;
         }
+    }
+
+    if (status != LXB_STATUS_OK) {
+        tree->status = LXB_STATUS_ERROR;
+        return lxb_html_tree_process_abort(tree);
     }
 
     return tree->mode(tree, token);
@@ -152,34 +160,13 @@ lxb_html_tree_insertion_mode_foreign_content_text(lxb_html_tree_t *tree,
     }
 
     if (tree->frameset_ok) {
-        const lxb_char_t *pos = str.data;
-        const lxb_char_t *end = str.data + str.length;
+        const lxb_char_t *pos = token->text_start;
+        const lxb_char_t *end = token->text_end;
 
-        static const lxb_char_t *rep = lexbor_str_res_ansi_replacement_character;
-        static const unsigned rep_len = sizeof(lexbor_str_res_ansi_replacement_character) - 1;
-
-        while (pos != end) {
-            /* Need skip U+FFFD REPLACEMENT CHARACTER */
-            if (*pos == *rep) {
-                if ((end - pos) < rep_len) {
-                    tree->frameset_ok = false;
-
-                    break;
-                }
-
-                if (memcmp(pos, rep, sizeof(lxb_char_t) * rep_len) != 0) {
-                    tree->frameset_ok = false;
-
-                    break;
-                }
-
-                pos = pos + rep_len;
-
-                continue;
-            }
-
-            if (lexbor_tokenizer_chars_map[*pos]
-                != LEXBOR_STR_RES_MAP_CHAR_WHITESPACE)
+        while (pos < end) {
+            if (*pos != 0x00
+                && lexbor_tokenizer_chars_map[*pos]
+                   != LEXBOR_STR_RES_MAP_CHAR_WHITESPACE)
             {
                 tree->frameset_ok = false;
 
@@ -208,6 +195,20 @@ lxb_html_tree_insertion_mode_foreign_content_comment(lxb_html_tree_t *tree,
     if (comment == NULL) {
         tree->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
 
+        return lxb_html_tree_process_abort(tree);
+    }
+
+    return true;
+}
+
+lxb_inline bool
+lxb_html_tree_insertion_mode_foreign_content_processing_instruction(lxb_html_tree_t *tree,
+                                                                    lxb_html_token_t *token)
+{
+    lxb_dom_processing_instruction_t *pi;
+
+    pi = lxb_html_tree_insert_processing_instruction(tree, token, NULL);
+    if (pi == NULL) {
         return lxb_html_tree_process_abort(tree);
     }
 
@@ -301,6 +302,9 @@ lxb_html_tree_insertion_mode_foreign_content(lxb_html_tree_t *tree,
         case LXB_TAG__EM_COMMENT:
             return lxb_html_tree_insertion_mode_foreign_content_comment(tree,
                                                                         token);
+        case LXB_TAG__PROCESSINGINSTRUCTION:
+            return lxb_html_tree_insertion_mode_foreign_content_processing_instruction(tree,
+                                                                                       token);
         case LXB_TAG__EM_DOCTYPE:
             return lxb_html_tree_insertion_mode_foreign_content_doctype(tree,
                                                                         token);

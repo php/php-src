@@ -139,6 +139,38 @@ lxb_html_tokenizer_state_cdata_section_end(lxb_html_tokenizer_t *tkz,
                                            const lxb_char_t *end);
 
 static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_open(lxb_html_tokenizer_t *tkz,
+                                                     const lxb_char_t *data,
+                                                     const lxb_char_t *end);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_target(lxb_html_tokenizer_t *tkz,
+                                                       const lxb_char_t *data,
+                                                       const lxb_char_t *end);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_after_processing_instruction_target(lxb_html_tokenizer_t *tkz,
+                                                             const lxb_char_t *data,
+                                                             const lxb_char_t *end);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_data(lxb_html_tokenizer_t *tkz,
+                                                     const lxb_char_t *data,
+                                                     const lxb_char_t *end);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_questionable(lxb_html_tokenizer_t *tkz,
+                                                             const lxb_char_t *data,
+                                                             const lxb_char_t *end);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_to_comment(lxb_html_tokenizer_t *tkz);
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_crlf(lxb_html_tokenizer_t *tkz, const lxb_char_t *data,
+                              const lxb_char_t *end);
+
+static const lxb_char_t *
 lxb_html_tokenizer_state_char_ref_attr(lxb_html_tokenizer_t *tkz,
                                        const lxb_char_t *data,
                                        const lxb_char_t *end);
@@ -432,15 +464,12 @@ lxb_html_tokenizer_state_tag_open(lxb_html_tokenizer_t *tkz,
 
     /* U+003F QUESTION MARK (?) */
     else if (*data == 0x3F) {
-        tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
+        tkz->state = lxb_html_tokenizer_state_processing_instruction_open;
 
         lxb_html_tokenizer_state_token_emit_text_not_empty_m(tkz, end);
         lxb_html_tokenizer_state_token_set_begin(tkz, data);
 
-        lxb_html_tokenizer_error_add(tkz->parse_errors, data,
-                                     LXB_HTML_TOKENIZER_ERROR_UNQUMAINOFTANA);
-
-        return data;
+        return (data + 1);
     }
 
     /* EOF */
@@ -1744,6 +1773,333 @@ lxb_html_tokenizer_state_cdata_section_end(lxb_html_tokenizer_t *tkz,
 }
 
 /*
+ * 13.2.5.72 Processing instruction open state
+ */
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_open(lxb_html_tokenizer_t *tkz,
+                                                     const lxb_char_t *data,
+                                                     const lxb_char_t *end)
+{
+    const lxb_char_t c = *data;
+
+    /* ASCII alpha */
+    /* U+005F LOW LINE (_) */
+    if (lexbor_str_res_alpha_character[c] != LEXBOR_STR_RES_SLIP || c == 0x5F) {
+        tkz->state = lxb_html_tokenizer_state_processing_instruction_target;
+
+        tkz->token->tag_id = LXB_TAG__PROCESSINGINSTRUCTION;
+
+        return data;
+    }
+
+    /* EOF */
+    if (tkz->is_eof) {
+        lxb_html_tokenizer_error_add(tkz->parse_errors, tkz->last,
+                                     LXB_HTML_TOKENIZER_ERROR_EOINPRIN);
+        return end;
+    }
+
+    lxb_html_tokenizer_error_add(tkz->parse_errors, data,
+                                 LXB_HTML_TOKENIZER_ERROR_INFICHOFPRINTA);
+
+    tkz->pos = tkz->start;
+    /* U+003F QUESTION MARK (?) */
+    *tkz->pos++ = 0x3F;
+
+    tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
+
+    return data;
+}
+
+/*
+ * 13.2.5.73 Processing instruction target state
+ */
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_target(lxb_html_tokenizer_t *tkz,
+                                                       const lxb_char_t *data,
+                                                       const lxb_char_t *end)
+{
+    size_t size;
+    const lxb_char_t *tmp;
+
+    static const lexbor_str_t str_xml = lexbor_str("xml");
+    static const lexbor_str_t str_xml_stylesheet = lexbor_str("xml-stylesheet");
+
+    lxb_html_tokenizer_state_begin_set(tkz, data);
+
+    while (data != end) {
+        switch (*data) {
+            /* U+0009 CHARACTER TABULATION (tab) */
+            /* U+000A LINE FEED (LF) */
+            /* U+000D CARRIAGE RETURN (CR) */
+            /* U+000C FORM FEED (FF) */
+            /* U+0020 SPACE */
+            /* U+003F QUESTION MARK (?) */
+            /* U+003E GREATER-THAN SIGN (>) */
+            case 0x09:
+            case 0x0A:
+            case 0x0D:
+            case 0x0C:
+            case 0x20:
+            case 0x3F:
+            case 0x3E:
+                lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+                size = tkz->pos - tkz->start;
+
+                if ((size == str_xml.length
+                     && lexbor_str_data_ncasecmp(tkz->start, str_xml.data, size))
+                    || (size == str_xml_stylesheet.length
+                        && lexbor_str_data_ncasecmp(tkz->start, str_xml_stylesheet.data, size)))
+                {
+                    lxb_html_tokenizer_error_add(tkz->parse_errors, data,
+                                                 LXB_HTML_TOKENIZER_ERROR_DIPRINTA);
+
+                    tmp = lxb_html_tokenizer_state_processing_instruction_to_comment(tkz);
+                    if (tmp == NULL) {
+                        return end;
+                    }
+
+                    tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
+
+                    return data;
+                }
+
+                /* Store a realloc-safe target/data boundary. See token.h. */
+                tkz->token->null_count = tkz->pos - tkz->start;
+                tkz->state = lxb_html_tokenizer_state_after_processing_instruction_target;
+
+                return data;
+
+            /* U+002D HYPHEN-MINUS (-) */
+            /* U+005F LOW LINE (_) */
+            case 0x2D:
+            case 0x5F:
+                break;
+
+            /* EOF */
+            case 0x00:
+                if (tkz->is_eof) {
+                    lxb_html_tokenizer_error_add(tkz->parse_errors, tkz->last,
+                                                 LXB_HTML_TOKENIZER_ERROR_EOINPRIN);
+                    return end;
+                }
+                /* Fall Through */
+
+            default:
+                if (lexbor_str_res_alphanumeric_character[*data] != LEXBOR_STR_RES_SLIP) {
+                    break;
+                }
+
+                lxb_html_tokenizer_error_add(tkz->parse_errors, data,
+                                             LXB_HTML_TOKENIZER_ERROR_INPRINTA);
+
+                lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+                tmp = lxb_html_tokenizer_state_processing_instruction_to_comment(tkz);
+                if (tmp == NULL) {
+                    return end;
+                }
+
+                tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
+
+                return data;
+        }
+
+        data++;
+    }
+
+    lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+    return data;
+}
+
+/*
+ * 13.2.5.74 After processing instruction target state
+ */
+static const lxb_char_t *
+lxb_html_tokenizer_state_after_processing_instruction_target(lxb_html_tokenizer_t *tkz,
+                                                             const lxb_char_t *data,
+                                                             const lxb_char_t *end)
+{
+    while (data != end) {
+        switch (*data) {
+            /* U+0009 CHARACTER TABULATION (tab) */
+            /* U+000A LINE FEED (LF) */
+            /* U+000D CARRIAGE RETURN (CR) */
+            /* U+000C FORM FEED (FF) */
+            /* U+0020 SPACE */
+            case 0x09:
+            case 0x0A:
+            case 0x0D:
+            case 0x0C:
+            case 0x20:
+                break;
+
+            default:
+                tkz->state = lxb_html_tokenizer_state_processing_instruction_data;
+                return data;
+        }
+
+        data++;
+    }
+
+    return data;
+}
+
+/*
+ * 13.2.5.75 Processing instruction data state
+ */
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_data(lxb_html_tokenizer_t *tkz,
+                                                     const lxb_char_t *data,
+                                                     const lxb_char_t *end)
+{
+    lxb_html_tokenizer_state_begin_set(tkz, data);
+
+    while (data < end) {
+        switch (*data) {
+            /* U+003F QUESTION MARK (?) */
+            case 0x3F:
+                lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+                tkz->state = lxb_html_tokenizer_state_processing_instruction_questionable;
+
+                return (data + 1);
+
+            /* U+003E GREATER-THAN SIGN (>) */
+            case 0x3E:
+                tkz->state = lxb_html_tokenizer_state_data_before;
+
+                lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+                lxb_html_tokenizer_state_set_text(tkz);
+                lxb_html_tokenizer_state_token_set_end(tkz, data);
+                lxb_html_tokenizer_state_token_done_m(tkz, end);
+
+                return (data + 1);
+
+            /* U+000D CARRIAGE RETURN (CR) */
+            case 0x0D:
+                data += 1;
+
+                lxb_html_tokenizer_state_append_data_m(tkz, data);
+                tkz->pos[-1] = 0x0A;
+
+                if (data >= end) {
+                    tkz->state = lxb_html_tokenizer_state_crlf;
+                    tkz->state_return = lxb_html_tokenizer_state_processing_instruction_data;
+
+                    return data;
+                }
+
+                lxb_html_tokenizer_state_begin_set(tkz, data);
+
+                if (*data == 0x0A) {
+                    data += 1;
+                    lxb_html_tokenizer_state_begin_set(tkz, data);
+                }
+
+                continue;
+
+            case 0x00:
+                if (tkz->is_eof) {
+                    lxb_html_tokenizer_error_add(tkz->parse_errors, tkz->last,
+                                                 LXB_HTML_TOKENIZER_ERROR_EOINPRIN);
+                    return end;
+                }
+                /* Fall Through */
+
+            default:
+                break;
+        }
+
+        data++;
+    }
+
+    lxb_html_tokenizer_state_append_data_m(tkz, data);
+
+    return data;
+}
+
+/*
+ * 13.2.5.76 Processing instruction questionable state
+ */
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_questionable(lxb_html_tokenizer_t *tkz,
+                                                             const lxb_char_t *data,
+                                                             const lxb_char_t *end)
+{
+    static const lexbor_str_t str_que = lexbor_str("?");
+
+    if (*data == 0x00 && tkz->is_eof) {
+        lxb_html_tokenizer_error_add(tkz->parse_errors, tkz->last,
+                                     LXB_HTML_TOKENIZER_ERROR_EOINPRIN);
+        return end;
+    }
+
+    switch (*data) {
+        /* U+003E GREATER-THAN SIGN (>) */
+        case 0x3E:
+            tkz->state = lxb_html_tokenizer_state_data_before;
+
+            lxb_html_tokenizer_state_set_text(tkz);
+            lxb_html_tokenizer_state_token_set_end(tkz, data);
+            lxb_html_tokenizer_state_token_done_m(tkz, end);
+
+            return (data + 1);
+
+        default:
+            lxb_html_tokenizer_state_append_m(tkz, str_que.data,
+                                              str_que.length);
+
+            tkz->state = lxb_html_tokenizer_state_processing_instruction_data;
+
+            return data;
+    }
+
+    return data;
+}
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_processing_instruction_to_comment(lxb_html_tokenizer_t *tkz)
+{
+    size_t size = tkz->pos - tkz->start;
+
+    /*
+     * Add U+003F QUESTION MARK (?) to the beginning of the
+     * buffer. Check the buffer size and shift the data.
+     */
+    if (size + 256 >= (size_t) (tkz->end - tkz->pos)) {
+        if(lxb_html_tokenizer_temp_realloc(tkz, size + 256)) {
+            return NULL;
+        }
+    }
+
+    memmove(tkz->start + 1, tkz->start, size);
+
+    /* U+003F QUESTION MARK (?) */
+    tkz->start[0] = 0x3F;
+    tkz->pos += 1;
+
+    return tkz->pos;
+}
+
+static const lxb_char_t *
+lxb_html_tokenizer_state_crlf(lxb_html_tokenizer_t *tkz, const lxb_char_t *data,
+                              const lxb_char_t *end)
+{
+    tkz->state = tkz->state_return;
+
+    /* U+000A LINE FEED (LF) */
+    if (*data == 0x0A) {
+        return data + 1;
+    }
+
+    return data;
+}
+
+/*
  * 12.2.5.72 Character reference state
  */
 const lxb_char_t *
@@ -1899,14 +2255,22 @@ done:
     size = tkz->pos - start;
     tail_size = tkz->pos - &tkz->start[tkz->entity_end] - 1;
 
-    if (tail_size != 0) {
-        if ((size + tail_size) + start > tkz->end) {
-            if (lxb_html_tokenizer_temp_realloc(tkz, size) != LXB_STATUS_OK) {
-                return end;
-            }
-            start = &tkz->start[tkz->entity_start];
+    /*
+     * The decoded value is written in place and the trailing characters are
+     * shifted to sit right after it, so the final length is value_len plus
+     * tail_size.  The value can be longer than the entity text already in the
+     * buffer (&nGt; and &nLt; are five bytes and decode to six), hence the
+     * room must be checked for every reference, not only when a tail follows.
+     */
+    if (start + (tkz->entity_match->value_len + tail_size) > tkz->end) {
+        if (lxb_html_tokenizer_temp_realloc(tkz, size) != LXB_STATUS_OK) {
+            return end;
         }
 
+        start = &tkz->start[tkz->entity_start];
+    }
+
+    if (tail_size != 0) {
         memmove(start + tkz->entity_match->value_len,
                 tkz->pos - tail_size, tail_size);
     }

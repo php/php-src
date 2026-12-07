@@ -45,6 +45,11 @@ PHP                                                                        NEWS
   . Fixed IntlDateFormatter::formatObject() crash with an invalid locale.
     (ChrisAbner)
 
+- Lexbor:
+  . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
+    safety issues in the HTML parser, the CSS selectors parser, the encoders
+    and the memory pools. (alexandre-daubois)
+
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
     returns a string with a wrong length). (lazerg, joemax-o360)

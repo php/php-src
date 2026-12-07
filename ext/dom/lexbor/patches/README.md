@@ -4,7 +4,7 @@
 > This process was largely automated in update-lexbor.sh.
 
 Upon syncing the Lexbor sources, the patches in this directory need to be applied.
-The current Lexbor version is 2.7.0.
+The current Lexbor version is the master branch at commit 7f9812f (3.1.0 in development).
 
 ## Overview
 
