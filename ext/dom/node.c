@@ -1269,8 +1269,12 @@ static void dom_node_replace_child(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 			dom_reconcile_ns(nodep->doc, newchild);
 		}
 
-		if (replacedoctype) {
-			nodep->doc->intSubset = (xmlDtd *) newchild;
+		if (newchild->type == XML_DTD_NODE) {
+			if (replacedoctype || (nodep == (xmlNodePtr) nodep->doc && nodep->doc->intSubset == NULL)) {
+				nodep->doc->intSubset = (xmlDtd *) newchild;
+			}
+		} else if (replacedoctype) {
+			nodep->doc->intSubset = NULL;
 		}
 	}
 	php_libxml_invalidate_node_list_cache(intern->document);

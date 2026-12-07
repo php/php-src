@@ -17,6 +17,8 @@ PHP                                                                        NEWS
     its children on the old document's namespaces). (lazerg, joemax-o360)
   . Fixed bug GH-26108 (insertAdjacentElement() with the element itself as
     argument segfaults (beforebegin / afterend)). (lazerg)
+  . Fixed crash when replaceChild() replaces the doctype with a node that is
+    not a doctype. (Ilia Alshanetsky)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
