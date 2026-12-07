@@ -56,6 +56,10 @@ PHP                                                                        NEWS
   . Fixed upload progress cleanup creating a session and sending a session
     cookie when no file was uploaded. (Ho Hoang Phu)
 
+- Sockets:
+  . Fixed socket_accept() flagging a non-blocking accepted socket as blocking.
+    (lacatoire)
+
 - SQLite3:
   . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH
     names with open_basedir). (lazerg, br1p4v3s1)
