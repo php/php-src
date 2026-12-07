@@ -87,6 +87,10 @@ PHP                                                                        NEWS
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
 
+- XML:
+  . Fixed leak of tag names when xml_parse_into_struct() reuses a parser.
+    (lacatoire)
+
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)

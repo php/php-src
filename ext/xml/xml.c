@@ -1493,8 +1493,8 @@ PHP_FUNCTION(xml_parse_into_struct)
 		ZVAL_COPY(&parser->info, info);
 	}
 
-	parser->level = 0;
 	xml_parser_free_ltags(parser);
+	parser->level = 0;
 	parser->ltags = safe_emalloc(XML_MAXLEVEL, sizeof(char *), 0);
 	memset(parser->ltags, 0, XML_MAXLEVEL * sizeof(char *));
 
