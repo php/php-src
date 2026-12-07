@@ -16,27 +16,12 @@
 
 static struct fpm_scoreboard_s *fpm_scoreboard = NULL;
 static int fpm_scoreboard_i = -1;
-#ifdef HAVE_TIMES
-static float fpm_scoreboard_tick;
-#endif
 
 
 int fpm_scoreboard_init_main(void)
 {
 	struct fpm_worker_pool_s *wp;
 
-#ifdef HAVE_TIMES
-#ifdef _SC_CLK_TCK
-	fpm_scoreboard_tick = sysconf(_SC_CLK_TCK);
-#else /* _SC_CLK_TCK */
-#ifdef HZ
-	fpm_scoreboard_tick = HZ;
-#else /* HZ */
-	fpm_scoreboard_tick = 100;
-#endif /* HZ */
-#endif /* _SC_CLK_TCK */
-	zlog(ZLOG_DEBUG, "got clock tick '%.0f'", fpm_scoreboard_tick);
-#endif /* HAVE_TIMES */
 
 
 	for (wp = fpm_worker_all_pools; wp; wp = wp->next) {
@@ -508,9 +493,42 @@ int fpm_scoreboard_proc_alloc(struct fpm_child_s *child) /* {{{ */
 }
 /* }}} */
 
-#ifdef HAVE_TIMES
-float fpm_scoreboard_get_tick(void)
+#ifdef HAVE_GETRUSAGE
+void fpm_scoreboard_cpu_get(struct fpm_scoreboard_cpu_s *cpu)
 {
-	return fpm_scoreboard_tick;
+	struct rusage usage;
+
+	getrusage(RUSAGE_SELF, &usage);
+	cpu->utime = usage.ru_utime;
+	cpu->stime = usage.ru_stime;
+	getrusage(RUSAGE_CHILDREN, &usage);
+	cpu->cutime = usage.ru_utime;
+	cpu->cstime = usage.ru_stime;
+}
+
+static double fpm_scoreboard_seconds(const struct timeval *tv)
+{
+	return tv->tv_sec + tv->tv_usec / 1000000.;
+}
+
+/* CPU usage of the last request, as a percentage of its duration */
+double fpm_scoreboard_proc_cpu_usage(const struct fpm_scoreboard_proc_s *proc, int which)
+{
+	const struct fpm_scoreboard_cpu_s *cpu = &proc->last_request_cpu;
+	double duration = fpm_scoreboard_seconds(&proc->cpu_duration);
+	double seconds = 0.;
+
+	/* prevent NaN */
+	if (duration == 0.) {
+		return 0.;
+	}
+	if (which & FPM_SCOREBOARD_CPU_USER) {
+		seconds += fpm_scoreboard_seconds(&cpu->utime) + fpm_scoreboard_seconds(&cpu->cutime);
+	}
+	if (which & FPM_SCOREBOARD_CPU_SYSTEM) {
+		seconds += fpm_scoreboard_seconds(&cpu->stime) + fpm_scoreboard_seconds(&cpu->cstime);
+	}
+
+	return seconds / duration * 100.;
 }
 #endif
