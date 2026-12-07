@@ -55,6 +55,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed upload progress cleanup creating a session and sending a session
     cookie when no file was uploaded. (Ho Hoang Phu)
+  . Fixed bug GH-26085 (NULL dereference in upload progress when
+    session.serialize_handler is invalid). (br1p4v3s1, lazerg)
 
 - Sockets:
   . Fixed socket_accept() flagging a non-blocking accepted socket as blocking.
