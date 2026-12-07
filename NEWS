@@ -90,6 +90,8 @@ PHP                                                                        NEWS
 - XML:
   . Fixed leak of tag names when xml_parse_into_struct() reuses a parser.
     (lacatoire)
+  . Fixed xml_parse_into_struct() out-of-bounds access on unbalanced end tags.
+    (David Carlier)
 
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
