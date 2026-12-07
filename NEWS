@@ -15,6 +15,8 @@ PHP                                                                        NEWS
     breaks the filtering). (Harp404)
 
 - Intl:
+  . Fixed grapheme searches ignoring the locale for ASCII input and failing
+    with numeric collation enabled (GH-26077). (ChrisAbner)
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
 
