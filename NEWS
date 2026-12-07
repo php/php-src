@@ -36,6 +36,8 @@ PHP                                                                        NEWS
   . Fixed use-after-free when a php:function() callback of DOMXPath or
     Dom\XPath modifies nodes that are still being evaluated; such
     modifications now throw a DOMException or Error. (Ilia Alshanetsky)
+  . Fixed bug GH-26141 (:nth-child() and :nth-of-type() selectors are
+    quadratic in the number of siblings). (Tomasz Kowalczyk)
 
 - FPM:
   . Use recommended TYPE, HELP order for OpenMetrics metadata.
