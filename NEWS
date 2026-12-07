@@ -13,6 +13,8 @@ PHP                                                                        NEWS
     its children on the old document's namespaces). (lazerg, joemax-o360)
   . Fixed bug GH-26108 (insertAdjacentElement() with the element itself as
     argument segfaults (beforebegin / afterend)). (lazerg)
+  . Fixed use-after-free reading entity references after the doctype was
+    removed. (Ilia Alshanetsky)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
