@@ -108,6 +108,18 @@ struct lxb_selectors_nested {
 	bool                     forward;
 };
 
+#define LXB_SELECTORS_NTH_CACHE_BITS 3
+#define LXB_SELECTORS_NTH_CACHE_WAYS 4
+#define LXB_SELECTORS_NTH_CACHE_SIZE ((1 << LXB_SELECTORS_NTH_CACHE_BITS) * LXB_SELECTORS_NTH_CACHE_WAYS)
+
+typedef struct {
+	const xmlNode *node;
+	size_t        first;
+	size_t        last;
+	size_t        used;
+	bool          of_type;
+} lxb_selectors_nth_cache_t;
+
 struct lxb_selectors {
 	lxb_selectors_state_cb_f state;
 	lexbor_dobject_t         *objs;
@@ -117,6 +129,9 @@ struct lxb_selectors {
 
 	lxb_selectors_opt_t      options;
 	lxb_status_t             status;
+
+	size_t                    nth_used;
+	lxb_selectors_nth_cache_t nth_cache[LXB_SELECTORS_NTH_CACHE_SIZE];
 };
 
 
