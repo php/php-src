@@ -61,6 +61,11 @@ static zend_result dtpg_ctor(INTERNAL_FUNCTION_PARAMETERS, zend_error_handling *
 		locale_str = (char *) intl_locale_get_default();
 	}
 	Locale locale = Locale::createFromName(locale_str);
+	if (locale.isBogus()) {
+		intl_errors_set(DTPATTERNGEN_ERROR_P(dtpgo), U_ILLEGAL_ARGUMENT_ERROR,
+				"Invalid locale", 0);
+		return FAILURE;
+	}
 
 	dtpgo->dtpg = DateTimePatternGenerator::createInstance(
 		locale,

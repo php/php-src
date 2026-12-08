@@ -509,6 +509,8 @@ static PHP_RSHUTDOWN_FUNCTION(sockets)
 		SOCKETS_G(strerror_buf) = NULL;
 	}
 
+	SOCKETS_G(last_error) = 0;
+
 	return SUCCESS;
 }
 /* }}} */
@@ -854,6 +856,8 @@ PHP_FUNCTION(socket_close)
 		}
 	}
 
+	/* Release the stream resource, it would stay in the resource list otherwise */
+	zval_ptr_dtor(&php_socket->zstream);
 	ZVAL_UNDEF(&php_socket->zstream);
 	php_socket->bsd_socket = -1;
 }
@@ -1196,6 +1200,11 @@ PHP_FUNCTION(socket_connect)
 			sin6.sin6_family = AF_INET6;
 			sin6.sin6_port   = htons((unsigned short int)port);
 
+			if (CHECK_NULL_PATH(addr, addr_len)) {
+				zend_argument_value_error(2, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
+
 			if (! php_set_inet6_addr(&sin6, addr, php_sock)) {
 				RETURN_FALSE;
 			}
@@ -1214,6 +1223,11 @@ PHP_FUNCTION(socket_connect)
 
 			sin.sin_family = AF_INET;
 			sin.sin_port   = htons((unsigned short int)port);
+
+			if (CHECK_NULL_PATH(addr, addr_len)) {
+				zend_argument_value_error(2, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
 
 			if (! php_set_inet_addr(&sin, addr, php_sock)) {
 				RETURN_FALSE;
@@ -1317,6 +1331,11 @@ PHP_FUNCTION(socket_bind)
 				sa->sin_family = AF_INET;
 				sa->sin_port = htons((unsigned short) port);
 
+				if (CHECK_NULL_PATH(addr, addr_len)) {
+					zend_argument_value_error(2, "must not contain any null bytes");
+					RETURN_THROWS();
+				}
+
 				if (! php_set_inet_addr(sa, addr, php_sock)) {
 					RETURN_FALSE;
 				}
@@ -1331,6 +1350,11 @@ PHP_FUNCTION(socket_bind)
 
 				sa->sin6_family = AF_INET6;
 				sa->sin6_port = htons((unsigned short) port);
+
+				if (CHECK_NULL_PATH(addr, addr_len)) {
+					zend_argument_value_error(2, "must not contain any null bytes");
+					RETURN_THROWS();
+				}
 
 				if (! php_set_inet6_addr(sa, addr, php_sock)) {
 					RETURN_FALSE;
@@ -1615,6 +1639,11 @@ PHP_FUNCTION(socket_sendto)
 			sin.sin_family = AF_INET;
 			sin.sin_port = htons((unsigned short) port);
 
+			if (CHECK_NULL_PATH(addr, addr_len)) {
+				zend_argument_value_error(5, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
+
 			if (! php_set_inet_addr(&sin, addr, php_sock)) {
 				RETURN_FALSE;
 			}
@@ -1631,6 +1660,11 @@ PHP_FUNCTION(socket_sendto)
 			memset(&sin6, 0, sizeof(sin6));
 			sin6.sin6_family = AF_INET6;
 			sin6.sin6_port = htons((unsigned short) port);
+
+			if (CHECK_NULL_PATH(addr, addr_len)) {
+				zend_argument_value_error(5, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
 
 			if (! php_set_inet6_addr(&sin6, addr, php_sock)) {
 				RETURN_FALSE;
@@ -1881,7 +1915,7 @@ PHP_FUNCTION(socket_set_option)
 #endif
 	zend_long					level, optname;
 	void 					*opt_ptr;
-	HashTable		 		*opt_ht;
+	HashTable		 		*opt_ht, *opt_props = NULL;
 	zval 					*l_onoff, *l_linger;
 	zval		 			*sec, *usec;
 
@@ -1955,23 +1989,27 @@ PHP_FUNCTION(socket_set_option)
 					zend_argument_type_error(4, "must be of type array when argument #3 ($option) is SO_LINGER, %s given", zend_zval_value_name(arg4));
 					RETURN_THROWS();
 				} else {
-					opt_ht = Z_OBJPROP_P(arg4);
+					opt_props = zend_get_properties_for(arg4, ZEND_PROP_PURPOSE_ARRAY_CAST);
+					opt_ht = opt_props ? opt_props : (HashTable *) &zend_empty_array;
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
 			}
 
-			if ((l_onoff = zend_hash_str_find(opt_ht, l_onoff_key, sizeof(l_onoff_key) - 1)) == NULL) {
+			if ((l_onoff = zend_hash_str_find_ind(opt_ht, l_onoff_key, sizeof(l_onoff_key) - 1)) == NULL) {
+				zend_release_properties(opt_props);
 				zend_argument_value_error(4, "must have key \"%s\"", l_onoff_key);
 				RETURN_THROWS();
 			}
-			if ((l_linger = zend_hash_str_find(opt_ht, l_linger_key, sizeof(l_linger_key) - 1)) == NULL) {
+			if ((l_linger = zend_hash_str_find_ind(opt_ht, l_linger_key, sizeof(l_linger_key) - 1)) == NULL) {
+				zend_release_properties(opt_props);
 				zend_argument_value_error(4, "must have key \"%s\"", l_linger_key);
 				RETURN_THROWS();
 			}
 
 			zend_long val_lonoff = zval_get_long(l_onoff);
 			zend_long val_linger = zval_get_long(l_linger);
+			zend_release_properties(opt_props);
 
 			if (val_lonoff < 0 || val_lonoff > USHRT_MAX) {
 				zend_argument_value_error(4, "\"%s\" must be between 0 and %u", l_onoff_key, USHRT_MAX);
@@ -1979,7 +2017,7 @@ PHP_FUNCTION(socket_set_option)
 			}
 
 			if (val_linger < 0 || val_linger > USHRT_MAX) {
-				zend_argument_value_error(4, "\"%s\" must be between 0 and %d", l_linger, USHRT_MAX);
+				zend_argument_value_error(4, "\"%s\" must be between 0 and %d", l_linger_key, USHRT_MAX);
 				RETURN_THROWS();
 			}
 
@@ -2003,23 +2041,27 @@ PHP_FUNCTION(socket_set_option)
 							zend_zval_value_name(arg4));
 					RETURN_THROWS();
 				} else {
-					opt_ht = Z_OBJPROP_P(arg4);
+					opt_props = zend_get_properties_for(arg4, ZEND_PROP_PURPOSE_ARRAY_CAST);
+					opt_ht = opt_props ? opt_props : (HashTable *) &zend_empty_array;
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
 			}
 
-			if ((sec = zend_hash_str_find(opt_ht, sec_key, sizeof(sec_key) - 1)) == NULL) {
+			if ((sec = zend_hash_str_find_ind(opt_ht, sec_key, sizeof(sec_key) - 1)) == NULL) {
+				zend_release_properties(opt_props);
 				zend_argument_value_error(4, "must have key \"%s\"", sec_key);
 				RETURN_THROWS();
 			}
-			if ((usec = zend_hash_str_find(opt_ht, usec_key, sizeof(usec_key) - 1)) == NULL) {
+			if ((usec = zend_hash_str_find_ind(opt_ht, usec_key, sizeof(usec_key) - 1)) == NULL) {
+				zend_release_properties(opt_props);
 				zend_argument_value_error(4, "must have key \"%s\"", usec_key);
 				RETURN_THROWS();
 			}
 
 			zend_long valsec = zval_get_long(sec);
 			zend_long valusec = zval_get_long(usec);
+			zend_release_properties(opt_props);
 #ifndef PHP_WIN32
 			tv.tv_sec = valsec;
 			tv.tv_usec = valusec;
@@ -2501,9 +2543,9 @@ PHP_FUNCTION(socket_addrinfo_lookup)
 	php_addrinfo *res;
 
 	ZEND_PARSE_PARAMETERS_START(1, 3)
-		Z_PARAM_STR(hostname)
+		Z_PARAM_PATH_STR(hostname)
 		Z_PARAM_OPTIONAL
-		Z_PARAM_STRING_OR_NULL(service, service_len)
+		Z_PARAM_PATH_OR_NULL(service, service_len)
 		Z_PARAM_ARRAY(zhints)
 	ZEND_PARSE_PARAMETERS_END();
 

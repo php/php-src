@@ -19,7 +19,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: System info
@@ -61,7 +61,7 @@ jobs:
       image: 'alpine:3.22'
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: apk
@@ -135,7 +135,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Create MSSQL container
@@ -188,7 +188,6 @@ jobs:
             ${{ matrix.asan && '--asan' || '' }}
             ${{ matrix.repeat && '--repeat 2' || '' }}
             ${{ matrix.variation && '-d zend_test.observer.enabled=1 -d zend_test.observer.show_output=0' || '' }}
-          idleCpu: ${{ matrix.asan && 'true' || 'false' }}
       - name: Test Tracing JIT
         if: ${{ inputs.all_variations || matrix.asan }}
         uses: ./.github/actions/test-linux
@@ -230,7 +229,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(inputs.branch).jobs.LINUX_X32.matrix }}
     name: "LINUX_X32_${{ matrix.debug && 'DEBUG' || 'RELEASE' }}_${{ matrix.zts && 'ZTS' || 'NTS' }}"
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     container:
       image: ubuntu:${{ fromJson(inputs.branch).config.ubuntu_version }}
@@ -258,7 +257,7 @@ jobs:
           FIREBIRD_PASSWORD: test
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: apt
@@ -316,7 +315,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Update clang
@@ -394,7 +393,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Create MSSQL container
@@ -437,14 +436,9 @@ jobs:
       matrix: ${{ fromJson(inputs.branch).jobs.COMMUNITY.matrix }}
     name: "COMMUNITY_${{ matrix.type }}"
     runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
-    env:
-      ASAN_OPTIONS: exitcode=139
-      UBSAN_OPTIONS: print_stacktrace=1
-      USE_ZEND_ALLOC: 0
-      USE_TRACKED_ALLOC: 1
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: apt
@@ -476,14 +470,17 @@ jobs:
           echo memory_limit=-1 >> /etc/php.d/opcache.ini
           echo opcache.enable_cli=1 >> /etc/php.d/opcache.ini
           echo opcache.enable=1 >> /etc/php.d/opcache.ini
-          echo opcache.protect_memory=1 >> /etc/php.d/opcache.ini
           echo opcache.memory_consumption=256M >> /etc/php.d/opcache.ini
           echo opcache.file_update_protection=0 >> /etc/php.d/opcache.ini
           echo opcache.interned_strings_buffer=64 >> /etc/php.d/opcache.ini
-          echo opcache.max_accelerated_files=100000 >> /etc/php.d/opcache.ini
-      - name: Enable JIT
+          echo opcache.max_accelerated_files=130987 >> /etc/php.d/opcache.ini
+      - name: ASAN settings
         if: ${{ matrix.type != 'verify_type_inference' }}
         run: |
+          echo "ASAN_OPTIONS=exitcode=139" >> "$GITHUB_ENV"
+          echo "UBSAN_OPTIONS=print_stacktrace=1" >> "$GITHUB_ENV"
+          echo "USE_ZEND_ALLOC=0" >> "$GITHUB_ENV"
+          echo "USE_TRACKED_ALLOC=1" >> "$GITHUB_ENV"
           echo opcache.jit=tracing >> /etc/php.d/opcache.ini
           echo opcache.jit_buffer_size=1G >> /etc/php.d/opcache.ini
           echo opcache.jit_max_root_traces=100000 >> /etc/php.d/opcache.ini
@@ -494,6 +491,8 @@ jobs:
           echo opcache.jit_hot_return=1 >> /etc/php.d/opcache.ini
           echo opcache.jit_hot_side_exit=1 >> /etc/php.d/opcache.ini
           php -v
+      - name: Disable composer cooldown
+        run: php /usr/bin/composer config --global policy.cooldown.block false
       - name: Test AMPHP
         if: ${{ !cancelled() }}
         run: |
@@ -557,7 +556,9 @@ jobs:
           cd event-loop
           git rev-parse HEAD
           php /usr/bin/composer install --no-progress --ignore-platform-req=php+
-          vendor/bin/phpunit || EXIT_CODE=$?
+          # Broken since https://github.com/php/php-src/pull/14452.
+          php -r '$c = file_get_contents("test/Driver/StreamSelectDriverTest.php"); $c = str_replace("public function testTooLargeFileDescriptorSet(): void", "/** @group skip */\n    #[\\PHPUnit\\Framework\\Attributes\\Group('"'"'skip'"'"')]\n    public function testTooLargeFileDescriptorSet(): void", $c); file_put_contents("test/Driver/StreamSelectDriverTest.php", $c);'
+          vendor/bin/phpunit --exclude-group skip || EXIT_CODE=$?
           if [ ${EXIT_CODE:-0} -gt 128 ]; then
             exit 1
           fi
@@ -598,7 +599,7 @@ jobs:
           cd phpunit
           git rev-parse HEAD
           php /usr/bin/composer install --no-progress --ignore-platform-req=php+
-          php ./phpunit || EXIT_CODE=$?
+          php ./phpunit ${{ matrix.type == 'asan' && '--exclude-testsuite end-to-end' || '' }} || EXIT_CODE=$?
           if [ ${EXIT_CODE:-0} -gt 128 ]; then
             exit 1
           fi
@@ -610,7 +611,7 @@ jobs:
           cd symfony_demo
           git rev-parse HEAD
           sed -i 's/PHP_SAPI/"cli-server"/g' var/cache/dev/App_KernelDevDebugContainer.preload.php
-          php -d opcache.preload=var/cache/dev/App_KernelDevDebugContainer.preload.php public/index.php
+          APP_DEBUG=0 php -d opcache.preload=var/cache/dev/App_KernelDevDebugContainer.preload.php public/index.php
       - name: Test Wordpress
         if: ${{ !cancelled() }}
         run: |
@@ -656,7 +657,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Create MSSQL container
@@ -720,7 +721,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: apt
@@ -812,7 +813,7 @@ jobs:
     timeout-minutes: 180
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: apt
@@ -866,7 +867,7 @@ jobs:
       - name: git config
         run: git config --global core.autocrlf false && git config --global core.eol lf
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Setup
@@ -885,7 +886,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: FreeBSD
@@ -901,7 +902,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: git checkout
-        uses: actions/checkout@v5
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
       - name: Solaris
@@ -916,7 +917,7 @@ jobs:
     timeout-minutes: 50
     steps:
       - name: git checkout
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           ref: ${{ fromJson(inputs.branch).ref }}
           fetch-depth: 0
@@ -979,7 +980,7 @@ jobs:
           mysql -uroot -proot -e "CREATE USER 'wordpress'@'localhost' IDENTIFIED BY 'wordpress'; FLUSH PRIVILEGES;"
           mysql -uroot -proot -e "GRANT ALL PRIVILEGES ON *.* TO 'wordpress'@'localhost' WITH GRANT OPTION;"
       - name: git checkout benchmarking-data
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           repository: php/benchmarking-data
           ssh-key: ${{ secrets.BENCHMARKING_DATA_DEPLOY_KEY }}

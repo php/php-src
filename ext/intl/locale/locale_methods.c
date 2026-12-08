@@ -298,6 +298,8 @@ static zend_off_t getSingletonPos(const char* str)
 /* {{{ Get default locale */
 PHP_NAMED_FUNCTION(zif_locale_get_default)
 {
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	RETURN_STRING( intl_locale_get_default(  ) );
@@ -313,6 +315,8 @@ PHP_NAMED_FUNCTION(zif_locale_set_default)
 	zend_string* locale_name;
 	zend_string *ini_name;
 	char *default_locale = NULL;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STR(locale_name)
@@ -1076,21 +1080,23 @@ static int add_array_entry(const char* loc_name, zval* hash_arr, char* key_name)
 	if( (strcmp(key_name , LOC_PRIVATE_TAG)==0) ||
 		( strcmp(key_name , LOC_VARIANT_TAG)==0) ){
 		if( result > 0 && key_value){
-			int cnt = 0;
 			/* Tokenize on the "_" or "-"  */
 			token = php_strtok_r( key_value->val , DELIMITER ,&last_ptr);
-			if( cur_key_name ){
-				efree( cur_key_name);
-			}
-			/* Over-allocates a few bytes for the integer so we don't have to reallocate. */
-			size_t cur_key_name_size = (sizeof("-2147483648") - 1) + strlen(key_name) + 1;
-			cur_key_name = emalloc(cur_key_name_size);
-			snprintf( cur_key_name, cur_key_name_size , "%s%d", key_name , cnt++);
-			add_assoc_string( hash_arr, cur_key_name , token);
-			/* tokenize on the "_" or "-" and stop  at singleton if any */
-			while( (token = php_strtok_r(NULL , DELIMITER , &last_ptr)) && (strlen(token)>1) ){
-				snprintf( cur_key_name , cur_key_name_size, "%s%d", key_name , cnt++);
+			if (token) {
+				int cnt = 0;
+				if( cur_key_name ){
+					efree( cur_key_name);
+				}
+				/* Over-allocates a few bytes for the integer so we don't have to reallocate. */
+				size_t cur_key_name_size = (sizeof("-2147483648") - 1) + strlen(key_name) + 1;
+				cur_key_name = emalloc(cur_key_name_size);
+				snprintf( cur_key_name, cur_key_name_size , "%s%d", key_name , cnt++);
 				add_assoc_string( hash_arr, cur_key_name , token);
+				/* tokenize on the "_" or "-" and stop  at singleton if any */
+				while( (token = php_strtok_r(NULL , DELIMITER , &last_ptr)) && (strlen(token)>1) ){
+					snprintf( cur_key_name , cur_key_name_size, "%s%d", key_name , cnt++);
+					add_assoc_string( hash_arr, cur_key_name , token);
+				}
 			}
 /*
 			if( strcmp(key_name, LOC_PRIVATE_TAG) == 0 ){
@@ -1189,10 +1195,12 @@ PHP_FUNCTION(locale_get_all_variants)
 		if( result > 0 && variant){
 			/* Tokenize on the "_" or "-" */
 			token = php_strtok_r( variant->val , DELIMITER , &saved_ptr);
-			add_next_index_stringl( return_value, token , strlen(token));
-			/* tokenize on the "_" or "-" and stop  at singleton if any	*/
-			while( (token = php_strtok_r(NULL , DELIMITER, &saved_ptr)) && (strlen(token)>1) ){
+			if (token) {
 				add_next_index_stringl( return_value, token , strlen(token));
+				/* tokenize on the "_" or "-" and stop  at singleton if any	*/
+				while( (token = php_strtok_r(NULL , DELIMITER, &saved_ptr)) && (strlen(token)>1) ){
+					add_next_index_stringl( return_value, token , strlen(token));
+				}
 			}
 		}
 		if( variant ){
@@ -1560,6 +1568,9 @@ PHP_FUNCTION(locale_lookup)
 	INTL_CHECK_LOCALE_LEN(loc_range_len);
 
 	if( !hash_arr || zend_hash_num_elements( hash_arr ) == 0 ) {
+		if (fallback_loc_str) {
+			RETURN_STR_COPY(fallback_loc_str);
+		}
 		RETURN_EMPTY_STRING();
 	}
 
@@ -1597,6 +1608,8 @@ PHP_FUNCTION(locale_accept_from_http)
 	int len;
 	char resultLocale[INTL_MAX_LOCALE_LEN+1];
 	UAcceptResult outResult;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(http_accept, http_accept_len)

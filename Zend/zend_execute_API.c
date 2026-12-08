@@ -684,6 +684,18 @@ ZEND_API zend_string *zend_get_executed_filename_ex(void) /* {{{ */
 }
 /* }}} */
 
+static bool zend_is_frame_opline(const zend_op_array *op_array, const zend_op *opline)
+{
+	/* Trampolines and dummy frames (e.g. for attributes) point outside their opcodes */
+	if (op_array->fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+		return opline != NULL;
+	}
+	if (opline >= op_array->opcodes && opline < op_array->opcodes + op_array->last) {
+		return true;
+	}
+	return opline >= EG(exception_op) && opline < EG(exception_op) + sizeof(EG(exception_op)) / sizeof(zend_op);
+}
+
 ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 {
 	zend_long lineno_override = EG(lineno_override);
@@ -697,7 +709,7 @@ ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 		ex = ex->prev_execute_data;
 	}
 	if (ex) {
-		if (!ex->opline) {
+		if (!zend_is_frame_opline(&ex->func->op_array, ex->opline)) {
 			/* Missing SAVE_OPLINE()? Falling back to first line of function */
 			return ex->func->op_array.opcodes[0].lineno;
 		}
@@ -823,9 +835,11 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 		return FAILURE; /* executor is already inactive */
 	}
 	if (ZEND_HAS_OOM()) {
-		/* Callers expect SUCCESS || EG(exception), so let's throw right now */
+		/* Throws UnwindExit if the OOM is pending. If not pending, acts as if executor is inactive. */
 		zend_handle_delayed_oom();
-		return FAILURE;
+		if (!EG(exception)) {
+			return FAILURE;
+		}
 	}
 	if (EG(exception)) {
 		if (fci_cache) {
@@ -1960,7 +1974,10 @@ ZEND_API zend_result zend_set_local_var(zend_string *name, zval *value, bool for
 					if (ZSTR_H(*str) == h &&
 					    zend_string_equal_content(*str, name)) {
 						zval *var = EX_VAR_NUM(str - op_array->vars);
+						zval garbage;
+						ZVAL_COPY_VALUE(&garbage, var);
 						ZVAL_COPY_VALUE(var, value);
+						zval_ptr_dtor(&garbage);
 						return SUCCESS;
 					}
 					str++;
@@ -2002,8 +2019,10 @@ ZEND_API zend_result zend_set_local_var_str(const char *name, size_t len, zval *
 					if (ZSTR_H(*str) == h &&
 					    zend_string_equals_cstr(*str, name, len)) {
 						zval *var = EX_VAR_NUM(str - op_array->vars);
-						zval_ptr_dtor(var);
+						zval garbage;
+						ZVAL_COPY_VALUE(&garbage, var);
 						ZVAL_COPY_VALUE(var, value);
+						zval_ptr_dtor(&garbage);
 						return SUCCESS;
 					}
 					str++;

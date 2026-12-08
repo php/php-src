@@ -39,6 +39,8 @@ PHP_FUNCTION(grapheme_strlen)
 	zend_long ret_len;
 	UErrorCode status;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(string, string_len)
 	ZEND_PARSE_PARAMETERS_END();
@@ -88,6 +90,8 @@ PHP_FUNCTION(grapheme_strpos)
 	int32_t offset = 0;
 	size_t noffset = 0;
 	zend_long ret_pos;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(haystack, haystack_len)
@@ -143,6 +147,8 @@ PHP_FUNCTION(grapheme_stripos)
 	int32_t offset = 0;
 	zend_long ret_pos;
 	int is_ascii;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(haystack, haystack_len)
@@ -208,6 +214,8 @@ PHP_FUNCTION(grapheme_strrpos)
 	zend_long ret_pos;
 	int is_ascii;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(haystack, haystack_len)
 		Z_PARAM_STRING(needle, needle_len)
@@ -265,6 +273,8 @@ PHP_FUNCTION(grapheme_strripos)
 	int32_t offset = 0;
 	zend_long ret_pos;
 	int is_ascii;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(haystack, haystack_len)
@@ -340,6 +350,8 @@ PHP_FUNCTION(grapheme_substr)
 	int sub_str_start_pos, sub_str_end_pos;
 	int32_t (*iter_func)(UBreakIterator *);
 	bool no_length = true;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(str, str_len)
@@ -545,6 +557,8 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 	int32_t ret_pos, uchar_pos;
 	bool part = false;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_STRING(haystack, haystack_len)
 		Z_PARAM_STRING(needle, needle_len)
@@ -721,6 +735,8 @@ PHP_FUNCTION(grapheme_extract)
 	int ret_pos;
 	zval *next = NULL; /* return offset of next part of the string */
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(2, 5)
 		Z_PARAM_STRING(str, str_len)
 		Z_PARAM_LONG(size)
@@ -847,6 +863,8 @@ PHP_FUNCTION(grapheme_str_split)
 	int32_t pos, current, i, end_len = 0;
 	UBreakIterator* bi;
 	UText *ut = NULL;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_STR(str)

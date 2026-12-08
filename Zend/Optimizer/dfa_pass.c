@@ -1034,6 +1034,10 @@ static bool zend_dfa_try_to_replace_result(zend_op_array *op_array, zend_ssa *ss
 	return 0;
 }
 
+/* Compared bitwise with memcmp(), so that 0.0 and -0.0 are told apart */
+static const double neg_zero = -0.0;
+static const double pos_zero = 0.0;
+
 void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx, zend_ssa *ssa, zend_call_info **call_map)
 {
 	if (ctx->debug_level & ZEND_DUMP_BEFORE_DFA_PASS) {
@@ -1160,9 +1164,11 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 							  && Z_LVAL_P(zv) == 0)
 							 || ((OP2_INFO() & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_DOUBLE
 							  && Z_TYPE_INFO_P(zv) == IS_DOUBLE
-							  && Z_DVAL_P(zv) == 0.0)) {
+							  /* 0.0 + -0.0 is 0.0, so only -0.0 is the identity */
+							  && memcmp(&Z_DVAL_P(zv), &neg_zero, sizeof(double)) == 0)) {
 
-// op_1: #v.? = ADD 0, #?.? [double,long] => #v.? = QM_ASSIGN #?.?
+// op_1: #v.? = ADD 0, #?.? [long] => #v.? = QM_ASSIGN #?.?
+// op_1: #v.? = ADD -0.0, #?.? [double] => #v.? = QM_ASSIGN #?.?
 
 								opline->opcode = ZEND_QM_ASSIGN;
 								opline->op1_type = opline->op2_type;
@@ -1211,9 +1217,12 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 							  && Z_LVAL_P(zv) == 0)
 							 || ((OP1_INFO() & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_DOUBLE
 							  && Z_TYPE_INFO_P(zv) == IS_DOUBLE
-							  && Z_DVAL_P(zv) == 0.0)) {
+							  /* -0.0 + 0.0 and -0.0 - -0.0 are 0.0, so only x + -0.0 and x - 0.0 are x */
+							  && memcmp(&Z_DVAL_P(zv), opline->opcode == ZEND_ADD ? &neg_zero : &pos_zero, sizeof(double)) == 0)) {
 
-// op_1: #v.? = ADD #?.? [double,long], 0 => #v.? = QM_ASSIGN #?.?
+// op_1: #v.? = ADD #?.? [long], 0 => #v.? = QM_ASSIGN #?.?
+// op_1: #v.? = ADD #?.? [double], -0.0 => #v.? = QM_ASSIGN #?.?
+// op_1: #v.? = SUB #?.? [double], 0.0 => #v.? = QM_ASSIGN #?.?
 
 								opline->opcode = ZEND_QM_ASSIGN;
 								opline->op2_type = IS_UNUSED;
@@ -1359,7 +1368,8 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 					 && Z_TYPE_P(CT_CONSTANT_EX(op_array, op_array->opcodes[op_2].op2.constant)) == IS_LONG
 					 && Z_LVAL_P(CT_CONSTANT_EX(op_array, op_array->opcodes[op_2].op2.constant)) == 1
 					 && ssa->ops[op_2].op1_use >= 0
-					 && !(ssa->var_info[ssa->ops[op_2].op1_use].type & (MAY_BE_FALSE|MAY_BE_TRUE|MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE|MAY_BE_REF))) {
+					 /* MAY_BE_UNDEF|MAY_BE_NULL is excluded because of the currently inconsistent behaviour, revisit in PHP 9 once it is fixed */
+					 && !(ssa->var_info[ssa->ops[op_2].op1_use].type & (MAY_BE_UNDEF|MAY_BE_NULL|MAY_BE_FALSE|MAY_BE_TRUE|MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE|MAY_BE_REF))) {
 
 						op_array->opcodes[op_2].opcode = ZEND_PRE_DEC;
 						SET_UNUSED(op_array->opcodes[op_2].op2);
@@ -1425,11 +1435,13 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 					int result_var = ssa->ops[op_1].result_def;
 
 					if (result_var >= 0
-					 && (ssa->var_info[result_var].type & ((MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF) - (MAY_BE_LONG|MAY_BE_DOUBLE))) == 0) {
+					 && (ssa->var_info[result_var].type & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG
+					 && (ssa->var_info[v].type & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG) {
 						int use = ssa->vars[result_var].use_chain;
 
 						if (use >= 0 && op_array->opcodes[use].opcode == ZEND_IS_SMALLER
 						 && ssa->ops[use].op1_use == result_var
+						 && (_ssa_op2_info(op_array, ssa, &op_array->opcodes[use], &ssa->ops[use]) & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG
 						 && zend_dfa_try_to_replace_result(op_array, ssa, op_1, v)) {
 							opline->opcode = ZEND_PRE_INC;
 							op_array->opcodes[use].opcode = ZEND_IS_SMALLER_OR_EQUAL;
@@ -1439,11 +1451,13 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 					int result_var = ssa->ops[op_1].result_def;
 
 					if (result_var >= 0
-					 && (ssa->var_info[result_var].type & ((MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF) - (MAY_BE_LONG|MAY_BE_DOUBLE))) == 0) {
+					 && (ssa->var_info[result_var].type & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG
+					 && (ssa->var_info[v].type & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG) {
 						int use = ssa->vars[result_var].use_chain;
 
 						if (use >= 0 && op_array->opcodes[use].opcode == ZEND_IS_SMALLER
 						 && ssa->ops[use].op2_use == result_var
+						 && (_ssa_op1_info(op_array, ssa, &op_array->opcodes[use], &ssa->ops[use]) & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) == MAY_BE_LONG
 						 && zend_dfa_try_to_replace_result(op_array, ssa, op_1, v)) {
 							opline->opcode = ZEND_PRE_DEC;
 							op_array->opcodes[use].opcode = ZEND_IS_SMALLER_OR_EQUAL;
@@ -1513,7 +1527,8 @@ void zend_dfa_optimize_op_array(zend_op_array *op_array, zend_optimizer_ctx *ctx
 						 && Z_TYPE_P(CT_CONSTANT_EX(op_array, op_array->opcodes[op_2].op2.constant)) == IS_LONG
 						 && Z_LVAL_P(CT_CONSTANT_EX(op_array, op_array->opcodes[op_2].op2.constant)) == 1
 						 && ssa->ops[op_2].op1_use >= 0
-						 && !(ssa->var_info[ssa->ops[op_2].op1_use].type & (MAY_BE_FALSE|MAY_BE_TRUE|MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE|MAY_BE_REF))) {
+						 /* MAY_BE_UNDEF|MAY_BE_NULL is excluded because of the currently inconsistent behaviour, revisit in PHP 9 once it is fixed */
+						 && !(ssa->var_info[ssa->ops[op_2].op1_use].type & (MAY_BE_UNDEF|MAY_BE_NULL|MAY_BE_FALSE|MAY_BE_TRUE|MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE|MAY_BE_REF))) {
 
 							op_array->opcodes[op_2].opcode = ZEND_PRE_DEC;
 							SET_UNUSED(op_array->opcodes[op_2].op2);

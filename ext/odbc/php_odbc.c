@@ -84,7 +84,6 @@ static void odbc_insert_new_result(odbc_connection *connection, zval *result)
 
 	res->index = connection->results.nNextFreeElement;
 	zend_hash_index_add_new(&connection->results, res->index, result);
-	Z_ADDREF_P(result);
 }
 
 static inline odbc_link *odbc_link_from_obj(zend_object *obj)
@@ -997,6 +996,7 @@ PHP_FUNCTION(odbc_prepare)
 	}
 	result->conn_ptr = conn;
 	result->fetched = 0;
+	odbc_insert_new_result(conn, return_value);
 
 	result->param_info = (odbc_param_info *) safe_emalloc(sizeof(odbc_param_info), result->numparams, 0);
 	for (i=0;i<result->numparams;i++) {
@@ -1004,14 +1004,11 @@ PHP_FUNCTION(odbc_prepare)
 													&result->param_info[i].scale, &result->param_info[i].nullable);
 		if (rc == SQL_ERROR) {
 			odbc_sql_error(result->conn_ptr, result->stmt, "SQLDescribeParameter");
-			SQLFreeStmt(result->stmt, SQL_RESET_PARAMS);
-			efree(result->param_info);
+			odbc_result_free(result);
 			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
 	}
-
-	odbc_insert_new_result(conn, return_value);
 }
 /* }}} */
 
@@ -2181,7 +2178,7 @@ bool odbc_sqlconnect(zval *zv, char *db, char *uid, char *pwd, int cur_opt, bool
 	object_init_ex(zv, odbc_connection_ce);
 	link = Z_ODBC_LINK_P(zv);
 	link->connection = pecalloc(1, sizeof(odbc_connection), persistent);
-	zend_hash_init(&link->connection->results, 0, NULL, ZVAL_PTR_DTOR, true);
+	zend_hash_init(&link->connection->results, 0, NULL, NULL, true);
 	link->persistent = persistent;
 	link->hash = zend_string_init(hash, hash_len, persistent);
 	if (persistent) {
