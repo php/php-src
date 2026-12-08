@@ -37,6 +37,10 @@ PHP                                                                        NEWS
     Dom\XPath modifies nodes that are still being evaluated; such
     modifications now throw a DOMException or Error. (Ilia Alshanetsky)
 
+- FFI:
+  . Cache prepared libffi CIFs and struct type descriptors across repeated
+    non-variadic FFI function calls. (Dmitry Litvin)
+
 - FPM:
   . Use recommended TYPE, HELP order for OpenMetrics metadata.
     (Marcel Hernandez)
