@@ -5,6 +5,8 @@ PHP                                                                        NEWS
 - Core:
   . Fixed crash on memory limit error before a function saved its current
     opline. (Jorg Sowa)
+  . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
+    (lazerg)
 
 - DOM:
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
