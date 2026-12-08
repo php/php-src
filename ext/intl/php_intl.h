@@ -71,9 +71,10 @@ PHP_MINFO_FUNCTION(intl);
 const char *intl_locale_get_default( void );
 char *canonicalize_locale_string(const char* locale);
 
+/* Paste the zif_ prefix here before ICU can expand names such as locale_get_default. */
 #define PHP_INTL_FUNCTION_WITH_ERROR_RESET(name) \
 	static void php_intl_##name##_impl(INTERNAL_FUNCTION_PARAMETERS); \
-	U_CFUNC PHP_FUNCTION(name) \
+	U_CFUNC PHP_NAMED_FUNCTION(zif_##name) \
 	{ \
 		intl_error_reset(NULL); \
 		php_intl_##name##_impl(INTERNAL_FUNCTION_PARAM_PASSTHRU); \
