@@ -204,6 +204,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 	pdo_pgsql_stmt *S = (pdo_pgsql_stmt*)stmt->driver_data;
 	bool server_obj_usable = php_pdo_stmt_valid_db_obj_handle(stmt);
 
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 1;
+	}
+
 	pgsql_stmt_finish(S, FIN_DISCARD|(server_obj_usable ? FIN_CLOSE|FIN_ABORT : 0));
 
 	if ((server_obj_usable || stmt->database_object_handle == NULL) && S->H->running_stmt == S) {
@@ -249,6 +253,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		}
 		efree(S->cursor_name);
 		S->cursor_name = NULL;
+	}
+
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 0;
 	}
 
 	if(S->cols) {

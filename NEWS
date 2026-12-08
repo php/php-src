@@ -48,6 +48,10 @@ PHP                                                                        NEWS
   . Fixed SCCP dropping "Using null as an array offset" and "Automatic
     conversion of false to array" deprecations for ASSIGN_DIM. (fQwQf)
 
+- PDO_PGSQL:
+  . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
+    their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
