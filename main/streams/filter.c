@@ -326,7 +326,11 @@ PHPAPI int php_stream_filter_append_ex(php_stream_filter_chain *chain, php_strea
 		php_stream_bucket *bucket;
 		size_t consumed = 0;
 
-		bucket = php_stream_bucket_new(stream, (char*) stream->readbuf + stream->readpos, stream->writepos - stream->readpos, 0, 0);
+		size_t buflen = stream->writepos - stream->readpos;
+		/* The filter may read from the stream, which can move or free the read buffer. */
+		char *buf = pemalloc(buflen, php_stream_is_persistent(stream));
+		memcpy(buf, stream->readbuf + stream->readpos, buflen);
+		bucket = php_stream_bucket_new(stream, buf, buflen, 1, php_stream_is_persistent(stream));
 		php_stream_bucket_append(brig_inp, bucket);
 		uint32_t orig_no_remove = stream->flags & PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE;
 		stream->flags |= PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE;
