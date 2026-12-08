@@ -351,7 +351,7 @@ static zend_off_t getSingletonPos(const char* str)
 /* {{{ Get default locale */
 /* }}} */
 /* {{{ Get default locale */
-U_CFUNC PHP_NAMED_FUNCTION(zif_locale_get_default)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_default)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
@@ -363,7 +363,7 @@ U_CFUNC PHP_NAMED_FUNCTION(zif_locale_get_default)
 /* {{{ Set default locale */
 /* }}} */
 /* {{{ Set default locale */
-U_CFUNC PHP_NAMED_FUNCTION(zif_locale_set_default)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_set_default)
 {
 	zend_string* locale_name;
 	zend_string *ini_name;
