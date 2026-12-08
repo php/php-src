@@ -5,6 +5,8 @@ PHP                                                                        NEWS
 - Core:
   . Fixed crash on memory limit error before a function saved its current
     opline. (Jorg Sowa)
+  . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
+    (lazerg)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
