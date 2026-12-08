@@ -311,6 +311,11 @@ static php_stream* http_connect(zval* this_ptr, php_uri *uri, int use_ssl, php_s
 						break;
 				}
 			}
+			/* A direct connection uses a fixed sslv2:// or sslv3:// transport for these two. */
+			if (crypto_method != STREAM_CRYPTO_METHOD_SSLv2_CLIENT &&
+			    crypto_method != STREAM_CRYPTO_METHOD_SSLv3_CLIENT) {
+				crypto_method = php_stream_xport_crypto_client_method(context, crypto_method);
+			}
 			if (php_stream_xport_crypto_setup(stream, crypto_method, NULL) < 0 ||
 			    php_stream_xport_crypto_enable(stream, 1) < 0) {
 				php_stream_close(stream);

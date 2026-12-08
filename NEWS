@@ -78,6 +78,11 @@ PHP                                                                        NEWS
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
 
+- Streams:
+  . Fixed bug GH-26161 (The "crypto_method" SSL context option is ignored for
+    HTTPS requests through a proxy, ftps:// and SoapClient requests through a
+    proxy). (Graham Campbell)
+
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)

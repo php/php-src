@@ -58,7 +58,6 @@
 #endif
 
 /* Flags for determining allowed stream crypto methods */
-#define STREAM_CRYPTO_IS_CLIENT            (1<<0)
 #define STREAM_CRYPTO_METHOD_SSLv2         (1<<1)
 #define STREAM_CRYPTO_METHOD_SSLv3         (1<<2)
 #define STREAM_CRYPTO_METHOD_TLSv1_0       (1<<3)
@@ -2677,20 +2676,6 @@ static const php_stream_ops php_openssl_socket_ops = {
 	php_openssl_sockop_set_option,
 };
 
-static zend_long php_openssl_get_crypto_method(
-		php_stream_context *ctx, zend_long crypto_method)  /* {{{ */
-{
-	zval *val;
-
-	if (ctx && (val = php_stream_context_get_option(ctx, "ssl", "crypto_method")) != NULL) {
-		crypto_method = zval_get_long(val);
-		crypto_method |= STREAM_CRYPTO_IS_CLIENT;
-	}
-
-	return crypto_method;
-}
-/* }}} */
-
 static char *php_openssl_get_url_name(const char *resourcename,
 		size_t resourcenamelen, int is_persistent, php_stream_context *context)  /* {{{ */
 {
@@ -2774,7 +2759,7 @@ php_stream *php_openssl_ssl_socket_factory(const char *proto, size_t protolen,
 
 	if (strncmp(proto, "ssl", protolen) == 0) {
 		sslsock->enable_on_connect = 1;
-		sslsock->method = php_openssl_get_crypto_method(context, STREAM_CRYPTO_METHOD_TLS_ANY_CLIENT);
+		sslsock->method = php_stream_xport_crypto_client_method(context, STREAM_CRYPTO_METHOD_TLS_ANY_CLIENT);
 	} else if (strncmp(proto, "sslv2", protolen) == 0) {
 		php_error_docref(NULL, E_WARNING, "SSLv2 unavailable in this PHP version");
 		php_stream_close(stream);
@@ -2791,7 +2776,7 @@ php_stream *php_openssl_ssl_socket_factory(const char *proto, size_t protolen,
 #endif
 	} else if (strncmp(proto, "tls", protolen) == 0) {
 		sslsock->enable_on_connect = 1;
-		sslsock->method = php_openssl_get_crypto_method(context, STREAM_CRYPTO_METHOD_TLS_ANY_CLIENT);
+		sslsock->method = php_stream_xport_crypto_client_method(context, STREAM_CRYPTO_METHOD_TLS_ANY_CLIENT);
 	} else if (strncmp(proto, "tlsv1.0", protolen) == 0) {
 		sslsock->enable_on_connect = 1;
 		sslsock->method = STREAM_CRYPTO_METHOD_TLSv1_0_CLIENT;
