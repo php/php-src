@@ -324,12 +324,6 @@ struct _zend_executor_globals {
 	zend_ulong reserved_stack_size;
 #endif
 
-#ifdef ZEND_MAX_EXECUTION_TIMERS
-	timer_t max_execution_timer_timer;
-	pid_t pid;
-	struct sigaction oldact;
-#endif
-
 	zend_strtod_state strtod_state;
 
 	HashTable callable_convert_cache;
@@ -351,6 +345,16 @@ struct _zend_executor_globals {
 		uint64_t padding[8];
 		// struct { Add here. };
 	};
+
+	/* ZEND_MAX_EXECUTION_TIMERS is controlled by a compile-time config
+	 * rather than something intrinsic in the platform. Its fields have
+	 * been moved to the end of the struct to avoid ABI issues for
+	 * pre-compiled extensions. */
+#ifdef ZEND_MAX_EXECUTION_TIMERS
+	timer_t max_execution_timer_timer;
+	pid_t pid;
+	struct sigaction oldact;
+#endif
 };
 
 #ifdef ZTS
