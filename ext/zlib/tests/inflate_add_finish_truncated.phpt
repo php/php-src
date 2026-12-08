@@ -28,6 +28,20 @@ var_dump($out === $data);
 
 // Finishing a stream that already ended with nothing left is not an error
 var_dump(inflate_add($c, '', ZLIB_FINISH));
+var_dump(inflate_add($c, '', ZLIB_FINISH));
+
+$c = inflate_init(ZLIB_ENCODING_DEFLATE);
+$out = inflate_add($c, $z) . inflate_add($c, '');
+var_dump($out === $data, inflate_add($c, '', ZLIB_FINISH));
+
+// Neither is finishing a stream that never received any input
+$c = inflate_init(ZLIB_ENCODING_DEFLATE);
+var_dump(inflate_add($c, '', ZLIB_FINISH));
+
+// The truncation is also reported by an empty finishing call
+$c = inflate_init(ZLIB_ENCODING_DEFLATE);
+inflate_add($c, $cut);
+var_dump(inflate_add($c, '', ZLIB_FINISH));
 ?>
 --EXPECTF--
 bool(true)
@@ -38,3 +52,10 @@ bool(false)
 bool(true)
 bool(true)
 string(0) ""
+string(0) ""
+bool(true)
+string(0) ""
+string(0) ""
+
+Warning: inflate_add(): buffer error in %s on line %d
+bool(false)

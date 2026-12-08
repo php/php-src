@@ -1032,8 +1032,6 @@ PHP_FUNCTION(inflate_add)
 			RETURN_THROWS();
 	}
 
-	bool was_ended = ctx->status == Z_STREAM_END;
-
 	/* Lazy-resetting the zlib stream so ctx->total_in remains available until the next inflate_add() call. */
 	if (ctx->status == Z_STREAM_END)
 	{
@@ -1077,9 +1075,9 @@ PHP_FUNCTION(inflate_add)
 						RETURN_OOM();
 					}
 					break;
-				} else if (flush_type == Z_FINISH && !(was_ended && in_len == 0)) {
-					/* The caller said this is the last chunk, but the stream did not end. An empty
-					 * call finishing a stream that already ended has nothing left to inflate. */
+				} else if (flush_type == Z_FINISH && ctx->Z.total_in > 0) {
+					/* The caller said this is the last chunk, but the stream started and did not end.
+					 * With no input since the last reset there is nothing to be truncated. */
 					zend_string_release_ex(out, 0);
 					php_error_docref(NULL, E_WARNING, "%s", zError(status));
 					RETURN_FALSE;
