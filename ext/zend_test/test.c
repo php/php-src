@@ -1610,35 +1610,68 @@ static ZEND_FUNCTION(zend_test_raise_and_throw)
 	zend_throw_exception(NULL, "Exception after raise()", 0);
 }
 
-static bool has_opline(zend_execute_data *execute_data)
+static volatile uintptr_t zend_test_observe_sink = 0;
+
+static void observe_execute_data(zend_execute_data *ex)
 {
-	return execute_data
-		&& execute_data->func
-		&& ZEND_USER_CODE(execute_data->func->type)
-		&& execute_data->opline
-	;
+	if (!ex || !ex->func) {
+		return;
+	}
+	zend_function *func = ex->func;
+	uintptr_t acc = 0;
+	if (func->common.function_name) {
+		size_t len = ZSTR_LEN(func->common.function_name);
+		acc ^= len;
+		if (len > 0) {
+			acc ^= (unsigned char)ZSTR_VAL(func->common.function_name)[0];
+		}
+	}
+	if (ZEND_USER_CODE(func->type)) {
+		if (func->op_array.filename) {
+			acc ^= ZSTR_LEN(func->op_array.filename);
+		}
+		if (ex->opline) {
+			ZEND_ASSERT(ex->opline->lineno != (uint32_t)-1);
+			acc ^= ex->opline->lineno;
+		}
+	}
+	zend_test_observe_sink = acc;
 }
 
 void * zend_test_custom_malloc(size_t len ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC)
 {
-	if (has_opline(EG(current_execute_data))) {
-		assert(EG(current_execute_data)->opline->lineno != (uint32_t)-1);
+	observe_execute_data(EG(current_execute_data));
+	if (ZT_G(opline_orig_malloc)) {
+		void *ptr;
+		zend_mm_set_heap(ZT_G(zend_orig_heap));
+		ptr = ZT_G(opline_orig_malloc)(len ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
+		zend_mm_set_heap(ZT_G(zend_test_heap));
+		return ptr;
 	}
 	return _zend_mm_alloc(ZT_G(zend_orig_heap), len ZEND_FILE_LINE_EMPTY_CC ZEND_FILE_LINE_EMPTY_CC);
 }
 
 void zend_test_custom_free(void *ptr ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC)
 {
-	if (has_opline(EG(current_execute_data))) {
-		assert(EG(current_execute_data)->opline->lineno != (uint32_t)-1);
+	observe_execute_data(EG(current_execute_data));
+	if (ZT_G(opline_orig_free)) {
+		zend_mm_set_heap(ZT_G(zend_orig_heap));
+		ZT_G(opline_orig_free)(ptr ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
+		zend_mm_set_heap(ZT_G(zend_test_heap));
+		return;
 	}
 	_zend_mm_free(ZT_G(zend_orig_heap), ptr ZEND_FILE_LINE_EMPTY_CC ZEND_FILE_LINE_EMPTY_CC);
 }
 
 void * zend_test_custom_realloc(void * ptr, size_t len ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC)
 {
-	if (has_opline(EG(current_execute_data))) {
-		assert(EG(current_execute_data)->opline->lineno != (uint32_t)-1);
+	observe_execute_data(EG(current_execute_data));
+	if (ZT_G(opline_orig_realloc)) {
+		void *new_ptr;
+		zend_mm_set_heap(ZT_G(zend_orig_heap));
+		new_ptr = ZT_G(opline_orig_realloc)(ptr, len ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
+		zend_mm_set_heap(ZT_G(zend_test_heap));
+		return new_ptr;
 	}
 	return _zend_mm_realloc(ZT_G(zend_orig_heap), ptr, len ZEND_FILE_LINE_EMPTY_CC ZEND_FILE_LINE_EMPTY_CC);
 }
@@ -1648,6 +1681,9 @@ static void zend_test_reset_heap(zend_zend_test_globals *zend_test_globals)
 	if (zend_test_globals->zend_test_heap) {
 		free(zend_test_globals->zend_test_heap);
 		zend_test_globals->zend_test_heap = NULL;
+		zend_test_globals->opline_orig_malloc = NULL;
+		zend_test_globals->opline_orig_free = NULL;
+		zend_test_globals->opline_orig_realloc = NULL;
 		zend_mm_set_heap(zend_test_globals->zend_orig_heap);
 	}
 }
@@ -1661,6 +1697,21 @@ static PHP_INI_MH(OnUpdateZendTestObserveOplineInZendMM)
 	int int_value = zend_ini_parse_bool(new_value);
 
 	if (int_value == 1) {
+		if (ZT_G(zend_test_heap) != NULL) {
+			return OnUpdateBool(entry, new_value, mh_arg1, mh_arg2, mh_arg3, stage);
+		}
+		ZT_G(zend_orig_heap) = zend_mm_get_heap();
+		ZT_G(opline_orig_malloc) = NULL;
+		ZT_G(opline_orig_free) = NULL;
+		ZT_G(opline_orig_realloc) = NULL;
+		if (zend_mm_is_custom_heap(ZT_G(zend_orig_heap))) {
+			zend_mm_get_custom_handlers(
+				ZT_G(zend_orig_heap),
+				&ZT_G(opline_orig_malloc),
+				&ZT_G(opline_orig_free),
+				&ZT_G(opline_orig_realloc)
+			);
+		}
 		// `zend_mm_heap` is a private struct, so we have not way to find the
 		// actual size, but 4096 bytes should be enough
 		ZT_G(zend_test_heap) = malloc(4096);
@@ -1671,7 +1722,6 @@ static PHP_INI_MH(OnUpdateZendTestObserveOplineInZendMM)
 			zend_test_custom_free,
 			zend_test_custom_realloc
 		);
-		ZT_G(zend_orig_heap) = zend_mm_get_heap();
 		zend_mm_set_heap(ZT_G(zend_test_heap));
 	} else {
 		zend_test_reset_heap(ZEND_MODULE_GLOBALS_BULK(zend_test));
