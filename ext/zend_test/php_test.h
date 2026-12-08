@@ -62,6 +62,9 @@ ZEND_BEGIN_MODULE_GLOBALS(zend_test)
 	int observe_opline_in_zendmm;
 	zend_mm_heap* zend_orig_heap;
 	zend_mm_heap* zend_test_heap;
+	void* (*opline_orig_malloc)(size_t ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC);
+	void (*opline_orig_free)(void* ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC);
+	void* (*opline_orig_realloc)(void *, size_t ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC);
 	zend_test_fiber *active_fiber;
 	zend_long quantity_value;
 	zend_string *str_test;
