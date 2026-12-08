@@ -82,6 +82,8 @@ PHP                                                                        NEWS
     names with open_basedir). (lazerg, br1p4v3s1)
 
 - Standard:
+  . Fixed bug GH-24458 (quoted_printable_encode() does not encode trailing
+    space). (kukanggg89)
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
