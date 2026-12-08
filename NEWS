@@ -84,6 +84,10 @@ PHP                                                                        NEWS
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
 
+- Tokenizer:
+  . Fixed bug GH-25936 (Wrong line number for T_INLINE_HTML after
+    __halt_compiler() followed by a closing tag and newline). (lazerg)
+
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)

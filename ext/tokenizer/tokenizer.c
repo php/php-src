@@ -383,7 +383,7 @@ static bool tokenize(zval *return_value, zend_string *source, zend_class_entry *
 				if (zendcursor < zendlimit) {
 					if (!add_token(
 						return_value_ht, T_INLINE_HTML, zendcursor, zendlimit - zendcursor,
-						token_line, token_class, &interned_strings)) {
+						token_line + CG(increment_lineno), token_class, &interned_strings)) {
 						success = false;
 						break;
 					}
@@ -478,7 +478,7 @@ static void on_event(
 		case ON_STOP:
 			if (LANG_SCNG(yy_cursor) != LANG_SCNG(yy_limit)) {
 				add_token(ctx->tokens, T_INLINE_HTML, LANG_SCNG(yy_cursor),
-					LANG_SCNG(yy_limit) - LANG_SCNG(yy_cursor), CG(zend_lineno),
+					LANG_SCNG(yy_limit) - LANG_SCNG(yy_cursor), CG(zend_lineno) + CG(increment_lineno),
 					ctx->token_class, NULL);
 			}
 			break;
