@@ -2,6 +2,11 @@
 GH-19706 (dba stream resource mismanagement)
 --EXTENSIONS--
 dba
+--SKIPIF--
+<?php
+require_once __DIR__ . '/setup/setup_dba_tests.inc';
+check_skip('cdb_make');
+?>
 --FILE--
 <?php
 // Must be in the global scope such that it's part of the symbol table cleanup
