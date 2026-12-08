@@ -19,6 +19,8 @@ PHP                                                                        NEWS
     3-character names). (Harp404)
 
 - Intl:
+  . Fixed stale global intl error code and message in grapheme and Locale
+    functions (GH-26146). (ChrisAbner)
   . Fixed grapheme searches ignoring the locale for ASCII input and failing
     with numeric collation enabled (GH-26077). (ChrisAbner)
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a

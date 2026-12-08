@@ -300,6 +300,8 @@ static zend_off_t getSingletonPos(const char* str)
 /* {{{ Get default locale */
 U_CFUNC PHP_NAMED_FUNCTION(zif_locale_get_default)
 {
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	RETURN_STRING( intl_locale_get_default(  ) );
@@ -315,6 +317,8 @@ U_CFUNC PHP_NAMED_FUNCTION(zif_locale_set_default)
 	zend_string* locale_name;
 	zend_string *ini_name;
 	char *default_locale = NULL;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_PATH_STR(locale_name)
@@ -1604,6 +1608,8 @@ U_CFUNC PHP_FUNCTION(locale_accept_from_http)
 	int len;
 	char resultLocale[INTL_MAX_LOCALE_LEN+1];
 	UAcceptResult outResult;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(http_accept, http_accept_len)
