@@ -3266,6 +3266,10 @@ static ssize_t php_openssl_sockop_io(int read, php_stream *stream, char *buf, si
 		/* never use a timeout with non-blocking sockets */
 		if (began_blocked && !supplemental) {
 			timeout = &sslsock->s.timeout;
+			/* timed_out describes the last read that could wait, as for plain sockets */
+			if (read) {
+				sslsock->s.timeout_event = false;
+			}
 		}
 
 		if (timeout || supplemental) {
@@ -3357,6 +3361,8 @@ static ssize_t php_openssl_sockop_io(int read, php_stream *stream, char *buf, si
 						php_pollfd_for(sslsock->s.socket, (err == SSL_ERROR_WANT_WRITE) ?
 							(POLLOUT|POLLPRI) : (POLLIN|POLLPRI), has_timeout ? &left_time : NULL);
 					} else {
+						/* timed_out describes the last write that had to wait, as for plain sockets */
+						sslsock->s.timeout_event = false;
 						php_pollfd_for(sslsock->s.socket, (err == SSL_ERROR_WANT_READ) ?
 							(POLLIN|POLLPRI) : (POLLOUT|POLLPRI), has_timeout ? &left_time : NULL);
 					}

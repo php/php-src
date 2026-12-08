@@ -144,6 +144,8 @@ PHP                                                                        NEWS
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
+  . Fixed bug GH-26159 (stream_get_meta_data() keeps reporting timed_out on a
+    TLS stream after a later read succeeded). (Graham Campbell)
 
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid
