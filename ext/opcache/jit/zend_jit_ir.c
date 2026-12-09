@@ -3209,6 +3209,8 @@ static void zend_jit_setup_disasm(void)
 	REGISTER_HELPER(zend_jit_ffi_do_memset);
 	REGISTER_HELPER(zend_jit_ffi_do_memcpy);
 	REGISTER_HELPER(zend_jit_ffi_do_memcmp);
+	REGISTER_HELPER(zend_jit_ffi_cstr_len);
+	REGISTER_HELPER(zend_jit_ffi_zval_string_init);
 	REGISTER_HELPER(zend_jit_ffi_string_cstr);
 	REGISTER_HELPER(zend_jit_zval_ffi_ptr);
 	REGISTER_HELPER(zend_jit_zval_ffi_obj);

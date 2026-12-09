@@ -583,6 +583,7 @@ struct _zend_jit_trace_stack_frame {
 	uint32_t                    ffi_info;
 	int                         ffi_obj_ref;
 	int                         ffi_func_ref;
+	struct _zend_ffi_type      *ffi_cstr_type;
 #endif
 	zend_jit_trace_stack        stack[1];
 };

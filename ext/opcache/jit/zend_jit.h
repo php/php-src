@@ -196,6 +196,7 @@ void zend_jit_save_restart_point(void);
 #define ZREG_FFI_ZVAL_DTOR  (1<<4)
 #define ZREG_FFI_ZVAL_DEREF (1<<5)
 #define ZREG_FFI_CTYPE      (1<<6)
+#define ZREG_FFI_CSTR       (1<<7) /* FFI::string() argument is a char pointer or char array */
 
 #define ZREG_NONE           -1
 

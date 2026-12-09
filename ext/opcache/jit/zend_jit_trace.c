@@ -2798,6 +2798,7 @@ propagate_arg:
 #ifdef HAVE_FFI
 			if (TRACE_FRAME_FFI(call)) {
 				call->call_opline = (const zend_op*)(void*)frame_ffi_func_type;
+				call->ffi_cstr_type = NULL;
 			}
 #endif
 			call->prev = frame->call;
@@ -5802,7 +5803,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						 && JIT_G(current_frame)->call
 						 && TRACE_FRAME_FFI(JIT_G(current_frame)->call)) {
 							if (!zend_jit_ffi_send_val(&ctx, opline, op_array, ssa, ssa_op,
-									op1_info, OP1_REG_ADDR(), 0, op1_ce, op1_ffi_type)) {
+									op1_info, OP1_REG_ADDR(), 0, op1_ce, op1_ffi_type, ffi_info)) {
 								goto jit_failure;
 							}
 							goto done;
@@ -5834,7 +5835,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						 && JIT_G(current_frame)->call
 						 && TRACE_FRAME_FFI(JIT_G(current_frame)->call)) {
 							if (!zend_jit_ffi_send_val(&ctx, opline, op_array, ssa, ssa_op,
-									op1_info, OP1_REG_ADDR(), 0, op1_ce, op1_ffi_type)) {
+									op1_info, OP1_REG_ADDR(), 0, op1_ce, op1_ffi_type, ffi_info)) {
 								goto jit_failure;
 							}
 							goto done;
@@ -5876,7 +5877,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						 && JIT_G(current_frame)->call
 						 && TRACE_FRAME_FFI(JIT_G(current_frame)->call)) {
 							if (!zend_jit_ffi_send_val(&ctx, opline, op_array, ssa, ssa_op,
-									op1_info, op1_addr, op1_def_addr, op1_ce, op1_ffi_type)) {
+									op1_info, op1_addr, op1_def_addr, op1_ce, op1_ffi_type, ffi_info)) {
 								goto jit_failure;
 							}
 							goto done;
@@ -7990,6 +7991,7 @@ done:
 				call->ffi_info = frame_ffi_info;
 				call->ffi_obj_ref = frame_ffi_obj_ref;
 				call->ffi_func_ref = frame_ffi_func_ref;
+				call->ffi_cstr_type = NULL;
 			}
 #endif
 			call->prev = frame->call;

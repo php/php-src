@@ -3571,6 +3571,17 @@ static zend_long ZEND_FASTCALL zend_jit_ffi_do_memcmp(const void *p1, const void
 	return (ret > 0) - (ret < 0);
 }
 
+static size_t ZEND_FASTCALL zend_jit_ffi_cstr_len(const char *ptr)
+{
+	return strlen(ptr);
+}
+
+/* Same string the VM builds: a fresh zend_string, including the empty and one-byte cases. */
+static void ZEND_FASTCALL zend_jit_ffi_zval_string_init(zval *zv, const char *ptr, size_t len)
+{
+	ZVAL_STR(zv, zend_string_init(ptr, len, 0));
+}
+
 static int ZEND_FASTCALL zend_jit_ffi_string_cstr(zval *zv, zend_ffi_cdata *cdata)
 {
 	zend_ffi_type *type = ZEND_FFI_TYPE(cdata->type);

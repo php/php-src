@@ -70,6 +70,8 @@ static ir_ref zend_jit_ffi_guard(zend_jit_ctx       *jit,
                                  zend_ffi_type      *ffi_type,
                                  zend_jit_ffi_info  *ffi_info);
 
+static int zend_jit_ffi_type_guard(zend_jit_ctx *jit, const zend_op *opline, ir_ref obj_ref, zend_ffi_type *ffi_type);
+
 static int zend_jit_ffi_write(zend_jit_ctx       *jit,
                               zend_ssa           *ssa,
                               zend_jit_ffi_info  *ffi_info,
@@ -238,6 +240,45 @@ static void zend_jit_ffi_forward_send_def(zend_jit_ctx *jit, const zend_ssa_op *
 	}
 }
 
+static bool zend_jit_ffi_is_cstr(const zend_ffi_type *type)
+{
+	const zend_ffi_type *element;
+
+	if (!type) {
+		return false;
+	}
+	type = ZEND_FFI_TYPE(type);
+	if (type->kind == ZEND_FFI_TYPE_POINTER) {
+		element = ZEND_FFI_TYPE(type->pointer.type);
+	} else if (type->kind == ZEND_FFI_TYPE_ARRAY) {
+		element = ZEND_FFI_TYPE(type->array.type);
+	} else {
+		return false;
+	}
+	return element && element->kind == ZEND_FFI_TYPE_CHAR;
+}
+
+/* The trace already recorded this C string. guard_type is set when the call still has to check it. */
+static bool zend_jit_ffi_prove_cstr(const zend_ssa_op *ssa_op, zend_ffi_type *type,
+		zend_jit_ffi_info *ffi_info, zend_ffi_type **guard_type)
+{
+	int use;
+
+	*guard_type = NULL;
+	if (!zend_jit_ffi_is_cstr(type) || !ssa_op || ssa_op->op1_use < 0) {
+		return false;
+	}
+	use = ssa_op->op1_use;
+	if (ffi_info && (ffi_info[use].info & FFI_UNBOXED)) {
+		return false;
+	}
+	if (!(ffi_info && ffi_info[use].type == ZEND_FFI_TYPE(type)
+			&& !(ffi_info[use].info & FFI_TYPE_GUARD))) {
+		*guard_type = ZEND_FFI_TYPE(type);
+	}
+	return true;
+}
+
 static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
                                  const zend_op        *opline,
                                  const zend_op_array  *op_array,
@@ -247,7 +288,8 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
                                  zend_jit_addr         op1_addr,
                                  zend_jit_addr         op1_def_addr,
                                  zend_class_entry     *op1_ce,
-                                 zend_ffi_type        *op1_ffi_type)
+                                 zend_ffi_type        *op1_ffi_type,
+                                 zend_jit_ffi_info    *ffi_info)
 {
 	zend_jit_trace_stack_frame *call = JIT_G(current_frame)->call;
 	zend_jit_trace_stack *stack = call->stack;
@@ -479,6 +521,14 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 			if (!zend_jit_ffi_push_mem_arg(jit, opline, stack, n - 1,
 					op1_info, op1_addr, op1_ffi_type, allow_string, allow_long, allow_null)) {
 				return 0;
+			}
+			if (which == TRACE_FRAME_FFI_FUNC_STRING && n == 1) {
+				zend_ffi_type *guard_type = NULL;
+
+				if (zend_jit_ffi_prove_cstr(ssa_op, op1_ffi_type, ffi_info, &guard_type)) {
+					stack[n - 1].flags |= ZREG_FFI_CSTR;
+					call->ffi_cstr_type = guard_type;
+				}
 			}
 		} else {
 			ZEND_UNREACHABLE();
@@ -930,6 +980,27 @@ static bool zend_jit_ffi_mem_inline(zend_jit_ctx *jit, const zend_op *opline,
 	return true;
 }
 
+/* No CData kind check: the argument was already proven to be a char pointer or a char array. */
+static void zend_jit_ffi_string_inline(zend_jit_ctx *jit, const zend_op *opline,
+		zend_jit_addr res_addr, ir_ref ptr)
+{
+	ir_ref if_ptr, end_str, len;
+
+	if (!res_addr) {
+		return;
+	}
+	jit_SET_EX_OPLINE(jit, opline);
+	if_ptr = ir_IF(ir_NE(ptr, IR_NULL));
+	ir_IF_TRUE(if_ptr);
+	len = ir_CALL_1(IR_LONG, ir_CONST_FC_FUNC(zend_jit_ffi_cstr_len), ptr);
+	ir_CALL_3(IR_VOID, ir_CONST_FC_FUNC(zend_jit_ffi_zval_string_init),
+		jit_ZVAL_ADDR(jit, res_addr), ptr, len);
+	end_str = ir_END();
+	ir_IF_FALSE(if_ptr);
+	jit_set_Z_TYPE_INFO(jit, res_addr, IS_NULL);
+	ir_MERGE_2(end_str, ir_END());
+}
+
 static void zend_jit_ffi_guard_cstr(zend_jit_ctx *jit, const zend_op *opline, ir_ref raw,
 		zend_jit_addr res_addr)
 {
@@ -984,6 +1055,27 @@ static int zend_jit_ffi_mem_op(zend_jit_ctx *jit, const zend_op *opline,
 					jit_ZVAL_ADDR(jit, res_addr), ptr0, size,
 					zend_jit_ffi_limit(jit, stack, 0, raw0));
 				zend_jit_ffi_exit_on_failure(jit, opline, ok, res_addr);
+			}
+		} else if (STACK_FLAGS(stack, 0) & ZREG_FFI_CSTR) {
+			zend_ffi_type *expect = call->ffi_cstr_type;
+			ir_ref ptr = zend_jit_ffi_mem_ptr(jit, stack, 0, raw0);
+
+			/* A different CData stays in the helper, which still throws the real error. */
+			if (expect && expect->guard_id) {
+				ir_ref type_ptr = ir_LOAD_A(ir_ADD_OFFSET(raw0, offsetof(zend_ffi_cdata, type)));
+				ir_ref bare = ir_AND_A(type_ptr, ir_CONST_ADDR((void *) ~(uintptr_t) ZEND_FFI_TYPE_OWNED));
+				ir_ref id = ir_LOAD_A(ir_ADD_OFFSET(bare, offsetof(zend_ffi_type, guard_id)));
+				ir_ref if_ok = ir_IF(ir_EQ(id, ir_CONST_ADDR((void *) expect->guard_id)));
+				ir_ref end_ok;
+
+				ir_IF_TRUE(if_ok);
+				zend_jit_ffi_string_inline(jit, opline, res_addr, ptr);
+				end_ok = ir_END();
+				ir_IF_FALSE_cold(if_ok);
+				zend_jit_ffi_guard_cstr(jit, opline, raw0, res_addr);
+				ir_MERGE_2(end_ok, ir_END());
+			} else {
+				zend_jit_ffi_string_inline(jit, opline, res_addr, ptr);
 			}
 		} else {
 			zend_jit_ffi_guard_cstr(jit, opline, raw0, res_addr);
