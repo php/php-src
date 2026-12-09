@@ -3417,15 +3417,19 @@ static zend_ffi_scope* accel_ffi_cache_scope_add(zend_string *str, zend_ffi_scop
 	return new_scope;
 }
 
-static uintptr_t accel_ffi_next_guard_id(void)
+static uintptr_t accel_ffi_next_guard_id(uintptr_t floor)
 {
 	uintptr_t id;
 
-	/* Preload runs before this hook is installed and holds the lock itself. */
+	/* Preload runs before this hook is installed and holds the lock itself.
+	 * The floor lives in the FFI module, so this DLL does not call back into it. */
 	ZEND_ASSERT(!ZCG(locked));
 	SHM_UNPROTECT();
 	zend_shared_alloc_lock();
-	id = zend_ffi_guard_id_next(&ZCSG(ffi_guard_id_counter));
+	if (ZCSG(ffi_guard_id_counter) < floor) {
+		ZCSG(ffi_guard_id_counter) = floor;
+	}
+	id = ZCSG(ffi_guard_id_counter)++;
 	zend_shared_alloc_unlock();
 	SHM_PROTECT();
 	return id;

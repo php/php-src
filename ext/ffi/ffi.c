@@ -98,25 +98,18 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value);
  */
 static uintptr_t zend_ffi_guard_id_counter = 0x10000;
 
-uintptr_t zend_ffi_guard_id_next(uintptr_t *shared_counter)
+static zend_always_inline void zend_ffi_type_set_guard_id(zend_ffi_type *type)
 {
 	uintptr_t id;
 
-	if (*shared_counter < zend_ffi_guard_id_counter) {
-		*shared_counter = zend_ffi_guard_id_counter;
-	}
-	id = (*shared_counter)++;
-	zend_ffi_guard_id_counter = *shared_counter;
-	return id;
-}
-
-static zend_always_inline void zend_ffi_type_set_guard_id(zend_ffi_type *type)
-{
 	if (zend_ffi_api && zend_ffi_api->next_guard_id) {
-		type->guard_id = zend_ffi_api->next_guard_id();
+		/* opcache raises the shared counter to floor, then returns the id. */
+		id = zend_ffi_api->next_guard_id(zend_ffi_guard_id_counter);
+		zend_ffi_guard_id_counter = id + 1;
 	} else {
-		type->guard_id = zend_ffi_guard_id_counter++;
+		id = zend_ffi_guard_id_counter++;
 	}
+	type->guard_id = id;
 }
 
 static zend_always_inline void zend_ffi_type_dtor(zend_ffi_type *type) /* {{{ */

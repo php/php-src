@@ -423,7 +423,7 @@ struct _zend_ffi_api {
 	zend_ffi_ctype* (*ctype_create)(zend_ffi_type *type);
 	bool            (*cdata_free)(zend_ffi_cdata *cdata);
 	void            (*type_print)(FILE *f, const zend_ffi_type *type);
-	bool            (*is_compatible_type)(zend_ffi_type *dst_type, zend_ffi_type *src_type);
+	bool            (*is_compatible_type)(const zend_ffi_type *dst_type, const zend_ffi_type *src_type);
 
 	/* ext/opcache interface for ext/ffi */
 	zend_ffi_dcl*   (*cache_type_get)(zend_string *str, void *context);
@@ -434,13 +434,11 @@ struct _zend_ffi_api {
 	void*           (*compile_callback)(void *callback_data, zend_ffi_type *type, size_t *code_size);
 	void            (*free_callback)(void *code, size_t code_size);
 	/* Next JIT guard id, serialized across workers that share opcache SHM.
-	 * NULL keeps the process-local counter. */
-	uintptr_t       (*next_guard_id)(void);
+	 * floor is the lowest id this process may receive. NULL keeps the
+	 * process-local counter. */
+	uintptr_t       (*next_guard_id)(uintptr_t floor);
 };
 
 uintptr_t zend_ffi_callback_invoke(void *callback_data, uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3);
-/* Caller serializes writers of *shared_counter. Ids already issued in this
- * process are never repeated, including after the shared counter is recreated. */
-uintptr_t zend_ffi_guard_id_next(uintptr_t *shared_counter);
 
 #endif	/* PHP_FFI_H */
