@@ -11685,6 +11685,8 @@ static int zend_jit_bind_global(zend_jit_ctx *jit, const zend_op *opline, uint32
 		ir_CONST_U32(sizeof(Bucket)));
 	if (sizeof(void*) == 8) {
 		num_used_ref = ir_ZEXT_A(num_used_ref);
+	} else {
+		num_used_ref = ir_BITCAST_A(num_used_ref);
 	}
 	if_fit = ir_IF(ir_ULT(idx_ref, num_used_ref));
 	ir_IF_FALSE_cold(if_fit);
@@ -12265,7 +12267,7 @@ static int zend_jit_fetch_dimension_address_inner(zend_jit_ctx  *jit,
 					cond = ir_ULT(h, ir_ZEXT_L(ref));
 				}
 #else
-				cond = ir_ULT(h, ref);
+				cond = ir_ULT(ir_BITCAST_U32(h), ref);
 #endif
 				if (type == BP_JIT_IS) {
 					if (not_found_exit_addr) {
