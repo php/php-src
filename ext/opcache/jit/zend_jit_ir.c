@@ -3204,7 +3204,6 @@ static void zend_jit_setup_disasm(void)
 
 #ifdef HAVE_FFI
 	REGISTER_HELPER(zend_jit_zval_string);
-	REGISTER_HELPER(zend_jit_zval_stringl);
 	REGISTER_HELPER(zend_jit_ffi_do_stringl);
 	REGISTER_HELPER(zend_jit_ffi_do_memset);
 	REGISTER_HELPER(zend_jit_ffi_do_memcpy);
@@ -18547,6 +18546,7 @@ static bool jit_frameless_icall3(zend_jit_ctx *jit, const zend_op *opline, uint3
 extern int ir_mem_unprotect(void *ptr, size_t size);
 extern int ir_mem_flush(void *ptr, size_t size);
 
+#if defined(__x86_64__) && !defined(_WIN32)
 /* gp: 0 eax/rax, 1 rcx, 2 rdx, 6 rsi, 7 rdi, 8 r8. */
 static uint8_t *zend_jit_ffi_cb_byte(uint8_t *p, uint8_t b)
 {
@@ -18632,6 +18632,7 @@ static int zend_jit_ffi_cb_kind(const zend_ffi_type *type)
 			return -1;
 	}
 }
+#endif /* defined(__x86_64__) && !defined(_WIN32) */
 
 void *zend_jit_ffi_compile_callback(void *callback_data, zend_ffi_type *type, size_t *code_size)
 {

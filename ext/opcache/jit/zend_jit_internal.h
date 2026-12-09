@@ -663,6 +663,13 @@ struct _zend_jit_trace_stack_frame {
 	((frame)->_info & TRACE_FRAME_MASK_ALWAYS_RELEASE_THIS)
 #define TRACE_FRAME_FFI(frame) \
 	((frame)->_info & TRACE_FRAME_MASK_FFI)
+#ifdef HAVE_FFI
+#define TRACE_FRAME_HAS_SEND_FUNC(frame) \
+	((frame)->func || TRACE_FRAME_FFI(frame))
+#else
+#define TRACE_FRAME_HAS_SEND_FUNC(frame) \
+	((frame)->func)
+#endif
 
 #define TRACE_FRAME_FFI_FUNC(frame) \
 	((frame)->ffi_info & TRACE_FRAME_MASK_FFI_FUNC)

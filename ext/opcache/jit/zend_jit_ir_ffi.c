@@ -3144,7 +3144,7 @@ static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
 			ZEND_ASSERT(ssa_op->result_def >= 0);
 			ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
 			ssa->var_info[ssa_op->result_def].is_instanceof = 0;
-			ffi_info[ssa_op->result_def].type = op1_ffi_type;
+			ffi_info[ssa_op->result_def].type = field_type;
 			ffi_info[ssa_op->result_def].info = 0;
 		} else if (!zend_jit_ffi_read(jit, ssa, ffi_info, field_type, ptr, res_addr, ssa_op->result_def)) {
 			return 0;

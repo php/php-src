@@ -3462,15 +3462,6 @@ static void ZEND_FASTCALL zend_jit_zval_string(zval *zv, const char *str)
 	}
 }
 
-static void ZEND_FASTCALL zend_jit_zval_stringl(zval *zv, const char *str, size_t len)
-{
-	if (str) {
-		ZVAL_STRINGL(zv, str, len);
-	} else {
-		ZVAL_NULL(zv);
-	}
-}
-
 static zend_class_entry *zend_jit_ffi_ex_ce(void)
 {
 	return (zend_class_entry *)zend_hash_str_find_ptr(EG(class_table), "ffi\\exception", sizeof("ffi\\exception") - 1);

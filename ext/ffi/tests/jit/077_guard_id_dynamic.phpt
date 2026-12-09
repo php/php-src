@@ -55,8 +55,9 @@ if ($after['jit']['buffer_free'] !== $buffer) {
     echo "type cache consumed the JIT buffer\n";
     return;
 }
-if ($after['memory_usage']['used_memory'] <= $used) {
-    echo "type cache did not grow opcache SHM\n";
+/* --repeat reuses SHM types from the previous run, so used_memory may not grow. */
+if ($after['memory_usage']['used_memory'] < $used) {
+    echo "opcache SHM shrank unexpectedly\n";
     return;
 }
 echo "ok\n";

@@ -82,6 +82,22 @@ static bool zend_jit_ffi_supported_type(zend_ffi_type *type)
 	return true;
 }
 
+/* CHAR ++/-- goes through PHP string increment (deprecation). Skip it here. */
+static bool zend_jit_ffi_incdec_supported(zend_ffi_type *type)
+{
+	type = ZEND_FFI_TYPE(type);
+	if (type->kind == ZEND_FFI_TYPE_VOID
+	 || type->kind == ZEND_FFI_TYPE_CHAR
+	 || !zend_jit_ffi_supported_type(type)) {
+		return false;
+	}
+	if (type->kind < ZEND_FFI_TYPE_POINTER) {
+		return true;
+	}
+	return type->kind == ZEND_FFI_TYPE_POINTER
+		&& ZEND_FFI_TYPE(type->pointer.type)->size != 0;
+}
+
 static bool zend_jit_ffi_supported_func(zend_ffi_type *type)
 {
 	zend_ffi_type *t;
@@ -793,7 +809,8 @@ static bool zend_jit_may_avoid_refcounting(const zend_op *opline, uint32_t op1_i
 	switch (opline->opcode) {
 		case ZEND_FETCH_OBJ_FUNC_ARG:
 			if (!JIT_G(current_frame) ||
-			    !JIT_G(current_frame)->call->func ||
+			    !JIT_G(current_frame)->call ||
+			    !TRACE_FRAME_HAS_SEND_FUNC(JIT_G(current_frame)->call) ||
 			    !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)) {
 				return 0;
 			}
@@ -809,7 +826,8 @@ static bool zend_jit_may_avoid_refcounting(const zend_op *opline, uint32_t op1_i
 			break;
 		case ZEND_FETCH_DIM_FUNC_ARG:
 			if (!JIT_G(current_frame) ||
-			    !JIT_G(current_frame)->call->func ||
+			    !JIT_G(current_frame)->call ||
+			    !TRACE_FRAME_HAS_SEND_FUNC(JIT_G(current_frame)->call) ||
 			    !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)) {
 				return 0;
 			}

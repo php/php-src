@@ -2107,6 +2107,7 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 				case ZEND_FETCH_DIM_FUNC_ARG:
 					if (!frame
 					 || !frame->call
+					 || !TRACE_FRAME_HAS_SEND_FUNC(frame->call)
 					 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(frame->call)) {
 						break;
 					}
@@ -2353,6 +2354,7 @@ propagate_arg:
 				case ZEND_FETCH_OBJ_FUNC_ARG:
 					if (!frame
 					 || !frame->call
+					 || !TRACE_FRAME_HAS_SEND_FUNC(frame->call)
 					 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(frame->call)) {
 						break;
 					}
@@ -2393,6 +2395,16 @@ propagate_arg:
 					if (orig_op2_type != IS_OBJECT
 					 || (op2_ce != zend_ce_closure && !op2_ffi_type)) {
 						break;
+					}
+					if (op2_ffi_type && op2_ce != zend_ce_closure) {
+						zend_ffi_type *dyn = ZEND_FFI_TYPE(op2_ffi_type);
+						zend_ffi_type *func = (dyn->kind == ZEND_FFI_TYPE_POINTER)
+							? ZEND_FFI_TYPE(dyn->pointer.type) : dyn;
+
+						if (func->kind != ZEND_FFI_TYPE_FUNC
+						 || !zend_jit_ffi_supported_func(func)) {
+							break;
+						}
 					}
 #else
 					if (orig_op2_type != IS_OBJECT || op2_ce != zend_ce_closure) {
@@ -3646,7 +3658,7 @@ static bool zend_jit_may_delay_fetch_this(const zend_op_array *op_array, zend_ss
 	} else if (opline->opcode == ZEND_FETCH_OBJ_FUNC_ARG) {
 		if (!JIT_G(current_frame)
 		 || !JIT_G(current_frame)->call
-		 || !JIT_G(current_frame)->call->func
+		 || !TRACE_FRAME_HAS_SEND_FUNC(JIT_G(current_frame)->call)
 		 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)) {
 			return false;
 		}
@@ -5171,11 +5183,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							if (field
 							 && !field->is_const
 							 && !field->bits
-							 && ZEND_FFI_TYPE(field->type)->kind != ZEND_FFI_TYPE_VOID
-							 && zend_jit_ffi_supported_type(field->type)
-							 && (ZEND_FFI_TYPE(field->type)->kind < ZEND_FFI_TYPE_POINTER
-							  || (ZEND_FFI_TYPE(field->type)->kind == ZEND_FFI_TYPE_POINTER
-							   && ZEND_FFI_TYPE(ZEND_FFI_TYPE(field->type)->pointer.type)->size != 0))) {
+							 && zend_jit_ffi_incdec_supported(field->type)) {
 								if (!ffi_info) {
 									ffi_info = zend_arena_calloc(&CG(arena), ssa->vars_count, sizeof(zend_jit_ffi_info));
 								}
@@ -5188,10 +5196,9 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 								goto done;
 							}
 						} else if (op1_ffi_type
-						 && op1_ffi_type->kind < ZEND_FFI_TYPE_POINTER
-						 && op1_ffi_type->kind != ZEND_FFI_TYPE_VOID
 						 && zend_string_equals_literal(Z_STR_P(RT_CONSTANT(opline, opline->op2)), "cdata")
-						 && zend_jit_ffi_supported_type(op1_ffi_type)) {
+						 && zend_jit_ffi_incdec_supported(op1_ffi_type)
+						 && op1_ffi_type->kind < ZEND_FFI_TYPE_POINTER) {
 							if (!ffi_info) {
 								ffi_info = zend_arena_calloc(&CG(arena), ssa->vars_count, sizeof(zend_jit_ffi_info));
 							}
@@ -5207,11 +5214,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 								Z_STR_P(RT_CONSTANT(opline, opline->op2)));
 							if (sym
 							 && sym->kind == ZEND_FFI_SYM_VAR
-							 && ZEND_FFI_TYPE(sym->type)->kind != ZEND_FFI_TYPE_VOID
-							 && zend_jit_ffi_supported_type(sym->type)
-							 && (ZEND_FFI_TYPE(sym->type)->kind < ZEND_FFI_TYPE_POINTER
-							  || (ZEND_FFI_TYPE(sym->type)->kind == ZEND_FFI_TYPE_POINTER
-							   && ZEND_FFI_TYPE(ZEND_FFI_TYPE(sym->type)->pointer.type)->size != 0))) {
+							 && zend_jit_ffi_incdec_supported(sym->type)) {
 								if (!ffi_info) {
 									ffi_info = zend_arena_calloc(&CG(arena), ssa->vars_count, sizeof(zend_jit_ffi_info));
 								}
@@ -6426,6 +6429,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 					case ZEND_FETCH_DIM_FUNC_ARG:
 						if (!JIT_G(current_frame)
 						 || !JIT_G(current_frame)->call
+						 || !TRACE_FRAME_HAS_SEND_FUNC(JIT_G(current_frame)->call)
 						 || !TRACE_FRAME_IS_LAST_SEND_BY_VAL(JIT_G(current_frame)->call)) {
 							break;
 						}
@@ -7374,6 +7378,9 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							frame_ffi_func_type = ZEND_FFI_TYPE(op2_ffi_type->pointer.type);
 							frame_ffi_func_ref = ffi_func_ref;
 							goto done;
+						}
+						if (op2_ffi_type && op2_ce != zend_ce_closure) {
+							break;
 						}
 #endif
 						if (!zend_jit_init_closure_call(&ctx, opline, op_array_ssa->cfg.map ? op_array_ssa->cfg.map[opline - op_array->opcodes] : -1, op_array, ssa, ssa_op, frame->call_level, p + 1, peek_checked_stack - checked_stack)) {
