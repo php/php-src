@@ -6777,7 +6777,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 										op1_info, op1_addr, op1_indirect,
 										avoid_refcounting, field,
 										RES_REG_ADDR(),
-										op1_ffi_type, ffi_info)) {
+										op1_ffi_type, ffi_info, p)) {
 									goto jit_failure;
 								}
 								goto done;

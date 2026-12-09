@@ -49,6 +49,7 @@
 
 # define FFI_TYPE_GUARD    (1<<0)
 # define FFI_SYMBOLS_GUARD (1<<1)
+# define FFI_UNBOXED       (1<<3) /* address only: no CData was materialized */
 
 typedef struct zend_jit_ffi_info {
 	union {

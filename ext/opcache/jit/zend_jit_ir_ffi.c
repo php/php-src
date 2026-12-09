@@ -1500,6 +1500,38 @@ static ir_ref zend_jit_ffi_guard(zend_jit_ctx       *jit,
 	/* MAY_BE_GUARD may be added by zend_jit_fetch_reference() */
 	ZEND_ASSERT((info & (/*MAY_BE_GUARD|*/MAY_BE_REF|MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_OBJECT);
 
+	/* A field address reused from the parent CData has no object to guard. */
+	if (ffi_info && use >= 0 && (ffi_info[use].info & FFI_UNBOXED)) {
+		if (!ffi_info[use].data_ptr || ffi_info[use].type != ffi_type) {
+			return 0;
+		}
+		if (def >= 0 && def != use) {
+			ffi_info[def].data_ptr = ffi_info[use].data_ptr;
+			ffi_info[def].type = ffi_type;
+			ffi_info[def].info = (ffi_info[def].info & ~FFI_TYPE_GUARD) | FFI_UNBOXED;
+		}
+		return ffi_info[use].data_ptr;
+	}
+
+	/* The preheader already checked this object and loaded cdata->ptr. */
+	if (ffi_info && use >= 0 && ffi_info[use].data_ptr
+	 && ffi_info[use].type == ffi_type
+	 && !(ffi_info[use].info & FFI_TYPE_GUARD)
+	 && ssa->var_info
+	 && ssa->var_info[use].ce == zend_ffi_api->cdata_ce) {
+		if (def >= 0) {
+			ssa->var_info[def].type |= MAY_BE_CLASS_GUARD;
+			ssa->var_info[def].ce = zend_ffi_api->cdata_ce;
+			ssa->var_info[def].is_instanceof = 0;
+			if (def != use) {
+				ffi_info[def].data_ptr = ffi_info[use].data_ptr;
+				ffi_info[def].type = ffi_type;
+				ffi_info[def].info &= ~FFI_TYPE_GUARD;
+			}
+		}
+		return ffi_info[use].data_ptr;
+	}
+
 	ref = jit_Z_PTR(jit, addr);
 	if (ssa->var_info && use >= 0) {
 		if (ssa->var_info[use].ce != zend_ffi_api->cdata_ce) {
@@ -1536,6 +1568,255 @@ static ir_ref zend_jit_ffi_guard(zend_jit_ctx       *jit,
 	}
 
 	return ref;
+}
+
+/* Trace records carry the following JMP inside the comparison, the same way zend_jit_trace_op_len() does. */
+static int zend_jit_ffi_trace_op_len(const zend_op *opline)
+{
+	int len;
+
+	switch (opline->opcode) {
+		case ZEND_ASSIGN_DIM:
+		case ZEND_ASSIGN_OBJ:
+		case ZEND_ASSIGN_STATIC_PROP:
+		case ZEND_ASSIGN_DIM_OP:
+		case ZEND_ASSIGN_OBJ_OP:
+		case ZEND_ASSIGN_STATIC_PROP_OP:
+		case ZEND_ASSIGN_OBJ_REF:
+		case ZEND_ASSIGN_STATIC_PROP_REF:
+		case ZEND_FRAMELESS_ICALL_3:
+			return 2;
+		case ZEND_RECV_INIT:
+			len = 1;
+			opline++;
+			while (opline->opcode == ZEND_RECV_INIT) {
+				len++;
+				opline++;
+			}
+			return len;
+		case ZEND_BIND_GLOBAL:
+			len = 1;
+			opline++;
+			while (opline->opcode == ZEND_BIND_GLOBAL) {
+				len++;
+				opline++;
+			}
+			return len;
+		default:
+			if ((opline->result_type & (IS_SMART_BRANCH_JMPZ|IS_SMART_BRANCH_JMPNZ)) != 0) {
+				return 2;
+			}
+			return 1;
+	}
+}
+
+static bool zend_jit_ffi_is_send(uint8_t opcode)
+{
+	switch (opcode) {
+		case ZEND_SEND_VAL:
+		case ZEND_SEND_VAR:
+		case ZEND_SEND_VAR_EX:
+		case ZEND_SEND_VAL_EX:
+		case ZEND_SEND_REF:
+		case ZEND_SEND_VAR_NO_REF:
+		case ZEND_SEND_VAR_NO_REF_EX:
+		case ZEND_SEND_USER:
+		case ZEND_SEND_ARRAY:
+		case ZEND_SEND_UNPACK:
+		case ZEND_SEND_FUNC_ARG:
+		case ZEND_SEND_PLACEHOLDER:
+			return true;
+		default:
+			return false;
+	}
+}
+
+static zend_jit_trace_rec *zend_jit_ffi_skip_meta(zend_jit_trace_rec *q)
+{
+	while (q->op == ZEND_JIT_TRACE_OP1_TYPE
+		|| q->op == ZEND_JIT_TRACE_OP2_TYPE
+		|| q->op == ZEND_JIT_TRACE_OP3_TYPE
+		|| q->op == ZEND_JIT_TRACE_VAL_INFO
+		|| q->op == ZEND_JIT_TRACE_OP1_FFI_TYPE
+		|| q->op == ZEND_JIT_TRACE_OP2_FFI_TYPE
+		|| q->op == ZEND_JIT_TRACE_OP3_FFI_TYPE
+		|| q->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
+		q++;
+	}
+	return q;
+}
+
+static bool zend_jit_ffi_is_dim(uint8_t opcode)
+{
+	return opcode == ZEND_FETCH_DIM_R
+		|| opcode == ZEND_FETCH_DIM_IS
+		|| opcode == ZEND_FETCH_DIM_W
+		|| opcode == ZEND_FETCH_DIM_RW
+		|| opcode == ZEND_ASSIGN_DIM
+		|| opcode == ZEND_ASSIGN_DIM_OP;
+}
+
+/* for ($i = 0; $i < $len; $i++) keeps a per-iteration "i < length" check when $len has no
+ * range. One preheader guard "$len <= length" makes that check redundant for the whole loop. */
+static void zend_jit_ffi_hoist_index_bound(zend_jit_ctx *jit, const zend_op_array *op_array, zend_ssa *ssa, zend_jit_trace_rec *trace_buffer, const zend_op *loop_opline)
+{
+	zend_jit_trace_rec *p;
+	const zend_ssa_op *ssa_op;
+	int idx = -1, limit = -1, nearly = 0, i;
+	int early[8];
+	bool inclusive = false, armed = false, matched = false, early_overflow = false;
+	zend_long tight = ZEND_LONG_MAX;
+
+	if (!ssa->ops || !loop_opline) {
+		return;
+	}
+
+	ssa_op = ssa->ops;
+	for (p = trace_buffer + ZEND_JIT_TRACE_START_REC_SIZE; p->op != ZEND_JIT_TRACE_END; p++) {
+		const zend_op *opline;
+
+		if (p->op == ZEND_JIT_TRACE_ENTER || p->op == ZEND_JIT_TRACE_BACK) {
+			return;
+		}
+		if (p->op != ZEND_JIT_TRACE_VM) {
+			continue;
+		}
+		opline = p->opline;
+		if (!opline) {
+			return;
+		}
+		if (zend_jit_ffi_is_send(opline->opcode)) {
+			return;
+		}
+
+		if ((opline->opcode == ZEND_IS_SMALLER || opline->opcode == ZEND_IS_SMALLER_OR_EQUAL)
+		 && (opline->result_type & (IS_SMART_BRANCH_JMPZ|IS_SMART_BRANCH_JMPNZ))
+		 && opline->op2_type == IS_CV
+		 && ssa_op->op1_use >= 0
+		 && ssa_op->op2_use >= 0
+		 && ssa_op->op1_use != ssa_op->op2_use
+		 && ssa_op->op2_use < ssa->vars_count
+		 && ssa_op->op1_use < ssa->vars_count) {
+			zend_jit_trace_rec *branch = zend_jit_ffi_skip_meta(p + 1);
+			bool exit_if_true = false;
+
+			if ((branch->op == ZEND_JIT_TRACE_VM || branch->op == ZEND_JIT_TRACE_END)
+			 && zend_jit_trace_get_exit_opline(branch, opline + 1, &exit_if_true)
+			 && !exit_if_true) {
+				int lim = ssa_op->op2_use;
+				zend_ssa_var_info *linfo = &ssa->var_info[lim];
+				zend_ssa_var_info *iinfo = &ssa->var_info[ssa_op->op1_use];
+				bool invariant = ssa->vars[lim].definition < 0
+					&& !ssa->vars[lim].definition_phi
+					&& !ssa->vars[lim].phi_use_chain
+					&& ssa->vars[lim].alias == NO_ALIAS
+					&& ssa->vars[lim].var >= 0
+					&& (uint32_t) ssa->vars[lim].var < op_array->last_var
+					&& (linfo->type & (MAY_BE_GUARD|MAY_BE_REF|MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG;
+				bool nonneg = iinfo->has_range
+					&& iinfo->range.min >= 0
+					&& !iinfo->range.underflow
+					&& !iinfo->range.overflow;
+
+				if (invariant && nonneg) {
+					bool incl = opline->opcode == ZEND_IS_SMALLER_OR_EQUAL;
+
+					if (!armed) {
+						idx = ssa_op->op1_use;
+						limit = lim;
+						inclusive = incl;
+						armed = true;
+					} else if (idx != ssa_op->op1_use || limit != lim || inclusive != incl) {
+						return;
+					}
+				}
+			}
+		} else if (zend_jit_ffi_is_dim(opline->opcode)) {
+			int use = ssa_op->op2_use;
+
+			if (!armed) {
+				if (use >= 0) {
+					if (nearly < 8) {
+						early[nearly++] = use;
+					} else {
+						early_overflow = true;
+					}
+				}
+			} else if (use == idx) {
+				zend_ffi_type *type = NULL;
+				zend_jit_trace_rec *q = p + 1;
+
+				while (q->op == ZEND_JIT_TRACE_OP1_TYPE
+					|| q->op == ZEND_JIT_TRACE_OP2_TYPE
+					|| q->op == ZEND_JIT_TRACE_OP3_TYPE
+					|| q->op == ZEND_JIT_TRACE_VAL_INFO
+					|| q->op == ZEND_JIT_TRACE_OP1_FFI_TYPE
+					|| q->op == ZEND_JIT_TRACE_OP2_FFI_TYPE
+					|| q->op == ZEND_JIT_TRACE_OP3_FFI_TYPE
+					|| q->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
+					if (q->op == ZEND_JIT_TRACE_OP1_FFI_TYPE && q->ptr) {
+						type = ZEND_FFI_TYPE((zend_ffi_type *) q->ptr);
+					}
+					q++;
+				}
+				if (!type
+				 || type->kind != ZEND_FFI_TYPE_ARRAY
+				 || (type->attr & (ZEND_FFI_ATTR_VLA|ZEND_FFI_ATTR_INCOMPLETE_ARRAY))
+				 || type->array.length <= 0) {
+					/* A pointer or an unbounded array has no upper check to remove.
+					 * Anything else sharing this index keeps its own check, so the
+					 * index range must stay wide. */
+					if (!(type
+					 && (type->kind == ZEND_FFI_TYPE_POINTER
+					  || (type->kind == ZEND_FFI_TYPE_ARRAY
+					   && ((type->attr & (ZEND_FFI_ATTR_VLA|ZEND_FFI_ATTR_INCOMPLETE_ARRAY))
+					    || type->array.length == 0))))) {
+						return;
+					}
+				} else if (type->array.length < tight) {
+					tight = type->array.length;
+					matched = true;
+				} else {
+					matched = true;
+				}
+			}
+		}
+
+		ssa_op += zend_jit_ffi_trace_op_len(opline);
+	}
+
+	if (!armed || !matched || idx < 0 || limit < 0 || early_overflow || tight <= 0) {
+		return;
+	}
+	for (i = 0; i < nearly; i++) {
+		if (early[i] == idx) {
+			return;
+		}
+	}
+
+	{
+		zend_ssa_var_info *info = &ssa->var_info[idx];
+		zend_long guard_max = inclusive ? tight - 1 : tight;
+		uint32_t cv;
+		int32_t exit_point;
+		const void *exit_addr;
+
+		if (info->range.max < tight || info->range.min > tight - 1) {
+			return;
+		}
+		cv = (uint32_t) ssa->vars[limit].var;
+		exit_point = zend_jit_trace_get_exit_point(loop_opline, 0);
+		exit_addr = zend_jit_trace_get_exit_addr(exit_point);
+		if (!exit_addr) {
+			return;
+		}
+		ir_GUARD(
+			ir_LE(jit_Z_LVAL(jit, ZEND_ADDR_MEM_ZVAL(ZREG_FP, EX_NUM_TO_VAR(cv))), ir_CONST_LONG(guard_max)),
+			ir_CONST_ADDR(exit_addr));
+		if (info->range.max > tight - 1) {
+			info->range.max = tight - 1;
+		}
+	}
 }
 
 static int zend_jit_ffi_hoist_loop(zend_jit_ctx *jit, const zend_op_array *op_array, zend_ssa *ssa, zend_jit_trace_rec *trace_buffer, const zend_op *loop_opline, zend_jit_ffi_info **ffi_info_ptr)
@@ -1621,6 +1902,7 @@ static int zend_jit_ffi_hoist_loop(zend_jit_ctx *jit, const zend_op_array *op_ar
 		}
 		ffi_info[i].data_ptr = zend_jit_ffi_unbox_ptr(jit, ffi_info, (int) i, -1, obj);
 	}
+	zend_jit_ffi_hoist_index_bound(jit, op_array, ssa, trace_buffer, loop_opline);
 	return 1;
 }
 
@@ -2350,6 +2632,40 @@ static int zend_jit_ffi_assign_dim_op(zend_jit_ctx      *jit,
 	return 1;
 }
 
+/* True when the following dim access cannot side-exit, so the field CData does not have to exist. */
+static bool zend_jit_ffi_dim_proven(const zend_op *dim_opline, const zend_ssa *ssa, const zend_ssa_op *dim_ssa, zend_ffi_type *type)
+{
+	bool unbounded;
+
+	if (type->kind == ZEND_FFI_TYPE_POINTER) {
+		return true;
+	}
+	if (type->kind != ZEND_FFI_TYPE_ARRAY) {
+		return false;
+	}
+	unbounded = (type->attr & (ZEND_FFI_ATTR_VLA|ZEND_FFI_ATTR_INCOMPLETE_ARRAY))
+		|| type->array.length == 0;
+	if (dim_opline->op2_type == IS_CONST) {
+		zval *zv = RT_CONSTANT(dim_opline, dim_opline->op2);
+
+		if (Z_TYPE_P(zv) != IS_LONG || Z_LVAL_P(zv) < 0) {
+			return false;
+		}
+		return unbounded || Z_LVAL_P(zv) < type->array.length;
+	}
+	if (!dim_ssa || dim_ssa->op2_use < 0 || dim_ssa->op2_use >= ssa->vars_count || !ssa->var_info) {
+		return false;
+	}
+	{
+		zend_ssa_var_info *info = &ssa->var_info[dim_ssa->op2_use];
+
+		if (!info->has_range || info->range.min < 0 || info->range.underflow || info->range.overflow) {
+			return false;
+		}
+		return unbounded || info->range.max < type->array.length;
+	}
+}
+
 static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
                                   const zend_op       *opline,
                                   const zend_op_array *op_array,
@@ -2362,7 +2678,8 @@ static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
                                   zend_ffi_field      *field,
                                   zend_jit_addr        res_addr,
                                   zend_ffi_type       *op1_ffi_type,
-                                  zend_jit_ffi_info   *ffi_info)
+                                  zend_jit_ffi_info   *ffi_info,
+                                  zend_jit_trace_rec  *trace_p)
 {
 	uint32_t res_info = RES_INFO();
 	zend_ffi_type *field_type = ZEND_FFI_TYPE(field->type);
@@ -2375,6 +2692,59 @@ static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
 
 	ir_ref cdata_ref = zend_jit_ffi_unbox_ptr(jit, ffi_info, ssa_op->op1_use, ssa_op->op1_def, obj_ref);
 	ir_ref ptr = ir_ADD_A(cdata_ref, ir_CONST_LONG(field->offset));
+
+	/* $s->a[$i] would allocate a CData for the field on every iteration. The address is
+	 * parent_ptr + constant, and the index check cannot fail, so the allocation is skipped. */
+	if ((opline->opcode == ZEND_FETCH_OBJ_R || opline->opcode == ZEND_FETCH_OBJ_IS)
+	 && opline->result_type != IS_CV
+	 && ssa_op->result_def >= 0
+	 && trace_p
+	 && (field_type->kind == ZEND_FFI_TYPE_ARRAY || field_type->kind == ZEND_FFI_TYPE_POINTER)) {
+		zend_ffi_type *el = ZEND_FFI_TYPE(field_type->array.type);
+		zend_jit_trace_rec *dim = zend_jit_ffi_skip_meta(trace_p + 1);
+		uint8_t index_type;
+
+		index_type = dim->op == ZEND_JIT_TRACE_VM ? (dim->op2_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) : IS_UNKNOWN;
+		if (el
+		 && el->kind != ZEND_FFI_TYPE_VOID
+		 && zend_jit_ffi_supported_type(el)
+		 && dim->op == ZEND_JIT_TRACE_VM
+		 && dim->opline
+		 && (dim->opline->opcode == ZEND_FETCH_DIM_R || dim->opline->opcode == ZEND_FETCH_DIM_IS)
+		 && dim->opline->op1_type == opline->result_type
+		 && dim->opline->op1.var == opline->result.var
+		 && (index_type == IS_LONG || (index_type == IS_UNKNOWN && dim->opline->op2_type == IS_CONST))) {
+			zend_ffi_type *recorded = NULL;
+			zend_jit_trace_rec *meta = dim + 1;
+
+			while (meta->op == ZEND_JIT_TRACE_OP1_TYPE
+				|| meta->op == ZEND_JIT_TRACE_OP2_TYPE
+				|| meta->op == ZEND_JIT_TRACE_OP3_TYPE
+				|| meta->op == ZEND_JIT_TRACE_VAL_INFO
+				|| meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE
+				|| meta->op == ZEND_JIT_TRACE_OP2_FFI_TYPE
+				|| meta->op == ZEND_JIT_TRACE_OP3_FFI_TYPE
+				|| meta->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
+				if (meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE && meta->ptr) {
+					recorded = ZEND_FFI_TYPE((zend_ffi_type *) meta->ptr);
+				}
+				meta++;
+			}
+			if (recorded == field_type
+			 && zend_jit_ffi_dim_proven(dim->opline, ssa, ssa_op + 1, field_type)) {
+				int def = ssa_op->result_def;
+
+				ffi_info[def].type = field_type;
+				ffi_info[def].data_ptr = ptr;
+				ffi_info[def].info = FFI_UNBOXED;
+				ssa->var_info[def].avoid_refcounting = 1;
+				ssa->var_info[def].ce = zend_ffi_api->cdata_ce;
+				ssa->var_info[def].is_instanceof = 0;
+				ssa->var_info[def].type &= ~MAY_BE_GUARD;
+				return 1;
+			}
+		}
+	}
 
 	if (opline->opcode == ZEND_FETCH_OBJ_W) {
 		jit_set_Z_PTR(jit, res_addr,
