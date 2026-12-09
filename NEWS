@@ -11,6 +11,8 @@ PHP                                                                        NEWS
 - DOM:
   . Fixed crash when replaceChild() replaces the doctype with a node that is
     not a doctype. (Ilia Alshanetsky)
+  . Fixed use-after-free reading entity references after the doctype was
+    removed. (Ilia Alshanetsky)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
