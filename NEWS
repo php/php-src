@@ -8,6 +8,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
     (lazerg)
 
+- DOM:
+  . Fixed crash when replaceChild() replaces the doctype with a node that is
+    not a doctype. (Ilia Alshanetsky)
+
 - Embed:
   . Don't link phpembed.lib with /GL anymore, so LLVM-toolchain embedders
     can consume the symbols. (henderkes)
