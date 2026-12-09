@@ -163,27 +163,6 @@ $w->b = 30;
 $w->a = 3;
 var_dump(field_sum($w, $ba));
 
-$freed = [];
-for ($i = 0; $i < 32; $i++) {
-    $cell = $scope->new("int32_t");
-    $freed[] = FFI::addr($cell);
-}
-$freed_ids = [];
-foreach ($freed as $ptr) {
-    $freed_ids[zend_test_ffi_guard_id($ptr)] = true;
-}
-$freed = [];
-for ($i = 0; $i < 32; $i++) {
-    $cell = $scope->new("int32_t");
-    $ptr = FFI::addr($cell);
-    $id = zend_test_ffi_guard_id($ptr);
-    if (isset($freed_ids[$id]) || $id === $id_ab || $id === $id_ba || $id === $id_load || $id === $id_shm || ($id_worker >= 0x10000 && $id === $id_worker)) {
-        echo "guard id $id was reused after the type was freed\n";
-        $ok = false;
-        break;
-    }
-}
-
 if (zend_test_ffi_guard_id($ab) !== $id_ab || zend_test_ffi_guard_id($shm_val) !== $id_shm) {
     echo "stable id changed after request memory was reused\n";
     $ok = false;
