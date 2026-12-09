@@ -1527,13 +1527,18 @@ ThInfo {
 	Bigint *P5s;
 	} ThInfo;
 
-static void destroy_freelist(void);
-static void free_p5s(void);
+static void destroy_freelist(zend_strtod_state *state);
+static void free_p5s(zend_strtod_state *state);
+
+void zend_strtod_state_dtor(zend_strtod_state *state)
+{
+	destroy_freelist(state);
+	free_p5s(state);
+}
 
 ZEND_API int zend_shutdown_strtod(void) /* {{{ */
 {
-	destroy_freelist();
-	free_p5s();
+	zend_strtod_state_dtor(&EG(strtod_state));
 
 	return 1;
 }
@@ -6487,29 +6492,32 @@ ZEND_API char *zend_gcvt(double value, int ndigit, char dec_point, char exponent
 	return (buf);
 }
 
-static void destroy_freelist(void)
+#undef freelist
+#undef p5s
+
+static void destroy_freelist(zend_strtod_state *state)
 {
 	int i;
 	Bigint *tmp;
 
 	for (i = 0; i <= Kmax; i++) {
-		Bigint **listp = &freelist[i];
+		Bigint **listp = &state->freelist[i];
 		while ((tmp = *listp) != NULL) {
 			*listp = tmp->next;
 			FREE(tmp);
 		}
-		freelist[i] = NULL;
+		state->freelist[i] = NULL;
 	}
 }
 
-static void free_p5s(void)
+static void free_p5s(zend_strtod_state *state)
 {
 	Bigint **listp, *tmp;
 
-	listp = &p5s;
+	listp = &state->p5s;
 	while ((tmp = *listp) != NULL) {
 		*listp = tmp->next;
 		FREE(tmp);
 	}
-	p5s = NULL;
+	state->p5s = NULL;
 }
