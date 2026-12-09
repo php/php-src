@@ -2713,6 +2713,9 @@ static void zend_jit_init_ctx(zend_jit_ctx *jit, uint32_t flags)
 	flags |= IR_GEN_ENDBR;
 #endif
 	flags |= IR_OPT_FOLDING | IR_OPT_CFG | IR_OPT_CODEGEN;
+#if ZEND_DEBUG
+	flags |= IR_ABORT_ON_ERROR;
+#endif
 
 	ir_init(&jit->ctx, flags, 256, 1024);
 	jit->ctx.ret_type = -1;
