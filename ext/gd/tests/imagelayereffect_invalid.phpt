@@ -2,6 +2,11 @@
 imagelayereffect(): the effect must be an IMG_EFFECT_* constant
 --EXTENSIONS--
 gd
+--SKIPIF--
+<?php
+if (PHP_INT_SIZE != 8) die('skip this test is for 64bit platforms only');
+if (!defined('IMG_EFFECT_MULTIPLY')) die('skip IMG_EFFECT_MULTIPLY is not available');
+?>
 --FILE--
 <?php
 $im = imagecreatetruecolor(2, 2);

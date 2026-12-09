@@ -951,7 +951,11 @@ PHP_FUNCTION(imagelayereffect)
 		Z_PARAM_LONG(effect)
 	ZEND_PARSE_PARAMETERS_END();
 
+#ifdef gdEffectMultiply
 	if (effect < gdEffectReplace || effect > gdEffectMultiply) {
+#else
+	if (effect < gdEffectReplace || effect > gdEffectOverlay) {
+#endif
 		zend_argument_value_error(2, "must be one of the IMG_EFFECT_* constants");
 		RETURN_THROWS();
 	}
