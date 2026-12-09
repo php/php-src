@@ -134,6 +134,8 @@ PHP                                                                        NEWS
     (Tomasz Kowalczyk)
 
 - Opcache:
+  . The tracing JIT compiles FFI variable, field and array access, direct
+    calls, and scalar callbacks. (Dmitry Stogov, Dmitry Litvin)
   . Fixed range inference of assignments through typed references.
     (Ilia Alshanetsky)
   . Fixed bug GH-23693 (Tracing JIT produces wrong results for a guard on a

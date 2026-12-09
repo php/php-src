@@ -192,6 +192,15 @@ void zend_jit_save_restart_point(void);
 #define ZREG_ZVAL_ADDREF    (4<<4)
 #define ZREG_THIS           (5<<4)
 
+#define ZREG_FFI_PTR_LOAD   (1<<3)
+#define ZREG_FFI_ZVAL_DTOR  (1<<4)
+#define ZREG_FFI_ZVAL_DEREF (1<<5)
+#define ZREG_FFI_CTYPE      (1<<6)
+
 #define ZREG_NONE           -1
+
+struct _zend_ffi_type;
+void *zend_jit_ffi_compile_callback(void *callback_data, struct _zend_ffi_type *type, size_t *code_size);
+void zend_jit_ffi_free_callback(void *code, size_t code_size);
 
 #endif /* HAVE_JIT_H */
