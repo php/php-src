@@ -91,12 +91,32 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value);
 #endif
 
-/* Ids 1..255 are reserved for the immortal builtin types. */
+/* Ids 1..15 belong to immortal builtin types. This counter is the next id for
+ * this process. opcache publishes it through the shared-memory counter so
+ * workers attached to one SHM, and later requests in those workers, cannot
+ * mint an id that a recycled type address would make a guard accept.
+ */
 static uintptr_t zend_ffi_guard_id_counter = 0x10000;
+
+uintptr_t zend_ffi_guard_id_next(uintptr_t *shared_counter)
+{
+	uintptr_t id;
+
+	if (*shared_counter < zend_ffi_guard_id_counter) {
+		*shared_counter = zend_ffi_guard_id_counter;
+	}
+	id = (*shared_counter)++;
+	zend_ffi_guard_id_counter = *shared_counter;
+	return id;
+}
 
 static zend_always_inline void zend_ffi_type_set_guard_id(zend_ffi_type *type)
 {
-	type->guard_id = zend_ffi_guard_id_counter++;
+	if (zend_ffi_api && zend_ffi_api->next_guard_id) {
+		type->guard_id = zend_ffi_api->next_guard_id();
+	} else {
+		type->guard_id = zend_ffi_guard_id_counter++;
+	}
 }
 
 static zend_always_inline void zend_ffi_type_dtor(zend_ffi_type *type) /* {{{ */

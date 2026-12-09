@@ -433,8 +433,14 @@ struct _zend_ffi_api {
 	/* Native C-ABI wrapper for an FFI callback. NULL keeps the libffi closure. */
 	void*           (*compile_callback)(void *callback_data, zend_ffi_type *type, size_t *code_size);
 	void            (*free_callback)(void *code, size_t code_size);
+	/* Next JIT guard id, serialized across workers that share opcache SHM.
+	 * NULL keeps the process-local counter. */
+	uintptr_t       (*next_guard_id)(void);
 };
 
 uintptr_t zend_ffi_callback_invoke(void *callback_data, uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3);
+/* Caller serializes writers of *shared_counter. Ids already issued in this
+ * process are never repeated, including after the shared counter is recreated. */
+uintptr_t zend_ffi_guard_id_next(uintptr_t *shared_counter);
 
 #endif	/* PHP_FFI_H */

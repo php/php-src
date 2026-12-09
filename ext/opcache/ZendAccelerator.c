@@ -3416,6 +3416,20 @@ static zend_ffi_scope* accel_ffi_cache_scope_add(zend_string *str, zend_ffi_scop
 
 	return new_scope;
 }
+
+static uintptr_t accel_ffi_next_guard_id(void)
+{
+	uintptr_t id;
+
+	/* Preload runs before this hook is installed and holds the lock itself. */
+	ZEND_ASSERT(!ZCG(locked));
+	SHM_UNPROTECT();
+	zend_shared_alloc_lock();
+	id = zend_ffi_guard_id_next(&ZCSG(ffi_guard_id_counter));
+	zend_shared_alloc_unlock();
+	SHM_PROTECT();
+	return id;
+}
 #endif
 
 #ifdef ZEND_WIN32
@@ -4437,6 +4451,9 @@ file_cache_fallback:
 			zend_ffi_api->cache_type_add = accel_ffi_cache_type_add;
 			zend_ffi_api->cache_scope_get = accel_ffi_cache_scope_get;
 			zend_ffi_api->cache_scope_add = accel_ffi_cache_scope_add;
+			if (!file_cache_only && accel_shared_globals) {
+				zend_ffi_api->next_guard_id = accel_ffi_next_guard_id;
+			}
 #ifdef HAVE_JIT
 			zend_ffi_api->compile_callback = zend_jit_ffi_compile_callback;
 			zend_ffi_api->free_callback = zend_jit_ffi_free_callback;
@@ -4520,6 +4537,7 @@ void accel_shutdown(void)
 		zend_ffi_api->cache_type_add = NULL;
 		zend_ffi_api->cache_scope_get = NULL;
 		zend_ffi_api->cache_scope_add = NULL;
+		zend_ffi_api->next_guard_id = NULL;
 	}
 #endif
 

@@ -294,6 +294,9 @@ typedef struct _zend_accel_shared_globals {
 	void *jit_traces;
 	const void **jit_exit_groups;
 
+	/* FFI JIT guard ids. Monotonic for every worker attached to this SHM. */
+	uintptr_t ffi_guard_id_counter;
+
 	/* Interned Strings Support (must be the last element) */
 	alignas(ZEND_STRING_TABLE_POS_ALIGNMENT) zend_string_table interned_strings;
 } zend_accel_shared_globals;
