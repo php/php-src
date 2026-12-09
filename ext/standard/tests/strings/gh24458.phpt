@@ -14,7 +14,7 @@ echo "Done\n";
 string(9) "hello=20"
 string(10) "hello =20"
 string(9) "hello=09"
-string(32) "68656c6c6f3d32300d0a776f726c64"
-string(15) "hello=20=0Aworld"
+string(30) "68656c6c6f3d32300d0a776f726c64"
+string(16) "hello=20=0Aworld"
 string(11) "hello world"
 Done
