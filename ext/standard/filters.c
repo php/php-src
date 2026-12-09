@@ -784,7 +784,15 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 			line_ccnt--;
 			CONSUME_CHAR(ps, icnt, lb_ptr, lb_cnt);
 		} else {
-			if (line_ccnt < 4 && inst->lbchars != NULL) {
+			unsigned int encoded_len = 3;
+			if (!(opts & PHP_CONV_QPRINT_OPT_BINARY) && c >= 0xc2 && c <= 0xf4) {
+				unsigned int utf8_len = 2 + (c >= 0xe0) + (c >= 0xf0);
+				if (3 * utf8_len < inst->line_len) {
+					encoded_len = 3 * utf8_len;
+				}
+			}
+
+			if (line_ccnt <= encoded_len && inst->lbchars != NULL) {
 				if (ocnt < inst->lbchars_len + 1) {
 					err = PHP_CONV_ERR_TOO_BIG;
 					break;
