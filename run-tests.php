@@ -829,8 +829,8 @@ function get_default_worker_count(): ?int
     }
 
     $mflags = getenv('MAKEFLAGS');
-    if ($mflags && preg_match('/(^|\h)-j(\d+)(\h|$)/', $mflags, $res)) {
-       return (int)$res[2];
+    if ($mflags && preg_match('/(?:^|\h)-j(?P<cores>\d+)(?:\h|$)/', $mflags, $res)) {
+       return (int)$res['cores'];
     }
 
     $commands = [
