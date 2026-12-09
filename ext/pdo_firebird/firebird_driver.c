@@ -588,7 +588,7 @@ void php_firebird_set_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *state,
 end:
 	einfo->sqlcode = sqlcode;
 	if (!dbh->methods) {
-		pdo_throw_exception(0, einfo->errmsg, error_code);
+		pdo_throw_exception(0, einfo->errmsg ? einfo->errmsg : "", error_code);
 	}
 }
 /* }}} */
@@ -1451,6 +1451,10 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 			break;
 		}
 
+		if (dbh->auto_commit && !php_firebird_begin_transaction(dbh, true)) {
+			break;
+		}
+
 		dbh->methods = &firebird_methods;
 		dbh->native_case = PDO_CASE_UPPER;
 		dbh->alloc_own_columns = 1;
@@ -1471,10 +1475,6 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 		fb_interpret(errmsg, sizeof(errmsg),&s);
 		zend_throw_exception_ex(php_pdo_get_exception(), H->isc_status[1], "SQLSTATE[%s] [%ld] %s",
 				"HY000", H->isc_status[1], errmsg);
-	}
-
-	if (ret && dbh->auto_commit && !H->tr) {
-		ret = php_firebird_begin_transaction(dbh, /* auto commit mode */ true);
 	}
 
 	if (!ret) {
