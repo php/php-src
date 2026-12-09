@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: 6b12eb8bf5e5d4ee711710902632c4091eaa7d5b */
+ * Stub hash: 2b6ef2a26d2f800e07a210f93dc0aac4f261bd01 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -25,6 +25,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get, 0, 2, MAY_BE_LONG|M
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
 	ZEND_ARG_TYPE_INFO(0, field, IS_LONG, 0)
 ZEND_END_ARG_INFO()
+
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_temporal_month_code, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
+ZEND_END_ARG_INFO()
+#endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_time, 0, 1, MAY_BE_DOUBLE|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
@@ -849,6 +855,9 @@ ZEND_FUNCTION(intlcal_get_keyword_values_for_locale);
 ZEND_FUNCTION(intlcal_get_now);
 ZEND_FUNCTION(intlcal_get_available_locales);
 ZEND_FUNCTION(intlcal_get);
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_FUNCTION(intlcal_get_temporal_month_code);
+#endif
 ZEND_FUNCTION(intlcal_get_time);
 ZEND_FUNCTION(intlcal_set_time);
 ZEND_FUNCTION(intlcal_add);
@@ -1046,6 +1055,9 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(intlcal_get_now, arginfo_intlcal_get_now)
 	ZEND_FE(intlcal_get_available_locales, arginfo_intlcal_get_available_locales)
 	ZEND_FE(intlcal_get, arginfo_intlcal_get)
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+	ZEND_FE(intlcal_get_temporal_month_code, arginfo_intlcal_get_temporal_month_code)
+#endif
 	ZEND_FE(intlcal_get_time, arginfo_intlcal_get_time)
 	ZEND_FE(intlcal_set_time, arginfo_intlcal_set_time)
 	ZEND_FE(intlcal_add, arginfo_intlcal_add)

@@ -176,6 +176,10 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added IntlCalendar::getTemporalMonthCode() and
+    intlcal_get_temporal_month_code() to retrieve the Temporal month code
+    for a calendar date, such as "M05L" for Adar I in the Hebrew calendar.
+    Requires ICU 73 or later. ICU 73 and 74 must expose the draft API.
   . Added Transliterator::toRules() and transliterator_to_rules() to export
     rules that can be used to recreate a transliterator. The optional
     $escapeUnprintable argument escapes unprintable characters when true.
