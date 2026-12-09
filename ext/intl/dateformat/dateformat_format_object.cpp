@@ -151,6 +151,12 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		timeStyle = (DateFormat::EStyle)(timeStyle & ~DateFormat::kRelative);
 	}
 
+	Locale locale = Locale::createFromName(locale_str);
+	if (locale.isBogus()) {
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR, "invalid locale");
+		RETURN_FALSE;
+	}
+
 	zend_class_entry *instance_ce = object->ce;
 	if (instanceof_function(instance_ce, Calendar_ce_ptr)) {
 		Calendar *obj_cal = calendar_fetch_native_calendar(object);
@@ -173,7 +179,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 			RETURN_FALSE;
 		}
 		timeZone = std::unique_ptr<TimeZone>(tz);
-		cal = std::unique_ptr<Calendar>(new GregorianCalendar(Locale::createFromName(locale_str), status));
+		cal = std::unique_ptr<Calendar>(new GregorianCalendar(locale, status));
 		if (U_FAILURE(status)) {
 			intl_error_set(NULL, status, "could not create GregorianCalendar");
 			RETURN_FALSE;
@@ -188,7 +194,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		StringPiece sp(Z_STRVAL_P(format));
 		df = std::unique_ptr<DateFormat>(new SimpleDateFormat(
 			UnicodeString::fromUTF8(sp),
-			Locale::createFromName(locale_str),
+			locale,
 			status));
 
 		if (U_FAILURE(status)) {
@@ -197,7 +203,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		}
 	} else {
 		df = std::unique_ptr<DateFormat>(DateFormat::createDateTimeInstance(dateStyle, timeStyle,
-				Locale::createFromName(locale_str)));
+				locale));
 
 		if (df == NULL) { /* according to ICU sources, this should never happen */
 			intl_error_set(NULL, status, "could not create DateFormat");
