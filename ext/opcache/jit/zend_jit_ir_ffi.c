@@ -1966,6 +1966,8 @@ static int zend_jit_ffi_symbols_guard(zend_jit_ctx       *jit,
 	return 1;
 }
 
+static bool zend_jit_ffi_forward_cdata(const zend_op *opline, zend_ssa *ssa, const zend_ssa_op *ssa_op, zend_jit_trace_rec *trace_p, zend_ffi_type *type, ir_ref ptr, zend_jit_ffi_info *ffi_info);
+
 static int zend_jit_ffi_fetch_dim(zend_jit_ctx       *jit,
                                   const zend_op      *opline,
                                   zend_ssa           *ssa,
@@ -1980,7 +1982,8 @@ static int zend_jit_ffi_fetch_dim(zend_jit_ctx       *jit,
                                   uint32_t            res_info,
                                   zend_jit_addr       res_addr,
                                   zend_ffi_type      *op1_ffi_type,
-                                  zend_jit_ffi_info  *ffi_info)
+                                  zend_jit_ffi_info  *ffi_info,
+                                  zend_jit_trace_rec *trace_p)
 {
 	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
 	ir_ref obj_ref;
@@ -2001,6 +2004,15 @@ static int zend_jit_ffi_fetch_dim(zend_jit_ctx       *jit,
 	}
 
 	ir_ref ptr = ir_ADD_A(cdata_ref, ir_MUL_L(jit_Z_LVAL(jit, op2_addr), ir_CONST_LONG(el_type->size)));
+
+	if (zend_jit_ffi_forward_cdata(opline, ssa, ssa_op, trace_p, el_type, ptr, ffi_info)) {
+		if (opline->opcode != ZEND_FETCH_LIST_R && !op1_avoid_refcounting && !op1_indirect) {
+			if (opline->op1_type & (IS_TMP_VAR|IS_VAR)) {
+				jit_FREE_OP(jit,  opline->op1_type, opline->op1, op1_info, opline);
+			}
+		}
+		return 1;
+	}
 
 	if (opline->opcode == ZEND_FETCH_DIM_W || opline->opcode == ZEND_FETCH_DIM_RW) {
 		jit_set_Z_PTR(jit, res_addr,
@@ -2666,6 +2678,136 @@ static bool zend_jit_ffi_dim_proven(const zend_op *dim_opline, const zend_ssa *s
 	}
 }
 
+/* The result is a temporary read by the next opcode and by nothing else. */
+static bool zend_jit_ffi_result_is_forwardable(const zend_op *opline, const zend_ssa *ssa, const zend_ssa_op *ssa_op)
+{
+	int def, idx, next;
+
+	if (opline->result_type == IS_CV || opline->result_type == IS_UNUSED) {
+		return false;
+	}
+	if (opline->opcode != ZEND_FETCH_OBJ_R && opline->opcode != ZEND_FETCH_OBJ_IS
+	 && opline->opcode != ZEND_FETCH_DIM_R && opline->opcode != ZEND_FETCH_DIM_IS) {
+		return false;
+	}
+	def = ssa_op->result_def;
+	if (!ssa->ops || def < 0 || !ssa->vars || ssa->vars[def].phi_use_chain) {
+		return false;
+	}
+	idx = (int) (ssa_op - ssa->ops);
+	next = idx + zend_jit_ffi_trace_op_len(opline);
+	if (ssa->vars[def].use_chain != next) {
+		return false;
+	}
+	if (ssa->ops[next].op1_use != def || ssa->ops[next].op1_use_chain != -1 || ssa->ops[next].op2_use == def) {
+		return false;
+	}
+	return true;
+}
+
+/* Hand the address to the next fetch instead of allocating a CData that would be unboxed immediately. */
+static bool zend_jit_ffi_forward_cdata(const zend_op *opline, zend_ssa *ssa, const zend_ssa_op *ssa_op, zend_jit_trace_rec *trace_p, zend_ffi_type *type, ir_ref ptr, zend_jit_ffi_info *ffi_info)
+{
+	zend_jit_trace_rec *next, *meta;
+	const zend_op *nop;
+	zend_ffi_type *recorded = NULL;
+	int def;
+
+	if (!trace_p || !ffi_info || !type || !zend_jit_ffi_result_is_forwardable(opline, ssa, ssa_op)) {
+		return false;
+	}
+	if (type->kind != ZEND_FFI_TYPE_ARRAY
+	 && type->kind != ZEND_FFI_TYPE_STRUCT
+	 && type->kind != ZEND_FFI_TYPE_POINTER) {
+		return false;
+	}
+	if (type->kind == ZEND_FFI_TYPE_POINTER
+	 && (type->attr & ZEND_FFI_ATTR_CONST)
+	 && type->pointer.type
+	 && ZEND_FFI_TYPE(type->pointer.type)->kind == ZEND_FFI_TYPE_CHAR) {
+		return false;
+	}
+
+	next = zend_jit_ffi_skip_meta(trace_p + 1);
+	if (next->op != ZEND_JIT_TRACE_VM || !next->opline) {
+		return false;
+	}
+	nop = next->opline;
+	if (nop->op1_type != opline->result_type || nop->op1.var != opline->result.var) {
+		return false;
+	}
+	for (meta = next + 1;
+		meta->op == ZEND_JIT_TRACE_OP1_TYPE
+		|| meta->op == ZEND_JIT_TRACE_OP2_TYPE
+		|| meta->op == ZEND_JIT_TRACE_OP3_TYPE
+		|| meta->op == ZEND_JIT_TRACE_VAL_INFO
+		|| meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE
+		|| meta->op == ZEND_JIT_TRACE_OP2_FFI_TYPE
+		|| meta->op == ZEND_JIT_TRACE_OP3_FFI_TYPE
+		|| meta->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS;
+		meta++) {
+		if (meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE && meta->ptr) {
+			recorded = ZEND_FFI_TYPE((zend_ffi_type *) meta->ptr);
+		}
+	}
+	if (recorded != type) {
+		return false;
+	}
+
+	if (nop->opcode == ZEND_FETCH_OBJ_R || nop->opcode == ZEND_FETCH_OBJ_IS) {
+		zend_ffi_field *field;
+		zend_ffi_type *field_type;
+
+		if (type->kind != ZEND_FFI_TYPE_STRUCT || nop->op2_type != IS_CONST) {
+			return false;
+		}
+		if (Z_TYPE_P(RT_CONSTANT(nop, nop->op2)) != IS_STRING
+		 || Z_STRVAL_P(RT_CONSTANT(nop, nop->op2))[0] == '\0') {
+			return false;
+		}
+		field = zend_hash_find_ptr(&type->record.fields, Z_STR_P(RT_CONSTANT(nop, nop->op2)));
+		if (!field || field->bits) {
+			return false;
+		}
+		field_type = ZEND_FFI_TYPE(field->type);
+		if (!field_type || field_type->kind == ZEND_FFI_TYPE_VOID || !zend_jit_ffi_supported_type(field_type)) {
+			return false;
+		}
+	} else if (nop->opcode == ZEND_FETCH_DIM_R || nop->opcode == ZEND_FETCH_DIM_IS) {
+		zend_ffi_type *el;
+		uint8_t index_type;
+		int next_idx;
+
+		if (type->kind != ZEND_FFI_TYPE_ARRAY && type->kind != ZEND_FFI_TYPE_POINTER) {
+			return false;
+		}
+		el = ZEND_FFI_TYPE(type->array.type);
+		if (!el || el->kind == ZEND_FFI_TYPE_VOID || !zend_jit_ffi_supported_type(el)) {
+			return false;
+		}
+		index_type = next->op2_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED);
+		if (index_type != IS_LONG && !(index_type == IS_UNKNOWN && nop->op2_type == IS_CONST)) {
+			return false;
+		}
+		next_idx = (int) (ssa_op - ssa->ops) + zend_jit_ffi_trace_op_len(opline);
+		if (!zend_jit_ffi_dim_proven(nop, ssa, ssa->ops + next_idx, type)) {
+			return false;
+		}
+	} else {
+		return false;
+	}
+
+	def = ssa_op->result_def;
+	ffi_info[def].type = type;
+	ffi_info[def].data_ptr = ptr;
+	ffi_info[def].info = FFI_UNBOXED;
+	ssa->var_info[def].avoid_refcounting = 1;
+	ssa->var_info[def].ce = zend_ffi_api->cdata_ce;
+	ssa->var_info[def].is_instanceof = 0;
+	ssa->var_info[def].type &= ~MAY_BE_GUARD;
+	return true;
+}
+
 static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
                                   const zend_op       *opline,
                                   const zend_op_array *op_array,
@@ -2693,71 +2835,18 @@ static int zend_jit_ffi_fetch_obj(zend_jit_ctx        *jit,
 	ir_ref cdata_ref = zend_jit_ffi_unbox_ptr(jit, ffi_info, ssa_op->op1_use, ssa_op->op1_def, obj_ref);
 	ir_ref ptr = ir_ADD_A(cdata_ref, ir_CONST_LONG(field->offset));
 
-	/* $s->a[$i] would allocate a CData for the field on every iteration. The address is
-	 * parent_ptr + constant, and the index check cannot fail, so the allocation is skipped. */
-	if ((opline->opcode == ZEND_FETCH_OBJ_R || opline->opcode == ZEND_FETCH_OBJ_IS)
-	 && opline->result_type != IS_CV
-	 && ssa_op->result_def >= 0
-	 && trace_p
-	 && (field_type->kind == ZEND_FFI_TYPE_ARRAY || field_type->kind == ZEND_FFI_TYPE_POINTER)) {
-		zend_ffi_type *el = ZEND_FFI_TYPE(field_type->array.type);
-		zend_jit_trace_rec *dim = zend_jit_ffi_skip_meta(trace_p + 1);
-		uint8_t index_type;
-
-		index_type = dim->op == ZEND_JIT_TRACE_VM ? (dim->op2_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) : IS_UNKNOWN;
-		if (el
-		 && el->kind != ZEND_FFI_TYPE_VOID
-		 && zend_jit_ffi_supported_type(el)
-		 && dim->op == ZEND_JIT_TRACE_VM
-		 && dim->opline
-		 && (dim->opline->opcode == ZEND_FETCH_DIM_R || dim->opline->opcode == ZEND_FETCH_DIM_IS)
-		 && dim->opline->op1_type == opline->result_type
-		 && dim->opline->op1.var == opline->result.var
-		 && (index_type == IS_LONG || (index_type == IS_UNKNOWN && dim->opline->op2_type == IS_CONST))) {
-			zend_ffi_type *recorded = NULL;
-			zend_jit_trace_rec *meta = dim + 1;
-
-			while (meta->op == ZEND_JIT_TRACE_OP1_TYPE
-				|| meta->op == ZEND_JIT_TRACE_OP2_TYPE
-				|| meta->op == ZEND_JIT_TRACE_OP3_TYPE
-				|| meta->op == ZEND_JIT_TRACE_VAL_INFO
-				|| meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE
-				|| meta->op == ZEND_JIT_TRACE_OP2_FFI_TYPE
-				|| meta->op == ZEND_JIT_TRACE_OP3_FFI_TYPE
-				|| meta->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
-				if (meta->op == ZEND_JIT_TRACE_OP1_FFI_TYPE && meta->ptr) {
-					recorded = ZEND_FFI_TYPE((zend_ffi_type *) meta->ptr);
-				}
-				meta++;
-			}
-			if (recorded == field_type
-			 && zend_jit_ffi_dim_proven(dim->opline, ssa, ssa_op + 1, field_type)) {
-				int def = ssa_op->result_def;
-
-				ffi_info[def].type = field_type;
-				ffi_info[def].data_ptr = ptr;
-				ffi_info[def].info = FFI_UNBOXED;
-				ssa->var_info[def].avoid_refcounting = 1;
-				ssa->var_info[def].ce = zend_ffi_api->cdata_ce;
-				ssa->var_info[def].is_instanceof = 0;
-				ssa->var_info[def].type &= ~MAY_BE_GUARD;
-				return 1;
-			}
-		}
-	}
-
-	if (opline->opcode == ZEND_FETCH_OBJ_W) {
-		jit_set_Z_PTR(jit, res_addr,
-			ir_CALL_2(IR_ADDR, ir_CONST_FUNC(zend_ffi_api->cdata_create),
-				ptr, ir_CONST_ADDR(field_type)));
-		jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-		ZEND_ASSERT(ssa_op->result_def >= 0);
-		ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
-		ssa->var_info[ssa_op->result_def].is_instanceof = 0;
-		ffi_info[ssa_op->result_def].type = op1_ffi_type;
-		ffi_info[ssa_op->result_def].info = 0;
-	} else {
-		if (!zend_jit_ffi_read(jit, ssa, ffi_info, field_type, ptr, res_addr, ssa_op->result_def)) {
+	if (!zend_jit_ffi_forward_cdata(opline, ssa, ssa_op, trace_p, field_type, ptr, ffi_info)) {
+		if (opline->opcode == ZEND_FETCH_OBJ_W) {
+			jit_set_Z_PTR(jit, res_addr,
+				ir_CALL_2(IR_ADDR, ir_CONST_FUNC(zend_ffi_api->cdata_create),
+					ptr, ir_CONST_ADDR(field_type)));
+			jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
+			ZEND_ASSERT(ssa_op->result_def >= 0);
+			ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
+			ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+			ffi_info[ssa_op->result_def].type = op1_ffi_type;
+			ffi_info[ssa_op->result_def].info = 0;
+		} else if (!zend_jit_ffi_read(jit, ssa, ffi_info, field_type, ptr, res_addr, ssa_op->result_def)) {
 			return 0;
 		}
 	}
