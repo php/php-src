@@ -149,6 +149,7 @@ PHP 8.7 UPGRADE NOTES
     JSON_ALLOW_TRAILING_COMMAS accepts one comma after the last element of
     a non-empty array or the last member of a non-empty object. Without
     these flags, parsing does not change.
+    RFC: https://wiki.php.net/rfc/json_comments_trailing_commas
 
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
