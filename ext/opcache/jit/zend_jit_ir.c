@@ -8017,6 +8017,8 @@ static int zend_jit_defined(zend_jit_ctx *jit, const zend_op *opline, uint8_t sm
 	ref = ir_SHR_A(ref, ir_CONST_ADDR(1));
 	if (sizeof(void*) == 8) {
 		ref = ir_TRUNC_U32(ref);
+	} else {
+		ref = ir_BITCAST_U32(ref);
 	}
 	ref2 = ir_EQ(ref, ir_LOAD_U32(ir_ADD_OFFSET(ir_LOAD_A(ref2), offsetof(HashTable, nNumOfElements))));
 	ref2 = ir_IF(ref2);
