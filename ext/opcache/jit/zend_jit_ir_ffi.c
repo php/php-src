@@ -217,6 +217,27 @@ static int zend_jit_ffi_push_mem_arg(zend_jit_ctx *jit, const zend_op *opline,
 	return 0;
 }
 
+/* SEND_VAR gives the CV a new SSA number even when the value is unchanged.
+ * The loop phi's back edge is that number, so it has to be defined. */
+static void zend_jit_ffi_forward_send_def(zend_jit_ctx *jit, const zend_ssa_op *ssa_op,
+		uint32_t op1_info, zend_jit_addr op1_addr)
+{
+	uint32_t info;
+
+	if (!ssa_op || ssa_op->op1_def < 0 || ssa_op->op1_def == ssa_op->op1_use || !jit->ra) {
+		return;
+	}
+	if (jit->ra[ssa_op->op1_def].ref != IR_NULL) {
+		return;
+	}
+	info = op1_info & (MAY_BE_ANY|MAY_BE_UNDEF);
+	if (info == MAY_BE_LONG) {
+		zend_jit_def_reg(jit, ZEND_ADDR_REG(ssa_op->op1_def), jit_Z_LVAL(jit, op1_addr));
+	} else if (info == MAY_BE_DOUBLE) {
+		zend_jit_def_reg(jit, ZEND_ADDR_REG(ssa_op->op1_def), jit_Z_DVAL(jit, op1_addr));
+	}
+}
+
 static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
                                  const zend_op        *opline,
                                  const zend_op_array  *op_array,
@@ -462,6 +483,7 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 		} else {
 			ZEND_UNREACHABLE();
 		}
+		zend_jit_ffi_forward_send_def(jit, ssa_op, op1_info, op1_addr);
 		return 1;
 	}
 	ZEND_ASSERT(type->kind == ZEND_FFI_TYPE_FUNC);
@@ -656,6 +678,7 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 
 	SET_STACK_TYPE(stack, opline->op2.num - 1, arg_type, 0);
 	SET_STACK_REF_EX(stack, opline->op2.num - 1, ref, arg_flags);
+	zend_jit_ffi_forward_send_def(jit, ssa_op, op1_info, op1_addr);
 
 	return 1;
 }
@@ -731,6 +754,182 @@ static ir_ref zend_jit_ffi_mem_ptr(zend_jit_ctx *jit, zend_jit_trace_stack *stac
 	return ptr;
 }
 
+/* A constant copy of this size is a few integer moves. Larger copies stay in the helper. */
+#define ZEND_JIT_FFI_MEM_INLINE 16
+
+static bool zend_jit_ffi_const_long(zend_jit_ctx *jit, ir_ref ref, zend_long *out)
+{
+	const ir_insn *insn;
+
+	if (!IR_IS_CONST_REF(ref)) {
+		return false;
+	}
+	insn = &jit->ctx.ir_base[ref];
+	if (insn->type != IR_LONG) {
+		return false;
+	}
+	*out = (zend_long) insn->val.i64;
+	return true;
+}
+
+/* BOUND_OK needs no check, BOUND_FAIL is already out of range, BOUND_CHECK compares at runtime. */
+#define ZEND_JIT_FFI_BOUND_OK    0
+#define ZEND_JIT_FFI_BOUND_FAIL  1
+#define ZEND_JIT_FFI_BOUND_CHECK 2
+
+static int zend_jit_ffi_bound_kind(zend_jit_ctx *jit, zend_long size, ir_ref limit)
+{
+	zend_long bound;
+
+	if (!zend_jit_ffi_const_long(jit, limit, &bound)) {
+		return ZEND_JIT_FFI_BOUND_CHECK;
+	}
+	if ((size_t) bound == SIZE_MAX || (size_t) size <= (size_t) bound) {
+		return ZEND_JIT_FFI_BOUND_OK;
+	}
+	return ZEND_JIT_FFI_BOUND_FAIL;
+}
+
+static uint32_t zend_jit_ffi_mem_chunk(uint32_t left)
+{
+	if (left >= 8) {
+		return 8;
+	}
+	if (left >= 4) {
+		return 4;
+	}
+	if (left >= 2) {
+		return 2;
+	}
+	return 1;
+}
+
+static ir_ref zend_jit_ffi_load_chunk(zend_jit_ctx *jit, ir_ref addr, uint32_t chunk)
+{
+	if (chunk == 8) {
+		return ir_LOAD_U64(addr);
+	}
+	if (chunk == 4) {
+		return ir_LOAD_U32(addr);
+	}
+	if (chunk == 2) {
+		return ir_LOAD_U16(addr);
+	}
+	return ir_LOAD_U8(addr);
+}
+
+static ir_ref zend_jit_ffi_fill_chunk(zend_jit_ctx *jit, ir_ref pattern, uint32_t chunk)
+{
+	if (chunk == 8) {
+		return pattern;
+	}
+	if (chunk == 4) {
+		return ir_TRUNC_U32(pattern);
+	}
+	if (chunk == 2) {
+		return ir_TRUNC_U16(pattern);
+	}
+	return ir_TRUNC_U8(pattern);
+}
+
+/* Every byte is loaded before the first store, so a short overlapping copy stays intact. */
+static void zend_jit_ffi_copy_bytes(zend_jit_ctx *jit, ir_ref dst, ir_ref src, uint32_t size)
+{
+	ir_ref val[4];
+	uint32_t off[4];
+	uint32_t n = 0, pos = 0;
+
+	while (pos < size) {
+		uint32_t chunk = zend_jit_ffi_mem_chunk(size - pos);
+
+		off[n] = pos;
+		val[n] = zend_jit_ffi_load_chunk(jit, ir_ADD_OFFSET(src, pos), chunk);
+		n++;
+		pos += chunk;
+	}
+	for (pos = 0; pos < n; pos++) {
+		ir_STORE(ir_ADD_OFFSET(dst, off[pos]), val[pos]);
+	}
+}
+
+static void zend_jit_ffi_set_bytes(zend_jit_ctx *jit, ir_ref dst, ir_ref ch, uint32_t size)
+{
+	ir_ref pattern;
+	zend_long byte;
+	uint32_t pos = 0;
+
+	if (zend_jit_ffi_const_long(jit, ch, &byte)) {
+		uint64_t b = (uint8_t) byte;
+
+		pattern = ir_CONST_U64(b * 0x0101010101010101ULL);
+	} else {
+		pattern = ir_MUL_U64(ir_ZEXT_U64(ir_TRUNC_U8(ch)), ir_CONST_U64(0x0101010101010101ULL));
+	}
+	while (pos < size) {
+		uint32_t chunk = zend_jit_ffi_mem_chunk(size - pos);
+
+		ir_STORE(ir_ADD_OFFSET(dst, pos), zend_jit_ffi_fill_chunk(jit, pattern, chunk));
+		pos += chunk;
+	}
+}
+
+/* True when the copy was emitted. A false result leaves the helper to do the work. */
+static bool zend_jit_ffi_mem_inline(zend_jit_ctx *jit, const zend_op *opline,
+		zend_jit_trace_stack *stack, uint32_t func, zend_long size,
+		ir_ref raw0, ir_ref ptr0, zend_jit_addr res_addr)
+{
+	ir_ref limit0, limit1 = IR_UNUSED, ptr1 = IR_UNUSED;
+	int kind0, kind1 = ZEND_JIT_FFI_BOUND_OK;
+	int32_t exit_point;
+	const void *exit_addr;
+
+	if (size < 0 || size > ZEND_JIT_FFI_MEM_INLINE) {
+		return false;
+	}
+	if (size == 0) {
+		if (res_addr) {
+			jit_set_Z_TYPE_INFO(jit, res_addr, IS_NULL);
+		}
+		return true;
+	}
+	limit0 = zend_jit_ffi_limit(jit, stack, 0, raw0);
+	kind0 = zend_jit_ffi_bound_kind(jit, size, limit0);
+	if (func == TRACE_FRAME_FFI_FUNC_MEMCPY) {
+		ir_ref raw1 = zend_jit_ffi_raw_arg(jit, stack, 1);
+
+		ptr1 = zend_jit_ffi_mem_ptr(jit, stack, 1, raw1);
+		limit1 = zend_jit_ffi_limit(jit, stack, 1, raw1);
+		kind1 = zend_jit_ffi_bound_kind(jit, size, limit1);
+	}
+	if (kind0 == ZEND_JIT_FFI_BOUND_FAIL || kind1 == ZEND_JIT_FFI_BOUND_FAIL) {
+		return false;
+	}
+	if (kind0 == ZEND_JIT_FFI_BOUND_CHECK || kind1 == ZEND_JIT_FFI_BOUND_CHECK) {
+		exit_point = zend_jit_trace_get_exit_point(opline, 0);
+		exit_addr = zend_jit_trace_get_exit_addr(exit_point);
+		if (!exit_addr) {
+			return false;
+		}
+		if (kind0 == ZEND_JIT_FFI_BOUND_CHECK) {
+			ir_GUARD(ir_ULE(ir_CONST_LONG(size), limit0), ir_CONST_ADDR(exit_addr));
+		}
+		if (kind1 == ZEND_JIT_FFI_BOUND_CHECK) {
+			ir_GUARD(ir_ULE(ir_CONST_LONG(size), limit1), ir_CONST_ADDR(exit_addr));
+		}
+	}
+	if (size != 0) {
+		if (func == TRACE_FRAME_FFI_FUNC_MEMSET) {
+			zend_jit_ffi_set_bytes(jit, ptr0, STACK_REF(stack, 1), (uint32_t) size);
+		} else {
+			zend_jit_ffi_copy_bytes(jit, ptr0, ptr1, (uint32_t) size);
+		}
+	}
+	if (res_addr) {
+		jit_set_Z_TYPE_INFO(jit, res_addr, IS_NULL);
+	}
+	return true;
+}
+
 static void zend_jit_ffi_guard_cstr(zend_jit_ctx *jit, const zend_op *opline, ir_ref raw,
 		zend_jit_addr res_addr)
 {
@@ -795,6 +994,15 @@ static int zend_jit_ffi_mem_op(zend_jit_ctx *jit, const zend_op *opline,
 	size = STACK_REF(stack, 2);
 	ptr0 = zend_jit_ffi_mem_ptr(jit, stack, 0, raw0);
 	jit_SET_EX_OPLINE(jit, opline);
+	{
+		zend_long nbytes;
+
+		if ((func == TRACE_FRAME_FFI_FUNC_MEMSET || func == TRACE_FRAME_FFI_FUNC_MEMCPY)
+		 && zend_jit_ffi_const_long(jit, size, &nbytes)
+		 && zend_jit_ffi_mem_inline(jit, opline, stack, func, nbytes, raw0, ptr0, res_addr)) {
+			return 1;
+		}
+	}
 	if (func == TRACE_FRAME_FFI_FUNC_MEMSET) {
 		ok = ir_CALL_4(IR_I32, ir_CONST_FC_FUNC(zend_jit_ffi_do_memset),
 			ptr0, STACK_REF(stack, 1), size, zend_jit_ffi_limit(jit, stack, 0, raw0));
