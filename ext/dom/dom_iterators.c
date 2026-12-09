@@ -245,6 +245,9 @@ static void php_dom_iterator_move_forward(zend_object_iterator *iter) /* {{{ */
 
 	if (curnode) {
 		php_dom_create_object(curnode, &iterator->curobj, objmap->baseobj);
+		if (Z_TYPE(iterator->curobj) != IS_OBJECT) {
+			ZVAL_UNDEF(&iterator->curobj);
+		}
 	}
 }
 /* }}} */
@@ -301,6 +304,9 @@ zend_object_iterator *php_dom_get_iterator(zend_class_entry *ce, zval *object, i
 
 	if (curnode) {
 		php_dom_create_object(curnode, &iterator->curobj, objmap->baseobj);
+		if (Z_TYPE(iterator->curobj) != IS_OBJECT) {
+			ZVAL_UNDEF(&iterator->curobj);
+		}
 	}
 
 	return &iterator->intern;
