@@ -874,6 +874,8 @@ static void executor_globals_dtor(zend_executor_globals *executor_globals) /* {{
 		zend_hash_destroy(executor_globals->zend_constants);
 		free(executor_globals->zend_constants);
 	}
+
+	zend_strtod_state_dtor(&executor_globals->strtod_state);
 }
 /* }}} */
 
