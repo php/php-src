@@ -3215,6 +3215,64 @@ static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t 
 }
 /* }}} */
 
+/* Callbacks of the iterator_* functions follow the strict_types of the file that
+ * called the function, as if that file called them directly. A callback checks
+ * its arguments against the frame that called it, which for these functions is
+ * the frame of the internal function: it is never strict. For each function
+ * that calls callbacks, this keeps a copy of it flagged as strict, to stand in
+ * for the internal function while a callback is called from a strict file. */
+static const char *const spl_strict_function_names[] = {
+	"iterator_reduce", "iterator_find", "iterator_find_key", "iterator_any",
+	"iterator_all", "iterator_map", "iterator_filter",
+};
+#define SPL_STRICT_FUNCTIONS (sizeof(spl_strict_function_names) / sizeof(spl_strict_function_names[0]))
+static zend_function *spl_strict_originals[SPL_STRICT_FUNCTIONS];
+static zend_internal_function spl_strict_copies[SPL_STRICT_FUNCTIONS];
+
+static void spl_init_strict_functions(void) /* {{{ */
+{
+	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
+		zend_function *func = zend_hash_str_find_ptr(CG(function_table),
+			spl_strict_function_names[i], strlen(spl_strict_function_names[i]));
+		ZEND_ASSERT(func && func->type == ZEND_INTERNAL_FUNCTION);
+		spl_strict_originals[i] = func;
+		spl_strict_copies[i] = func->internal_function;
+		spl_strict_copies[i].fn_flags |= ZEND_ACC_STRICT_TYPES;
+	}
+}
+/* }}} */
+
+/* Returns the strict copy of an iterator_* function that calls callbacks. */
+static zend_function *spl_strict_function(const zend_function *func) /* {{{ */
+{
+	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
+		if (spl_strict_originals[i] == func) {
+			return (zend_function *) &spl_strict_copies[i];
+		}
+	}
+	ZEND_UNREACHABLE();
+	return NULL;
+}
+/* }}} */
+
+/* spl_iterable_apply() for a function whose func calls a callback. If the
+ * caller uses strict_types, the frame of the function is switched to its
+ * strict copy for the duration of the iteration. */
+static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
+{
+	if (!ZEND_ARG_USES_STRICT_TYPES()) {
+		return spl_iterable_apply(iterable, func, puser, need_key);
+	}
+
+	zend_execute_data *execute_data = EG(current_execute_data);
+	zend_function *orig = execute_data->func;
+	execute_data->func = spl_strict_function(orig);
+	zend_result result = spl_iterable_apply(iterable, func, puser, need_key);
+	execute_data->func = orig;
+	return result;
+}
+/* }}} */
+
 typedef struct {
 	zend_fcall_info *fci;
 	zend_fcall_info_cache *fcc;
@@ -3273,7 +3331,7 @@ PHP_FUNCTION(iterator_reduce)
 	}
 
 	spl_iterable_reduce_info info = { .fci = &fci, .fcc = &fcc, .carry = return_value };
-	if (spl_iterable_apply(iterable, spl_iterable_reduce_apply, &info, false) == FAILURE) {
+	if (spl_iterable_apply_callback(iterable, spl_iterable_reduce_apply, &info, false) == FAILURE) {
 		zval_ptr_dtor(return_value);
 		ZVAL_UNDEF(return_value);
 		RETURN_THROWS();
@@ -3348,7 +3406,7 @@ static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc,
 		.negate_condition = negate_condition,
 		.found = false,
 	};
-	zend_result result = spl_iterable_apply(iterable, spl_iterable_find_apply, &info, true);
+	zend_result result = spl_iterable_apply_callback(iterable, spl_iterable_find_apply, &info, true);
 
 	*found = info.found;
 	return result;
@@ -3507,6 +3565,9 @@ typedef struct {
 	zend_fcall_info_cache fcc;
 	/* ARRAY_FILTER_USE_* mode of iterator_filter(). */
 	zend_long filter_mode;
+	/* The iterator_* function that created the iterator, or its strict copy if
+	 * it was called from a strict file: the frame that calls the callback. */
+	zend_function *creator;
 	/* iterator_slice(): entries to skip, entries to produce (-1: all) and
 	 * entries skipped so far. */
 	zend_long slice_offset;
@@ -3702,6 +3763,36 @@ static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *
 }
 /* }}} */
 
+/* Calls the callback of iterator_map() or iterator_filter() with the
+ * strict_types of the file that created the iterator. The callback is called
+ * from the frame consuming the iterator (foreach, iterator_to_array(), ...),
+ * which may use other strict_types. In that case, push a frame of the creating
+ * function (or of its strict copy) in between. */
+static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint32_t argc, zval *args) /* {{{ */
+{
+	zend_execute_data *prev = EG(current_execute_data);
+
+	if (EXPECTED(prev && prev->func)
+	 && ((prev->func->common.fn_flags ^ intern->creator->common.fn_flags) & ZEND_ACC_STRICT_TYPES) == 0) {
+		zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+		return;
+	}
+
+	zend_execute_data frame;
+	memset(&frame, 0, sizeof(frame));
+	frame.func = intern->creator;
+	frame.prev_execute_data = prev;
+	EG(current_execute_data) = &frame;
+	zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+	EG(current_execute_data) = prev;
+
+	/* What zend_call_function() does when called from userland code. */
+	if (UNEXPECTED(EG(exception)) && prev && prev->func && ZEND_USER_CODE(prev->func->type)) {
+		zend_rethrow_exception(prev);
+	}
+}
+/* }}} */
+
 /* Calls the iterator_filter() callback (or checks the value when there is
  * none), with the same arguments as array_filter(). Returns false if the entry
  * is rejected or an exception was thrown. */
@@ -3727,7 +3818,7 @@ static bool spl_lazy_iterator_accepts(spl_lazy_iterator *intern, zval *value, zv
 			ZVAL_COPY_VALUE(&args[0], value);
 			break;
 	}
-	zend_call_known_fcc(&intern->fcc, &retval, argc, args, NULL);
+	spl_lazy_iterator_call(intern, &retval, argc, args);
 	if (Z_ISUNDEF(retval)) {
 		return false;
 	}
@@ -3757,7 +3848,7 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 			case SPL_LAZY_MAP: {
 				/* Same argument as array_map() with a single array. */
 				zval retval;
-				zend_call_known_fcc(&intern->fcc, &retval, 1, &value, NULL);
+				spl_lazy_iterator_call(intern, &retval, 1, &value);
 				zval_ptr_dtor(&value);
 				if (Z_ISUNDEF(retval)) {
 					zval_ptr_dtor(&key);
@@ -4030,6 +4121,10 @@ static spl_lazy_iterator *spl_lazy_iterator_init(zval *return_value, zval *itera
 
 	ZVAL_COPY(&intern->source, iterable);
 	intern->kind = kind;
+	intern->creator = EG(current_execute_data)->func;
+	if ((kind == SPL_LAZY_MAP || kind == SPL_LAZY_FILTER) && ZEND_ARG_USES_STRICT_TYPES()) {
+		intern->creator = spl_strict_function(intern->creator);
+	}
 	intern->started = false;
 	intern->finished = false;
 	return intern;
@@ -4223,6 +4318,7 @@ PHP_MINIT_FUNCTION(spl_iterators)
 	spl_ce_RecursiveTreeIterator->create_object = spl_RecursiveTreeIterator_new;
 
 	spl_ce_LazyIterator = register_class_LazyIterator(zend_ce_iterator);
+	spl_init_strict_functions();
 	spl_ce_LazyIterator->create_object = spl_lazy_iterator_new;
 	spl_ce_LazyIterator->default_object_handlers = &spl_handlers_lazy_iterator;
 	spl_ce_LazyIterator->get_iterator = spl_lazy_iterator_get_iterator;
