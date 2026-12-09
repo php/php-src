@@ -201,7 +201,7 @@ void php_dom_nodelist_get_item_into_zval(dom_nnodemap_object *objmap, zend_long 
 
 		if (itemnode) {
 			DOM_RET_OBJ(itemnode, objmap->baseobj);
-			if (cache_itemnode) {
+			if (cache_itemnode && Z_TYPE_P(return_value) == IS_OBJECT) {
 				/* Hold additional reference for the cache, must happen before releasing the cache
 				 * because we might be the last reference holder.
 				 * Instead of storing and copying zvals, we store the object pointer directly.
