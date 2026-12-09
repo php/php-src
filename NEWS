@@ -7,6 +7,8 @@ PHP                                                                        NEWS
     opline. (Jorg Sowa)
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
     (lazerg)
+  . Fixed bug GH-26008 (per-thread zend_strtod caches leaked on thread exit).
+    (David Carlier)
 
 - DOM:
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
