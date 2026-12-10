@@ -4464,7 +4464,7 @@ PHP_METHOD(PharFileInfo, __construct)
 
 	if (phar_open_from_filename(ZSTR_VAL(arch), ZSTR_LEN(arch), NULL, REPORT_ERRORS, &phar_data, &error) == FAILURE) {
 		zend_string_release_ex(arch, false);
-		efree(entry);
+		zend_string_release_ex(entry, false);
 		if (error) {
 			zend_throw_exception_ex(spl_ce_RuntimeException, 0,
 				"Cannot open phar file '%s': %s", fname, error);
