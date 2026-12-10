@@ -41,6 +41,8 @@ extern "C" {
 #include "../timezone/timezone_class.h"
 }
 
+U_CAPI void* U_EXPORT2 uhash_iget(const UHashtable *hash, int32_t key);
+
 U_NAMESPACE_BEGIN
 /* MessageFormat creates a SimpleDateFormat for every date and time argument.
  * Check ICU's class ID like the rest of ext/intl does, because dynamic_cast
@@ -65,7 +67,17 @@ public:
     static const MessagePattern phpGetMessagePattern(MessageFormat* m);
     static void phpSetTimeZone(MessageFormat* m, const TimeZone& tz);
     static bool phpHasDateFormat(MessageFormat* m);
+private:
+    static Format* phpGetCachedFormatter(MessageFormat* m, int32_t partIndex);
 };
+
+Format*
+MessageFormatAdapter::phpGetCachedFormatter(MessageFormat* m, int32_t partIndex) {
+    if (m->cachedFormatters == NULL) {
+        return NULL;
+    }
+    return static_cast<Format*>(uhash_iget(m->cachedFormatters, partIndex));
+}
 
 const Formattable::Type*
 MessageFormatAdapter::phpGetArgTypeList(const MessageFormat& m,
@@ -88,7 +100,7 @@ MessageFormatAdapter::phpSetTimeZone(MessageFormat* m, const TimeZone& tz) {
                 || part.getArgType() != UMSGPAT_ARG_TYPE_SIMPLE) {
             continue;
         }
-        DateFormat* df = php_get_date_format(m->getCachedFormatter(i));
+        DateFormat* df = php_get_date_format(phpGetCachedFormatter(m, i));
         if (df != NULL) {
             df->setTimeZone(tz);
         }
@@ -103,7 +115,7 @@ MessageFormatAdapter::phpHasDateFormat(MessageFormat* m) {
         const MessagePattern::Part& part = pattern.getPart(i);
         if (part.getType() == UMSGPAT_PART_TYPE_ARG_START
                 && part.getArgType() == UMSGPAT_ARG_TYPE_SIMPLE
-                && php_get_date_format(m->getCachedFormatter(i)) != NULL) {
+                && php_get_date_format(phpGetCachedFormatter(m, i)) != NULL) {
             return true;
         }
     }
