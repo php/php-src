@@ -1178,9 +1178,10 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 			}
 			jit_set_Z_PTR(jit, res_addr, ref);
 			jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-			ZEND_ASSERT(ssa_op->result_def >= 0);
-			ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
-			ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+			if (ssa_op->result_def >= 0) {
+				ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
+				ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+			}
 			//??? ffi_info[ssa_op->result_def].type = type;
 			//??? ffi_info[ssa_op->result_def].info = 0;
 		} else if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_ALIGNOF) {
@@ -1230,9 +1231,10 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 			ref = ir_CALL_1(IR_ADDR, ir_CONST_FUNC(zend_ffi_api->ctype_create), ref);
 			jit_set_Z_PTR(jit, res_addr, ref);
 			jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-			ZEND_ASSERT(ssa_op->result_def >= 0);
-			ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->ctype_ce;
-			ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+			if (ssa_op->result_def >= 0) {
+				ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->ctype_ce;
+				ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+			}
 			//??? ffi_info[ssa_op->result_def].type = type;
 			//??? ffi_info[ssa_op->result_def].info = 0;
 		} else if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_IS_NULL) {
@@ -1281,11 +1283,12 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 				ir_STORE(ir_ADD_OFFSET(ref, offsetof(zend_ffi_cdata, flags)), ir_CONST_U32(flags));
 				jit_set_Z_PTR(jit, res_addr, ref);
 				jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-				ZEND_ASSERT(ssa_op->result_def >= 0);
-				ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
-				ssa->var_info[ssa_op->result_def].is_instanceof = 0;
-				ffi_info[ssa_op->result_def].type = type;
-				ffi_info[ssa_op->result_def].info = 0;
+				if (ssa_op->result_def >= 0) {
+					ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
+					ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+					ffi_info[ssa_op->result_def].type = type;
+					ffi_info[ssa_op->result_def].info = 0;
+				}
 			}
 		} else if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_CAST) {
 			ZEND_ASSERT(STACK_TYPE(stack, 1) == IS_OBJECT);
@@ -1293,11 +1296,12 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 			if (res_addr) {
 				jit_set_Z_PTR(jit, res_addr, ref);
 				jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-				ZEND_ASSERT(ssa_op->result_def >= 0);
-				ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
-				ssa->var_info[ssa_op->result_def].is_instanceof = 0;
-				ffi_info[ssa_op->result_def].type = type;
-				ffi_info[ssa_op->result_def].info = 0;
+				if (ssa_op->result_def >= 0) {
+					ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->cdata_ce;
+					ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+					ffi_info[ssa_op->result_def].type = type;
+					ffi_info[ssa_op->result_def].info = 0;
+				}
 			} else {
 				// TODO: release object ???
 				ZEND_UNREACHABLE();
@@ -1308,11 +1312,12 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 				ref = ir_CALL_1(IR_ADDR, ir_CONST_FUNC(zend_ffi_api->ctype_create), ref);
 				jit_set_Z_PTR(jit, res_addr, ref);
 				jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
-				ZEND_ASSERT(ssa_op->result_def >= 0);
-				ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->ctype_ce;
-				ssa->var_info[ssa_op->result_def].is_instanceof = 0;
-				ffi_info[ssa_op->result_def].type = type;
-				ffi_info[ssa_op->result_def].info = 0;
+				if (ssa_op->result_def >= 0) {
+					ssa->var_info[ssa_op->result_def].ce = zend_ffi_api->ctype_ce;
+					ssa->var_info[ssa_op->result_def].is_instanceof = 0;
+					ffi_info[ssa_op->result_def].type = type;
+					ffi_info[ssa_op->result_def].info = 0;
+				}
 			}
 		} else {
 			ZEND_UNREACHABLE();

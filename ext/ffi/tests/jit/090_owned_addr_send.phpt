@@ -4,6 +4,7 @@ FFI/JIT: FFI::addr() in a hot loop does not crash tracing JIT or fail type check
 Regression: owned pointer types from FFI::addr() were dropped from traces to
 avoid use-after-free, then zend_jit_ffi_send_val asserted op1_ffi_type != NULL
 and the interpreter rejected the pointer as incompatible with the same C type.
+Unused FFI::addr()/typeof() results have no SSA result_def and must not abort.
 --EXTENSIONS--
 ffi
 opcache
