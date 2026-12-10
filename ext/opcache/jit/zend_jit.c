@@ -61,10 +61,15 @@ typedef struct zend_jit_ffi_info {
 } zend_jit_ffi_info;
 
 /* Compile-time load of a type pointer from the trace. ZEND_FFI_TYPE_IS_OWNED
- * is a pointer tag, so this does not dereference a possibly-freed type. */
+ * is a pointer tag, so this does not dereference a possibly-freed type.
+ * Recording already drops non-persistent types; re-check here so a recycled
+ * address after a CData dtor cannot be treated as a live FFI type. */
 static zend_ffi_type *zend_jit_ffi_trace_type(zend_ffi_type *type)
 {
 	if (!type || ZEND_FFI_TYPE_IS_OWNED(type)) {
+		return NULL;
+	}
+	if (!(type->attr & ZEND_FFI_ATTR_PERSISTENT) || type->guard_id == 0) {
 		return NULL;
 	}
 	return type;
@@ -72,18 +77,41 @@ static zend_ffi_type *zend_jit_ffi_trace_type(zend_ffi_type *type)
 
 static bool zend_jit_ffi_supported_type(zend_ffi_type *type)
 {
+	if (!type) {
+		return false;
+	}
+	type = ZEND_FFI_TYPE(type);
 	if (sizeof(void*) == 4) {
-		if (ZEND_FFI_TYPE(type)->kind == ZEND_FFI_TYPE_UINT64
-		 || ZEND_FFI_TYPE(type)->kind == ZEND_FFI_TYPE_SINT64) {
+		if (type->kind == ZEND_FFI_TYPE_UINT64
+		 || type->kind == ZEND_FFI_TYPE_SINT64) {
 			return false;
 		}
 	}
 	return true;
 }
 
+static zend_ffi_type *zend_jit_ffi_dim_elem(zend_ffi_type *type)
+{
+	zend_ffi_type *el;
+
+	if (!type
+	 || (type->kind != ZEND_FFI_TYPE_ARRAY && type->kind != ZEND_FFI_TYPE_POINTER)
+	 || !type->array.type) {
+		return NULL;
+	}
+	el = ZEND_FFI_TYPE(type->array.type);
+	if (!el || el->kind == ZEND_FFI_TYPE_VOID || !zend_jit_ffi_supported_type(el)) {
+		return NULL;
+	}
+	return el;
+}
+
 /* CHAR ++/-- goes through PHP string increment (deprecation). Skip it here. */
 static bool zend_jit_ffi_incdec_supported(zend_ffi_type *type)
 {
+	if (!type) {
+		return false;
+	}
 	type = ZEND_FFI_TYPE(type);
 	if (type->kind == ZEND_FFI_TYPE_VOID
 	 || type->kind == ZEND_FFI_TYPE_CHAR
@@ -292,8 +320,13 @@ static bool zend_jit_ffi_compatible_op(zend_ffi_type *dst_type, uint32_t src_inf
 
 static uint32_t zend_jit_ffi_type_info(zend_ffi_type *type)
 {
-	uint32_t type_kind = type->kind;
+	uint32_t type_kind;
 	uint32_t info = MAY_BE_OBJECT | MAY_BE_RC1 | MAY_BE_RCN;
+
+	if (!type) {
+		return info;
+	}
+	type_kind = type->kind;
 
 	if (type_kind == ZEND_FFI_TYPE_ENUM) {
 		type_kind = type->enumeration.kind;

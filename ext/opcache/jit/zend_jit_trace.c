@@ -2521,16 +2521,13 @@ propagate_arg:
 
 				ssa_var_info[ssa_ops[idx].result_def].type =
 					zend_jit_ffi_type_info(ZEND_FFI_TYPE(type->func.ret_type));
-			} else if (op1_ffi_type
-					&& (op1_ffi_type->kind == ZEND_FFI_TYPE_ARRAY || op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER)
+			} else if (zend_jit_ffi_dim_elem(op1_ffi_type)
 					&& (opline->opcode == ZEND_FETCH_DIM_R
 					 || opline->opcode == ZEND_FETCH_DIM_IS
 					 || opline->opcode == ZEND_FETCH_LIST_R)
-					&& (OP2_INFO() & MAY_BE_ANY) == MAY_BE_LONG
-					&& ZEND_FFI_TYPE(op1_ffi_type->array.type)->kind != ZEND_FFI_TYPE_VOID
-					&& zend_jit_ffi_supported_type(ZEND_FFI_TYPE(op1_ffi_type->array.type))) {
+					&& (OP2_INFO() & MAY_BE_ANY) == MAY_BE_LONG) {
 				ssa_var_info[ssa_ops[idx].result_def].type =
-					zend_jit_ffi_type_info(ZEND_FFI_TYPE(op1_ffi_type->array.type));
+					zend_jit_ffi_type_info(zend_jit_ffi_dim_elem(op1_ffi_type));
 			} else if (ssa_ops[idx].op1_def >= 0
 					&& frame
 					&& frame->call
@@ -6462,11 +6459,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							}
 						}
 #ifdef HAVE_FFI
-						if (op1_ffi_type
-						 && (op1_ffi_type->kind == ZEND_FFI_TYPE_ARRAY || op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER)
-						 && op2_info == MAY_BE_LONG
-						 && ZEND_FFI_TYPE(op1_ffi_type->array.type)->kind != ZEND_FFI_TYPE_VOID
-						 && zend_jit_ffi_supported_type(ZEND_FFI_TYPE(op1_ffi_type->array.type))) {
+						if (zend_jit_ffi_dim_elem(op1_ffi_type) && op2_info == MAY_BE_LONG) {
 							if (!ffi_info) {
 								ffi_info = zend_arena_calloc(&CG(arena), ssa->vars_count, sizeof(zend_jit_ffi_info));
 							}
@@ -6531,11 +6524,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						CHECK_OP2_TRACE_TYPE();
 						op1_def_info = OP1_DEF_INFO();
 #ifdef HAVE_FFI
-						if (op1_ffi_type
-						 && (op1_ffi_type->kind == ZEND_FFI_TYPE_ARRAY || op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER)
-						 && op2_info == MAY_BE_LONG
-						 && ZEND_FFI_TYPE(op1_ffi_type->array.type)->kind != ZEND_FFI_TYPE_VOID
-						 && zend_jit_ffi_supported_type(ZEND_FFI_TYPE(op1_ffi_type->array.type))) {
+						if (zend_jit_ffi_dim_elem(op1_ffi_type) && op2_info == MAY_BE_LONG) {
 							if (!ffi_info) {
 								ffi_info = zend_arena_calloc(&CG(arena), ssa->vars_count, sizeof(zend_jit_ffi_info));
 							}

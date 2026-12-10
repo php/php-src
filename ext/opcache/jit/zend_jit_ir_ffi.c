@@ -304,13 +304,11 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 		 || TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_IS_NULL
 		 || TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_FREE) {
 			ZEND_ASSERT(opline->op2.num == 1);
-			/* Owned / non-persistent types are omitted from the trace. */
-			if (!op1_ffi_type) {
-				return 0;
-			}
-
+			/* Owned / non-persistent types are omitted from the trace.
+			 * FFI::addr()/typeof()/free() only need the CData object.
+			 * isNull() still needs a pointer type to load cdata->ptr. */
 			if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_IS_NULL) {
-				if (op1_ffi_type->kind != ZEND_FFI_TYPE_POINTER) {
+				if (!op1_ffi_type || op1_ffi_type->kind != ZEND_FFI_TYPE_POINTER) {
 					return 0;
 				}
 				arg_flags |= ZREG_FFI_PTR_LOAD;
@@ -334,9 +332,6 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 			}
 			if (op1_info & MAY_BE_REF) {
 				arg_flags |= ZREG_FFI_ZVAL_DEREF;
-			}
-			if (!op1_ffi_type) {
-				return 0;
 			}
 			if (op1_ce == zend_ffi_api->ctype_ce) {
 				arg_flags |= ZREG_FFI_CTYPE;
@@ -1199,7 +1194,7 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 			} else {
 				ref = jit_FFI_CDATA_TYPE(jit, ref);
 			}
-			// TODO: type flags ???
+			ref = ir_AND_A(ref, ir_CONST_ADDR((void *) ~(uintptr_t) ZEND_FFI_TYPE_OWNED));
 			ref = ir_LOAD_U32(ir_ADD_OFFSET(ref, offsetof(zend_ffi_type, align)));
 			if (sizeof(void*) == 8) {
 				ref = ir_ZEXT_L(ref);
@@ -1217,7 +1212,7 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 			} else {
 				ref = jit_FFI_CDATA_TYPE(jit, ref);
 			}
-			// TODO: type flags ???
+			ref = ir_AND_A(ref, ir_CONST_ADDR((void *) ~(uintptr_t) ZEND_FFI_TYPE_OWNED));
 			ref = ir_LOAD_U32(ir_ADD_OFFSET(ref, offsetof(zend_ffi_type, size)));
 			if (sizeof(void*) == 8) {
 				ref = ir_ZEXT_L(ref);
@@ -1230,8 +1225,8 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 				// TODO: try to remove this dereference ???
 				ref = zend_jit_gc_deref(jit, ref);
 			}
-			ref = jit_FFI_CDATA_TYPE(jit, ref);
-			// TODO: type flags ???
+			ref = ir_AND_A(jit_FFI_CDATA_TYPE(jit, ref),
+				ir_CONST_ADDR((void *) ~(uintptr_t) ZEND_FFI_TYPE_OWNED));
 			ref = ir_CALL_1(IR_ADDR, ir_CONST_FUNC(zend_ffi_api->ctype_create), ref);
 			jit_set_Z_PTR(jit, res_addr, ref);
 			jit_set_Z_TYPE_INFO(jit, res_addr, IS_OBJECT_EX);
@@ -1246,7 +1241,7 @@ static int zend_jit_ffi_do_call(zend_jit_ctx         *jit,
 				// TODO: try to remove this dereference ???
 				ref = zend_jit_gc_deref(jit, ref);
 			}
-			ref = jit_FFI_CDATA_TYPE(jit, ref);
+			ref = jit_FFI_CDATA_PTR(jit, ref);
 			if (STACK_FLAGS(stack, 0) & ZREG_FFI_PTR_LOAD) {
 				ref = ir_LOAD_A(ref);
 			}
@@ -2293,8 +2288,18 @@ static int zend_jit_ffi_fetch_dim(zend_jit_ctx       *jit,
                                   zend_jit_ffi_info  *ffi_info,
                                   zend_jit_trace_rec *trace_p)
 {
-	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
+	zend_ffi_type *el_type;
 	ir_ref obj_ref;
+
+	if (!op1_ffi_type
+	 || (op1_ffi_type->kind != ZEND_FFI_TYPE_ARRAY && op1_ffi_type->kind != ZEND_FFI_TYPE_POINTER)
+	 || !op1_ffi_type->array.type) {
+		return 0;
+	}
+	el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
+	if (!el_type) {
+		return 0;
+	}
 
 	obj_ref = zend_jit_ffi_guard(jit, opline, ssa, ssa_op->op1_use, -1, op1_info, op1_addr, op1_ffi_type, ffi_info);
 	if (!obj_ref) {
@@ -2378,7 +2383,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_F(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2397,7 +2402,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_D(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2438,7 +2443,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_U8(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2475,7 +2480,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_I8(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2492,7 +2497,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_U16(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2509,7 +2514,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_I16(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2527,7 +2532,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_U32(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2544,7 +2549,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_I32(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2562,7 +2567,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_I64(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {
@@ -2580,7 +2585,7 @@ static int zend_jit_ffi_write(zend_jit_ctx       *jit,
 			} else if (val_ffi_type && val_ffi_type->kind == ffi_type->kind) {
 				ref = ir_LOAD_I32(jit_FFI_CDATA_PTR(jit, jit_Z_PTR(jit, val_addr)));
 			} else {
-				ZEND_UNREACHABLE();
+				return 0;
 			}
 			ir_STORE(ptr, ref);
 			if (res_addr) {

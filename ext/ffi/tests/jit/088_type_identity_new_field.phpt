@@ -28,14 +28,18 @@ function test() {
     ");
     $root = $ffi->new("Node");
     $root->v = 1;
+    $owned = [];
     for ($i = 0; $i < 5; $i++) {
         $n = $ffi->new("Node", false);
+        $owned[] = $n;
         $n->v = $i + 2;
         $n->next = FFI::addr($root);
         $root->next = $n;
     }
     var_dump($root->next->v, $root->next->next->v);
-    FFI::free($root->next);
+    foreach ($owned as $n) {
+        FFI::free($n);
+    }
 }
 test();
 ?>

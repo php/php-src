@@ -3670,6 +3670,7 @@ static zend_ffi_cdata* ZEND_FASTCALL zend_jit_zval_ffi_addr(zend_ffi_cdata *cdat
 	new_type->attr = 0;
 	new_type->size = sizeof(void*);
 	new_type->align = _Alignof(void*);
+	new_type->guard_id = 0;
 	/* life-time (source must relive the resulting pointer) ??? */
 	new_type->pointer.type = type;
 
@@ -3709,6 +3710,7 @@ static zend_ffi_cdata* ZEND_FASTCALL zend_jit_zval_ffi_addr_var(zend_ffi_cdata *
 	new_type->attr = 0;
 	new_type->size = sizeof(void*);
 	new_type->align = _Alignof(void*);
+	new_type->guard_id = 0;
 	/* life-time (source must relive the resulting pointer) ??? */
 	new_type->pointer.type = type;
 
