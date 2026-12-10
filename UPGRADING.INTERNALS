@@ -50,6 +50,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The flock_compat.h header has been moved from the ext/standard/ folder to
     the main/ folder. The motivation for this change is to remove cyclic
     dependencies from PHP.
+  . New zend_module_entry fields: request_globals_offset, request_globals_size.
+    Extensions using positional initializers for fields below globals_id_ptr or
+    globals_ptr must add initializers for these new fields or switch to
+    designated initializers.
 
 - Removed:
   . The ZEND_LOG_XOR() macro was removed.
