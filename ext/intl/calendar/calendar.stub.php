@@ -252,6 +252,11 @@ class IntlCalendar
      */
     public function getSkippedWallTimeOption(): int {}
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+    /** @alias intlcal_get_temporal_month_code */
+    public function getTemporalMonthCode(): string|false {}
+#endif
+
     /**
      * @tentative-return-type
      * @alias intlcal_get_time
