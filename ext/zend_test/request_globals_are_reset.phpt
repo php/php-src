@@ -1,5 +1,7 @@
 --TEST--
 Request globals are reset between requests
+--EXTENSIONS--
+zend_test
 --FILE--
 <?php
 
