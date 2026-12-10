@@ -4,7 +4,7 @@ set -e
 
 PATCHES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LEXBOR_REPO="https://github.com/lexbor/lexbor"
-LEXBOR_REF="7f9812fcc76f8ee5808ce452cfbed46521b70fc9"
+LEXBOR_REF="c78ea52653240bd2ccd08c7c54b37433342ac872"
 LEXBOR_BASE="$(cd "$PATCHES_DIR/.." && pwd)"
 LEXBOR_DIR="$LEXBOR_BASE/lexbor"
 LEXBOR_TMP_DIR="$LEXBOR_BASE/lexbor_tmp"
