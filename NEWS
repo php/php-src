@@ -88,6 +88,8 @@ PHP                                                                        NEWS
     comparison callback. (lacatoire)
   . Fixed a memory leak when str_split() exhausts the memory limit.
     (Ilia Alshanetsky)
+  . Fixed exec() and system() truncating a long final line without a newline
+    after an earlier long line (GH-26148). (lacatoire)
 
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
