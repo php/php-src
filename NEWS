@@ -16,6 +16,7 @@ PHP                                                                        NEWS
     performance. (Alexander Danilov)
   . Added capitalization hints to "Unknown named parameter" errors.
     (Weilin Du)
+  . Fixed AST export treating 0x7f as a valid name character. (Jorg Sowa)
 
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
