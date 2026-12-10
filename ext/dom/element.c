@@ -729,7 +729,10 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 	} else if (nsp == NULL) {
 		existattrp = xmlHasNsProp(nodep, attrp->name, NULL);
 	} else {
-		existattrp = xmlHasProp(nodep, attrp->name);
+		existattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
+		if (existattrp == NULL || existattrp->type == XML_ATTRIBUTE_DECL) {
+			existattrp = xmlHasProp(nodep, attrp->name);
+		}
 	}
 
 	if (existattrp != NULL && existattrp->type == XML_ATTRIBUTE_DECL) {
@@ -1002,7 +1005,7 @@ static void dom_set_attribute_ns_legacy(dom_object *intern, xmlNodePtr elemp, ch
 				errorcode = INVALID_CHARACTER_ERR;
 				stricterror = 1;
 			} else {
-				attr = xmlHasProp(elemp, BAD_CAST localname);
+				attr = xmlHasNsProp(elemp, BAD_CAST localname, NULL);
 				if (attr != NULL && attr->type != XML_ATTRIBUTE_DECL) {
 					node_list_unlink(attr->children);
 				}

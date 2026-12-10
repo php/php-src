@@ -21,6 +21,10 @@ PHP                                                                        NEWS
     not a doctype. (Ilia Alshanetsky)
   . Fixed use-after-free reading entity references after the doctype was
     removed. (Ilia Alshanetsky)
+  . Fixed DOMElement::setAttributeNode() replacing an attribute of another
+    namespace instead of the one in the attribute's own namespace, and
+    setAttributeNS() with an empty namespace clearing an attribute of another
+    namespace. (Ilia Alshanetsky)
 
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
