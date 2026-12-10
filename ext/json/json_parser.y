@@ -208,8 +208,11 @@ trailing_comma:
 		','
 			{
 				if (!(parser->scanner.options & PHP_JSON_ALLOW_TRAILING_COMMAS)) {
-					/* This rule also reduces on an error token from the scanner,
-					 * so keep the scanner's error code. */
+					/* Bison reduces this rule by default, for every lookahead
+					 * that it cannot shift. That includes PHP_JSON_T_ERROR, so
+					 * an error code from the scanner can already be set.
+					 * php_json_yyerror() keeps that code. It sets
+					 * PHP_JSON_ERROR_SYNTAX only if no error code is set. */
 					php_json_yyerror(parser, NULL);
 					YYERROR;
 				}
