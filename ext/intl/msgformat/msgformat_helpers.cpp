@@ -42,8 +42,7 @@ extern "C" {
 #include "../timezone/timezone_class.h"
 }
 
-#define php_uhash_iget U_ICU_ENTRY_POINT_RENAME(uhash_iget)
-U_CAPI void* U_EXPORT2 php_uhash_iget(const UHashtable *hash, int32_t key);
+U_CAPI void* U_EXPORT2 uhash_iget(const UHashtable *hash, int32_t key);
 
 U_NAMESPACE_BEGIN
 /* MessageFormat creates a SimpleDateFormat for every date and time argument.
@@ -78,7 +77,7 @@ MessageFormatAdapter::phpGetCachedFormatter(MessageFormat* m, int32_t partIndex)
     if (m->cachedFormatters == NULL) {
         return NULL;
     }
-    return static_cast<Format*>(php_uhash_iget(m->cachedFormatters, partIndex));
+    return static_cast<Format*>(uhash_iget(m->cachedFormatters, partIndex));
 }
 
 const Formattable::Type*
