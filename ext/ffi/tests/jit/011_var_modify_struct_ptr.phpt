@@ -2,6 +2,7 @@
 FFI/JIT 011: Modify Variable (struct ptr)
 --EXTENSIONS--
 ffi
+zend_test
 --INI--
 ffi.enable=1
 ;opcache.jit=tracing
@@ -13,26 +14,27 @@ opcache.jit_hot_side_exit=0
 --SKIPIF--
 <?php
 try {
-    $libc = FFI::cdef("extern intptr_t stdout;", "libc.so.6");
+    FFI::cdef("extern void *zend_test_ffi_ptr;");
 } catch (Throwable $_) {
-    die('skip libc.so.6 not available');
+    die('skip zend_test FFI symbols not exported');
 }
 ?>
 --FILE--
-<?php 
+<?php
 function test() {
   $ffi = FFI::cdef(<<<EOF
-    typedef struct _IO_FILE {int32_t x;} FILE;
-    extern FILE *stdout;
-    EOF, 'libc.so.6');
+    typedef struct _zend_test_ffi_file {int32_t x;} FILE;
+    extern FILE *zend_test_ffi_ptr;
+    EOF);
 
-  $old = $ffi->stdout;
-  $ffi->stdout = $ffi->cast('FILE*', 42);
+  $old = $ffi->zend_test_ffi_ptr;
+  $ffi->zend_test_ffi_ptr = $old;
+  $ffi->zend_test_ffi_ptr = $ffi->cast('FILE*', 42);
   for ($i = 0; $i < 5; $i++) {
-  	$ffi->stdout += $i;
+  	$ffi->zend_test_ffi_ptr += $i;
   }
-  $out = $ffi->cast('intptr_t', $ffi->stdout)->cdata;
-  $ffi->stdout = $old;
+  $out = $ffi->cast('intptr_t', $ffi->zend_test_ffi_ptr)->cdata;
+  $ffi->zend_test_ffi_ptr = $old;
   var_dump($out);
 }
 test();

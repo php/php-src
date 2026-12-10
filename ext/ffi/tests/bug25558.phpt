@@ -37,7 +37,8 @@ $test->b = $ffi->GREEN;
 $test->c = 3;
 
 var_dump(($functions->read_b)($test));
-var_dump((int)($functions->read_c)($test));
+$c = ($functions->read_c)($test);
+var_dump(is_string($c) ? ord($c) : (int)$c);
 
 ?>
 --EXPECT--

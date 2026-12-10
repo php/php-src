@@ -2,6 +2,7 @@
 FFI/JIT 007: Write Variable (scalar cdata)
 --EXTENSIONS--
 ffi
+zend_test
 --INI--
 ffi.enable=1
 ;opcache.jit=tracing
@@ -13,26 +14,26 @@ opcache.jit_hot_side_exit=0
 --SKIPIF--
 <?php
 try {
-    $libc = FFI::cdef("extern intptr_t stdout;", "libc.so.6");
+    FFI::cdef("extern intptr_t zend_test_ffi_int;");
 } catch (Throwable $_) {
-    die('skip libc.so.6 not available');
+    die('skip zend_test FFI symbols not exported');
 }
 ?>
 --FILE--
-<?php 
+<?php
 function test() {
   $ffi = FFI::cdef(<<<EOF
-    extern intptr_t stdout;
-    EOF, 'libc.so.6');
+    extern intptr_t zend_test_ffi_int;
+    EOF);
 
-  $old = $ffi->stdout;
+  $old = $ffi->zend_test_ffi_int;
   $x = $ffi->cast('intptr_t', 42);
   var_dump($x);
   for ($i = 0; $i < 5; $i++) {
-  	$ffi->stdout = $x;
+  	$ffi->zend_test_ffi_int = $x;
   }
-  $out = $ffi->stdout;
-  $ffi->stdout = $old;
+  $out = $ffi->zend_test_ffi_int;
+  $ffi->zend_test_ffi_int = $old;
   var_dump($out);
 }
 test();

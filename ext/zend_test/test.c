@@ -57,6 +57,9 @@
 
 ZEND_DECLARE_MODULE_GLOBALS(zend_test)
 
+PHP_ZEND_TEST_API zend_long zend_test_ffi_int = 0;
+PHP_ZEND_TEST_API void *zend_test_ffi_ptr = NULL;
+
 static zend_class_entry *zend_test_interface;
 static zend_class_entry *zend_test_class;
 static zend_class_entry *zend_test_child_class;

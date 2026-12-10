@@ -2,6 +2,7 @@
 FFI/JIT 008: Write Variable (struct ptr null)
 --EXTENSIONS--
 ffi
+zend_test
 --INI--
 ffi.enable=1
 ;opcache.jit=tracing
@@ -13,25 +14,25 @@ opcache.jit_hot_side_exit=0
 --SKIPIF--
 <?php
 try {
-    $libc = FFI::cdef("extern uintptr_t stdout;", "libc.so.6");
+    FFI::cdef("extern void *zend_test_ffi_ptr;");
 } catch (Throwable $_) {
-    die('skip libc.so.6 not available');
+    die('skip zend_test FFI symbols not exported');
 }
 ?>
 --FILE--
-<?php 
+<?php
 function test() {
   $ffi = FFI::cdef(<<<EOF
-    typedef struct _IO_FILE FILE;
-    extern FILE *stdout;
-    EOF, 'libc.so.6');
+    typedef struct _zend_test_ffi_file FILE;
+    extern FILE *zend_test_ffi_ptr;
+    EOF);
 
-  $old = $ffi->stdout;
+  $old = $ffi->zend_test_ffi_ptr;
   for ($i = 0; $i < 5; $i++) {
-  	$ffi->stdout = null;
+  	$ffi->zend_test_ffi_ptr = null;
   }
-  $out = $ffi->stdout;
-  $ffi->stdout = $old;
+  $out = $ffi->zend_test_ffi_ptr;
+  $ffi->zend_test_ffi_ptr = $old;
   var_dump($out);
 }
 test();

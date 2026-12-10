@@ -2298,10 +2298,11 @@ static int zend_jit_ffi_fetch_dim(zend_jit_ctx       *jit,
 
 	if (!op1_ffi_type
 	 || (op1_ffi_type->kind != ZEND_FFI_TYPE_ARRAY && op1_ffi_type->kind != ZEND_FFI_TYPE_POINTER)
-	 || !op1_ffi_type->array.type) {
+	 || (op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER ? !op1_ffi_type->pointer.type : !op1_ffi_type->array.type)) {
 		return 0;
 	}
-	el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
+	el_type = ZEND_FFI_TYPE(op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER
+		? op1_ffi_type->pointer.type : op1_ffi_type->array.type);
 	if (!el_type) {
 		return 0;
 	}
@@ -2680,7 +2681,8 @@ static int zend_jit_ffi_assign_dim(zend_jit_ctx      *jit,
                                    zend_ffi_type     *val_ffi_type,
                                    zend_jit_ffi_info *ffi_info)
 {
-	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
+	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER
+		? op1_ffi_type->pointer.type : op1_ffi_type->array.type);
 	ir_ref obj_ref;
 
 	obj_ref = zend_jit_ffi_guard(jit, opline, ssa, ssa_op->op1_use, ssa_op->op1_def, op1_info, op1_addr, op1_ffi_type, ffi_info);
@@ -2928,7 +2930,8 @@ static int zend_jit_ffi_assign_dim_op(zend_jit_ctx      *jit,
                                       zend_ffi_type     *op1_ffi_type,
                                       zend_jit_ffi_info *ffi_info)
 {
-	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->array.type);
+	zend_ffi_type *el_type = ZEND_FFI_TYPE(op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER
+		? op1_ffi_type->pointer.type : op1_ffi_type->array.type);
 	ir_ref obj_ref;
 
 	obj_ref = zend_jit_ffi_guard(jit, opline, ssa, ssa_op->op1_use, ssa_op->op1_def, op1_info, op1_addr, op1_ffi_type, ffi_info);
@@ -3099,7 +3102,7 @@ static bool zend_jit_ffi_forward_cdata(const zend_op *opline, zend_ssa *ssa, con
 		if (type->kind != ZEND_FFI_TYPE_ARRAY && type->kind != ZEND_FFI_TYPE_POINTER) {
 			return false;
 		}
-		el = ZEND_FFI_TYPE(type->array.type);
+		el = ZEND_FFI_TYPE(type->kind == ZEND_FFI_TYPE_POINTER ? type->pointer.type : type->array.type);
 		if (!el || el->kind == ZEND_FFI_TYPE_VOID || !zend_jit_ffi_supported_type(el)) {
 			return false;
 		}

@@ -96,10 +96,10 @@ static zend_ffi_type *zend_jit_ffi_dim_elem(zend_ffi_type *type)
 
 	if (!type
 	 || (type->kind != ZEND_FFI_TYPE_ARRAY && type->kind != ZEND_FFI_TYPE_POINTER)
-	 || !type->array.type) {
+	 || (type->kind == ZEND_FFI_TYPE_POINTER ? !type->pointer.type : !type->array.type)) {
 		return NULL;
 	}
-	el = ZEND_FFI_TYPE(type->array.type);
+	el = ZEND_FFI_TYPE(type->kind == ZEND_FFI_TYPE_POINTER ? type->pointer.type : type->array.type);
 	if (!el || el->kind == ZEND_FFI_TYPE_VOID || !zend_jit_ffi_supported_type(el)) {
 		return NULL;
 	}

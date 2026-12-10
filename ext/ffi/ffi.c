@@ -80,6 +80,7 @@ static void _zend_ffi_type_dtor(zend_ffi_type *type);
 static void zend_ffi_finalize_type(zend_ffi_dcl *dcl);
 static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_type *type2);
 static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type);
+static zend_ffi_type *zend_ffi_intern_owned_pointer_slot(zend_ffi_type **slot, uint32_t container_attr);
 static char *zend_ffi_parse_directives(const char *filename, char *code_pos, char **scope_name, char **lib, bool preload);
 static ZEND_FUNCTION(ffi_trampoline);
 static ZEND_COLD void zend_ffi_return_unsupported(zend_ffi_type *type);
@@ -236,15 +237,40 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 }
 /* }}} */
 
-static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t size)
+static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t *alloc_size)
 {
 	zend_ffi_field *field;
+	size_t offset = 0;
 
 	ZEND_HASH_MAP_FOREACH_PTR(&type->record.fields, field) {
-		zend_ffi_type_kind field_kind = ZEND_FFI_TYPE(field->type)->kind;
-		if (field_kind == ZEND_FFI_TYPE_ENUM) {
-			field_kind = ZEND_FFI_TYPE(field->type)->enumeration.kind;
+		zend_ffi_type *field_type = ZEND_FFI_TYPE(field->type);
+		zend_ffi_type_kind field_kind = field_type->kind;
+		size_t need;
+
+		if (!(type->attr & ZEND_FFI_ATTR_UNION)) {
+			while (offset < field->offset) {
+				need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2);
+				if (need > *alloc_size) {
+					*alloc_size = need + sizeof(ffi_type*) * 8;
+					t = erealloc(t, *alloc_size);
+					t->elements = (ffi_type**)(t + 1);
+				}
+				t->elements[(*i)++] = &ffi_type_uint8;
+				offset++;
+			}
 		}
+
+		if (field_kind == ZEND_FFI_TYPE_ENUM) {
+			field_kind = field_type->enumeration.kind;
+		}
+
+		need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2 + field_type->size);
+		if (need > *alloc_size) {
+			*alloc_size = need + sizeof(ffi_type*) * 8;
+			t = erealloc(t, *alloc_size);
+			t->elements = (ffi_type**)(t + 1);
+		}
+
 		switch (field_kind) {
 			case ZEND_FFI_TYPE_FLOAT:
 				t->elements[(*i)++] = &ffi_type_float;
@@ -278,39 +304,53 @@ static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_typ
 			case ZEND_FFI_TYPE_POINTER:
 				t->elements[(*i)++] = &ffi_type_pointer;
 				break;
-			case ZEND_FFI_TYPE_STRUCT: {
-				zend_ffi_type *field_type = ZEND_FFI_TYPE(field->type);
-				/* for unions we use only the first field */
-				uint32_t num_fields = !(field_type->attr & ZEND_FFI_ATTR_UNION) ?
-					zend_hash_num_elements(&field_type->record.fields) : 1;
-
-				if (num_fields > 1) {
-					size += sizeof(ffi_type*) * (num_fields - 1);
-					t = erealloc(t, size);
+			case ZEND_FFI_TYPE_STRUCT:
+				t = zend_ffi_face_struct_add_fields(t, field_type, i, alloc_size);
+				break;
+			default: {
+				/* Never describe a struct field as void: libffi then drops the
+				 * bytes (GH-25558). Pad with uint8 so the C layout is preserved. */
+				size_t n = field_type->size ? field_type->size : 1;
+				size_t k;
+				need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + n + 2);
+				if (need > *alloc_size) {
+					*alloc_size = need + sizeof(ffi_type*) * 8;
+					t = erealloc(t, *alloc_size);
 					t->elements = (ffi_type**)(t + 1);
 				}
-				t = zend_ffi_face_struct_add_fields(t, field_type, i, size);
+				for (k = 0; k < n; k++) {
+					t->elements[(*i)++] = &ffi_type_uint8;
+				}
 				break;
 			}
-			default:
-				t->elements[(*i)++] = &ffi_type_void;
-				break;
 		}
 		if (type->attr & ZEND_FFI_ATTR_UNION) {
 			/* for unions we use only the first field */
 			break;
 		}
+		offset = field->offset + field_type->size;
 	} ZEND_HASH_FOREACH_END();
+
+	if (!(type->attr & ZEND_FFI_ATTR_UNION)) {
+		while (offset < type->size) {
+			need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2);
+			if (need > *alloc_size) {
+				*alloc_size = need + sizeof(ffi_type*) * 8;
+				t = erealloc(t, *alloc_size);
+				t->elements = (ffi_type**)(t + 1);
+			}
+			t->elements[(*i)++] = &ffi_type_uint8;
+			offset++;
+		}
+	}
 	return t;
 }
 
 static ffi_type *zend_ffi_make_fake_struct_type(const zend_ffi_type *type) /* {{{ */
 {
-	/* for unions we use only the first field */
-	uint32_t num_fields = !(type->attr & ZEND_FFI_ATTR_UNION) ?
-		zend_hash_num_elements(&type->record.fields) : 1;
-	size_t size = sizeof(ffi_type) + sizeof(ffi_type*) * (num_fields + 1);
-	ffi_type *t = emalloc(size);
+	/* One slot per byte covers padding plus fields, plus a terminator. */
+	size_t alloc_size = sizeof(ffi_type) + sizeof(ffi_type*) * (type->size + 2);
+	ffi_type *t = emalloc(alloc_size);
 	int i;
 
 	t->size = type->size;
@@ -318,7 +358,7 @@ static ffi_type *zend_ffi_make_fake_struct_type(const zend_ffi_type *type) /* {{
 	t->type = FFI_TYPE_STRUCT;
 	t->elements = (ffi_type**)(t + 1);
 	i = 0;
-	t = zend_ffi_face_struct_add_fields(t, type, &i, size);
+	t = zend_ffi_face_struct_add_fields(t, type, &i, &alloc_size);
 	t->elements[i] = NULL;
 	return t;
 }
@@ -1291,15 +1331,8 @@ static zval *zend_ffi_cdata_read_field(zend_object *obj, zend_string *field_name
 #endif
 
 	if (EXPECTED(!field->bits)) {
-		zend_ffi_type *field_type = field->type;
-
-		if (ZEND_FFI_TYPE_IS_OWNED(field_type)) {
-			field_type = ZEND_FFI_TYPE(field_type);
-			if (!(field_type->attr & ZEND_FFI_ATTR_STORED)
-			 && field_type->kind == ZEND_FFI_TYPE_POINTER) {
-				field->type = field_type = zend_ffi_remember_type(field_type);
-			}
-		}
+		zend_ffi_type *field_type = zend_ffi_intern_owned_pointer_slot(
+			&field->type, ZEND_FFI_TYPE(cdata->type)->attr);
 		ptr = (void*)(((char*)ptr) + field->offset);
 		zend_ffi_cdata_to_zval(NULL, ptr, field_type, read_type, rv, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)field->is_const,
 				       false, false);
@@ -1401,14 +1434,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
 
-		dim_type = type->array.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_intern_owned_pointer_slot(&type->array.type, type->attr);
 #if 0
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
@@ -1418,14 +1444,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 		ptr = (void*)(((char*)cdata->ptr) + dim_type->size * dim);
 	} else if (EXPECTED(type->kind == ZEND_FFI_TYPE_POINTER)) {
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
-		dim_type = type->pointer.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->pointer.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_intern_owned_pointer_slot(&type->pointer.type, type->attr);
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 			return &EG(uninitialized_zval);
@@ -1841,12 +1860,13 @@ static zend_object* zend_ffi_add(zend_ffi_cdata *base_cdata, zend_ffi_type *base
 		if (ZEND_FFI_TYPE_IS_OWNED(ptr_type)) {
 			ptr_type = ZEND_FFI_TYPE(ptr_type);
 			if (!(ptr_type->attr & ZEND_FFI_ATTR_STORED)) {
-				if (GC_REFCOUNT(&base_cdata->std) == 1) {
+				if (GC_REFCOUNT(&base_cdata->std) == 1
+				 && !(base_type->attr & ZEND_FFI_ATTR_PERSISTENT)) {
 					/* transfer type ownership */
 					base_type->array.type = ptr_type;
 					ptr_type = ZEND_FFI_TYPE_MAKE_OWNED(ptr_type);
 				} else {
-					base_type->array.type = ptr_type = zend_ffi_remember_type(ptr_type);
+					ptr_type = zend_ffi_intern_owned_pointer_slot(&base_type->array.type, base_type->attr);
 				}
 			}
 		}
@@ -1972,14 +1992,7 @@ static zval *zend_ffi_cdata_it_get_current_data(zend_object_iterator *it) /* {{{
 		zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 		return &EG(uninitialized_zval);
 	}
-	dim_type = type->array.type;
-	if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-		dim_type = ZEND_FFI_TYPE(dim_type);
-		if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-		 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-			type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-		}
-	}
+	dim_type = zend_ffi_intern_owned_pointer_slot(&ZEND_FFI_TYPE(cdata->type)->array.type, type->attr);
 	ptr = (void*)((char*)cdata->ptr + dim_type->size * iter->it.index);
 
 	zval_ptr_dtor(&iter->value);
@@ -3463,6 +3476,10 @@ static void zend_ffi_cleanup_type(zend_ffi_type *old, zend_ffi_type *type) /* {{
 
 static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type) /* {{{ */
 {
+	/* SHM types are read-only when opcache.protect_memory=1. */
+	if (type->attr & ZEND_FFI_ATTR_PERSISTENT) {
+		return type;
+	}
 	if (!FFI_G(weak_types)) {
 		FFI_G(weak_types) = emalloc(sizeof(HashTable));
 		zend_hash_init(FFI_G(weak_types), 0, NULL, zend_ffi_type_hash_dtor, 0);
@@ -3472,7 +3489,26 @@ static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type) /* {{{ */
 	zend_hash_next_index_insert_ptr(FFI_G(weak_types), ZEND_FFI_TYPE_MAKE_OWNED(type));
 	return type;
 }
-/* }}} */
+
+/* Intern an owned pointer type for the current request. Do not write the
+ * interned pointer back into a persistent (SHM) slot: protect_memory SEGV. */
+static zend_ffi_type *zend_ffi_intern_owned_pointer_slot(zend_ffi_type **slot, uint32_t container_attr)
+{
+	zend_ffi_type *type = *slot;
+
+	if (!ZEND_FFI_TYPE_IS_OWNED(type)) {
+		return ZEND_FFI_TYPE(type);
+	}
+	type = ZEND_FFI_TYPE(type);
+	if ((type->attr & ZEND_FFI_ATTR_STORED) || type->kind != ZEND_FFI_TYPE_POINTER) {
+		return type;
+	}
+	type = zend_ffi_remember_type(type);
+	if (!(container_attr & ZEND_FFI_ATTR_PERSISTENT)) {
+		*slot = type;
+	}
+	return type;
+}
 
 static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 {
