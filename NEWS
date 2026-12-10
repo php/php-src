@@ -52,6 +52,9 @@ PHP                                                                        NEWS
   . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
     safety issues in the HTML parser, the CSS selectors parser, the encoders
     and the memory pools. (alexandre-daubois)
+  . Updated Lexbor to lexbor/lexbor@c78ea52, fixing HTML parsing of <image> in
+    tables, of truncated markup declarations, and of DOCTYPE and CDATA keywords
+    split across input chunks. (alexandre-daubois)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE

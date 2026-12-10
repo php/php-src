@@ -373,16 +373,18 @@ bool
 lxb_html_tree_insertion_mode_in_table_anything_else(lxb_html_tree_t *tree,
                                                     lxb_html_token_t *token)
 {
+    bool is;
+
     tree->foster_parenting = true;
 
-    lxb_html_tree_insertion_mode_in_body(tree, token);
+    is = lxb_html_tree_insertion_mode_in_body(tree, token);
     if (tree->status != LXB_STATUS_OK) {
         return lxb_html_tree_process_abort(tree);
     }
 
     tree->foster_parenting = false;
 
-    return true;
+    return is;
 }
 
 lxb_inline bool

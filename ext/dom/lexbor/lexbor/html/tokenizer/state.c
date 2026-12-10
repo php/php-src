@@ -458,6 +458,7 @@ lxb_html_tokenizer_state_tag_open(lxb_html_tokenizer_t *tkz,
         tkz->state = lxb_html_tokenizer_state_markup_declaration_open;
 
         lxb_html_tokenizer_state_token_emit_text_not_empty_m(tkz, end);
+        lxb_html_tokenizer_state_token_set_begin(tkz, data + 1);
 
         return (data + 1);
     }
@@ -1584,7 +1585,7 @@ lxb_html_tokenizer_state_markup_declaration_cdata(lxb_html_tokenizer_t *tkz,
                                                   const lxb_char_t *end)
 {
     const lxb_char_t *pos;
-    pos = lexbor_str_data_ncasecmp_first(tkz->markup, data, (end - data));
+    pos = lexbor_str_data_ncmp_first(tkz->markup, data, (end - data));
 
     if (pos == NULL) {
         lxb_html_tokenizer_error_add(tkz->parse_errors, data,
@@ -1604,14 +1605,14 @@ lxb_html_tokenizer_state_markup_declaration_cdata(lxb_html_tokenizer_t *tkz,
             return data;
         }
 
-        lxb_html_tokenizer_state_append_m(tkz, "[CDATA", 6);
-
         lxb_html_tokenizer_error_add(tkz->parse_errors, data,
                                      LXB_HTML_TOKENIZER_ERROR_CDINHTCO);
 
         tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
         return data;
     }
+
+    lxb_html_tokenizer_state_append_m(tkz, data, (end - data));
 
     tkz->markup = pos;
 
