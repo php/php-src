@@ -1658,7 +1658,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 	} else {
 		verify_peer = true;
 		if (FAILURE == php_openssl_enable_peer_verification(sslsock->ctx, stream)) {
-			return FAILURE;
+			goto fail;
 		}
 	}
 
@@ -1676,7 +1676,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 #endif
 	if (cipherlist) {
 		if (SSL_CTX_set_cipher_list(sslsock->ctx, cipherlist) != 1) {
-			return FAILURE;
+			goto fail;
 		}
 	}
 
@@ -1699,17 +1699,13 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 
 			if (alpn == NULL) {
 				php_error_docref(NULL, E_WARNING, "Failed parsing comma-separated TLS ALPN protocol string");
-				SSL_CTX_free(sslsock->ctx);
-				sslsock->ctx = NULL;
-				return FAILURE;
+				goto fail;
 			}
 			if (sslsock->is_client) {
 				if (SSL_CTX_set_alpn_protos(sslsock->ctx, alpn, alpn_len)) {
 					php_error_docref(NULL, E_WARNING, "Failed setting TLS ALPN protocols, protocol names must not be empty");
 					efree(alpn);
-					SSL_CTX_free(sslsock->ctx);
-					sslsock->ctx = NULL;
-					return FAILURE;
+					goto fail;
 				}
 			} else {
 				sslsock->alpn_ctx.data = (unsigned char *) pestrndup((const char*)alpn, alpn_len, php_stream_is_persistent(stream));
@@ -1726,7 +1722,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 	}
 
 	if (FAILURE == php_openssl_set_local_cert(sslsock->ctx, stream)) {
-		return FAILURE;
+		goto fail;
 	}
 
 	SSL_CTX_set_options(sslsock->ctx, ssl_ctx_options);
@@ -1738,7 +1734,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 		PHP_STREAM_CONTEXT(stream) &&
 		FAILURE == php_openssl_set_server_specific_opts(stream, sslsock->ctx)
 	) {
-		return FAILURE;
+		goto fail;
 	}
 
 	sslsock->ssl_handle = SSL_new(sslsock->ctx);
@@ -1746,15 +1742,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 	if (sslsock->ssl_handle == NULL
 		|| !SSL_set_ex_data(sslsock->ssl_handle, php_openssl_get_ssl_stream_data_index(), stream)) {
 		php_error_docref(NULL, E_WARNING, "SSL handle creation failure");
-		SSL_CTX_free(sslsock->ctx);
-		sslsock->ctx = NULL;
-#ifdef HAVE_TLS_ALPN
-		if (sslsock->alpn_ctx.data) {
-			pefree(sslsock->alpn_ctx.data, php_stream_is_persistent(stream));
-			sslsock->alpn_ctx.data = NULL;
-		}
-#endif
-		return FAILURE;
+		goto fail;
 	}
 
 	if (!SSL_set_fd(sslsock->ssl_handle, sslsock->s.socket)) {
@@ -1788,6 +1776,19 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 	}
 
 	return SUCCESS;
+
+fail:
+	SSL_free(sslsock->ssl_handle);
+	sslsock->ssl_handle = NULL;
+	SSL_CTX_free(sslsock->ctx);
+	sslsock->ctx = NULL;
+#ifdef HAVE_TLS_ALPN
+	if (sslsock->alpn_ctx.data) {
+		pefree(sslsock->alpn_ctx.data, php_stream_is_persistent(stream));
+		sslsock->alpn_ctx.data = NULL;
+	}
+#endif
+	return FAILURE;
 }
 /* }}} */
 
