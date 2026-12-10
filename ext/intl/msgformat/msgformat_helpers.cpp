@@ -24,6 +24,7 @@
 #include <unicode/ustdio.h>
 #include <unicode/timezone.h>
 #include <unicode/datefmt.h>
+#include <unicode/smpdtfmt.h>
 #include <unicode/calendar.h>
 #include <unicode/strenum.h>
 
@@ -42,6 +43,16 @@ extern "C" {
 }
 
 U_NAMESPACE_BEGIN
+/* MessageFormat creates a SimpleDateFormat for every date and time argument.
+ * Check ICU's class ID like the rest of ext/intl does, because dynamic_cast
+ * does not find these formats on FreeBSD. */
+static DateFormat* php_get_date_format(Format* f) {
+    if (f != NULL && f->getDynamicClassID() == SimpleDateFormat::getStaticClassID()) {
+        return static_cast<SimpleDateFormat*>(f);
+    }
+    return NULL;
+}
+
 /**
  * ICU declares MessageFormatAdapter as a friend class of MessageFormat,
  * to use as a backdoor for accessing private MessageFormat members.
@@ -78,7 +89,7 @@ MessageFormatAdapter::phpSetTimeZone(MessageFormat* m, const TimeZone& tz) {
                 || part.getArgType() != UMSGPAT_ARG_TYPE_SIMPLE) {
             continue;
         }
-        DateFormat* df = dynamic_cast<DateFormat*>(m->getCachedFormatter(i));
+        DateFormat* df = php_get_date_format(m->getCachedFormatter(i));
         if (df != NULL) {
             df->setTimeZone(tz);
         }
@@ -93,7 +104,7 @@ MessageFormatAdapter::phpHasDateFormat(MessageFormat* m) {
         const MessagePattern::Part& part = pattern.getPart(i);
         if (part.getType() == UMSGPAT_PART_TYPE_ARG_START
                 && part.getArgType() == UMSGPAT_ARG_TYPE_SIMPLE
-                && dynamic_cast<DateFormat*>(m->getCachedFormatter(i)) != NULL) {
+                && php_get_date_format(m->getCachedFormatter(i)) != NULL) {
             return true;
         }
     }
