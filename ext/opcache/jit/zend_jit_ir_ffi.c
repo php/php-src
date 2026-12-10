@@ -304,10 +304,15 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 		 || TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_IS_NULL
 		 || TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_FREE) {
 			ZEND_ASSERT(opline->op2.num == 1);
-			ZEND_ASSERT(op1_ffi_type);
+			/* Owned / non-persistent types are omitted from the trace. */
+			if (!op1_ffi_type) {
+				return 0;
+			}
 
 			if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_IS_NULL) {
-				ZEND_ASSERT(op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER);
+				if (op1_ffi_type->kind != ZEND_FFI_TYPE_POINTER) {
+					return 0;
+				}
 				arg_flags |= ZREG_FFI_PTR_LOAD;
 			}
 
@@ -330,7 +335,9 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 			if (op1_info & MAY_BE_REF) {
 				arg_flags |= ZREG_FFI_ZVAL_DEREF;
 			}
-			ZEND_ASSERT(op1_ffi_type);
+			if (!op1_ffi_type) {
+				return 0;
+			}
 			if (op1_ce == zend_ffi_api->ctype_ce) {
 				arg_flags |= ZREG_FFI_CTYPE;
 			}
@@ -474,10 +481,11 @@ static int zend_jit_ffi_send_val(zend_jit_ctx         *jit,
 						SET_STACK_TYPE(stack, 1, IS_OBJECT, 0);
 						SET_STACK_REF_EX(stack, 1, ref, 0);
 					} else {
-						ZEND_UNREACHABLE();
+						/* Mixed SSA type (e.g. long|object); leave it to the VM. */
+						return 0;
 					}
 				} else {
-					ZEND_UNREACHABLE();
+					return 0;
 				}
 			}
 		} else if (TRACE_FRAME_FFI_FUNC(call) == TRACE_FRAME_FFI_FUNC_TYPE) {

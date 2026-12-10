@@ -197,6 +197,9 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 	while (1) {
 		if (dst_type == src_type) {
 			return 1;
+		} else if (dst_type->guard_id && dst_type->guard_id == src_type->guard_id) {
+			/* Same type interned twice (request-local vs SHM copy). */
+			return 1;
 		} else if (dst_type->kind == src_type->kind) {
 			if (dst_type->kind < ZEND_FFI_TYPE_POINTER) {
 				return 1;
@@ -3107,6 +3110,12 @@ static bool zend_ffi_cache_type_get(zend_string *type_def, zend_ffi_dcl *dcl) /*
 static void zend_ffi_cache_type_add(zend_string *type_def, zend_ffi_dcl *dcl) /* {{{ */
 {
 	if (ffi_api.cache_type_add) {
+		/* Do not intern types from a request-local cdef. Replacing them with
+		 * SHM copies splits struct identity: is_compatible_type needs the
+		 * same object (or the same guard_id) as the scope's FUNC/VAR types. */
+		if (FFI_G(symbols) && !(GC_FLAGS(FFI_G(symbols)) & IS_ARRAY_IMMUTABLE)) {
+			return;
+		}
 		zend_ffi_dcl *cached_dcl = ffi_api.cache_type_add(type_def, dcl, FFI_G(symbols));
 
 		if (cached_dcl) {
@@ -3118,21 +3127,6 @@ static void zend_ffi_cache_type_add(zend_string *type_def, zend_ffi_dcl *dcl) /*
 	}
 }
 /* }}} */
-
-static bool zend_ffi_symbols_have_addrs(HashTable *symbols)
-{
-	zend_ffi_symbol *sym;
-
-	if (!symbols) {
-		return false;
-	}
-	ZEND_HASH_MAP_FOREACH_PTR(symbols, sym) {
-		if (sym->kind == ZEND_FFI_SYM_VAR || sym->kind == ZEND_FFI_SYM_FUNC) {
-			return true;
-		}
-	} ZEND_HASH_FOREACH_END();
-	return false;
-}
 
 static zend_ffi* zend_ffi_cache_scope_get(zend_string *code, DL_HANDLE handle) /* {{{ */
 {
@@ -3264,11 +3258,10 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 			} ZEND_HASH_FOREACH_END();
 		}
 
-		/* VAR/FUNC addresses are process-local (dlsym). Putting them in
-		 * opcache SHM makes later processes write through stale pointers. */
-		if (!zend_ffi_symbols_have_addrs(FFI_G(symbols))) {
-			persistent = zend_ffi_cache_scope_add(code);
-		}
+		/* Persist types so FFI::new()/cast() intern by identity. Symbol
+		 * addresses are process-local; workers that share this SHM were
+		 * forked from the process that resolved them. */
+		persistent = zend_ffi_cache_scope_add(code);
 	}
 
 	ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
@@ -3743,9 +3736,7 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 		ffi->tags = scope->tags;
 		ffi->persistent = true;
 	} else {
-		if (!zend_ffi_symbols_have_addrs(FFI_G(symbols))) {
-			persistent = zend_ffi_cache_scope_add(code);
-		}
+		persistent = zend_ffi_cache_scope_add(code);
 
 		ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
 		ffi->lib = handle;
