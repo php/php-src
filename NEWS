@@ -63,6 +63,8 @@ PHP                                                                        NEWS
     element removed by DCE. (fQwQf)
   . Fixed $i++ < $n being optimized to ++$i <= $n for non-integer operands or
     on integer overflow. (ChrisAbner)
+  . Fixed JIT allowing array auto-initialization inside typed properties that
+    do not accept arrays. (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
