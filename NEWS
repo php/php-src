@@ -7,6 +7,8 @@ PHP                                                                        NEWS
     opline. (Jorg Sowa)
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
     (lazerg)
+  . Fixed "Class not found" error message being truncated at a NUL byte in the
+    class name. (Jorg Sowa)
 
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
