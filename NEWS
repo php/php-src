@@ -38,6 +38,8 @@ PHP                                                                        NEWS
 - FPM:
   . Fixed bug GH-26069 (getenv() does not find FastCGI params with
     3-character names). (Harp404)
+  . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
+    %{...} placeholder is unterminated). (Woody)
 
 - Intl:
   . Fixed stale global intl error code and message in grapheme and Locale
