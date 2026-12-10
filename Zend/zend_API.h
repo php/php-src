@@ -261,9 +261,9 @@ typedef struct _zend_fcall_info_cache {
 #define ZEND_BEGIN_MODULE_REQUEST_GLOBALS() \
 	union {                                 \
 		void *___begin_request_globals;     \
-		struct {
+		struct
 #define ZEND_END_MODULE_REQUEST_GLOBALS()   \
-		};                                  \
+		;                                   \
 	};                                      \
 	_ZEND_ENSURE_LAST_FIELD(REQUEST_GLOBALS_MUST_BE_LAST)
 

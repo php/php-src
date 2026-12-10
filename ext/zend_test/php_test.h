@@ -76,7 +76,7 @@ ZEND_BEGIN_MODULE_GLOBALS(zend_test)
 	// ZendMM
 	zend_mm_heap* observed_heap;
 
-	ZEND_BEGIN_MODULE_REQUEST_GLOBALS()
+	ZEND_BEGIN_MODULE_REQUEST_GLOBALS() {
 		HashTable *global_weakmap;
 		bool observer_throw_on_vm_interrupt;
 		int observer_nesting_depth;
@@ -84,7 +84,7 @@ ZEND_BEGIN_MODULE_GLOBALS(zend_test)
 		zend_test_fiber *active_fiber;
 
 		zend_long request_value;
-	ZEND_END_MODULE_REQUEST_GLOBALS()
+	} ZEND_END_MODULE_REQUEST_GLOBALS()
 ZEND_END_MODULE_GLOBALS(zend_test)
 
 extern ZEND_DECLARE_MODULE_GLOBALS(zend_test)
