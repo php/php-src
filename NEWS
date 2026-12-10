@@ -63,6 +63,8 @@ PHP                                                                        NEWS
     on integer overflow. (ChrisAbner)
   . Fixed SCCP dropping "Using null as an array offset" and "Automatic
     conversion of false to array" deprecations for ASSIGN_DIM. (fQwQf)
+  . Fixed JIT warnings being truncated at a NUL byte in an array key, property
+    name or string offset. (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
