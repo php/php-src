@@ -2561,13 +2561,17 @@ ZEND_API ZEND_COLD zval* ZEND_FASTCALL zend_undefined_index_write(HashTable *ht,
 	return retval;
 }
 
-static zval *zend_find_similar_entry(const HashTable *ht, const char *lcname, size_t lcname_len)
+/* A non-zero ce_flags limits class table candidates to classes with one of those flags */
+static zval *zend_find_similar_entry(const HashTable *ht, const char *lcname, size_t lcname_len, uint32_t ce_flags)
 {
-	if (lcname_len < 3) {
+	/* Measure the unqualified name, so a short name in a long namespace isn't replaced wholesale */
+	const char *backslash = zend_memrchr(lcname, '\\', lcname_len);
+	size_t unqualified_len = backslash ? lcname_len - (backslash - lcname + 1) : lcname_len;
+	if (unqualified_len < 3) {
 		return NULL;
 	}
 
-	size_t threshold = lcname_len >= 8 ? 2 : 1;
+	size_t threshold = unqualified_len >= 8 ? 2 : 1;
 	zend_long best_dist = threshold + 1;
 	zval *best = NULL;
 
@@ -2576,6 +2580,9 @@ static zval *zend_find_similar_entry(const HashTable *ht, const char *lcname, si
 			continue;
 		}
 		if (ZSTR_LEN(key) > lcname_len + threshold || lcname_len > ZSTR_LEN(key) + threshold) {
+			continue;
+		}
+		if (ce_flags && !(Z_CE_P(val)->ce_flags & ce_flags)) {
 			continue;
 		}
 		zend_long dist;
@@ -2593,11 +2600,11 @@ static zval *zend_find_similar_entry(const HashTable *ht, const char *lcname, si
 
 zend_string *zend_find_similar_function(const char *lcname, size_t lcname_len)
 {
-	const zval *zv = zend_find_similar_entry(EG(function_table), lcname, lcname_len);
+	const zval *zv = zend_find_similar_entry(EG(function_table), lcname, lcname_len, 0);
 	return zv ? Z_FUNC_P(zv)->common.function_name : NULL;
 }
 
-zend_string *zend_find_similar_class(const zend_string *class_name)
+zend_string *zend_find_similar_class(const zend_string *class_name, uint32_t ce_flags)
 {
 	const char *name = ZSTR_VAL(class_name);
 	size_t name_len = ZSTR_LEN(class_name);
@@ -2608,7 +2615,7 @@ zend_string *zend_find_similar_class(const zend_string *class_name)
 	}
 	zend_string *lc_name = zend_string_alloc(name_len, 0);
 	zend_str_tolower_copy(ZSTR_VAL(lc_name), name, name_len);
-	const zval *zv = zend_find_similar_entry(EG(class_table), ZSTR_VAL(lc_name), ZSTR_LEN(lc_name));
+	const zval *zv = zend_find_similar_entry(EG(class_table), ZSTR_VAL(lc_name), ZSTR_LEN(lc_name), ce_flags);
 	zend_string_release(lc_name);
 	return zv ? Z_CE_P(zv)->name : NULL;
 }
@@ -2617,7 +2624,7 @@ static zend_string *zend_find_similar_method(const zend_class_entry *ce, const z
 {
 	zend_string *lc_method = zend_string_alloc(ZSTR_LEN(method), 0);
 	zend_str_tolower_copy(ZSTR_VAL(lc_method), ZSTR_VAL(method), ZSTR_LEN(method));
-	const zval *zv = zend_find_similar_entry(&ce->function_table, ZSTR_VAL(lc_method), ZSTR_LEN(lc_method));
+	const zval *zv = zend_find_similar_entry(&ce->function_table, ZSTR_VAL(lc_method), ZSTR_LEN(lc_method), 0);
 	zend_string_release(lc_method);
 	return zv ? Z_FUNC_P(zv)->common.function_name : NULL;
 }

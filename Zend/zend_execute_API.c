@@ -1786,10 +1786,16 @@ static ZEND_COLD void report_class_fetch_error(const zend_string *class_name, ui
 	}
 
 	uint32_t mask = fetch_type & ZEND_FETCH_CLASS_MASK;
-	const char *kind = mask == ZEND_FETCH_CLASS_INTERFACE ? "Interface"
-	                 : mask == ZEND_FETCH_CLASS_TRAIT     ? "Trait"
-	                 :                                      "Class";
-	zend_string *suggestion = zend_find_similar_class(class_name);
+	const char *kind = "Class";
+	uint32_t ce_flags = 0;
+	if (mask == ZEND_FETCH_CLASS_INTERFACE) {
+		kind = "Interface";
+		ce_flags = ZEND_ACC_INTERFACE;
+	} else if (mask == ZEND_FETCH_CLASS_TRAIT) {
+		kind = "Trait";
+		ce_flags = ZEND_ACC_TRAIT;
+	}
+	zend_string *suggestion = zend_find_similar_class(class_name, ce_flags);
 	if (suggestion) {
 		zend_throw_or_error(fetch_type, NULL, "%s \"%pS\" not found (did you mean \"%pS\"?)", kind, class_name, suggestion);
 	} else {
