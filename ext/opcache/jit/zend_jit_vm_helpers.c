@@ -707,14 +707,16 @@ static zend_ffi_type* zend_jit_trace_ffi_persistent_type(zend_ffi_type *ffi_type
 {
 	zend_ffi_type *bare;
 
-	if (!ffi_type) {
+	/* Owned types are freed with CData (FFI::addr(), ephemeral new()).
+	 * Keeping the unwrapped pointer in the trace is a use-after-free at
+	 * compile time. Only persistent types (builtins, SHM, preload) last. */
+	if (!ffi_type || ZEND_FFI_TYPE_IS_OWNED(ffi_type)) {
 		return NULL;
 	}
 	bare = ZEND_FFI_TYPE(ffi_type);
-	/* guard_id 0 means the type was not initialized for JIT guards.
-	 * Non-persistent cdef types are recorded too: the guard compares the id,
-	 * so a recycled address cannot pass as the type seen while tracing. */
-	if (!bare || bare->guard_id == 0) {
+	if (!bare
+	 || !(bare->attr & ZEND_FFI_ATTR_PERSISTENT)
+	 || bare->guard_id == 0) {
 		return NULL;
 	}
 	return bare;

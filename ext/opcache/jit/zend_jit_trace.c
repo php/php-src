@@ -1864,7 +1864,6 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 			zend_ffi_type *op1_ffi_type = NULL;
 			zend_ffi_type *op2_ffi_type = NULL;
 			zend_ffi_type *op3_ffi_type = NULL;
-			zend_ffi_type holder1, holder2, holder3;
 			HashTable *op1_ffi_symbols = NULL;
 			(void)op2_ffi_type;
 			(void)op3_ffi_type;
@@ -1897,10 +1896,7 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP1_FFI_TYPE) {
-				op1_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op1_ffi_type)) {
-					op1_ffi_type = zend_jit_ffi_type_pointer_to(op1_ffi_type, &holder1);
-				}
+				op1_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			} else if ((p+1)->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
 				op1_ffi_symbols = (HashTable*)(p+1)->ptr;
@@ -1913,10 +1909,7 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP2_FFI_TYPE) {
-				op2_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op2_ffi_type)) {
-					op2_ffi_type = zend_jit_ffi_type_pointer_to(op2_ffi_type, &holder2);
-				}
+				op2_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			}
 #endif
@@ -1926,10 +1919,7 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP3_FFI_TYPE) {
-				op3_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op3_ffi_type)) {
-					op3_ffi_type = zend_jit_ffi_type_pointer_to(op3_ffi_type, &holder3);
-				}
+				op3_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			}
 #endif
@@ -4657,7 +4647,6 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 			zend_ffi_type *op1_ffi_type = NULL;
 			zend_ffi_type *op2_ffi_type = NULL;
 			zend_ffi_type *op3_ffi_type = NULL;
-			zend_ffi_type holder1, holder2, holder3;
 			HashTable *op1_ffi_symbols = NULL;
 			(void)op2_ffi_type;
 #endif
@@ -4683,10 +4672,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP1_FFI_TYPE) {
-				op1_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op1_ffi_type)) {
-					op1_ffi_type = zend_jit_ffi_type_pointer_to(op1_ffi_type, &holder1);
-				}
+				op1_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			} else if ((p+1)->op == ZEND_JIT_TRACE_OP1_FFI_SYMBOLS) {
 				op1_ffi_symbols = (HashTable*)(p+1)->ptr;
@@ -4699,10 +4685,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP2_FFI_TYPE) {
-				op2_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op2_ffi_type)) {
-					op2_ffi_type = zend_jit_ffi_type_pointer_to(op2_ffi_type, &holder2);
-				}
+				op2_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			}
 #endif
@@ -4712,10 +4695,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 			}
 #ifdef HAVE_FFI
 			if ((p+1)->op == ZEND_JIT_TRACE_OP3_FFI_TYPE) {
-				op3_ffi_type = (zend_ffi_type*)(p+1)->ptr;
-				if (ZEND_FFI_TYPE_IS_OWNED(op3_ffi_type)) {
-					op3_ffi_type = zend_jit_ffi_type_pointer_to(op3_ffi_type, &holder3);
-				}
+				op3_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(p+1)->ptr);
 				p++;
 			}
 #endif
@@ -8847,8 +8827,7 @@ static void zend_jit_dump_trace(zend_jit_trace_rec *trace_buffer, zend_ssa *tssa
 								ZSTR_VAL(p->ce->name));
 							p++;
 							if (ZEND_FFI_TYPE_IS_OWNED(p->ptr)) {
-								zend_ffi_type holder;
-								zend_ffi_api->type_print(stderr, zend_jit_ffi_type_pointer_to(p->ptr, &holder));
+								fprintf(stderr, "owned");
 							} else {
 								zend_ffi_api->type_print(stderr, p->ptr);
 							}
@@ -8878,8 +8857,7 @@ static void zend_jit_dump_trace(zend_jit_trace_rec *trace_buffer, zend_ssa *tssa
 								ZSTR_VAL(p->ce->name));
 							p++;
 							if (ZEND_FFI_TYPE_IS_OWNED(p->ptr)) {
-								zend_ffi_type holder;
-								zend_ffi_api->type_print(stderr, zend_jit_ffi_type_pointer_to(p->ptr, &holder));
+								fprintf(stderr, "owned");
 							} else {
 								zend_ffi_api->type_print(stderr, p->ptr);
 							}
@@ -8905,8 +8883,7 @@ static void zend_jit_dump_trace(zend_jit_trace_rec *trace_buffer, zend_ssa *tssa
 								ZSTR_VAL(p->ce->name));
 							p++;
 							if (ZEND_FFI_TYPE_IS_OWNED(p->ptr)) {
-								zend_ffi_type holder;
-								zend_ffi_api->type_print(stderr, zend_jit_ffi_type_pointer_to(p->ptr, &holder));
+								fprintf(stderr, "owned");
 							} else {
 								zend_ffi_api->type_print(stderr, p->ptr);
 							}

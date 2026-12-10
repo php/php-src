@@ -3119,6 +3119,21 @@ static void zend_ffi_cache_type_add(zend_string *type_def, zend_ffi_dcl *dcl) /*
 }
 /* }}} */
 
+static bool zend_ffi_symbols_have_addrs(HashTable *symbols)
+{
+	zend_ffi_symbol *sym;
+
+	if (!symbols) {
+		return false;
+	}
+	ZEND_HASH_MAP_FOREACH_PTR(symbols, sym) {
+		if (sym->kind == ZEND_FFI_SYM_VAR || sym->kind == ZEND_FFI_SYM_FUNC) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
 static zend_ffi* zend_ffi_cache_scope_get(zend_string *code, DL_HANDLE handle) /* {{{ */
 {
 	if (ffi_api.cache_scope_get) {
@@ -3249,7 +3264,11 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 			} ZEND_HASH_FOREACH_END();
 		}
 
-		persistent = zend_ffi_cache_scope_add(code);
+		/* VAR/FUNC addresses are process-local (dlsym). Putting them in
+		 * opcache SHM makes later processes write through stale pointers. */
+		if (!zend_ffi_symbols_have_addrs(FFI_G(symbols))) {
+			persistent = zend_ffi_cache_scope_add(code);
+		}
 	}
 
 	ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
@@ -3724,7 +3743,9 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 		ffi->tags = scope->tags;
 		ffi->persistent = true;
 	} else {
-		persistent = zend_ffi_cache_scope_add(code);
+		if (!zend_ffi_symbols_have_addrs(FFI_G(symbols))) {
+			persistent = zend_ffi_cache_scope_add(code);
+		}
 
 		ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
 		ffi->lib = handle;

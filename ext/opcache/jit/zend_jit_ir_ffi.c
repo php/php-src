@@ -2157,8 +2157,8 @@ static int zend_jit_ffi_hoist_loop(zend_jit_ctx *jit, const zend_op_array *op_ar
 		if (q->op != ZEND_JIT_TRACE_OP1_FFI_TYPE) {
 			continue;
 		}
-		type = (zend_ffi_type *) q->ptr;
-		if (!type || ZEND_FFI_TYPE_IS_OWNED(type) || !ZEND_FFI_TYPE(type)->guard_id) {
+		type = zend_jit_ffi_trace_type((zend_ffi_type *) q->ptr);
+		if (!type || !(type->attr & ZEND_FFI_ATTR_PERSISTENT) || !type->guard_id) {
 			continue;
 		}
 		var = EX_VAR_TO_NUM(opline->op1.var);

@@ -60,15 +60,14 @@ typedef struct zend_jit_ffi_info {
 	int32_t            data_ptr; /* unboxed cdata->ptr, 0 if not loaded yet */
 } zend_jit_ffi_info;
 
-static zend_ffi_type *zend_jit_ffi_type_pointer_to(const zend_ffi_type *type, zend_ffi_type *holder)
+/* Compile-time load of a type pointer from the trace. ZEND_FFI_TYPE_IS_OWNED
+ * is a pointer tag, so this does not dereference a possibly-freed type. */
+static zend_ffi_type *zend_jit_ffi_trace_type(zend_ffi_type *type)
 {
-	holder->kind = ZEND_FFI_TYPE_POINTER;
-	holder->attr = 0;
-	holder->size = sizeof(void*);
-	holder->align = _Alignof(void*);
-	holder->pointer.type = ZEND_FFI_TYPE(type);
-	holder->guard_id = 0;
-	return holder;
+	if (!type || ZEND_FFI_TYPE_IS_OWNED(type)) {
+		return NULL;
+	}
+	return type;
 }
 
 static bool zend_jit_ffi_supported_type(zend_ffi_type *type)
