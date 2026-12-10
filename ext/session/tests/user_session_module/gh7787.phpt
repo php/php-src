@@ -29,7 +29,7 @@ class MySessionHandler extends SessionHandler implements SessionUpdateTimestampH
     }
 
     public function gc($maxlifetime): int|false {
-        return true;
+        return 0;
     }
 
     public function create_sid(): string {

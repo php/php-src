@@ -53,9 +53,6 @@ $clientCode = <<<'CODE'
     if ($client === false) {
         echo "Connection failed as expected\n";
     }
-
-    $result = phpt_wait();
-    echo trim($result) . "\n";
 CODE;
 
 include 'CertificateGenerator.inc';

@@ -72,22 +72,54 @@ Deprecated: zend_float_slow_zpp(): Passing null to parameter #1 ($param) of type
 float(0)
 NULL
 Using false:
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 float(0)
 Using true:
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 float(1)
 Using 42:
 float(42)

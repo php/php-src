@@ -18,7 +18,7 @@ try {
     echo $e::class, ': ', $e->getMessage(), PHP_EOL;
 }
 try {
-    tidy_repair_file($s, $s, $s, $s);
+    tidy_repair_file($s, $s, $s, false);
 } catch (\ValueError $e) {
     echo $e::class, ': ', $e->getMessage(), PHP_EOL;
 }

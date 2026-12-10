@@ -21,8 +21,8 @@ var_dump( fnmatch("*.phpt", $file) );
 echo "*** Testing fnmatch() with other than file ***\n";
 var_dump( fnmatch(100, 100) );
 var_dump( fnmatch("string", "string") );
-var_dump( fnmatch(TRUE, TRUE) );
-var_dump( fnmatch(FALSE, FALSE) );
+var_dump( fnmatch("1", "1") );
+var_dump( fnmatch("", "") );
 
 echo "\n*** Done ***\n";
 ?>
