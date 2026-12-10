@@ -2599,8 +2599,15 @@ zend_string *zend_find_similar_function(const char *lcname, size_t lcname_len)
 
 zend_string *zend_find_similar_class(const zend_string *class_name)
 {
-	zend_string *lc_name = zend_string_alloc(ZSTR_LEN(class_name), 0);
-	zend_str_tolower_copy(ZSTR_VAL(lc_name), ZSTR_VAL(class_name), ZSTR_LEN(class_name));
+	const char *name = ZSTR_VAL(class_name);
+	size_t name_len = ZSTR_LEN(class_name);
+	/* Class lookup ignores a leading "\" */
+	if (name[0] == '\\') {
+		name++;
+		name_len--;
+	}
+	zend_string *lc_name = zend_string_alloc(name_len, 0);
+	zend_str_tolower_copy(ZSTR_VAL(lc_name), name, name_len);
 	const zval *zv = zend_find_similar_entry(EG(class_table), ZSTR_VAL(lc_name), ZSTR_LEN(lc_name));
 	zend_string_release(lc_name);
 	return zv ? Z_CE_P(zv)->name : NULL;
@@ -2625,11 +2632,12 @@ ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_undefined_method(co
 	}
 }
 
-/* op2 is followed by the lowercased name and, for INIT_NS_FCALL_BY_NAME, the global fallback */
+/* INIT_FCALL's op2 is already lowercased; the *_BY_NAME opcodes keep it in op2 + 1, and the global fallback in op2 + 2 */
 ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_undefined_function_error(const zend_op *opline)
 {
 	const zval *function_name = RT_CONSTANT(opline, opline->op2);
-	zend_string *suggestion = zend_find_similar_function(Z_STRVAL_P(function_name + 1), Z_STRLEN_P(function_name + 1));
+	const zval *lc_name = opline->opcode == ZEND_INIT_FCALL ? function_name : function_name + 1;
+	zend_string *suggestion = zend_find_similar_function(Z_STRVAL_P(lc_name), Z_STRLEN_P(lc_name));
 	if (!suggestion && opline->opcode == ZEND_INIT_NS_FCALL_BY_NAME) {
 		suggestion = zend_find_similar_function(Z_STRVAL_P(function_name + 2), Z_STRLEN_P(function_name + 2));
 	}
