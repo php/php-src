@@ -60,6 +60,8 @@ void msgformat_data_free(msgformat_data* mf_data)
 	}
 
 	mf_data->umsgf = NULL;
+	/* A new pattern (__construct() called again) has new formats that need the time zone */
+	mf_data->tz_set = 0;
 	intl_error_reset(&mf_data->error);
 }
 /* }}} */

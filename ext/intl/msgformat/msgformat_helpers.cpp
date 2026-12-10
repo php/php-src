@@ -23,6 +23,7 @@
 #include <unicode/chariter.h>
 #include <unicode/timezone.h>
 #include <unicode/datefmt.h>
+#include <unicode/smpdtfmt.h>
 #include <unicode/calendar.h>
 #include <unicode/strenum.h>
 
@@ -39,6 +40,16 @@
 #include "../timezone/timezone_class.h"
 
 U_NAMESPACE_BEGIN
+/* MessageFormat creates a SimpleDateFormat for every date and time argument.
+ * Check ICU's class ID like the rest of ext/intl does, because dynamic_cast
+ * does not find these formats on FreeBSD. */
+static DateFormat* php_get_date_format(Format* f) {
+    if (f != NULL && f->getDynamicClassID() == SimpleDateFormat::getStaticClassID()) {
+        return static_cast<SimpleDateFormat*>(f);
+    }
+    return NULL;
+}
+
 /**
  * ICU declares MessageFormatAdapter as a friend class of MessageFormat,
  * to use as a backdoor for accessing private MessageFormat members.
@@ -50,6 +61,8 @@ public:
     static const Formattable::Type* phpGetArgTypeList(const MessageFormat& m,
                                                    int32_t& count);
     static const MessagePattern phpGetMessagePattern(MessageFormat* m);
+    static void phpSetTimeZone(MessageFormat* m, const TimeZone& tz);
+    static bool phpHasDateFormat(MessageFormat* m);
 };
 
 const Formattable::Type*
@@ -61,6 +74,38 @@ MessageFormatAdapter::phpGetArgTypeList(const MessageFormat& m,
 const MessagePattern
 MessageFormatAdapter::phpGetMessagePattern(MessageFormat* m) {
     return m->msgPattern;
+}
+
+void
+MessageFormatAdapter::phpSetTimeZone(MessageFormat* m, const TimeZone& tz) {
+    const MessagePattern& pattern = m->msgPattern;
+    int32_t count = pattern.countParts();
+    for (int32_t i = 0; i < count; ++i) {
+        const MessagePattern::Part& part = pattern.getPart(i);
+        if (part.getType() != UMSGPAT_PART_TYPE_ARG_START
+                || part.getArgType() != UMSGPAT_ARG_TYPE_SIMPLE) {
+            continue;
+        }
+        DateFormat* df = php_get_date_format(m->getCachedFormatter(i));
+        if (df != NULL) {
+            df->setTimeZone(tz);
+        }
+    }
+}
+
+bool
+MessageFormatAdapter::phpHasDateFormat(MessageFormat* m) {
+    const MessagePattern& pattern = m->msgPattern;
+    int32_t count = pattern.countParts();
+    for (int32_t i = 0; i < count; ++i) {
+        const MessagePattern::Part& part = pattern.getPart(i);
+        if (part.getType() == UMSGPAT_PART_TYPE_ARG_START
+                && part.getArgType() == UMSGPAT_ARG_TYPE_SIMPLE
+                && php_get_date_format(m->getCachedFormatter(i)) != NULL) {
+            return true;
+        }
+    }
+    return false;
 }
 U_NAMESPACE_END
 
@@ -294,68 +339,31 @@ static void umsg_set_timezone(MessageFormatter_object *mfo,
 							  intl_error& err)
 {
 	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
-	TimeZone	  *used_tz = NULL;
-	const Format  **formats;
-	int32_t		  count;
-
-	/* Unfortanely, this cannot change the time zone for arguments that
-	 * appear inside complex formats because ::getFormats() returns NULL
-	 * for all uncached formats, which is the case for complex formats
-	 * unless they were set via one of the ::setFormat() methods */
+	TimeZone      *used_tz;
 
 	if (mfo->mf_data.tz_set) {
 		return; /* already done */
 	}
 
-#if U_ICU_VERSION_MAJOR_NUM < 65
-	/* There is a bug in ICU < 64.1 (ICU-12584) which prevents MessageFormatter::getFormats()
-	   to handle more than 10 formats correctly. The enumerator could be
-	   used to walk through the present formatters using getFormat(), which
-	   however seems to provide just a readonly access. This workaround
-	   prevents crash when there are > 10 formats but doesn't set any error.
-	   As a result, only DateFormatters with > 10 subformats are affected. */
-	icu::StringEnumeration* fnames = mf->getFormatNames(err.code);
-	if (!fnames || U_FAILURE(err.code)) {
-		return;
-	}
-	count = fnames->count(err.code);
-	delete fnames;
-	if (count > 10) {
-		return;
-	}
-#endif
-
-	formats = mf->getFormats(count);
-
-	if (UNEXPECTED(formats == NULL)) {
-		intl_errors_set(&err, U_MEMORY_ALLOCATION_ERROR,
-			"Out of memory retrieving subformats");
-	}
-
-	for (int i = 0; U_SUCCESS(err.code) && i < count; i++) {
-		DateFormat* df = dynamic_cast<DateFormat*>(
-			const_cast<Format *>(formats[i]));
-		if (df == NULL) {
-			continue;
-		}
-
-		if (used_tz == NULL) {
-			used_tz = timezone_process_timezone_argument(nullptr, nullptr, &err, 1);
-			if (used_tz == NULL) {
-				continue;
-			}
-		}
-
-		df->adoptTimeZone(used_tz->clone());
-	}
-
-	if (U_SUCCESS(err.code)) {
+	/* Without date or time formats there is nothing to set, and the default
+	 * time zone does not need to be known to ICU */
+	if (!MessageFormatAdapter::phpHasDateFormat(mf)) {
 		mfo->mf_data.tz_set = 1;
+		return;
 	}
 
-  if (used_tz) {
-    delete used_tz;
-  }
+	used_tz = timezone_process_timezone_argument(nullptr, nullptr, &err, 1);
+	if (used_tz == NULL) {
+		return;
+	}
+
+	/* ::getFormats() only returns the top-level formats, so walk all the
+	 * cached formats instead. This also covers the ones nested inside choice,
+	 * plural, select and selectordinal arguments. */
+	MessageFormatAdapter::phpSetTimeZone(mf, *used_tz);
+	delete used_tz;
+
+	mfo->mf_data.tz_set = 1;
 }
 
 void umsg_format_helper(MessageFormatter_object *mfo,
