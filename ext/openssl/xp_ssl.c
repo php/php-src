@@ -2265,7 +2265,12 @@ static ssize_t php_openssl_sockop_io(int read, php_stream *stream, char *buf, si
 
 		/* Tell PHP if we read / wrote bytes. */
 		if (nr_bytes > 0) {
+			/* The user notification callback must not close the stream we still use */
+			uint32_t orig_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+			stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
 			php_stream_notify_progress_increment(PHP_STREAM_CONTEXT(stream), nr_bytes, 0);
+			stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
+			stream->flags |= orig_no_fclose;
 		}
 
 		/* And if we were originally supposed to be blocking, let's reset the socket to that. */

@@ -748,7 +748,14 @@ PHPAPI zend_result _php_stream_fill_read_buffer(php_stream *stream, size_t size)
 out_check_eof:
 	if (old_eof != stream->eof) {
 out_is_eof:
-		php_stream_notify_completed(PHP_STREAM_CONTEXT(stream));
+		{
+			/* The user notification callback must not close the stream we still use */
+			uint32_t orig_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+			stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
+			php_stream_notify_completed(PHP_STREAM_CONTEXT(stream));
+			stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
+			stream->flags |= orig_no_fclose;
+		}
 	}
 	return retval;
 }
@@ -1260,7 +1267,12 @@ static ssize_t _php_stream_write_buffer(php_stream *stream, const char *buf, siz
 
 out:
 	if (old_eof != stream->eof) {
+		/* The user notification callback must not close the stream we still use */
+		uint32_t orig_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+		stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
 		php_stream_notify_completed(PHP_STREAM_CONTEXT(stream));
+		stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
+		stream->flags |= orig_no_fclose;
 	}
 	return retval;
 }
