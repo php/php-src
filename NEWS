@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed crash on memory limit error before a function saved its current
     opline. (Jorg Sowa)
 
+- Date:
+  . Fixed DateTime::setDate() leaving an inconsistent object when the time of
+    day falls in a DST gap. (lacatoire)
+
 - DOM:
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
     Dom\HTMLDocument creates attributes without a name). (lazerg)
