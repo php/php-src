@@ -294,6 +294,7 @@ PHP_FUNCTION(pcntl_fork)
 
 		}
 	} else if (id == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
@@ -1297,7 +1298,48 @@ static void pcntl_signal_handler(int signo, siginfo_t *siginfo, void *context)
 static void pcntl_signal_handler(int signo)
 #endif
 {
-	struct php_pcntl_pending_signal *psig = PCNTL_G(spares);
+	struct php_pcntl_pending_signal *psig;
+
+#ifdef ZTS
+	/* Not a PHP thread: there is no PCNTL_G() here. */
+	if (UNEXPECTED(tsrm_is_shutdown() || !tsrm_is_managed_thread())) {
+		const siginfo_t *info = NULL;
+
+# ifdef HAVE_STRUCT_SIGINFO_T
+		if (zend_signal_reroute_from_foreign_thread(signo, siginfo, context)) {
+			return;
+		}
+		info = siginfo;
+# endif
+		/* Take the default action here, as zend signals do: faults and abort()
+		 * end the process on this thread. Not every fault happens again on
+		 * return (a breakpoint, or a SIGSEGV that macOS reports as a fault),
+		 * so raise it instead of relying on that, and leave the script's
+		 * handler installed. The syscall that raised SIGSYS just fails. */
+		if (zend_signal_is_synchronous(signo, info)
+# ifdef SIGSYS
+		 && signo != SIGSYS
+# endif
+		) {
+			struct sigaction sa, old;
+			sigset_t set;
+
+			memset(&sa, 0, sizeof(sa));
+			sa.sa_handler = SIG_DFL;
+			sigemptyset(&sa.sa_mask);
+			sigemptyset(&set);
+			sigaddset(&set, signo);
+			if (sigaction(signo, &sa, &old) == 0) {
+				pthread_sigmask(SIG_UNBLOCK, &set, NULL);
+				raise(signo);
+				sigaction(signo, &old, NULL);
+			}
+		}
+		return;
+	}
+#endif
+
+	psig = PCNTL_G(spares);
 	if (!psig) {
 		/* oops, too many signals for us to track, so we'll forget about this one */
 		return;
@@ -1582,6 +1624,7 @@ PHP_FUNCTION(pcntl_rfork)
 			php_error_docref(NULL, E_WARNING, "Error %d", errno);
 		}
 	} else if (pid == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
@@ -1628,6 +1671,7 @@ PHP_FUNCTION(pcntl_forkx)
 			php_error_docref(NULL, E_WARNING, "Error %d", errno);
 		}
 	} else if (pid == 0) {
+		zend_signal_fork_child();
 		zend_max_execution_timer_init();
 		php_clear_stat_cache(true, NULL, 0);
 	}
