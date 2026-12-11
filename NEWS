@@ -37,6 +37,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26069 (getenv() does not find FastCGI params with
     3-character names). (Harp404)
 
+- Hash:
+  . Fixed bug GH-25621 (PGO build failure with xxHash 0.8.2 and GCC 16).
+    (malekkadri)
+
 - Intl:
   . Fixed stale global intl error code and message in grapheme and Locale
     functions (GH-26146). (ChrisAbner)
