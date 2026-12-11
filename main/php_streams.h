@@ -194,6 +194,10 @@ struct _php_stream_wrapper	{
 #define PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE		0x800
 #define PHP_STREAM_FLAG_NO_WRITE_FILTER_REMOVE		0x1000
 
+/* The read operation of the stream is running, the read buffer must not be
+ * refilled or rewritten until it returns. */
+#define PHP_STREAM_FLAG_READ_IN_PROGRESS			0x2000
+
 #define PHP_STREAM_FLAG_WAS_WRITTEN					0x80000000
 
 struct _php_stream  {

@@ -125,6 +125,8 @@ PHP                                                                        NEWS
   . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
 
 - Streams:
+  . Fixed bug GH-26162 (Heap buffer overflow when a stream is read from its
+    own notification callback). (Graham Campbell)
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
     offset). (David Carlier)
 
