@@ -354,6 +354,19 @@ PHPAPI int php_stream_xport_get_name(php_stream *stream, int want_peer,
 	return ret;
 }
 
+/* Shared by the ssl:// and tls:// transports and by callers that enable crypto on a
+ * connected stream, so that the crypto_method SSL context option applies to both. */
+PHPAPI php_stream_xport_crypt_method_t php_stream_xport_crypto_client_method(php_stream_context *context, php_stream_xport_crypt_method_t default_method)
+{
+	zval *val;
+
+	if (context && (val = php_stream_context_get_option(context, "ssl", "crypto_method")) != NULL) {
+		return (php_stream_xport_crypt_method_t) (zval_get_long(val) | STREAM_CRYPTO_IS_CLIENT);
+	}
+
+	return default_method;
+}
+
 PHPAPI int php_stream_xport_crypto_setup(php_stream *stream, php_stream_xport_crypt_method_t crypto_method, php_stream *session_stream)
 {
 	php_stream_xport_crypto_param param;

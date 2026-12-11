@@ -161,6 +161,8 @@ typedef struct _php_stream_xport_param {
 /* Because both client and server streams use the same mechanisms
    for encryption we use the LSB to denote clients.
 */
+#define STREAM_CRYPTO_IS_CLIENT (1<<0)
+
 typedef enum {
 	STREAM_CRYPTO_METHOD_SSLv2_CLIENT = (1 << 1 | 1),
 	STREAM_CRYPTO_METHOD_SSLv3_CLIENT = (1 << 2 | 1),
@@ -191,6 +193,7 @@ typedef enum {
 /* These functions provide crypto support on the underlying transport */
 
 BEGIN_EXTERN_C()
+PHPAPI php_stream_xport_crypt_method_t php_stream_xport_crypto_client_method(php_stream_context *context, php_stream_xport_crypt_method_t default_method);
 PHPAPI int php_stream_xport_crypto_setup(php_stream *stream, php_stream_xport_crypt_method_t crypto_method, php_stream *session_stream);
 PHPAPI int php_stream_xport_crypto_enable(php_stream *stream, int activate);
 END_EXTERN_C()
