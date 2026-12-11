@@ -187,6 +187,7 @@ static bool register_http_post_files_variable_ex(char *var, zval *val, zval *htt
 
 static void free_filename(zval *el) {
 	zend_string *filename = Z_STR_P(el);
+	php_untrack_temporary_file(filename);
 	zend_string_release_ex(filename, 0);
 }
 
@@ -1120,7 +1121,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler) /* {{{ */
 				/* in non-debug mode we have no problem with 0-length files */
 				{
 #endif
-					fd = php_open_temporary_fd_ex(PG(upload_tmp_dir), "php", &temp_filename, PHP_TMP_FILE_OPEN_BASEDIR_CHECK_ON_FALLBACK);
+					fd = php_open_temporary_fd_ex(PG(upload_tmp_dir), "php", &temp_filename, PHP_TMP_FILE_OPEN_BASEDIR_CHECK_ON_FALLBACK | PHP_TMP_FILE_TRACK);
 					upload_cnt--;
 					if (fd == -1) {
 						sapi_module.sapi_error(E_WARNING, "File upload error - unable to create a temporary file");
@@ -1221,6 +1222,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler) /* {{{ */
 				if (temp_filename) {
 					if (cancel_upload != UPLOAD_ERROR_E) { /* file creation failed */
 						unlink(ZSTR_VAL(temp_filename));
+						php_untrack_temporary_file(temp_filename);
 					}
 					zend_string_release_ex(temp_filename, 0);
 				}
