@@ -106,6 +106,7 @@ PHP                                                                        NEWS
     (Ilia Alshanetsky)
   . Fixed exec() and system() truncating a long final line without a newline
     after an earlier long line (GH-26148). (lacatoire)
+  . Fixed URL rewriting dropping an explicit port 0. (Ilia Alshanetsky)
 
 - Streams:
   . Fixed exceptions thrown by TLS PSK callbacks being wrapped in a
