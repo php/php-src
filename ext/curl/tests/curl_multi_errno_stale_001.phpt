@@ -29,5 +29,5 @@ echo curl_multi_errno($mh), "\n";
 7
 0
 7
-TypeError: curl_multi_setopt(): Argument #2 ($option) must be a valid callback for option CURLMOPT_PUSHFUNCTION, %s
+TypeError: curl_multi_setopt(): Argument #3 ($value) must be a valid callback for option CURLMOPT_PUSHFUNCTION, %s
 10
