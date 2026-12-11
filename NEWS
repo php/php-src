@@ -318,6 +318,9 @@ PHP                                                                        NEWS
     execute() with libmysqlclient. (Ilia Alshanetsky)
 
 - PDO_ODBC:
+  . Fixed bug GH-25390 (fetching a long text / ntext value allocates the
+    declared column size when the driver returns SQL_NO_TOTAL). (licvido,
+    chep6915)
   . Fixed parameter binding with ODBC drivers that return SQL_UNKNOWN_TYPE
     from SQLDescribeParam(), such as FreeTDS. (Joe Nahmias)
 
