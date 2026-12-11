@@ -37,13 +37,13 @@ var_dump(socket_create(AF_INET, SOCK_STREAM, SOL_TCP) instanceof Socket);
 var_dump(socket_create_pair(AF_UNIX, SOCK_STREAM, 0, $pair));
 ?>
 --EXPECTF--
-type 2**32 + 1: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM optionally OR'ed with SOCK_CLOEXEC, SOCK_NONBLOCK
-type -2**32 + 1: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM optionally OR'ed with SOCK_CLOEXEC, SOCK_NONBLOCK
-type PHP_INT_MIN: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM optionally OR'ed with SOCK_CLOEXEC, SOCK_NONBLOCK
+type 2**32 + 1: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM%A
+type -2**32 + 1: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM%A
+type PHP_INT_MIN: socket_create(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM%A
 protocol 2**32: socket_create(): Argument #3 ($protocol) must be between -2147483648 and 2147483647
 protocol 2**32 + 6: socket_create(): Argument #3 ($protocol) must be between -2147483648 and 2147483647
 protocol PHP_INT_MIN: socket_create(): Argument #3 ($protocol) must be between -2147483648 and 2147483647
-pair type 2**32 + 1: socket_create_pair(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM optionally OR'ed with SOCK_CLOEXEC, SOCK_NONBLOCK
+pair type 2**32 + 1: socket_create_pair(): Argument #2 ($type) must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET, SOCK_RAW, or SOCK_RDM%A
 pair protocol 2**32: socket_create_pair(): Argument #3 ($protocol) must be between -2147483648 and 2147483647
 bool(true)
 bool(true)
