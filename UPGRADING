@@ -257,6 +257,11 @@ PHP 8.7 UPGRADE NOTES
 13. Other Changes
 ========================================
 
+- Core:
+  . When zend.multibyte is disabled, declare(encoding=...) is silently
+    ignored for UTF-8, UTF8, ASCII, and US-ASCII, matched case-insensitively.
+    Other encoding names still emit a compile-time warning.
+
 ========================================
 14. Performance Improvements
 ========================================
