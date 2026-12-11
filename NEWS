@@ -79,6 +79,8 @@ PHP                                                                        NEWS
 - Phar:
   . Fixed bug GH-26181 (PharFileInfo could crash when opening a non-Phar
     file without an entry path). (br1p4v3s1, restimguay)
+  . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
+    (Ho Hoang Phu)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
