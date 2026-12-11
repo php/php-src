@@ -457,7 +457,13 @@ static void phar_entry_data_release_fp(phar_entry_data *idata) /* {{{ */
 		return;
 	}
 
-	if (fp != phar->fp && fp != phar->ufp && fp != idata->internal_file->fp) {
+	/* an entry opened through a symlink uses the stream of the link target */
+	phar_entry_info *owner = phar_get_link_source(idata->internal_file);
+	if (!owner) {
+		owner = idata->internal_file;
+	}
+
+	if (fp != phar->fp && fp != phar->ufp && fp != idata->internal_file->fp && fp != owner->fp) {
 		php_stream_close(fp);
 	}
 }
