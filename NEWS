@@ -438,6 +438,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed bug GH-25644 (NULL dereference when ending a session while session
+    data is being encoded). (Sanket Patel)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
