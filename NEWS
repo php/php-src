@@ -19,6 +19,10 @@ PHP                                                                        NEWS
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
     (Ilia Alshanetsky)
 
+- DBA:
+  . Fixed crash in the flatfile handler when reading the database file fails.
+    (hohphu8)
+
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
     childNodes. (Ilia Alshanetsky)
@@ -159,6 +163,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
 
 - Phar:
+  . Fixed rewriting a phar silently dropping data when reading an entry fails.
+    (hohphu8)
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
     (Ho Hoang Phu)
   . Fixed heap buffer over-read in phar_rename_archive() when converting to
