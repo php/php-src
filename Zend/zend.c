@@ -1567,7 +1567,7 @@ ZEND_API ZEND_COLD void zend_error_zstr_at(
 			zend_error_cb(orig_type, error_filename, error_lineno, message);
 			break;
 		default:
-			ZEND_ASSERT(!(orig_type & E_UNWIND));
+			ZEND_ASSERT(!(orig_type & E_UNWIND) || (orig_type & E_FATAL_ERRORS));
 
 			/* Handle the error in user space */
 			ZVAL_STR_COPY(&params[1], message);
