@@ -96,6 +96,30 @@ usort($array, function ($x, $y) {
 });
 echo implode(',', $array), "\n";
 
+echo "Interleaved diff and intersect functions with a user callback\n";
+foreach (['array_udiff', 'array_udiff_assoc', 'array_uintersect', 'array_uintersect_assoc', 'array_diff_ukey', 'array_intersect_ukey'] as $function) {
+    $fiber = new Fiber(function () use ($function) {
+        $result = $function([1, 2, 3], [3, 4], function ($x, $y) {
+            Fiber::suspend();
+            return $x <=> $y;
+        });
+        echo $function, ' first: ', json_encode(array_keys($result)), "\n";
+    });
+    $fiber->start();
+    $resumed = false;
+    $result = $function([1, 2, 3], [3, 4], function ($x, $y) use ($fiber, &$resumed) {
+        if (!$resumed) {
+            $resumed = true;
+            $fiber->resume();
+        }
+        return 1;
+    });
+    echo $function, ' second: ', json_encode(array_keys($result)), "\n";
+    while (!$fiber->isTerminated()) {
+        $fiber->resume();
+    }
+}
+
 ?>
 --EXPECT--
 Suspend and resume in a single sort
@@ -114,3 +138,16 @@ first sorted
 second sorted
 A sort nested in a comparator
 1,2,3
+Interleaved diff and intersect functions with a user callback
+array_udiff second: [0,1,2]
+array_udiff first: [0,1]
+array_udiff_assoc second: [0,1,2]
+array_udiff_assoc first: [0,1,2]
+array_uintersect second: []
+array_uintersect first: [2]
+array_uintersect_assoc second: []
+array_uintersect_assoc first: []
+array_diff_ukey second: [0,1,2]
+array_diff_ukey first: [2]
+array_intersect_ukey second: []
+array_intersect_ukey first: [0,1]
