@@ -44,6 +44,9 @@
 #include "ext/uri/php_uri.h"
 #include "zend_observer.h"
 #include "test_decl.h"
+#ifdef HAVE_FFI
+#include "ext/ffi/php_ffi.h"
+#endif
 
 #include <signal.h>
 
@@ -53,6 +56,9 @@
 #endif
 
 ZEND_DECLARE_MODULE_GLOBALS(zend_test)
+
+PHP_ZEND_TEST_API zend_long zend_test_ffi_int = 0;
+PHP_ZEND_TEST_API void *zend_test_ffi_ptr = NULL;
 
 static zend_class_entry *zend_test_interface;
 static zend_class_entry *zend_test_class;
@@ -2448,6 +2454,51 @@ static void register_dynamic_function_entries(int module_type) {
 	zend_register_functions(NULL, dynamic_function_entries, NULL, module_type);
 }
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_ffi_guard_id, 0, 1, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, value, IS_OBJECT, 0)
+ZEND_END_ARG_INFO()
+
+static PHP_FUNCTION(zend_test_ffi_guard_id)
+{
+	zend_object *obj;
+#ifdef HAVE_FFI
+	zend_ffi_type *type;
+#endif
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_OBJ(obj)
+	ZEND_PARSE_PARAMETERS_END();
+
+#ifndef HAVE_FFI
+	(void) obj;
+	zend_throw_error(NULL, "FFI is not available");
+	RETURN_THROWS();
+#else
+	if (!zend_ffi_api) {
+		zend_throw_error(NULL, "FFI is not available");
+		RETURN_THROWS();
+	}
+	if (obj->ce == zend_ffi_api->cdata_ce) {
+		type = ZEND_FFI_TYPE(((zend_ffi_cdata *) obj)->type);
+	} else if (obj->ce == zend_ffi_api->ctype_ce) {
+		type = ZEND_FFI_TYPE(((zend_ffi_ctype *) obj)->type);
+	} else {
+		zend_argument_type_error(1, "must be of type FFI\\CData or FFI\\CType, %s given", ZSTR_VAL(obj->ce->name));
+		RETURN_THROWS();
+	}
+	if (!type || type->guard_id > (uintptr_t) ZEND_LONG_MAX) {
+		zend_throw_error(NULL, "FFI guard id is not representable");
+		RETURN_THROWS();
+	}
+	RETURN_LONG((zend_long) type->guard_id);
+#endif
+}
+
+static const zend_function_entry zend_test_ffi_guard_functions[] = {
+	ZEND_FE(zend_test_ffi_guard_id, arginfo_zend_test_ffi_guard_id)
+	ZEND_FE_END
+};
+
 PHP_MINIT_FUNCTION(zend_test)
 {
 	register_dynamic_function_entries(type);
@@ -2525,6 +2576,7 @@ PHP_MINIT_FUNCTION(zend_test)
 	register_class__ZendTestMagicCallForward();
 
 	zend_register_functions(NULL, ext_function_legacy, NULL, EG(current_module)->type);
+	zend_register_functions(NULL, zend_test_ffi_guard_functions, NULL, EG(current_module)->type);
 
 	// Loading via dl() not supported with the observer API
 	if (type != MODULE_TEMPORARY) {

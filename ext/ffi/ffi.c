@@ -50,146 +50,14 @@
 
 ZEND_DECLARE_MODULE_GLOBALS(ffi)
 
-typedef enum _zend_ffi_tag_kind {
-	ZEND_FFI_TAG_ENUM,
-	ZEND_FFI_TAG_STRUCT,
-	ZEND_FFI_TAG_UNION
-} zend_ffi_tag_kind;
-
 static const char *zend_ffi_tag_kind_name[3] = {"enum", "struct", "union"};
 
-
-typedef struct _zend_ffi_tag {
-	zend_ffi_tag_kind      kind;
-	zend_ffi_type         *type;
-} zend_ffi_tag;
-
-typedef enum _zend_ffi_type_kind {
-	ZEND_FFI_TYPE_VOID,
-	ZEND_FFI_TYPE_FLOAT,
-	ZEND_FFI_TYPE_DOUBLE,
-#ifdef HAVE_LONG_DOUBLE
-	ZEND_FFI_TYPE_LONGDOUBLE,
-#endif
-	ZEND_FFI_TYPE_UINT8,
-	ZEND_FFI_TYPE_SINT8,
-	ZEND_FFI_TYPE_UINT16,
-	ZEND_FFI_TYPE_SINT16,
-	ZEND_FFI_TYPE_UINT32,
-	ZEND_FFI_TYPE_SINT32,
-	ZEND_FFI_TYPE_UINT64,
-	ZEND_FFI_TYPE_SINT64,
-	ZEND_FFI_TYPE_ENUM,
-	ZEND_FFI_TYPE_BOOL,
-	ZEND_FFI_TYPE_CHAR,
-	ZEND_FFI_TYPE_POINTER,
-	ZEND_FFI_TYPE_FUNC,
-	ZEND_FFI_TYPE_ARRAY,
-	ZEND_FFI_TYPE_STRUCT,
-} zend_ffi_type_kind;
-
 #include "ffi_arginfo.h"
-
-typedef enum _zend_ffi_flags {
-	ZEND_FFI_FLAG_CONST      = (1 << 0),
-	ZEND_FFI_FLAG_OWNED      = (1 << 1),
-	ZEND_FFI_FLAG_PERSISTENT = (1 << 2),
-} zend_ffi_flags;
-
-struct _zend_ffi_type {
-	zend_ffi_type_kind     kind;
-	size_t                 size;
-	uint32_t               align;
-	uint32_t               attr;
-	union {
-		struct {
-			zend_string        *tag_name;
-			zend_ffi_type_kind  kind;
-		} enumeration;
-		struct {
-			zend_ffi_type *type;
-			zend_long      length;
-		} array;
-		struct {
-			zend_ffi_type *type;
-		} pointer;
-		struct {
-			zend_string   *tag_name;
-			HashTable      fields;
-		} record;
-		struct {
-			zend_ffi_type *ret_type;
-			HashTable     *args;
-			ffi_abi        abi;
-		} func;
-	};
-};
-
-typedef struct _zend_ffi_field {
-	size_t                 offset;
-	bool              is_const;
-	bool              is_nested; /* part of nested anonymous struct */
-	uint8_t                first_bit;
-	uint8_t                bits;
-	zend_ffi_type         *type;
-} zend_ffi_field;
-
-typedef enum _zend_ffi_symbol_kind {
-	ZEND_FFI_SYM_TYPE,
-	ZEND_FFI_SYM_CONST,
-	ZEND_FFI_SYM_VAR,
-	ZEND_FFI_SYM_FUNC
-} zend_ffi_symbol_kind;
-
-typedef struct _zend_ffi_symbol {
-	zend_ffi_symbol_kind   kind;
-	bool              is_const;
-	zend_ffi_type         *type;
-	union {
-		void *addr;
-		int64_t value;
-	};
-} zend_ffi_symbol;
-
-typedef struct _zend_ffi_scope {
-	HashTable             *symbols;
-	HashTable             *tags;
-} zend_ffi_scope;
-
-typedef struct _zend_ffi {
-	zend_object            std;
-	DL_HANDLE              lib;
-	HashTable             *symbols;
-	HashTable             *tags;
-	bool              persistent;
-} zend_ffi;
-
-#define ZEND_FFI_TYPE_OWNED        (1<<0)
-
-#define ZEND_FFI_TYPE(t) \
-	((zend_ffi_type*)(((uintptr_t)(t)) & ~ZEND_FFI_TYPE_OWNED))
-
-#define ZEND_FFI_TYPE_IS_OWNED(t) \
-	(((uintptr_t)(t)) & ZEND_FFI_TYPE_OWNED)
-
-#define ZEND_FFI_TYPE_MAKE_OWNED(t) \
-	((zend_ffi_type*)(((uintptr_t)(t)) | ZEND_FFI_TYPE_OWNED))
 
 #define ZEND_FFI_SIZEOF_ARG \
 	MAX(FFI_SIZEOF_ARG, sizeof(double))
 
-typedef struct _zend_ffi_cdata {
-	zend_object            std;
-	zend_ffi_type         *type;
-	void                  *ptr;
-	void                  *ptr_holder;
-	zend_ffi_flags         flags;
-} zend_ffi_cdata;
-
-typedef struct _zend_ffi_ctype {
-	zend_object            std;
-	zend_ffi_type         *type;
-} zend_ffi_ctype;
+static struct _zend_ffi_api ffi_api;
 
 static zend_class_entry *zend_ffi_exception_ce;
 static zend_class_entry *zend_ffi_parser_exception_ce;
@@ -212,6 +80,7 @@ static void _zend_ffi_type_dtor(zend_ffi_type *type);
 static void zend_ffi_finalize_type(zend_ffi_dcl *dcl);
 static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_type *type2);
 static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type);
+static zend_ffi_type *zend_ffi_intern_owned_pointer_slot(zend_ffi_type **slot, uint32_t container_attr);
 static char *zend_ffi_parse_directives(const char *filename, char *code_pos, char **scope_name, char **lib, bool preload);
 static ZEND_FUNCTION(ffi_trampoline);
 static ZEND_COLD void zend_ffi_return_unsupported(zend_ffi_type *type);
@@ -222,6 +91,27 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 #if FFI_CLOSURES
 static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value);
 #endif
+
+/* Ids 1..15 belong to immortal builtin types. This counter is the next id for
+ * this process. opcache publishes it through the shared-memory counter so
+ * workers attached to one SHM, and later requests in those workers, cannot
+ * mint an id that a recycled type address would make a guard accept.
+ */
+static uintptr_t zend_ffi_guard_id_counter = 0x10000;
+
+static zend_always_inline void zend_ffi_type_set_guard_id(zend_ffi_type *type)
+{
+	uintptr_t id;
+
+	if (zend_ffi_api && zend_ffi_api->next_guard_id) {
+		/* opcache raises the shared counter to floor, then returns the id. */
+		id = zend_ffi_api->next_guard_id(zend_ffi_guard_id_counter);
+		zend_ffi_guard_id_counter = id + 1;
+	} else {
+		id = zend_ffi_guard_id_counter++;
+	}
+	type->guard_id = id;
+}
 
 static zend_always_inline void zend_ffi_type_dtor(zend_ffi_type *type) /* {{{ */
 {
@@ -308,6 +198,9 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 	while (1) {
 		if (dst_type == src_type) {
 			return 1;
+		} else if (dst_type->guard_id && dst_type->guard_id == src_type->guard_id) {
+			/* Same type interned twice (request-local vs SHM copy). */
+			return 1;
 		} else if (dst_type->kind == src_type->kind) {
 			if (dst_type->kind < ZEND_FFI_TYPE_POINTER) {
 				return 1;
@@ -344,15 +237,40 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 }
 /* }}} */
 
-static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t size)
+static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t *alloc_size)
 {
 	zend_ffi_field *field;
+	size_t offset = 0;
 
 	ZEND_HASH_MAP_FOREACH_PTR(&type->record.fields, field) {
-		zend_ffi_type_kind field_kind = ZEND_FFI_TYPE(field->type)->kind;
-		if (field_kind == ZEND_FFI_TYPE_ENUM) {
-			field_kind = ZEND_FFI_TYPE(field->type)->enumeration.kind;
+		zend_ffi_type *field_type = ZEND_FFI_TYPE(field->type);
+		zend_ffi_type_kind field_kind = field_type->kind;
+		size_t need;
+
+		if (!(type->attr & ZEND_FFI_ATTR_UNION)) {
+			while (offset < field->offset) {
+				need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2);
+				if (need > *alloc_size) {
+					*alloc_size = need + sizeof(ffi_type*) * 8;
+					t = erealloc(t, *alloc_size);
+					t->elements = (ffi_type**)(t + 1);
+				}
+				t->elements[(*i)++] = &ffi_type_uint8;
+				offset++;
+			}
 		}
+
+		if (field_kind == ZEND_FFI_TYPE_ENUM) {
+			field_kind = field_type->enumeration.kind;
+		}
+
+		need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2 + field_type->size);
+		if (need > *alloc_size) {
+			*alloc_size = need + sizeof(ffi_type*) * 8;
+			t = erealloc(t, *alloc_size);
+			t->elements = (ffi_type**)(t + 1);
+		}
+
 		switch (field_kind) {
 			case ZEND_FFI_TYPE_FLOAT:
 				t->elements[(*i)++] = &ffi_type_float;
@@ -386,39 +304,53 @@ static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_typ
 			case ZEND_FFI_TYPE_POINTER:
 				t->elements[(*i)++] = &ffi_type_pointer;
 				break;
-			case ZEND_FFI_TYPE_STRUCT: {
-				zend_ffi_type *field_type = ZEND_FFI_TYPE(field->type);
-				/* for unions we use only the first field */
-				uint32_t num_fields = !(field_type->attr & ZEND_FFI_ATTR_UNION) ?
-					zend_hash_num_elements(&field_type->record.fields) : 1;
-
-				if (num_fields > 1) {
-					size += sizeof(ffi_type*) * (num_fields - 1);
-					t = erealloc(t, size);
+			case ZEND_FFI_TYPE_STRUCT:
+				t = zend_ffi_face_struct_add_fields(t, field_type, i, alloc_size);
+				break;
+			default: {
+				/* Never describe a struct field as void: libffi then drops the
+				 * bytes (GH-25558). Pad with uint8 so the C layout is preserved. */
+				size_t n = field_type->size ? field_type->size : 1;
+				size_t k;
+				need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + n + 2);
+				if (need > *alloc_size) {
+					*alloc_size = need + sizeof(ffi_type*) * 8;
+					t = erealloc(t, *alloc_size);
 					t->elements = (ffi_type**)(t + 1);
 				}
-				t = zend_ffi_face_struct_add_fields(t, field_type, i, size);
+				for (k = 0; k < n; k++) {
+					t->elements[(*i)++] = &ffi_type_uint8;
+				}
 				break;
 			}
-			default:
-				t->elements[(*i)++] = &ffi_type_void;
-				break;
 		}
 		if (type->attr & ZEND_FFI_ATTR_UNION) {
 			/* for unions we use only the first field */
 			break;
 		}
+		offset = field->offset + field_type->size;
 	} ZEND_HASH_FOREACH_END();
+
+	if (!(type->attr & ZEND_FFI_ATTR_UNION)) {
+		while (offset < type->size) {
+			need = sizeof(ffi_type) + sizeof(ffi_type*) * ((size_t)(*i) + 2);
+			if (need > *alloc_size) {
+				*alloc_size = need + sizeof(ffi_type*) * 8;
+				t = erealloc(t, *alloc_size);
+				t->elements = (ffi_type**)(t + 1);
+			}
+			t->elements[(*i)++] = &ffi_type_uint8;
+			offset++;
+		}
+	}
 	return t;
 }
 
 static ffi_type *zend_ffi_make_fake_struct_type(const zend_ffi_type *type) /* {{{ */
 {
-	/* for unions we use only the first field */
-	uint32_t num_fields = !(type->attr & ZEND_FFI_ATTR_UNION) ?
-		zend_hash_num_elements(&type->record.fields) : 1;
-	size_t size = sizeof(ffi_type) + sizeof(ffi_type*) * (num_fields + 1);
-	ffi_type *t = emalloc(size);
+	/* One slot per byte covers padding plus fields, plus a terminator. */
+	size_t alloc_size = sizeof(ffi_type) + sizeof(ffi_type*) * (type->size + 2);
+	ffi_type *t = emalloc(alloc_size);
 	int i;
 
 	t->size = type->size;
@@ -426,7 +358,7 @@ static ffi_type *zend_ffi_make_fake_struct_type(const zend_ffi_type *type) /* {{
 	t->type = FFI_TYPE_STRUCT;
 	t->elements = (ffi_type**)(t + 1);
 	i = 0;
-	t = zend_ffi_face_struct_add_fields(t, type, &i, size);
+	t = zend_ffi_face_struct_add_fields(t, type, &i, &alloc_size);
 	t->elements[i] = NULL;
 	return t;
 }
@@ -911,6 +843,7 @@ typedef struct _zend_ffi_callback_data {
 	void                  *callback;
 	ffi_cif                cif;
 	uint32_t               arg_count;
+	size_t                 native_size;
 	ffi_type              *ret_type;
 	ffi_type              *arg_types[] ZEND_ELEMENT_COUNT(arg_count);
 } zend_ffi_callback_data;
@@ -919,15 +852,23 @@ static void zend_ffi_callback_hash_dtor(zval *zv) /* {{{ */
 {
 	zend_ffi_callback_data *callback_data = Z_PTR_P(zv);
 
-	ffi_closure_free(callback_data->callback);
-	zend_fcc_dtor(&callback_data->fcc);
-	for (uint32_t i = 0; i < callback_data->arg_count; ++i) {
-		if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
-			efree(callback_data->arg_types[i]);
-		}
+	if (callback_data->callback) {
+		ffi_closure_free(callback_data->callback);
 	}
-	if (callback_data->ret_type->type == FFI_TYPE_STRUCT) {
-		efree(callback_data->ret_type);
+	zend_fcc_dtor(&callback_data->fcc);
+	if (callback_data->native_size) {
+		if (zend_ffi_api && zend_ffi_api->free_callback) {
+			zend_ffi_api->free_callback(callback_data->code, callback_data->native_size);
+		}
+	} else {
+		for (uint32_t i = 0; i < callback_data->arg_count; ++i) {
+			if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
+				efree(callback_data->arg_types[i]);
+			}
+		}
+		if (callback_data->ret_type && callback_data->ret_type->type == FFI_TYPE_STRUCT) {
+			efree(callback_data->ret_type);
+		}
 	}
 	efree(callback_data);
 }
@@ -996,6 +937,91 @@ static void zend_ffi_callback_trampoline(ffi_cif* cif, void* ret, void** args, v
 }
 /* }}} */
 
+static zend_ffi_type_kind zend_ffi_callback_scalar_kind(const zend_ffi_type *type)
+{
+	type = ZEND_FFI_TYPE(type);
+	if (type->kind == ZEND_FFI_TYPE_ENUM) {
+		return type->enumeration.kind;
+	}
+	return type->kind;
+}
+
+static bool zend_ffi_callback_kind_supported(const zend_ffi_type *type, bool is_return)
+{
+	zend_ffi_type_kind kind = zend_ffi_callback_scalar_kind(type);
+
+	if (kind == ZEND_FFI_TYPE_VOID) {
+		return is_return;
+	}
+	switch (kind) {
+		case ZEND_FFI_TYPE_FLOAT:
+		case ZEND_FFI_TYPE_DOUBLE:
+		case ZEND_FFI_TYPE_UINT8:
+		case ZEND_FFI_TYPE_SINT8:
+		case ZEND_FFI_TYPE_UINT16:
+		case ZEND_FFI_TYPE_SINT16:
+		case ZEND_FFI_TYPE_UINT32:
+		case ZEND_FFI_TYPE_SINT32:
+		case ZEND_FFI_TYPE_UINT64:
+		case ZEND_FFI_TYPE_SINT64:
+		case ZEND_FFI_TYPE_BOOL:
+		case ZEND_FFI_TYPE_CHAR:
+		case ZEND_FFI_TYPE_POINTER:
+			return ZEND_FFI_TYPE(type)->size <= sizeof(uintptr_t);
+		default:
+			return false;
+	}
+}
+
+static bool zend_ffi_callback_native_ok(const zend_ffi_type *type)
+{
+	uint32_t arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
+	zend_ffi_type *arg_type;
+
+	if (arg_count > 4 || !zend_ffi_callback_kind_supported(type->func.ret_type, true)) {
+		return false;
+	}
+	if (type->func.args) {
+		ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
+			if (!zend_ffi_callback_kind_supported(arg_type, false)) {
+				return false;
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+	return true;
+}
+
+uintptr_t zend_ffi_callback_invoke(void *data, uintptr_t a0, uintptr_t a1, uintptr_t a2, uintptr_t a3)
+{
+	zend_ffi_callback_data *callback_data = (zend_ffi_callback_data *) data;
+	uintptr_t raw[4] = {a0, a1, a2, a3};
+	void *args[4];
+	uintptr_t ret_slot = 0;
+	zend_ffi_type *ret_type;
+	zend_ffi_type_kind kind;
+
+	args[0] = &raw[0];
+	args[1] = &raw[1];
+	args[2] = &raw[2];
+	args[3] = &raw[3];
+	zend_ffi_callback_trampoline(NULL, &ret_slot, args, callback_data);
+
+	ret_type = ZEND_FFI_TYPE(callback_data->type->func.ret_type);
+	kind = zend_ffi_callback_scalar_kind(ret_type);
+	switch (kind) {
+		case ZEND_FFI_TYPE_SINT8:
+			return (uintptr_t)(intptr_t)(int8_t)ret_slot;
+		case ZEND_FFI_TYPE_SINT16:
+			return (uintptr_t)(intptr_t)(int16_t)ret_slot;
+		case ZEND_FFI_TYPE_SINT32:
+			return (uintptr_t)(intptr_t)(int32_t)ret_slot;
+		case ZEND_FFI_TYPE_SINT64:
+			return (uintptr_t)(intptr_t)(int64_t)ret_slot;
+		default:
+			return ret_slot;
+	}
+}
+
 static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ */
 {
 	zend_fcall_info_cache fcc;
@@ -1022,6 +1048,29 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 		return NULL;
 	}
 
+	if (zend_ffi_callback_native_ok(type) && zend_ffi_api && zend_ffi_api->compile_callback) {
+		size_t code_size = 0;
+
+		callback_data = emalloc(sizeof(zend_ffi_callback_data));
+		memset(callback_data, 0, sizeof(zend_ffi_callback_data));
+		memcpy(&callback_data->fcc, &fcc, sizeof(zend_fcall_info_cache));
+		callback_data->type = type;
+		callback_data->arg_count = arg_count;
+		code = zend_ffi_api->compile_callback(callback_data, type, &code_size);
+		if (code && code_size) {
+			callback_data->code = code;
+			callback_data->native_size = code_size;
+			if (!FFI_G(callbacks)) {
+				FFI_G(callbacks) = emalloc(sizeof(HashTable));
+				zend_hash_init(FFI_G(callbacks), 0, NULL, zend_ffi_callback_hash_dtor, 0);
+			}
+			zend_hash_next_index_insert_ptr(FFI_G(callbacks), callback_data);
+			zend_fcc_addref(&callback_data->fcc);
+			return code;
+		}
+		efree(callback_data);
+	}
+
 	callback = ffi_closure_alloc(sizeof(ffi_closure), &code);
 	if (!callback) {
 		zend_throw_error(zend_ffi_exception_ce, "Cannot allocate callback");
@@ -1035,6 +1084,7 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 	callback_data->callback = callback;
 	callback_data->code = code;
 	callback_data->arg_count = arg_count;
+	callback_data->native_size = 0;
 
 	if (type->func.args) {
 		int n = 0;
@@ -1281,15 +1331,8 @@ static zval *zend_ffi_cdata_read_field(zend_object *obj, zend_string *field_name
 #endif
 
 	if (EXPECTED(!field->bits)) {
-		zend_ffi_type *field_type = field->type;
-
-		if (ZEND_FFI_TYPE_IS_OWNED(field_type)) {
-			field_type = ZEND_FFI_TYPE(field_type);
-			if (!(field_type->attr & ZEND_FFI_ATTR_STORED)
-			 && field_type->kind == ZEND_FFI_TYPE_POINTER) {
-				field->type = field_type = zend_ffi_remember_type(field_type);
-			}
-		}
+		zend_ffi_type *field_type = zend_ffi_intern_owned_pointer_slot(
+			&field->type, ZEND_FFI_TYPE(cdata->type)->attr);
 		ptr = (void*)(((char*)ptr) + field->offset);
 		zend_ffi_cdata_to_zval(NULL, ptr, field_type, read_type, rv, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)field->is_const,
 				       false, false);
@@ -1391,14 +1434,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
 
-		dim_type = type->array.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_intern_owned_pointer_slot(&type->array.type, type->attr);
 #if 0
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
@@ -1408,14 +1444,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 		ptr = (void*)(((char*)cdata->ptr) + dim_type->size * dim);
 	} else if (EXPECTED(type->kind == ZEND_FFI_TYPE_POINTER)) {
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
-		dim_type = type->pointer.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->pointer.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_intern_owned_pointer_slot(&type->pointer.type, type->attr);
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 			return &EG(uninitialized_zval);
@@ -1820,6 +1849,7 @@ static zend_object* zend_ffi_add(zend_ffi_cdata *base_cdata, zend_ffi_type *base
 		ptr_type = ZEND_FFI_TYPE(base_type)->pointer.type;
 	} else {
 		zend_ffi_type *new_type = emalloc(sizeof(zend_ffi_type));
+		zend_ffi_type_set_guard_id(new_type);
 
 		new_type->kind = ZEND_FFI_TYPE_POINTER;
 		new_type->attr = 0;
@@ -1830,12 +1860,13 @@ static zend_object* zend_ffi_add(zend_ffi_cdata *base_cdata, zend_ffi_type *base
 		if (ZEND_FFI_TYPE_IS_OWNED(ptr_type)) {
 			ptr_type = ZEND_FFI_TYPE(ptr_type);
 			if (!(ptr_type->attr & ZEND_FFI_ATTR_STORED)) {
-				if (GC_REFCOUNT(&base_cdata->std) == 1) {
+				if (GC_REFCOUNT(&base_cdata->std) == 1
+				 && !(base_type->attr & ZEND_FFI_ATTR_PERSISTENT)) {
 					/* transfer type ownership */
 					base_type->array.type = ptr_type;
 					ptr_type = ZEND_FFI_TYPE_MAKE_OWNED(ptr_type);
 				} else {
-					base_type->array.type = ptr_type = zend_ffi_remember_type(ptr_type);
+					ptr_type = zend_ffi_intern_owned_pointer_slot(&base_type->array.type, base_type->attr);
 				}
 			}
 		}
@@ -1961,14 +1992,7 @@ static zval *zend_ffi_cdata_it_get_current_data(zend_object_iterator *it) /* {{{
 		zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 		return &EG(uninitialized_zval);
 	}
-	dim_type = type->array.type;
-	if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-		dim_type = ZEND_FFI_TYPE(dim_type);
-		if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-		 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-			type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-		}
-	}
+	dim_type = zend_ffi_intern_owned_pointer_slot(&ZEND_FFI_TYPE(cdata->type)->array.type, type->attr);
 	ptr = (void*)((char*)cdata->ptr + dim_type->size * iter->it.index);
 
 	zval_ptr_dtor(&iter->value);
@@ -2436,12 +2460,12 @@ static void zend_ffi_free_obj(zend_object *object) /* {{{ */
 		ffi->lib = NULL;
 	}
 
-	if (ffi->symbols) {
+	if (ffi->symbols && !(GC_FLAGS(ffi->symbols) & IS_ARRAY_IMMUTABLE)) {
 		zend_hash_destroy(ffi->symbols);
 		efree(ffi->symbols);
 	}
 
-	if (ffi->tags) {
+	if (ffi->tags && !(GC_FLAGS(ffi->tags) & IS_ARRAY_IMMUTABLE)) {
 		zend_hash_destroy(ffi->tags);
 		efree(ffi->tags);
 	}
@@ -2505,6 +2529,7 @@ static zval *zend_ffi_read_var(zend_object *obj, zend_string *var_name, int read
 	} else if (sym->kind == ZEND_FFI_SYM_FUNC) {
 		zend_ffi_cdata *cdata;
 		zend_ffi_type *new_type = emalloc(sizeof(zend_ffi_type));
+		zend_ffi_type_set_guard_id(new_type);
 
 		new_type->kind = ZEND_FFI_TYPE_POINTER;
 		new_type->attr = 0;
@@ -3044,12 +3069,132 @@ static void *dlsym_loaded(char *symbol)
 # define DL_FETCH_SYMBOL(h, s) (h == NULL ? dlsym_loaded(s) : (void*) GetProcAddress(h, s))
 #endif
 
+static zend_ffi_cdata* zend_ffi_cdata_create(void *ptr, zend_ffi_type *type) /* {{{ */
+{
+	zend_ffi_cdata *cdata = emalloc(sizeof(zend_ffi_cdata));
+
+	zend_ffi_object_init(&cdata->std, zend_ffi_cdata_ce);
+	cdata->std.handlers =
+		(type->kind < ZEND_FFI_TYPE_POINTER) ?
+		&zend_ffi_cdata_value_handlers :
+		&zend_ffi_cdata_handlers;
+	cdata->type = type;
+	cdata->flags = 0;
+	cdata->ptr = ptr;
+	return cdata;
+}
+/* }}} */
+
+static zend_ffi_ctype* zend_ffi_ctype_create(zend_ffi_type *type) /* {{{ */
+{
+	zend_ffi_ctype *ctype = emalloc(sizeof(zend_ffi_ctype));
+
+	zend_ffi_object_init(&ctype->std, zend_ffi_ctype_ce);
+	ctype->type = type;
+	return ctype;
+}
+/* }}} */
+
+static void zend_ffi_type_print(FILE *f, const zend_ffi_type *type) /* {{{ */
+{
+	zend_ffi_ctype_name_buf buf;
+
+	buf.start = buf.end = buf.buf + ((MAX_TYPE_NAME_LEN * 3) / 4);
+	if (!zend_ffi_ctype_name(&buf, ZEND_FFI_TYPE(type))) {
+	} else {
+		fwrite(buf.start, buf.end - buf.start, 1, f);
+	}
+}
+
+static bool zend_ffi_cache_type_get(zend_string *type_def, zend_ffi_dcl *dcl) /* {{{ */
+{
+	if (ffi_api.cache_type_get) {
+		zend_ffi_dcl *cached_dcl = ffi_api.cache_type_get(type_def, FFI_G(symbols));
+
+		if (cached_dcl) {
+			memcpy(dcl, cached_dcl, sizeof(zend_ffi_dcl));
+			return true;
+		}
+	}
+	return false;
+}
+/* }}} */
+
+static void zend_ffi_cache_type_add(zend_string *type_def, zend_ffi_dcl *dcl) /* {{{ */
+{
+	if (ffi_api.cache_type_add) {
+		/* Do not intern types from a request-local cdef. Replacing them with
+		 * SHM copies splits struct identity: is_compatible_type needs the
+		 * same object (or the same guard_id) as the scope's FUNC/VAR types. */
+		if (FFI_G(symbols) && !(GC_FLAGS(FFI_G(symbols)) & IS_ARRAY_IMMUTABLE)) {
+			return;
+		}
+		zend_ffi_dcl *cached_dcl = ffi_api.cache_type_add(type_def, dcl, FFI_G(symbols));
+
+		if (cached_dcl) {
+			if (ZEND_FFI_TYPE_IS_OWNED(dcl->type)) {
+				_zend_ffi_type_dtor(dcl->type);
+			}
+			memcpy(dcl, cached_dcl, sizeof(zend_ffi_dcl));
+		}
+	}
+}
+/* }}} */
+
+static zend_ffi* zend_ffi_cache_scope_get(zend_string *code, DL_HANDLE handle) /* {{{ */
+{
+	if (ffi_api.cache_scope_get) {
+		zend_ffi_scope *scope = ffi_api.cache_scope_get(code);
+
+		if (scope) {
+			zend_ffi *ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
+			ffi->lib = handle;
+			ffi->symbols = scope->symbols;
+			ffi->tags = scope->tags;
+			ffi->persistent = true;
+			return ffi;
+		}
+	}
+
+	return NULL;
+}
+/* }}} */
+
+static bool zend_ffi_cache_scope_add(zend_string *code) /* {{{ */
+{
+	if (ffi_api.cache_scope_add) {
+		zend_ffi_scope scope, *cached_scope;
+
+		scope.symbols = FFI_G(symbols);
+		scope.tags = FFI_G(tags);
+		cached_scope = ffi_api.cache_scope_add(code, &scope);
+		if (cached_scope) {
+			if (FFI_G(symbols)) {
+				zend_hash_destroy(FFI_G(symbols));
+				efree(FFI_G(symbols));
+				FFI_G(symbols) = NULL;
+			}
+			if (FFI_G(tags)) {
+				zend_hash_destroy(FFI_G(tags));
+				efree(FFI_G(tags));
+				FFI_G(tags) = NULL;
+			}
+			FFI_G(symbols) = cached_scope->symbols;
+			FFI_G(tags) = cached_scope->tags;
+			return true;
+		}
+	}
+	return false;
+}
+/* }}} */
+
 ZEND_METHOD(FFI, cdef) /* {{{ */
 {
 	zend_string *code = NULL;
 	zend_string *lib = NULL;
 	zend_ffi *ffi = NULL;
 	DL_HANDLE handle = NULL;
+	bool persistent = false;
 
 	ZEND_FFI_VALIDATE_API_RESTRICTION();
 	ZEND_PARSE_PARAMETERS_START(0, 2)
@@ -3087,6 +3232,11 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 	FFI_G(tags) = NULL;
 
 	if (code && ZSTR_LEN(code)) {
+		ffi = zend_ffi_cache_scope_get(code, handle);
+		if (ffi) {
+			RETURN_OBJ(&ffi->std);
+		}
+
 		/* Parse C definitions */
 		FFI_G(default_type_attr) = ZEND_FFI_ATTR_STORED;
 
@@ -3120,12 +3270,18 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 				}
 			} ZEND_HASH_FOREACH_END();
 		}
+
+		/* Persist types so FFI::new()/cast() intern by identity. Symbol
+		 * addresses are process-local; workers that share this SHM were
+		 * forked from the process that resolved them. */
+		persistent = zend_ffi_cache_scope_add(code);
 	}
 
 	ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
 	ffi->lib = handle;
 	ffi->symbols = FFI_G(symbols);
 	ffi->tags = FFI_G(tags);
+	ffi->persistent = persistent;
 
 	FFI_G(symbols) = NULL;
 	FFI_G(tags) = NULL;
@@ -3320,6 +3476,10 @@ static void zend_ffi_cleanup_type(zend_ffi_type *old, zend_ffi_type *type) /* {{
 
 static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type) /* {{{ */
 {
+	/* SHM types are read-only when opcache.protect_memory=1. */
+	if (type->attr & ZEND_FFI_ATTR_PERSISTENT) {
+		return type;
+	}
 	if (!FFI_G(weak_types)) {
 		FFI_G(weak_types) = emalloc(sizeof(HashTable));
 		zend_hash_init(FFI_G(weak_types), 0, NULL, zend_ffi_type_hash_dtor, 0);
@@ -3329,13 +3489,33 @@ static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type) /* {{{ */
 	zend_hash_next_index_insert_ptr(FFI_G(weak_types), ZEND_FFI_TYPE_MAKE_OWNED(type));
 	return type;
 }
-/* }}} */
+
+/* Intern an owned pointer type for the current request. Do not write the
+ * interned pointer back into a persistent (SHM) slot: protect_memory SEGV. */
+static zend_ffi_type *zend_ffi_intern_owned_pointer_slot(zend_ffi_type **slot, uint32_t container_attr)
+{
+	zend_ffi_type *type = *slot;
+
+	if (!ZEND_FFI_TYPE_IS_OWNED(type)) {
+		return ZEND_FFI_TYPE(type);
+	}
+	type = ZEND_FFI_TYPE(type);
+	if ((type->attr & ZEND_FFI_ATTR_STORED) || type->kind != ZEND_FFI_TYPE_POINTER) {
+		return type;
+	}
+	type = zend_ffi_remember_type(type);
+	if (!(container_attr & ZEND_FFI_ATTR_PERSISTENT)) {
+		*slot = type;
+	}
+	return type;
+}
 
 static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 {
 	struct stat buf;
 	int fd;
-	char *code, *code_pos, *scope_name, *lib;
+	zend_string *code;
+	char *code_pos, *scope_name, *lib;
 	size_t code_size, scope_name_len;
 	zend_ffi *ffi;
 	DL_HANDLE handle = NULL;
@@ -3343,6 +3523,7 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 	zend_string *name;
 	zend_ffi_symbol *sym;
 	zend_ffi_tag *tag;
+	bool persistent = false, old_persistent;
 
 	if (stat(filename, &buf) != 0) {
 		if (preload) {
@@ -3363,24 +3544,33 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 	}
 
 	code_size = buf.st_size;
-	code = emalloc(code_size + 1);
+	code = zend_string_alloc(code_size, 0);
 	int open_flags = O_RDONLY;
 #ifdef PHP_WIN32
 	open_flags |= _O_BINARY;
 #endif
 	fd = open(filename, open_flags, 0);
-	if (fd < 0 || read(fd, code, code_size) != code_size) {
+	if (fd < 0 || read(fd, ZSTR_VAL(code), code_size) != code_size) {
 		if (preload) {
 			zend_error(E_WARNING, "FFI: Failed pre-loading '%s', cannot read_file", filename);
 		} else {
 			zend_throw_error(zend_ffi_exception_ce, "Failed loading '%s', cannot read_file", filename);
 		}
-		efree(code);
+		zend_string_release(code);
 		close(fd);
 		return NULL;
 	}
 	close(fd);
-	code[code_size] = 0;
+	ZSTR_VAL(code)[code_size] = 0;
+
+	if (!preload) {
+		ffi = zend_ffi_cache_scope_get(code, handle);
+		if (ffi) {
+			return ffi;
+		}
+	}
+
+	old_persistent = FFI_G(persistent);
 
 	FFI_G(symbols) = NULL;
 	FFI_G(tags) = NULL;
@@ -3392,13 +3582,13 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 	scope_name = NULL;
 	scope_name_len = 0;
 	lib = NULL;
-	code_pos = zend_ffi_parse_directives(filename, code, &scope_name, &lib, preload);
+	code_pos = zend_ffi_parse_directives(filename, ZSTR_VAL(code), &scope_name, &lib, preload);
 	if (!code_pos) {
-		efree(code);
-		FFI_G(persistent) = 0;
+		zend_string_release(code);
+		FFI_G(persistent) = old_persistent;
 		return NULL;
 	}
-	code_size -= code_pos - code;
+	code_size -= code_pos - ZSTR_VAL(code);
 
 	if (zend_ffi_parse_decl(code_pos, code_size) == FAILURE) {
 		if (preload) {
@@ -3582,21 +3772,24 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 		ffi->tags = scope->tags;
 		ffi->persistent = true;
 	} else {
+		persistent = zend_ffi_cache_scope_add(code);
+
 		ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
 		ffi->lib = handle;
 		ffi->symbols = FFI_G(symbols);
 		ffi->tags = FFI_G(tags);
+		ffi->persistent = persistent;
 	}
 
-	efree(code);
+	zend_string_release(code);
 	FFI_G(symbols) = NULL;
 	FFI_G(tags) = NULL;
-	FFI_G(persistent) = 0;
+	FFI_G(persistent) = old_persistent;
 
 	return ffi;
 
 cleanup:
-	efree(code);
+	zend_string_release(code);
 	if (FFI_G(symbols)) {
 		zend_hash_destroy(FFI_G(symbols));
 		pefree(FFI_G(symbols), preload);
@@ -3890,7 +4083,9 @@ ZEND_METHOD(FFI, new) /* {{{ */
 
 		FFI_G(default_type_attr) = 0;
 
-		if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
+		if (zend_ffi_cache_type_get(type_def, &dcl)) {
+			/* pass */
+		} else if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
 			zend_ffi_type_dtor(dcl.type);
 			if (clean_tags && FFI_G(tags)) {
 				zend_hash_destroy(FFI_G(tags));
@@ -3903,23 +4098,26 @@ ZEND_METHOD(FFI, new) /* {{{ */
 				FFI_G(symbols) = NULL;
 			}
 			return;
+		} else {
+			if (clean_tags && FFI_G(tags)) {
+				zend_ffi_tags_cleanup(&dcl);
+			}
+
+			zend_ffi_cache_type_add(type_def, &dcl);
+
+			if (clean_symbols && FFI_G(symbols)) {
+				zend_hash_destroy(FFI_G(symbols));
+				efree(FFI_G(symbols));
+				FFI_G(symbols) = NULL;
+			}
+			FFI_G(symbols) = NULL;
+			FFI_G(tags) = NULL;
 		}
 
 		type = ZEND_FFI_TYPE(dcl.type);
 		if (dcl.attr & ZEND_FFI_ATTR_CONST) {
 			is_const = 1;
 		}
-
-		if (clean_tags && FFI_G(tags)) {
-			zend_ffi_tags_cleanup(&dcl);
-		}
-		if (clean_symbols && FFI_G(symbols)) {
-			zend_hash_destroy(FFI_G(symbols));
-			efree(FFI_G(symbols));
-			FFI_G(symbols) = NULL;
-		}
-		FFI_G(symbols) = NULL;
-		FFI_G(tags) = NULL;
 
 		type_ptr = dcl.type;
 	} else {
@@ -3963,22 +4161,12 @@ ZEND_METHOD(FFI, new) /* {{{ */
 }
 /* }}} */
 
-ZEND_METHOD(FFI, free) /* {{{ */
+static bool zend_ffi_cdata_free(zend_ffi_cdata *cdata) /* {{{ */
 {
-	zval *zv;
-	zend_ffi_cdata *cdata;
-
-	ZEND_FFI_VALIDATE_API_RESTRICTION();
-	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_OBJECT_OF_CLASS_EX(zv, zend_ffi_cdata_ce, 0, 1);
-	ZEND_PARSE_PARAMETERS_END();
-
-	cdata = (zend_ffi_cdata*)Z_OBJ_P(zv);
-
 	if (ZEND_FFI_TYPE(cdata->type)->kind == ZEND_FFI_TYPE_POINTER) {
 		if (!cdata->ptr) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
-			RETURN_THROWS();
+			return false;
 		}
 		if (cdata->ptr != (void*)&cdata->ptr_holder) {
 			pefree(*(void**)cdata->ptr, cdata->flags & ZEND_FFI_FLAG_PERSISTENT);
@@ -3993,6 +4181,25 @@ ZEND_METHOD(FFI, free) /* {{{ */
 		cdata->std.handlers = &zend_ffi_cdata_free_handlers;
 	} else {
 		zend_throw_error(zend_ffi_exception_ce, "free() non a C pointer");
+		return false;
+	}
+	return true;
+}
+/* }}} */
+
+ZEND_METHOD(FFI, free) /* {{{ */
+{
+	zval *zv;
+	zend_ffi_cdata *cdata;
+
+	ZEND_FFI_VALIDATE_API_RESTRICTION();
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_OBJECT_OF_CLASS_EX(zv, zend_ffi_cdata_ce, 0, 1);
+	ZEND_PARSE_PARAMETERS_END();
+
+	cdata = (zend_ffi_cdata*)Z_OBJ_P(zv);
+	if (!zend_ffi_cdata_free(cdata)) {
+		RETURN_THROWS();
 	}
 }
 /* }}} */
@@ -4040,7 +4247,9 @@ ZEND_METHOD(FFI, cast) /* {{{ */
 
 		FFI_G(default_type_attr) = 0;
 
-		if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
+		if (zend_ffi_cache_type_get(type_def, &dcl)) {
+			/* pass */
+		} else if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
 			zend_ffi_type_dtor(dcl.type);
 			if (clean_tags && FFI_G(tags)) {
 				zend_hash_destroy(FFI_G(tags));
@@ -4053,23 +4262,26 @@ ZEND_METHOD(FFI, cast) /* {{{ */
 				FFI_G(symbols) = NULL;
 			}
 			return;
+		} else {
+			if (clean_tags && FFI_G(tags)) {
+				zend_ffi_tags_cleanup(&dcl);
+			}
+
+			zend_ffi_cache_type_add(type_def, &dcl);
+
+			if (clean_symbols && FFI_G(symbols)) {
+				zend_hash_destroy(FFI_G(symbols));
+				efree(FFI_G(symbols));
+				FFI_G(symbols) = NULL;
+			}
+			FFI_G(symbols) = NULL;
+			FFI_G(tags) = NULL;
 		}
 
 		type = ZEND_FFI_TYPE(dcl.type);
 		if (dcl.attr & ZEND_FFI_ATTR_CONST) {
 			is_const = 1;
 		}
-
-		if (clean_tags && FFI_G(tags)) {
-			zend_ffi_tags_cleanup(&dcl);
-		}
-		if (clean_symbols && FFI_G(symbols)) {
-			zend_hash_destroy(FFI_G(symbols));
-			efree(FFI_G(symbols));
-			FFI_G(symbols) = NULL;
-		}
-		FFI_G(symbols) = NULL;
-		FFI_G(tags) = NULL;
 
 		type_ptr = dcl.type;
 	} else {
@@ -4212,7 +4424,9 @@ ZEND_METHOD(FFI, type) /* {{{ */
 
 	FFI_G(default_type_attr) = 0;
 
-	if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
+	if (zend_ffi_cache_type_get(type_def, &dcl)) {
+		/* pass */
+	} else if (zend_ffi_parse_type(ZSTR_VAL(type_def), ZSTR_LEN(type_def), &dcl) == FAILURE) {
 		zend_ffi_type_dtor(dcl.type);
 		if (clean_tags && FFI_G(tags)) {
 			zend_hash_destroy(FFI_G(tags));
@@ -4225,18 +4439,21 @@ ZEND_METHOD(FFI, type) /* {{{ */
 			FFI_G(symbols) = NULL;
 		}
 		return;
-	}
+	} else {
+		if (clean_tags && FFI_G(tags)) {
+			zend_ffi_tags_cleanup(&dcl);
+		}
 
-	if (clean_tags && FFI_G(tags)) {
-		zend_ffi_tags_cleanup(&dcl);
-	}
-	if (clean_symbols && FFI_G(symbols)) {
-		zend_hash_destroy(FFI_G(symbols));
-		efree(FFI_G(symbols));
+		zend_ffi_cache_type_add(type_def, &dcl);
+
+		if (clean_symbols && FFI_G(symbols)) {
+			zend_hash_destroy(FFI_G(symbols));
+			efree(FFI_G(symbols));
+			FFI_G(symbols) = NULL;
+		}
 		FFI_G(symbols) = NULL;
+		FFI_G(tags) = NULL;
 	}
-	FFI_G(symbols) = NULL;
-	FFI_G(tags) = NULL;
 
 	ctype = (zend_ffi_ctype*)zend_ffi_ctype_new(zend_ffi_ctype_ce);
 	ctype->type = dcl.type;
@@ -4344,6 +4561,7 @@ ZEND_METHOD(FFI, arrayType) /* {{{ */
 		}
 
 		new_type = emalloc(sizeof(zend_ffi_type));
+		zend_ffi_type_set_guard_id(new_type);
 		new_type->kind = ZEND_FFI_TYPE_ARRAY;
 		new_type->attr = 0;
 		new_type->size = n * ZEND_FFI_TYPE(type)->size;
@@ -4393,6 +4611,7 @@ ZEND_METHOD(FFI, addr) /* {{{ */
 	}
 
 	new_type = emalloc(sizeof(zend_ffi_type));
+	zend_ffi_type_set_guard_id(new_type);
 	new_type->kind = ZEND_FFI_TYPE_POINTER;
 	new_type->attr = 0;
 	new_type->size = sizeof(void*);
@@ -5473,6 +5692,13 @@ static zend_result ffi_fixup_temporaries(void) {
 /* {{{ ZEND_MINIT_FUNCTION */
 ZEND_MINIT_FUNCTION(ffi)
 {
+	uintptr_t guard_base = ((uintptr_t)getpid() << 16) + 0x10000;
+
+	if (guard_base < 0x10000) {
+		guard_base = 0x10000;
+	}
+	zend_ffi_guard_id_counter = guard_base;
+
 	REGISTER_INI_ENTRIES();
 
 	FFI_G(is_cli) = strcmp(sapi_module.name, "cli") == 0;
@@ -5618,6 +5844,20 @@ ZEND_MINIT_FUNCTION(ffi)
 	zend_ffi_ctype_handlers.get_properties       = zend_fake_get_properties;
 	zend_ffi_ctype_handlers.get_gc               = zend_fake_get_gc;
 
+	memset(&ffi_api, 0, sizeof(ffi_api));
+
+	ffi_api.scope_ce = zend_ffi_ce;
+	ffi_api.cdata_ce = zend_ffi_cdata_ce;
+	ffi_api.ctype_ce = zend_ffi_ctype_ce;
+
+	ffi_api.cdata_create       = zend_ffi_cdata_create;
+	ffi_api.ctype_create       = zend_ffi_ctype_create;
+	ffi_api.cdata_free         = zend_ffi_cdata_free;
+	ffi_api.type_print         = zend_ffi_type_print;
+	ffi_api.is_compatible_type = zend_ffi_is_compatible_type;
+
+	zend_ffi_api = &ffi_api;
+
 	if (FFI_G(preload)) {
 		return zend_ffi_preload(FFI_G(preload));
 	}
@@ -5657,25 +5897,25 @@ ZEND_MINFO_FUNCTION(ffi)
 }
 /* }}} */
 
-static const zend_ffi_type zend_ffi_type_void = {.kind=ZEND_FFI_TYPE_VOID, .size=1, .align=1};
-static const zend_ffi_type zend_ffi_type_char = {.kind=ZEND_FFI_TYPE_CHAR, .size=1, .align=_Alignof(char)};
-static const zend_ffi_type zend_ffi_type_bool = {.kind=ZEND_FFI_TYPE_BOOL, .size=1, .align=_Alignof(uint8_t)};
-static const zend_ffi_type zend_ffi_type_sint8 = {.kind=ZEND_FFI_TYPE_SINT8, .size=1, .align=_Alignof(int8_t)};
-static const zend_ffi_type zend_ffi_type_uint8 = {.kind=ZEND_FFI_TYPE_UINT8, .size=1, .align=_Alignof(uint8_t)};
-static const zend_ffi_type zend_ffi_type_sint16 = {.kind=ZEND_FFI_TYPE_SINT16, .size=2, .align=_Alignof(int16_t)};
-static const zend_ffi_type zend_ffi_type_uint16 = {.kind=ZEND_FFI_TYPE_UINT16, .size=2, .align=_Alignof(uint16_t)};
-static const zend_ffi_type zend_ffi_type_sint32 = {.kind=ZEND_FFI_TYPE_SINT32, .size=4, .align=_Alignof(int32_t)};
-static const zend_ffi_type zend_ffi_type_uint32 = {.kind=ZEND_FFI_TYPE_UINT32, .size=4, .align=_Alignof(uint32_t)};
-static const zend_ffi_type zend_ffi_type_sint64 = {.kind=ZEND_FFI_TYPE_SINT64, .size=8, .align=_Alignof(int64_t)};
-static const zend_ffi_type zend_ffi_type_uint64 = {.kind=ZEND_FFI_TYPE_UINT64, .size=8, .align=_Alignof(uint64_t)};
-static const zend_ffi_type zend_ffi_type_float = {.kind=ZEND_FFI_TYPE_FLOAT, .size=sizeof(float), .align=_Alignof(float)};
-static const zend_ffi_type zend_ffi_type_double = {.kind=ZEND_FFI_TYPE_DOUBLE, .size=sizeof(double), .align=_Alignof(double)};
+static const zend_ffi_type zend_ffi_type_void = {.kind=ZEND_FFI_TYPE_VOID, .size=1, .align=1, .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=1};
+static const zend_ffi_type zend_ffi_type_char = {.kind=ZEND_FFI_TYPE_CHAR, .size=1, .align=_Alignof(char), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=2};
+static const zend_ffi_type zend_ffi_type_bool = {.kind=ZEND_FFI_TYPE_BOOL, .size=1, .align=_Alignof(uint8_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=3};
+static const zend_ffi_type zend_ffi_type_sint8 = {.kind=ZEND_FFI_TYPE_SINT8, .size=1, .align=_Alignof(int8_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=4};
+static const zend_ffi_type zend_ffi_type_uint8 = {.kind=ZEND_FFI_TYPE_UINT8, .size=1, .align=_Alignof(uint8_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=5};
+static const zend_ffi_type zend_ffi_type_sint16 = {.kind=ZEND_FFI_TYPE_SINT16, .size=2, .align=_Alignof(int16_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=6};
+static const zend_ffi_type zend_ffi_type_uint16 = {.kind=ZEND_FFI_TYPE_UINT16, .size=2, .align=_Alignof(uint16_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=7};
+static const zend_ffi_type zend_ffi_type_sint32 = {.kind=ZEND_FFI_TYPE_SINT32, .size=4, .align=_Alignof(int32_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=8};
+static const zend_ffi_type zend_ffi_type_uint32 = {.kind=ZEND_FFI_TYPE_UINT32, .size=4, .align=_Alignof(uint32_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=9};
+static const zend_ffi_type zend_ffi_type_sint64 = {.kind=ZEND_FFI_TYPE_SINT64, .size=8, .align=_Alignof(int64_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=10};
+static const zend_ffi_type zend_ffi_type_uint64 = {.kind=ZEND_FFI_TYPE_UINT64, .size=8, .align=_Alignof(uint64_t), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=11};
+static const zend_ffi_type zend_ffi_type_float = {.kind=ZEND_FFI_TYPE_FLOAT, .size=sizeof(float), .align=_Alignof(float), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=12};
+static const zend_ffi_type zend_ffi_type_double = {.kind=ZEND_FFI_TYPE_DOUBLE, .size=sizeof(double), .align=_Alignof(double), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=13};
 
 #ifdef HAVE_LONG_DOUBLE
-static const zend_ffi_type zend_ffi_type_long_double = {.kind=ZEND_FFI_TYPE_LONGDOUBLE, .size=sizeof(long double), .align=_Alignof(long double)};
+static const zend_ffi_type zend_ffi_type_long_double = {.kind=ZEND_FFI_TYPE_LONGDOUBLE, .size=sizeof(long double), .align=_Alignof(long double), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=14};
 #endif
 
-static const zend_ffi_type zend_ffi_type_ptr = {.kind=ZEND_FFI_TYPE_POINTER, .size=sizeof(void*), .align=_Alignof(void*), .pointer.type = (zend_ffi_type*)&zend_ffi_type_void};
+static const zend_ffi_type zend_ffi_type_ptr = {.kind=ZEND_FFI_TYPE_POINTER, .size=sizeof(void*), .align=_Alignof(void*), .attr=ZEND_FFI_ATTR_PERSISTENT, .guard_id=15, .pointer.type = (zend_ffi_type*)&zend_ffi_type_void};
 
 static const struct {
 	const char *name;
@@ -5979,6 +6219,7 @@ void zend_ffi_resolve_const(const char *name, size_t name_len, zend_ffi_val *val
 void zend_ffi_make_enum_type(zend_ffi_dcl *dcl) /* {{{ */
 {
 	zend_ffi_type *type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+	zend_ffi_type_set_guard_id(type);
 	type->kind = ZEND_FFI_TYPE_ENUM;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_ENUM_ATTRS);
 	type->enumeration.tag_name = NULL;
@@ -6109,6 +6350,7 @@ void zend_ffi_add_enum_val(zend_ffi_dcl *enum_dcl, const char *name, size_t name
 void zend_ffi_make_struct_type(zend_ffi_dcl *dcl) /* {{{ */
 {
 	zend_ffi_type *type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+	zend_ffi_type_set_guard_id(type);
 	type->kind = ZEND_FFI_TYPE_STRUCT;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_STRUCT_ATTRS);
 	type->size = 0;
@@ -6390,6 +6632,7 @@ void zend_ffi_adjust_struct_size(zend_ffi_dcl *dcl) /* {{{ */
 void zend_ffi_make_pointer_type(zend_ffi_dcl *dcl) /* {{{ */
 {
 	zend_ffi_type *type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+	zend_ffi_type_set_guard_id(type);
 	type->kind = ZEND_FFI_TYPE_POINTER;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_POINTER_ATTRS);
 	type->size = sizeof(void*);
@@ -6454,6 +6697,7 @@ void zend_ffi_make_array_type(zend_ffi_dcl *dcl, const zend_ffi_val *len) /* {{{
 	}
 
 	type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+	zend_ffi_type_set_guard_id(type);
 	type->kind = ZEND_FFI_TYPE_ARRAY;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_ARRAY_ATTRS);
 	type->size = length * element_type->size;
@@ -6548,6 +6792,7 @@ void zend_ffi_make_func_type(zend_ffi_dcl *dcl, HashTable *args, zend_ffi_dcl *n
 	}
 
 	type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+	zend_ffi_type_set_guard_id(type);
 	type->kind = ZEND_FFI_TYPE_FUNC;
 	type->attr = FFI_G(default_type_attr) | (dcl->attr & ZEND_FFI_FUNC_ATTRS);
 	type->size = sizeof(void*);
@@ -6634,6 +6879,7 @@ void zend_ffi_add_arg(HashTable **args, const char *name, size_t name_len, zend_
 			type->size = sizeof(void*);
 		} else {
 			zend_ffi_type *new_type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+			zend_ffi_type_set_guard_id(new_type);
 			new_type->kind = ZEND_FFI_TYPE_POINTER;
 			new_type->attr = FFI_G(default_type_attr) | (type->attr & ZEND_FFI_POINTER_ATTRS);
 			new_type->size = sizeof(void*);
@@ -6643,6 +6889,7 @@ void zend_ffi_add_arg(HashTable **args, const char *name, size_t name_len, zend_
 		}
 	} else if (type->kind == ZEND_FFI_TYPE_FUNC) {
 		zend_ffi_type *new_type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
+		zend_ffi_type_set_guard_id(new_type);
 		new_type->kind = ZEND_FFI_TYPE_POINTER;
 		new_type->attr = FFI_G(default_type_attr);
 		new_type->size = sizeof(void*);
@@ -6714,8 +6961,10 @@ void zend_ffi_declare(const char *name, size_t name_len, zend_ffi_dcl *dcl) /* {
 					zend_ffi_type *type = pemalloc(sizeof(zend_ffi_type), FFI_G(persistent));
 
 					memcpy(type, ZEND_FFI_TYPE(dcl->type), sizeof(zend_ffi_type));
+					type->attr &= ~ZEND_FFI_ATTR_PERSISTENT;
 					type->attr |= FFI_G(default_type_attr);
 					type->align = dcl->align;
+					zend_ffi_type_set_guard_id(type);
 					dcl->type = ZEND_FFI_TYPE_MAKE_OWNED(type);
 				}
 			}

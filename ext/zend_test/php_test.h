@@ -98,6 +98,10 @@ struct bug79096 {
 #	define PHP_ZEND_TEST_API
 #endif
 
+/* Writable FFI symbols so JIT tests do not poke libc stdout (musl RELRO). */
+extern PHP_ZEND_TEST_API zend_long zend_test_ffi_int;
+extern PHP_ZEND_TEST_API void *zend_test_ffi_ptr;
+
 PHP_ZEND_TEST_API int ZEND_FASTCALL bug78270(const char *str, size_t str_len);
 
 PHP_ZEND_TEST_API struct bug79096 bug79096(void);

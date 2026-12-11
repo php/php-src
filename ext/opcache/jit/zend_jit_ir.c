@@ -3202,6 +3202,22 @@ static void zend_jit_setup_disasm(void)
 	REGISTER_HELPER(zend_jit_rope_end);
 	REGISTER_HELPER(zend_fcall_interrupt);
 
+#ifdef HAVE_FFI
+	REGISTER_HELPER(zend_jit_zval_string);
+	REGISTER_HELPER(zend_jit_ffi_do_stringl);
+	REGISTER_HELPER(zend_jit_ffi_do_memset);
+	REGISTER_HELPER(zend_jit_ffi_do_memcpy);
+	REGISTER_HELPER(zend_jit_ffi_do_memcmp);
+	REGISTER_HELPER(zend_jit_ffi_cstr_len);
+	REGISTER_HELPER(zend_jit_ffi_zval_string_init);
+	REGISTER_HELPER(zend_jit_ffi_string_cstr);
+	REGISTER_HELPER(zend_jit_zval_ffi_ptr);
+	REGISTER_HELPER(zend_jit_zval_ffi_obj);
+	REGISTER_HELPER(zend_jit_zval_ffi_addr);
+	REGISTER_HELPER(zend_jit_zval_ffi_addr_var);
+	REGISTER_HELPER(zend_jit_ffi_create_ptr);
+#endif
+
 #ifndef ZTS
 	REGISTER_DATA(EG(current_execute_data));
 	REGISTER_DATA(EG(exception));
@@ -17981,9 +17997,28 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 			 && (trace->op1_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) == IS_ARRAY) {
 				op1_info &= ~((MAY_BE_ANY|MAY_BE_UNDEF) - MAY_BE_ARRAY);
 			}
-			return ((op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY) &&
-					(((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG) ||
-					 ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_STRING));
+			if (((op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY)
+			 && (((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG)
+			  || ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_STRING))) {
+				return 1;
+			}
+#ifdef HAVE_FFI
+			if (trace
+			 && (trace+1)->op == ZEND_JIT_TRACE_OP1_TYPE
+			 && (trace+2)->op == ZEND_JIT_TRACE_OP1_FFI_TYPE) {
+				zend_ffi_type *op1_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(trace+2)->ptr);
+				if (op1_ffi_type) {
+					if ((op1_ffi_type->kind == ZEND_FFI_TYPE_ARRAY || op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER)
+					 && (op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG
+					 && ZEND_FFI_TYPE(op1_ffi_type->array.type)->kind < ZEND_FFI_TYPE_POINTER
+					 && ZEND_FFI_TYPE(op1_ffi_type->array.type)->kind != ZEND_FFI_TYPE_VOID
+					 && zend_jit_ffi_supported_type(ZEND_FFI_TYPE(op1_ffi_type->array.type))) {
+						return 1;
+					}
+				}
+			}
+#endif
+			return 0;
 		case ZEND_ASSIGN_DIM_OP:
 			if (opline->result_type != IS_UNUSED) {
 				return false;
@@ -18023,9 +18058,35 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 					return false;
 				}
 			}
-			return ((op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY) &&
-					(((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG) ||
-					 ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_STRING));
+			if (((op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY)
+			 && (((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG)
+			  || ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_STRING))) {
+				return 1;
+			}
+#ifdef HAVE_FFI
+			if ((opline->opcode == ZEND_ASSIGN_DIM || opline->opcode == ZEND_ASSIGN_DIM_OP)
+			 && trace
+			 && (trace+1)->op == ZEND_JIT_TRACE_OP1_TYPE
+			 && (trace+2)->op == ZEND_JIT_TRACE_OP1_FFI_TYPE) {
+				zend_ffi_type *op1_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(trace+2)->ptr);
+				zend_ffi_type *op3_ffi_type = NULL;
+				uint32_t op1_data_info = OP1_DATA_INFO();
+
+				if ((trace+3)->op == ZEND_JIT_TRACE_OP3_TYPE
+				 && (trace+4)->op == ZEND_JIT_TRACE_OP3_FFI_TYPE) {
+					op3_ffi_type = zend_jit_ffi_trace_type((zend_ffi_type*)(trace+4)->ptr);
+				}
+
+				if (op1_ffi_type) {
+					if ((op1_ffi_type->kind == ZEND_FFI_TYPE_ARRAY || op1_ffi_type->kind == ZEND_FFI_TYPE_POINTER)
+					 && (op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG
+					 && zend_jit_ffi_compatible(op1_ffi_type->array.type, op1_data_info, op3_ffi_type)) {
+						return 1;
+					}
+				}
+			}
+#endif
+			return 0;
 		case ZEND_ASSIGN_OBJ_OP:
 			if (opline->result_type != IS_UNUSED) {
 				return false;
@@ -18469,6 +18530,236 @@ static bool jit_frameless_icall3(zend_jit_ctx *jit, const zend_op *opline, uint3
 	zend_jit_check_exception(jit);
 	return true;
 }
+
+#ifdef HAVE_FFI
+extern int ir_mem_unprotect(void *ptr, size_t size);
+extern int ir_mem_flush(void *ptr, size_t size);
+
+#if defined(__x86_64__) && !defined(_WIN32)
+/* gp: 0 eax/rax, 1 rcx, 2 rdx, 6 rsi, 7 rdi, 8 r8. */
+static uint8_t *zend_jit_ffi_cb_byte(uint8_t *p, uint8_t b)
+{
+	*p++ = b;
+	return p;
+}
+
+static uint8_t *zend_jit_ffi_cb_store_gp(uint8_t *p, int src, uint8_t disp)
+{
+	uint8_t rex = 0x48;
+
+	if (src >= 8) {
+		rex |= 0x04;
+	}
+	p = zend_jit_ffi_cb_byte(p, rex);
+	p = zend_jit_ffi_cb_byte(p, 0x89);
+	p = zend_jit_ffi_cb_byte(p, (uint8_t) (0x44 | ((src & 7) << 3)));
+	p = zend_jit_ffi_cb_byte(p, 0x24);
+	return zend_jit_ffi_cb_byte(p, disp);
+}
+
+static uint8_t *zend_jit_ffi_cb_load_gp(uint8_t *p, int dst, uint8_t disp)
+{
+	uint8_t rex = 0x48;
+
+	if (dst >= 8) {
+		rex |= 0x04;
+	}
+	p = zend_jit_ffi_cb_byte(p, rex);
+	p = zend_jit_ffi_cb_byte(p, 0x8B);
+	p = zend_jit_ffi_cb_byte(p, (uint8_t) (0x44 | ((dst & 7) << 3)));
+	p = zend_jit_ffi_cb_byte(p, 0x24);
+	return zend_jit_ffi_cb_byte(p, disp);
+}
+
+static uint8_t *zend_jit_ffi_cb_store_xmm(uint8_t *p, int xmm, uint8_t disp)
+{
+	p = zend_jit_ffi_cb_byte(p, 0x66);
+	p = zend_jit_ffi_cb_byte(p, 0x0F);
+	p = zend_jit_ffi_cb_byte(p, 0xD6);
+	p = zend_jit_ffi_cb_byte(p, (uint8_t) (0x44 | ((xmm & 7) << 3)));
+	p = zend_jit_ffi_cb_byte(p, 0x24);
+	return zend_jit_ffi_cb_byte(p, disp);
+}
+
+static uint8_t *zend_jit_ffi_cb_movabs(uint8_t *p, uint8_t opcode, uint64_t imm)
+{
+	p = zend_jit_ffi_cb_byte(p, 0x48);
+	p = zend_jit_ffi_cb_byte(p, opcode);
+	memcpy(p, &imm, sizeof(imm));
+	return p + sizeof(imm);
+}
+
+static int zend_jit_ffi_cb_kind(const zend_ffi_type *type)
+{
+	zend_ffi_type_kind kind;
+
+	type = ZEND_FFI_TYPE(type);
+	kind = type->kind == ZEND_FFI_TYPE_ENUM ? type->enumeration.kind : type->kind;
+	if (kind == ZEND_FFI_TYPE_FLOAT) {
+		return 1;
+	}
+	if (kind == ZEND_FFI_TYPE_DOUBLE) {
+		return 2;
+	}
+	if (kind == ZEND_FFI_TYPE_VOID) {
+		return 3;
+	}
+	switch (kind) {
+		case ZEND_FFI_TYPE_UINT8:
+		case ZEND_FFI_TYPE_SINT8:
+		case ZEND_FFI_TYPE_UINT16:
+		case ZEND_FFI_TYPE_SINT16:
+		case ZEND_FFI_TYPE_UINT32:
+		case ZEND_FFI_TYPE_SINT32:
+		case ZEND_FFI_TYPE_UINT64:
+		case ZEND_FFI_TYPE_SINT64:
+		case ZEND_FFI_TYPE_BOOL:
+		case ZEND_FFI_TYPE_CHAR:
+		case ZEND_FFI_TYPE_POINTER:
+			return 0;
+		default:
+			return -1;
+	}
+}
+#endif /* defined(__x86_64__) && !defined(_WIN32) */
+
+void *zend_jit_ffi_compile_callback(void *callback_data, zend_ffi_type *type, size_t *code_size)
+{
+	if (code_size) {
+		*code_size = 0;
+	}
+#if defined(__x86_64__) && !defined(_WIN32)
+	{
+	zend_ffi_type *arg_type;
+	int kind[4];
+	int ret_kind, gp_n, xmm_n, i, n, dst;
+	uint8_t code[160];
+	uint8_t *p = code;
+	void *mem;
+	const size_t page = 4096;
+	/* rsi, rdx, rcx, r8 — arguments of zend_ffi_callback_invoke after the data pointer. */
+	static const int dst_gp[4] = {6, 2, 1, 8};
+
+	if (!callback_data || !type) {
+		return NULL;
+	}
+	type = ZEND_FFI_TYPE(type);
+	if (type->kind != ZEND_FFI_TYPE_FUNC || (type->attr & ZEND_FFI_ATTR_VARIADIC)) {
+		return NULL;
+	}
+	n = 0;
+	if (type->func.args) {
+		ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
+			if (n >= 4) {
+				return NULL;
+			}
+			kind[n] = zend_jit_ffi_cb_kind(arg_type);
+			if (kind[n] != 0 && kind[n] != 1 && kind[n] != 2) {
+				return NULL;
+			}
+			n++;
+		} ZEND_HASH_FOREACH_END();
+	}
+	ret_kind = zend_jit_ffi_cb_kind(type->func.ret_type);
+	if (ret_kind < 0) {
+		return NULL;
+	}
+
+	/* endbr64 */
+	p = zend_jit_ffi_cb_byte(p, 0xF3);
+	p = zend_jit_ffi_cb_byte(p, 0x0F);
+	p = zend_jit_ffi_cb_byte(p, 0x1E);
+	p = zend_jit_ffi_cb_byte(p, 0xFA);
+	/* sub rsp, 0x48 — keeps the call to invoke 16-byte aligned and gives spill slots. */
+	p = zend_jit_ffi_cb_byte(p, 0x48);
+	p = zend_jit_ffi_cb_byte(p, 0x83);
+	p = zend_jit_ffi_cb_byte(p, 0xEC);
+	p = zend_jit_ffi_cb_byte(p, 0x48);
+
+	p = zend_jit_ffi_cb_store_gp(p, 7, 0x00);
+	p = zend_jit_ffi_cb_store_gp(p, 6, 0x08);
+	p = zend_jit_ffi_cb_store_gp(p, 2, 0x10);
+	p = zend_jit_ffi_cb_store_gp(p, 1, 0x18);
+	p = zend_jit_ffi_cb_store_xmm(p, 0, 0x20);
+	p = zend_jit_ffi_cb_store_xmm(p, 1, 0x28);
+	p = zend_jit_ffi_cb_store_xmm(p, 2, 0x30);
+	p = zend_jit_ffi_cb_store_xmm(p, 3, 0x38);
+
+	gp_n = 0;
+	xmm_n = 0;
+	for (i = 0; i < n; i++) {
+		dst = dst_gp[i];
+		if (kind[i] == 0) {
+			p = zend_jit_ffi_cb_load_gp(p, dst, (uint8_t) (gp_n * 8));
+			gp_n++;
+		} else {
+			p = zend_jit_ffi_cb_load_gp(p, dst, (uint8_t) (0x20 + xmm_n * 8));
+			xmm_n++;
+		}
+	}
+	/* movabs rdi, callback_data */
+	p = zend_jit_ffi_cb_movabs(p, 0xBF, (uint64_t) (uintptr_t) callback_data);
+	/* movabs rax, zend_ffi_callback_invoke */
+	p = zend_jit_ffi_cb_movabs(p, 0xB8, (uint64_t) (uintptr_t) zend_ffi_callback_invoke);
+
+	if (ret_kind == 1 || ret_kind == 2) {
+		p = zend_jit_ffi_cb_byte(p, 0xFF);
+		p = zend_jit_ffi_cb_byte(p, 0xD0); /* call rax */
+		p = zend_jit_ffi_cb_byte(p, 0x48);
+		p = zend_jit_ffi_cb_byte(p, 0x83);
+		p = zend_jit_ffi_cb_byte(p, 0xC4);
+		p = zend_jit_ffi_cb_byte(p, 0x48); /* add rsp, 0x48 */
+		/* movd/movq xmm0, eax/rax */
+		p = zend_jit_ffi_cb_byte(p, 0x66);
+		if (ret_kind == 2) {
+			p = zend_jit_ffi_cb_byte(p, 0x48);
+		}
+		p = zend_jit_ffi_cb_byte(p, 0x0F);
+		p = zend_jit_ffi_cb_byte(p, 0x6E);
+		p = zend_jit_ffi_cb_byte(p, 0xC0);
+		p = zend_jit_ffi_cb_byte(p, 0xC3); /* ret */
+	} else {
+		p = zend_jit_ffi_cb_byte(p, 0x48);
+		p = zend_jit_ffi_cb_byte(p, 0x83);
+		p = zend_jit_ffi_cb_byte(p, 0xC4);
+		p = zend_jit_ffi_cb_byte(p, 0x48); /* add rsp, 0x48 */
+		p = zend_jit_ffi_cb_byte(p, 0xFF);
+		p = zend_jit_ffi_cb_byte(p, 0xE0); /* jmp rax */
+	}
+
+	if ((size_t) (p - code) > sizeof(code)) {
+		return NULL;
+	}
+	mem = ir_mem_mmap(page);
+	if (!mem || !ir_mem_unprotect(mem, page)) {
+		if (mem) {
+			ir_mem_unmap(mem, page);
+		}
+		return NULL;
+	}
+	memcpy(mem, code, (size_t) (p - code));
+	if (!ir_mem_protect(mem, page)) {
+		ir_mem_unmap(mem, page);
+		return NULL;
+	}
+	ir_mem_flush(mem, (size_t) (p - code));
+	if (code_size) {
+		*code_size = page;
+	}
+	return mem;
+	}
+#else
+	return NULL;
+#endif
+}
+
+void zend_jit_ffi_free_callback(void *code, size_t code_size)
+{
+	if (code && code_size) {
+		ir_mem_unmap(code, code_size);
+	}
+}
+#endif
 
 /*
  * Local variables:
