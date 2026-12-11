@@ -59,6 +59,13 @@ PHP 8.7 UPGRADE NOTES
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of
     the string used for substitution.
+  . MessageFormatter::parse(), MessageFormatter::parseMessage(),
+    msgfmt_parse() and msgfmt_parse_message() now use PHP's default time zone
+    for date and time arguments. Previously, they used ICU's default time zone
+    until the first format() call on the formatter. If format() has already
+    cached a time zone on the formatter, parse() and msgfmt_parse() reuse it.
+    Parsing a date or time throws an IntlException if the formatter needs
+    PHP's default time zone and ICU does not recognize it.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is

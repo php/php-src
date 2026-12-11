@@ -347,8 +347,10 @@ static HashTable *umsg_get_types(MessageFormatter_object *mfo,
 	return umsg_parse_format(mfo, mp, err);
 }
 
-static void umsg_set_timezone(MessageFormatter_object *mfo,
-							  intl_error& err)
+/* Sets PHP's default time zone on the date and time formats. format() remembers
+ * it, so later calls keep it even if the default changes. parse() does not, so
+ * that it does not change what a later format() uses. */
+void umsg_set_timezone(MessageFormatter_object *mfo, intl_error& err, bool remember)
 {
 	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
 	TimeZone      *used_tz;
@@ -375,7 +377,9 @@ static void umsg_set_timezone(MessageFormatter_object *mfo,
 	MessageFormatAdapter::phpSetTimeZone(mf, *used_tz);
 	delete used_tz;
 
-	mfo->mf_data.tz_set = 1;
+	if (remember) {
+		mfo->mf_data.tz_set = 1;
+	}
 }
 
 void umsg_format_helper(MessageFormatter_object *mfo,
@@ -619,7 +623,7 @@ void umsg_format_helper(MessageFormatter_object *mfo,
 		return;
 	}
 
-	umsg_set_timezone(mfo, err);
+	umsg_set_timezone(mfo, err, true);
 	if (U_FAILURE(err.code)) {
 		return;
 	}

@@ -27,7 +27,20 @@ $mf = new MessageFormatter('en', '{0, date, HH:mm}');
 try {
     $mf->format([0]);
 } catch (IntlException $e) {
-    echo $e->getMessage(), PHP_EOL;
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
+foreach ([
+    fn($source) => $mf->parse($source),
+    fn($source) => MessageFormatter::parseMessage('en', '{0, date, HH:mm}', $source),
+] as $parse) {
+    var_dump($parse("\xFF"));
+    echo intl_error_name(intl_get_error_code()), PHP_EOL;
+    try {
+        var_dump($parse('19:00'));
+    } catch (IntlException $e) {
+        echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+    }
 }
 ?>
 --EXPECTF--
@@ -36,4 +49,10 @@ array(1) {
   [0]=>
   int(5)
 }
-MessageFormatter::format(): No such time zone: "%s"
+IntlException: MessageFormatter::format(): No such time zone: "%s"
+bool(false)
+U_INVALID_CHAR_FOUND
+IntlException: MessageFormatter::parse(): No such time zone: "%s"
+bool(false)
+U_INVALID_CHAR_FOUND
+IntlException: MessageFormatter::parseMessage(): No such time zone: "%s"

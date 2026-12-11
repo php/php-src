@@ -36,6 +36,12 @@ static void msgfmt_do_parse(MessageFormatter_object *mfo, const char *source, si
 	intl_convert_utf8_to_utf16(&usource, &usrc_len, source, src_len, &INTL_DATA_ERROR_CODE(mfo));
 	INTL_METHOD_CHECK_STATUS(mfo, "Converting parse string failed");
 
+	umsg_set_timezone(mfo, INTL_DATA_ERROR(mfo), false);
+	if (UNEXPECTED(EG(exception))) {
+		efree(usource);
+		RETURN_THROWS();
+	}
+
 	umsg_parse_helper(MSG_FORMAT_OBJECT(mfo), &count, &fargs, usource, usrc_len, &INTL_DATA_ERROR_CODE(mfo));
 	if (usource) {
 		efree(usource);
