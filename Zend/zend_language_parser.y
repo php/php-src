@@ -1751,7 +1751,7 @@ static YYSIZE_T zend_yytnamerr(char *yyres, const char *yystr)
 	if (CG(parse_error) % 2 == 0) {
 		/* The unexpected token */
 		char buffer[120];
-		const unsigned char *tokcontent, *tokcontent_end;
+		const unsigned char *tokcontent;
 		size_t tokcontent_len;
 
 		CG(parse_error)++;
@@ -1821,10 +1821,12 @@ static YYSIZE_T zend_yytnamerr(char *yyres, const char *yystr)
 			return sizeof("character 0x00")-1;
 		}
 
-		/* Truncate at line end to avoid messing up log formats */
-		tokcontent_end = memchr(tokcontent, '\n', tokcontent_len);
-		if (tokcontent_end != NULL) {
-			tokcontent_len = (tokcontent_end - tokcontent);
+		/* Keep token previews on one line and match the length written by snprintf(). */
+		for (size_t i = 0; i < tokcontent_len; i++) {
+			if (tokcontent[i] == '\0' || tokcontent[i] == '\r' || tokcontent[i] == '\n') {
+				tokcontent_len = i;
+				break;
+			}
 		}
 
 		/* Try to be helpful about what kind of string was found, before stripping the quotes */
