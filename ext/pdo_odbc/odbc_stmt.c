@@ -916,7 +916,7 @@ static int odbc_stmt_get_attr(pdo_stmt_t *stmt, zend_long attr, zval *val)
 			rc = SQLGetCursorName(S->stmt, (SQLCHAR *) buf, sizeof(buf), &len);
 
 			if (rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO) {
-				ZVAL_STRINGL(val, buf, len);
+				ZVAL_STRINGL(val, buf, zend_strnlen(buf, sizeof(buf)));
 				return 1;
 			}
 			pdo_odbc_stmt_error("SQLGetCursorName");
