@@ -1232,7 +1232,7 @@ try_string_offset:
 					if (!(GC_FLAGS(str) & IS_STR_INTERNED)) {
 						GC_ADDREF(str);
 					}
-					zend_error(E_WARNING, "Illegal string offset \"%s\"", Z_STRVAL_P(dim));
+					zend_error(E_WARNING, "Illegal string offset \"%pS\"", Z_STR_P(dim));
 					if (!(GC_FLAGS(str) & IS_STR_INTERNED) && UNEXPECTED(GC_DELREF(str) == 0)) {
 						zend_string_efree(str);
 						ZVAL_NULL(result);
@@ -2650,9 +2650,9 @@ static void ZEND_FASTCALL zend_jit_nan_coerced_to_type_warning(void)
 	zend_nan_coerced_to_type_warning(_IS_BOOL);
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, zend_string *property_name)
 {
-	zend_error(E_WARNING, "Attempt to read property \"%s\" on %s", property_name, zend_zval_value_name(container));
+	zend_error(E_WARNING, "Attempt to read property \"%pS\" on %s", property_name, zend_zval_value_name(container));
 }
 
 static void ZEND_FASTCALL zend_jit_invalid_property_write(zval *container, zend_string *property_name)

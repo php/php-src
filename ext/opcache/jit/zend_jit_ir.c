@@ -12594,7 +12594,7 @@ static int zend_jit_fetch_dimension_address_inner(zend_jit_ctx  *jit,
 					switch (type) {
 						case BP_VAR_R:
 							ir_IF_FALSE_cold(if_found);
-							// JIT: zend_error(E_WARNING, "Undefined array key \"%s\"", ZSTR_VAL(offset_key));
+							// JIT: zend_error(E_WARNING, "Undefined array key \"%pS\"", offset_key);
 							jit_SET_EX_OPLINE(jit, opline);
 							ir_CALL(IR_VOID, jit_STUB_FUNC_ADDR(jit, jit_stub_undefined_key, IR_FASTCALL_FUNC));
 							ir_END_list(*end_inputs);
@@ -14616,7 +14616,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 						jit_set_Z_TYPE_INFO(jit, res_addr, _IS_ERROR);
 					} else {
 						ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_invalid_property_read),
-							op1_ref, ir_CONST_ADDR(Z_STRVAL_P(member)));
+							op1_ref, ir_CONST_ADDR(Z_STR_P(member)));
 						jit_set_Z_TYPE_INFO(jit, res_addr, IS_NULL);
 					}
 				} else {
