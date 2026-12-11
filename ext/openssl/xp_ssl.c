@@ -2365,10 +2365,18 @@ static void php_openssl_session_remove_cb(SSL_CTX *ctx, SSL_SESSION *session)
 
 	zval args[2];
 
+	/* Nothing else holds the stream when another stream sharing the ctx is doing the I/O. */
 	ZVAL_RES(&args[0], stream->res);
+	GC_ADDREF(stream->res);
 	ZVAL_STRINGL(&args[1], (char *)session_id, session_id_len);
 
+	bool originally_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+	stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
 	zend_call_known_fcc(&sslsock->session_callbacks->remove_cb, NULL, 2, args, NULL);
+	if (!originally_no_fclose) {
+		stream->flags ^= PHP_STREAM_FLAG_NO_FCLOSE;
+	}
+	zval_ptr_dtor(&args[0]);
 	zval_ptr_dtor(&args[1]);
 }
 

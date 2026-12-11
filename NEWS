@@ -72,6 +72,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26160 (Use-after-free when a stream is closed by the
     `psk_server_cb` callback with TLS 1.2 or by the `psk_client_cb` callback
     with TLS 1.3). (Graham Campbell)
+  . Fixed use-after-free when a stream is closed by the `session_remove_cb`
+    callback. (Graham Campbell)
 
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
