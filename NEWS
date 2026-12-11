@@ -78,6 +78,8 @@ PHP                                                                        NEWS
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
     failed TLS setup. (adapik)
+  . Fixed bug GH-26158 (A TLS 1.3 minimum is silently lowered to TLS 1.2 when
+    OpenSSL has no TLS 1.3 support). (Graham Campbell)
 
 - PCRE:
   . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
