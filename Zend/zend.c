@@ -1751,7 +1751,9 @@ ZEND_NORETURN ZEND_API ZEND_COLD void zend_error_at_noreturn(
 	abort();
 }
 
-/* Emit a fatal error without bailing out. An UnwindExit exception is thrown.
+/* Emit a fatal error without bailing out. An UnwindExit exception is thrown
+ * unless normal error handling was stopped by an error handler
+ * (E_RECOVERABLE_ERROR and E_USER_ERROR).
  * Otherwise behaves like a fatal error: Destructors do not run, leak checks
  * are disabled. */
 ZEND_API ZEND_COLD void zend_error_unwind(int type, const char *format, ...)
