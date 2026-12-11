@@ -67,6 +67,10 @@ PHP                                                                        NEWS
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
 
+- Phar:
+  . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
+    (Ho Hoang Phu)
+
 - Posix:
   . Enabled posix_pathconf() and posix_fpathconf() on musl. (Michael Orlitzky)
 
