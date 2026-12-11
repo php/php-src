@@ -125,6 +125,8 @@ PHP                                                                        NEWS
   . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
 
 - Streams:
+  . Fixed bug GH-26163 (Use-after-free when a stream filter reads from its
+    stream during stream_filter_append()). (Graham Campbell)
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
     offset). (David Carlier)
 
