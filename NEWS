@@ -11,6 +11,8 @@ PHP                                                                        NEWS
     (David Carlier)
 
 - DOM:
+  . Fixed crash when reading a DTD attribute declaration through a doctype's
+    childNodes. (Ilia Alshanetsky)
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
     Dom\HTMLDocument creates attributes without a name). (lazerg)
   . Fixed bug GH-26111 (Dom\Document::adoptNode() of a DocumentFragment leaves
