@@ -67,6 +67,10 @@ PHP                                                                        NEWS
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
 
+- Phar:
+  . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
+    (Ho Hoang Phu)
+
 - Posix:
   . Enabled posix_pathconf() and posix_fpathconf() on musl. (Michael Orlitzky)
 
@@ -96,6 +100,8 @@ PHP                                                                        NEWS
     comparison callback. (lacatoire)
   . Fixed exec() and system() truncating a long final line without a newline
     after an earlier long line (GH-26148). (lacatoire)
+  . Fixed URL rewriting dropping an explicit port 0. (Ilia Alshanetsky)
+  . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
 
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
