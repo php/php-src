@@ -1579,7 +1579,8 @@ static int phar_call_openssl_signverify(int is_sign, php_stream *fp, zend_off_t 
 
 zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t sig_type, char *sig, size_t sig_len, char *fname, char **signature, size_t *signature_len, char **error) /* {{{ */
 {
-	size_t read_size, len;
+	size_t read_size;
+	ssize_t len = 0;
 	zend_off_t read_len;
 	unsigned char buf[1024];
 
@@ -1709,7 +1710,7 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 			php_stream_seek(fp, 0, SEEK_SET);
 
 			while (read_size && (len = php_stream_read(fp, (char*)buf, read_size)) > 0) {
-				if (UNEXPECTED(EVP_VerifyUpdate (md_ctx, buf, len) == 0)) {
+				if (UNEXPECTED(EVP_VerifyUpdate (md_ctx, buf, (size_t)len) == 0)) {
 					goto failure;
 				}
 				read_len -= (zend_off_t)len;
@@ -1719,7 +1720,7 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 				}
 			}
 
-			if (EVP_VerifyFinal(md_ctx, (unsigned char *)sig, sig_len, key) != 1) {
+			if (len < 0 || EVP_VerifyFinal(md_ctx, (unsigned char *)sig, sig_len, key) != 1) {
 				failure:
 				/* 1: signature verified, 0: signature does not match, -1: failed signature operation */
 				EVP_PKEY_free(key);
@@ -1760,11 +1761,18 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 			}
 
 			while ((len = php_stream_read(fp, (char*)buf, read_size)) > 0) {
-				PHP_SHA512Update(&context, buf, len);
+				PHP_SHA512Update(&context, buf, (size_t)len);
 				read_len -= (zend_off_t)len;
 				if ((size_t)read_len < read_size) {
 					read_size = (size_t)read_len;
 				}
+			}
+
+			if (len < 0) {
+				if (error) {
+					spprintf(error, 0, "broken signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA512Final(digest, &context);
@@ -1800,11 +1808,18 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 			}
 
 			while ((len = php_stream_read(fp, (char*)buf, read_size)) > 0) {
-				PHP_SHA256Update(&context, buf, len);
+				PHP_SHA256Update(&context, buf, (size_t)len);
 				read_len -= (zend_off_t)len;
 				if ((size_t)read_len < read_size) {
 					read_size = (size_t)read_len;
 				}
+			}
+
+			if (len < 0) {
+				if (error) {
+					spprintf(error, 0, "broken signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA256Final(digest, &context);
@@ -1840,11 +1855,18 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 			}
 
 			while ((len = php_stream_read(fp, (char*)buf, read_size)) > 0) {
-				PHP_SHA1Update(&context, buf, len);
+				PHP_SHA1Update(&context, buf, (size_t)len);
 				read_len -= (zend_off_t)len;
 				if ((size_t)read_len < read_size) {
 					read_size = (size_t)read_len;
 				}
+			}
+
+			if (len < 0) {
+				if (error) {
+					spprintf(error, 0, "broken signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA1Final(digest, &context);
@@ -1880,11 +1902,18 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 			}
 
 			while ((len = php_stream_read(fp, (char*)buf, read_size)) > 0) {
-				PHP_MD5Update(&context, buf, len);
+				PHP_MD5Update(&context, buf, (size_t)len);
 				read_len -= (zend_off_t)len;
 				if ((size_t)read_len < read_size) {
 					read_size = (size_t)read_len;
 				}
+			}
+
+			if (len < 0) {
+				if (error) {
+					spprintf(error, 0, "broken signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_MD5Final(digest, &context);
@@ -1912,7 +1941,7 @@ zend_result phar_verify_signature(php_stream *fp, size_t end_of_phar, uint32_t s
 zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char **signature, size_t *signature_length, char **error) /* {{{ */
 {
 	unsigned char buf[1024];
-	size_t sig_len;
+	ssize_t sig_len;
 
 	php_stream_rewind(fp);
 
@@ -1929,7 +1958,13 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 			PHP_SHA512Init(&context);
 
 			while ((sig_len = php_stream_read(fp, (char*)buf, sizeof(buf))) > 0) {
-				PHP_SHA512Update(&context, buf, sig_len);
+				PHP_SHA512Update(&context, buf, (size_t)sig_len);
+			}
+			if (sig_len < 0) {
+				if (error) {
+					spprintf(error, 0, "unable to read phar to create signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA512Final(digest, &context);
@@ -1947,7 +1982,13 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 			PHP_SHA256Init(&context);
 
 			while ((sig_len = php_stream_read(fp, (char*)buf, sizeof(buf))) > 0) {
-				PHP_SHA256Update(&context, buf, sig_len);
+				PHP_SHA256Update(&context, buf, (size_t)sig_len);
+			}
+			if (sig_len < 0) {
+				if (error) {
+					spprintf(error, 0, "unable to read phar to create signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA256Final(digest, &context);
@@ -2016,7 +2057,7 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 			}
 
 			while ((sig_len = php_stream_read(fp, (char*)buf, sizeof(buf))) > 0) {
-				if (!EVP_SignUpdate(md_ctx, buf, sig_len)) {
+				if (!EVP_SignUpdate(md_ctx, buf, (size_t)sig_len)) {
 					EVP_PKEY_free(key);
 					EVP_MD_CTX_destroy(md_ctx);
 					efree(sigbuf);
@@ -2027,7 +2068,7 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 				}
 			}
 
-			if (!EVP_SignFinal (md_ctx, sigbuf, &siglen, key)) {
+			if (sig_len < 0 || !EVP_SignFinal (md_ctx, sigbuf, &siglen, key)) {
 				EVP_PKEY_free(key);
 				EVP_MD_CTX_destroy(md_ctx);
 				efree(sigbuf);
@@ -2065,7 +2106,13 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 			PHP_SHA1Init(&context);
 
 			while ((sig_len = php_stream_read(fp, (char*)buf, sizeof(buf))) > 0) {
-				PHP_SHA1Update(&context, buf, sig_len);
+				PHP_SHA1Update(&context, buf, (size_t)sig_len);
+			}
+			if (sig_len < 0) {
+				if (error) {
+					spprintf(error, 0, "unable to read phar to create signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_SHA1Final(digest, &context);
@@ -2080,7 +2127,13 @@ zend_result phar_create_signature(phar_archive_data *phar, php_stream *fp, char 
 			PHP_MD5Init(&context);
 
 			while ((sig_len = php_stream_read(fp, (char*)buf, sizeof(buf))) > 0) {
-				PHP_MD5Update(&context, buf, sig_len);
+				PHP_MD5Update(&context, buf, (size_t)sig_len);
+			}
+			if (sig_len < 0) {
+				if (error) {
+					spprintf(error, 0, "unable to read phar to create signature");
+				}
+				return FAILURE;
 			}
 
 			PHP_MD5Final(digest, &context);
