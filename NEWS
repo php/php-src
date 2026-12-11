@@ -8,6 +8,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
     (lazerg)
   . Fixed pipe optimization with aliased assert(). (prateekbhujel)
+  . Fixed a memory leak when parsing doc comments in attribute arguments.
+    (Yudai Takada)
 
 - DOM:
   . Fixed crash when replaceChild() replaces the doctype with a node that is
