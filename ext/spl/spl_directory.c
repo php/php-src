@@ -2458,7 +2458,7 @@ PHP_METHOD(SplFileObject, fseek)
 
 	CHECK_SPL_FILE_OBJECT_IS_INITIALIZED(intern);
 
-	if (ZEND_LONG_EXCEEDS_INT(whence)) {
+	if (!ZEND_IN_RANGE_OF(whence, int)) {
 		RETURN_LONG(-1);
 	}
 

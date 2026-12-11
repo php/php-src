@@ -1130,7 +1130,7 @@ PHPAPI PHP_FUNCTION(fseek)
 		Z_PARAM_LONG(whence)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (ZEND_LONG_EXCEEDS_INT(whence)) {
+	if (!ZEND_IN_RANGE_OF(whence, int)) {
 		RETURN_LONG(-1);
 	}
 
