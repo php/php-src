@@ -10,6 +10,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26008 (per-thread zend_strtod caches leaked on thread exit).
     (David Carlier)
 
+- Date:
+  . Fixed DateTime::setDate() leaving an inconsistent object when the time of
+    day falls in a DST gap. (lacatoire)
+
 - DOM:
   . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
     Dom\HTMLDocument creates attributes without a name). (lazerg)
