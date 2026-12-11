@@ -1049,6 +1049,8 @@ PS_SERIALIZER_DECODE_FUNC(php_serialize) /* {{{ */
 	if (!result) {
 		zval_ptr_dtor(&session_vars);
 		ZVAL_NULL(&session_vars);
+	} else if (Z_ISREF(session_vars)) {
+		zend_unwrap_reference(&session_vars);
 	}
 
 	if (!Z_ISUNDEF(PS(http_session_vars))) {
