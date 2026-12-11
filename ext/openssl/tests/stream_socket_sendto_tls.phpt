@@ -18,6 +18,8 @@ do {
     $clientDone = stream_socket_enable_crypto($client, true, STREAM_CRYPTO_METHOD_TLS_CLIENT);
     $serverDone = stream_socket_enable_crypto($server, true, STREAM_CRYPTO_METHOD_TLS_SERVER);
 } while ($clientDone === 0 || $serverDone === 0);
+stream_set_blocking($client, true);
+stream_set_blocking($server, true);
 
 var_dump(fwrite($client, 'ENCRYPTED'));
 var_dump(fread($server, 8192));
