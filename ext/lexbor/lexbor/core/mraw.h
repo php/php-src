@@ -58,6 +58,9 @@ lexbor_mraw_realloc(lexbor_mraw_t *mraw, void *data, size_t new_size);
 LXB_API void *
 lexbor_mraw_free(lexbor_mraw_t *mraw, void *data);
 
+LXB_API void *
+lexbor_mraw_free_last(lexbor_mraw_t *mraw, void *data);
+
 
 /*
  * Inline functions

@@ -38,6 +38,13 @@ PHP                                                                        NEWS
   . Fixed MessageFormatter ignoring PHP's default time zone for dates nested
     inside choice, plural, select and selectordinal arguments. (ChrisAbner)
 
+- Lexbor:
+  . Updated Lexbor to lexbor/lexbor@c78ea52 of the master branch, fixing memory
+    safety issues in the HTML parser, the CSS selectors parser, the encoders,
+    the memory pools, Punycode and the URL parser, and HTML parsing of <image>
+    in tables, of truncated markup declarations, and of DOCTYPE and CDATA
+    keywords split across input chunks. (alexandre-daubois)
+
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
     returns a string with a wrong length). (lazerg, joemax-o360)
