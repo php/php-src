@@ -6488,10 +6488,17 @@ static bool zend_is_pipe_optimizable_callable_name(zend_ast *ast)
 	if (ast->kind == ZEND_AST_ZVAL && Z_TYPE_P(zend_ast_get_zval(ast)) == IS_STRING) {
 		/* Assert compilation adds a message operand, but this is incompatible with the
 		 * pipe optimization that uses a temporary znode for the reference elimination.
-		 * Therefore, disable the optimization for assert.
-		 * Note that "assert" as a name is always treated as fully qualified. */
-		zend_string *str = zend_ast_get_str(ast);
-		return !zend_string_equals_literal_ci(str, "assert");
+		 * Therefore, disable the optimization for assert. */
+		zend_string *orig_name = zend_ast_get_str(ast);
+		bool is_fully_qualified;
+		zend_string *resolved_name = zend_resolve_function_name(
+			orig_name, ast->attr, &is_fully_qualified);
+
+		bool is_assert = zend_string_equals_literal_ci(resolved_name, "assert")
+			|| (!is_fully_qualified && FC(current_namespace) && zend_string_equals_literal_ci(orig_name, "assert"));
+
+		zend_string_release_ex(resolved_name, false);
+		return !is_assert;
 	}
 
 	return true;
