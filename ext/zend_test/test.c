@@ -2860,5 +2860,10 @@ static PHP_FUNCTION(zend_test_error_unwind)
 		Z_PARAM_STR(error_msg)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_error_unwind(error_type & E_ALL, "%s", ZSTR_VAL(error_msg));
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		RETURN_THROWS();
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
 }
