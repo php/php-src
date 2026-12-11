@@ -2942,10 +2942,10 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 			zend_ulong h = ((uintptr_t) ptr) >> ZEND_MM_ALIGNMENT_LOG2;
 			zval *size_zv = zend_hash_index_find(AG(mm_heap)->tracked_allocs, h);
 			if  (size_zv) {
-				return 1;
+				return true;
 			}
 		}
-		return 0;
+		return false;
 	}
 #endif
 
@@ -2955,7 +2955,7 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 		do {
 			if (ptr >= (void*)chunk
 			 && ptr < (void*)((char*)chunk + ZEND_MM_CHUNK_SIZE)) {
-				return 1;
+				return true;
 			}
 			chunk = chunk->next;
 		} while (chunk != AG(mm_heap)->main_chunk);
@@ -2965,12 +2965,12 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 	while (block) {
 		if (ptr >= block->ptr
 				&& ptr < (void*)((char*)block->ptr + block->size)) {
-			return 1;
+			return true;
 		}
 		block = block->next;
 	}
 
-	return 0;
+	return false;
 }
 
 #if !ZEND_DEBUG && defined(HAVE_BUILTIN_CONSTANT_P)
@@ -3874,7 +3874,7 @@ ZEND_API bool zend_mm_is_custom_heap(zend_mm_heap *new_heap)
 #if ZEND_MM_CUSTOM
 	return AG(mm_heap)->use_custom_heap;
 #else
-	return 0;
+	return false;
 #endif
 }
 

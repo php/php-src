@@ -148,7 +148,7 @@ TSRM_API bool tsrm_startup(int expected_threads, int expected_resources, int deb
 	if (!tsrm_tls_table) {
 		TSRM_ERROR((TSRM_ERROR_LEVEL_ERROR, "Unable to allocate TLS table"));
 		is_thread_shutdown = true;
-		return 0;
+		return false;
 	}
 	id_count=0;
 
@@ -158,7 +158,7 @@ TSRM_API bool tsrm_startup(int expected_threads, int expected_resources, int deb
 		TSRM_ERROR((TSRM_ERROR_LEVEL_ERROR, "Unable to allocate resource types table"));
 		is_thread_shutdown = true;
 		free(tsrm_tls_table);
-		return 0;
+		return false;
 	}
 
 	tsmm_mutex = tsrm_mutex_alloc();
@@ -171,7 +171,7 @@ TSRM_API bool tsrm_startup(int expected_threads, int expected_resources, int deb
 	tsrm_env_mutex = tsrm_mutex_alloc();
 	tsrm_atexit_init();
 
-	return 1;
+	return true;
 }/*}}}*/
 
 static void ts_free_resources(

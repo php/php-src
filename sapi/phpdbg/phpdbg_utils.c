@@ -616,7 +616,7 @@ PHPDBG_API bool phpdbg_check_caught_ex(zend_execute_data *execute_data, zend_obj
 		uint32_t catch = op_array->try_catch_array[i].catch_op, finally = op_array->try_catch_array[i].finally_op;
 		if (op_num <= catch || op_num <= finally) {
 			if (finally) {
-				return 1;
+				return true;
 			}
 
 			cur = &op_array->opcodes[catch];
@@ -629,17 +629,17 @@ PHPDBG_API bool phpdbg_check_caught_ex(zend_execute_data *execute_data, zend_obj
 				}
 
 				if (ce == exception->ce || (ce && instanceof_function(exception->ce, ce))) {
-					return 1;
+					return true;
 				}
 
 				if (cur->extended_value & ZEND_LAST_CATCH) {
-					return 0;
+					return false;
 				}
 
 				cur = OP_JMP_ADDR(cur, cur->op2);
 			}
 
-			return 0;
+			return false;
 		}
 	}
 

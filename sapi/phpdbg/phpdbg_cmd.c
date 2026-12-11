@@ -253,7 +253,7 @@ PHPDBG_API bool phpdbg_match_param(const phpdbg_param_t *l, const phpdbg_param_t
 			switch (l->type) {
 				case STACK_PARAM:
 					/* nope, or yep */
-					return 1;
+					return true;
 				break;
 
 				case NUMERIC_FUNCTION_PARAM:
@@ -309,7 +309,7 @@ PHPDBG_API bool phpdbg_match_param(const phpdbg_param_t *l, const phpdbg_param_t
 				} break;
 
 				case EMPTY_PARAM:
-					return 1;
+					return true;
 
 				default: {
 					/* not yet */
@@ -317,7 +317,7 @@ PHPDBG_API bool phpdbg_match_param(const phpdbg_param_t *l, const phpdbg_param_t
 			}
 		}
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 /* {{{ */

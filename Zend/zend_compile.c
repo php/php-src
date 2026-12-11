@@ -301,11 +301,11 @@ static zend_always_inline bool zend_is_confusable_type(const zend_string *name, 
 	for (; info->name; ++info) {
 		if (zend_string_equals_cstr(name, info->name, info->name_len)) {
 			*correct_name = info->correct_name;
-			return 1;
+			return true;
 		}
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -1668,11 +1668,11 @@ static bool can_ct_eval_const(const zend_constant *c) {
 	}
 	if (Z_TYPE(c->value) < IS_ARRAY
 			&& !(CG(compiler_options) & ZEND_COMPILE_NO_CONSTANT_SUBSTITUTION)) {
-		return 1;
+		return true;
 	} else if (Z_TYPE(c->value) == IS_ARRAY
 			&& !(CG(compiler_options) & ZEND_COMPILE_NO_CONSTANT_SUBSTITUTION)
 			&& array_is_const(Z_ARR(c->value))) {
-		return 1;
+		return true;
 	}
 	return false;
 }
@@ -1836,21 +1836,21 @@ static bool zend_try_compile_const_expr_resolve_class_name(zval *zv, zend_ast *c
 static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend_class_entry *scope)
 {
 	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_DEPRECATED) {
-		return 0;
+		return false;
 	} else if (c->ce->ce_flags & ZEND_ACC_TRAIT) {
 		/* This condition is only met on directly accessing trait constants,
 		 * because the ce is replaced to the class entry of the composing class
 		 * on binding. */
-		return 0;
+		return false;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
-		return 1;
+		return true;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return c->ce == scope;
 	} else {
 		zend_class_entry *ce = c->ce;
 		while (1) {
 			if (ce == scope) {
-				return 1;
+				return true;
 			}
 			if (!ce->parent) {
 				break;
@@ -1865,7 +1865,7 @@ static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend
 			}
 		}
 		/* Reverse case cannot be true during compilation */
-		return 0;
+		return false;
 	}
 }
 
@@ -1882,10 +1882,10 @@ static bool zend_try_ct_eval_class_const(zval *zv, zend_string *class_name, zend
 		if (ce) {
 			cc = zend_hash_find_ptr(&ce->constants_table, name);
 		} else {
-			return 0;
+			return false;
 		}
 	} else {
-		return 0;
+		return false;
 	}
 
 	if (CG(compiler_options) & ZEND_COMPILE_NO_PERSISTENT_CONSTANT_SUBSTITUTION) {
@@ -1901,10 +1901,10 @@ static bool zend_try_ct_eval_class_const(zval *zv, zend_string *class_name, zend
 	/* Substitute case-sensitive (or lowercase) persistent class constants */
 	if (Z_TYPE_P(c) < IS_ARRAY) {
 		ZVAL_COPY_OR_DUP(zv, c);
-		return 1;
+		return true;
 	} else if (Z_TYPE_P(c) == IS_ARRAY && array_is_const(Z_ARR_P(c))) {
 		ZVAL_COPY_OR_DUP(zv, c);
-		return 1;
+		return true;
 	}
 
 	return false;
@@ -2385,9 +2385,9 @@ ZEND_API bool zend_is_smart_branch(const zend_op *opline) /* {{{ */
 		case ZEND_DEFINED:
 		case ZEND_IN_ARRAY:
 		case ZEND_ARRAY_KEY_EXISTS:
-			return 1;
+			return true;
 		default:
-			return 0;
+			return false;
 	}
 }
 /* }}} */
@@ -6264,7 +6264,7 @@ static bool zend_handle_loops_and_finally_ex(zend_long depth, znode *return_valu
 			/* Stack separator */
 			break;
 		} else if (depth <= 1) {
-			return 1;
+			return true;
 		} else if (loop_var->opcode == ZEND_NOP) {
 			/* Loop doesn't have freeable variable */
 			depth--;
@@ -6301,13 +6301,13 @@ static bool zend_has_finally_ex(zend_long depth) /* {{{ */
 	base = zend_stack_base(&CG(loop_var_stack));
 	for (; loop_var >= base; loop_var--) {
 		if (loop_var->opcode == ZEND_FAST_CALL) {
-			return 1;
+			return true;
 		} else if (loop_var->opcode == ZEND_DISCARD_EXCEPTION) {
 		} else if (loop_var->opcode == ZEND_RETURN) {
 			/* Stack separator */
-			return 0;
+			return false;
 		} else if (depth <= 1) {
-			return 0;
+			return false;
 		} else {
 			depth--;
 	    }
@@ -10752,7 +10752,7 @@ static bool zend_try_ct_eval_magic_const(zval *zv, const zend_ast *ast) /* {{{ *
 		case T_CLASS_C:
 			if (ce) {
 				if ((ce->ce_flags & ZEND_ACC_TRAIT) != 0) {
-					return 0;
+					return false;
 				} else {
 					ZVAL_STR_COPY(zv, ce->name);
 				}
@@ -10814,67 +10814,67 @@ ZEND_API bool zend_binary_op_produces_error(uint32_t opcode, const zval *op1, co
                || opcode == ZEND_POW || opcode == ZEND_MOD || opcode == ZEND_SL || opcode == ZEND_SR
                || opcode == ZEND_BW_OR || opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR)) {
 		/* Only the numeric operations throw errors. */
-		return 0;
+		return false;
 	}
 
 	if (Z_TYPE_P(op1) == IS_ARRAY || Z_TYPE_P(op2) == IS_ARRAY) {
 		if (opcode == ZEND_ADD && Z_TYPE_P(op1) == IS_ARRAY && Z_TYPE_P(op2) == IS_ARRAY) {
 			/* Adding two arrays is allowed. */
-			return 0;
+			return false;
 		}
 
 		/* Numeric operators throw when one of the operands is an array. */
-		return 1;
+		return true;
 	}
 
 	/* While basic arithmetic operators always produce numeric string errors,
 	 * bitwise operators don't produce errors if both operands are strings */
 	if ((opcode == ZEND_BW_OR || opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR)
 		&& Z_TYPE_P(op1) == IS_STRING && Z_TYPE_P(op2) == IS_STRING) {
-		return 0;
+		return false;
 	}
 
 	if (Z_TYPE_P(op1) == IS_STRING
 		&& !is_numeric_string(Z_STRVAL_P(op1), Z_STRLEN_P(op1), NULL, NULL, 0)) {
-		return 1;
+		return true;
 	}
 
 	if (Z_TYPE_P(op2) == IS_STRING
 		&& !is_numeric_string(Z_STRVAL_P(op2), Z_STRLEN_P(op2), NULL, NULL, 0)) {
-		return 1;
+		return true;
 	}
 
 	/* Operation which cast float/float-strings to integers might produce incompatible float to int errors */
 	if (opcode == ZEND_SL || opcode == ZEND_SR || opcode == ZEND_BW_OR
 			|| opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR) {
 		if (!zend_is_op_long_compatible(op1) || !zend_is_op_long_compatible(op2)) {
-			return 1;
+			return true;
 		}
 	}
 
 	if (opcode == ZEND_DIV && zval_get_double(op2) == 0.0) {
 		/* Division by zero throws an error. */
-		return 1;
+		return true;
 	}
 
 	/* Mod is an operation that will cast float/float-strings to integers which might
 	   produce float to int incompatible errors, and also cannot be divided by 0 */
 	if (opcode == ZEND_MOD) {
 		if (!zend_is_op_long_compatible(op1) || !zend_is_op_long_compatible(op2) || zval_get_long(op2) == 0) {
-			return 1;
+			return true;
 		}
 	}
 
 	if ((opcode == ZEND_POW) && zval_get_double(op1) == 0 && zval_get_double(op2) < 0) {
 		/* 0 ** (<0) throws a division by zero error. */
-		return 1;
+		return true;
 	}
 	if ((opcode == ZEND_SL || opcode == ZEND_SR) && zval_get_long(op2) < 0) {
 		/* Shift by negative number throws an error. */
-		return 1;
+		return true;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -10895,7 +10895,7 @@ ZEND_API bool zend_unary_op_produces_error(uint32_t opcode, const zval *op)
 	if (opcode == ZEND_BW_NOT) {
 		/* BW_NOT on string does not convert the string into an integer. */
 		if (Z_TYPE_P(op) == IS_STRING) {
-			return 0;
+			return false;
 		}
 		return Z_TYPE_P(op) <= IS_TRUE || !zend_is_op_long_compatible(op);
 	}
@@ -10905,7 +10905,7 @@ ZEND_API bool zend_unary_op_produces_error(uint32_t opcode, const zval *op)
 		return Z_TYPE_P(op) == IS_DOUBLE;
 	}
 
-	return 0;
+	return false;
 }
 
 static inline bool zend_try_ct_eval_unary_op(zval *result, uint32_t opcode, zval *op) /* {{{ */
@@ -11006,7 +11006,7 @@ static bool zend_try_ct_eval_array(zval *result, zend_ast *ast) /* {{{ */
 						zend_hash_update(Z_ARRVAL_P(result), key, val);
 					} else if (!zend_hash_next_index_insert(Z_ARRVAL_P(result), val)) {
 						zval_ptr_dtor(result);
-						return 0;
+						return false;
 					}
 					Z_TRY_ADDREF_P(val);
 				} ZEND_HASH_FOREACH_END();
@@ -11054,7 +11054,7 @@ static bool zend_try_ct_eval_array(zval *result, zend_ast *ast) /* {{{ */
 fail:
 			zval_ptr_dtor_nogc(value);
 			zval_ptr_dtor(result);
-			return 0;
+			return false;
 		}
 	}
 
