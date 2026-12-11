@@ -103,6 +103,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
     unbinds the property). (Lazizbek Ergashev)
+  . Fixed bug GH-26099 (Use-after-free in ReflectionParameter when constructed
+    from a closure's __invoke after the closure is freed). (Lazizbek Ergashev)
 
 - Session:
   . Fixed upload progress cleanup creating a session and sending a session
