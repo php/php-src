@@ -104,6 +104,8 @@ dnl Discard optimization flags when debugging is enabled.
 AS_VAR_IF([PHP_DEBUG], [yes], [
   PHP_DEBUG=1
   ZEND_DEBUG=yes
+  CFLAGS="$CFLAGS -UNDEBUG"
+  php_cxx_ndebug_flags=-UNDEBUG
   PHP_REMOVE_OPTIMIZATION_FLAGS
   dnl Add -O0 only if GCC or ICC is used.
   if test "$GCC" = "yes" || test "$ICC" = "yes"; then
@@ -122,6 +124,8 @@ AS_VAR_IF([PHP_DEBUG], [yes], [
 ], [
   PHP_DEBUG=0
   ZEND_DEBUG=no
+  CFLAGS="$CFLAGS -DNDEBUG"
+  php_cxx_ndebug_flags=-DNDEBUG
 ])
 
 dnl Always shared.
@@ -152,6 +156,9 @@ AC_PROG_LIBTOOL
 all_targets='$(PHP_MODULES) $(PHP_ZEND_EX)'
 install_targets="install-modules install-headers"
 CPPFLAGS="$CPPFLAGS -DHAVE_CONFIG_H"
+dnl NDEBUG flags for C++ come after config.m4, which may call AC_PROG_CXX.
+dnl AC_PROG_CXX sets its default CXXFLAGS (-g -O2) only when CXXFLAGS is unset.
+CXXFLAGS="$CXXFLAGS $php_cxx_ndebug_flags"
 CFLAGS_CLEAN='$(CFLAGS) -D_GNU_SOURCE'
 CXXFLAGS_CLEAN='$(CXXFLAGS)'
 
