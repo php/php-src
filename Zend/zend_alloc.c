@@ -517,6 +517,10 @@ static ZEND_COLD ZEND_NORETURN void zend_mm_hard_limit_error(zend_mm_heap *heap,
 	fflush(stderr);
 # endif
 
+	if (zend_on_hard_exit) {
+		zend_on_hard_exit();
+	}
+
 	_exit(137);
 }
 #endif /* ZEND_MM_LIMIT */
