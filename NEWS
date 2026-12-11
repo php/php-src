@@ -10,6 +10,8 @@ PHP                                                                        NEWS
   . Fixed "Class not found" error message being truncated at a NUL byte in the
     class name. (Jorg Sowa)
   . Fixed pipe optimization with aliased assert(). (prateekbhujel)
+  . Fixed pipe/array_map optimization for forbid-dynamic-calls functions.
+    (prateekbhujel)
 
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
