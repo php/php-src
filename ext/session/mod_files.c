@@ -62,6 +62,8 @@
 #endif
 
 #ifdef PHP_WIN32
+#include <aclapi.h>
+#include <io.h>
 #include "win32/readdir.h"
 #endif
 #include <time.h>
@@ -79,6 +81,58 @@
 #include "php_open_temporary_file.h"
 
 #define FILE_PREFIX "sess_"
+
+#ifdef PHP_WIN32
+static bool ps_files_has_trusted_owner(int fd)
+{
+	HANDLE token = NULL;
+	PSECURITY_DESCRIPTOR security_descriptor = NULL;
+	PSID owner_sid = NULL;
+	PTOKEN_USER token_user = NULL;
+	DWORD token_user_size = 0;
+	BYTE system_sid_buffer[SECURITY_MAX_SID_SIZE];
+	DWORD system_sid_size = sizeof(system_sid_buffer);
+	bool trusted = false;
+
+	if (GetSecurityInfo((HANDLE) _get_osfhandle(fd), SE_FILE_OBJECT, OWNER_SECURITY_INFORMATION,
+		&owner_sid, NULL, NULL, NULL, &security_descriptor) != ERROR_SUCCESS) {
+		goto cleanup;
+	}
+
+	if (!OpenThreadToken(GetCurrentThread(), TOKEN_QUERY, TRUE, &token)
+		&& GetLastError() == ERROR_NO_TOKEN
+		&& !OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+		goto cleanup;
+	}
+
+	GetTokenInformation(token, TokenUser, NULL, 0, &token_user_size);
+	if (GetLastError() != ERROR_INSUFFICIENT_BUFFER) {
+		goto cleanup;
+	}
+	token_user = emalloc(token_user_size);
+	if (!GetTokenInformation(token, TokenUser, token_user, token_user_size, &token_user_size)) {
+		goto cleanup;
+	}
+
+	if (!CreateWellKnownSid(WinLocalSystemSid, NULL, system_sid_buffer, &system_sid_size)) {
+		goto cleanup;
+	}
+
+	trusted = EqualSid(owner_sid, token_user->User.Sid) || EqualSid(owner_sid, system_sid_buffer);
+
+cleanup:
+	if (token_user) {
+		efree(token_user);
+	}
+	if (token) {
+		CloseHandle(token);
+	}
+	if (security_descriptor) {
+		LocalFree(security_descriptor);
+	}
+	return trusted;
+}
+#endif
 
 #ifdef PHP_WIN32
 # ifndef O_NOFOLLOW
@@ -182,7 +236,14 @@ static void ps_files_open(ps_files *data, /* const */ zend_string *key)
 		data->fd = VCWD_OPEN_MODE(buf, flags, data->filemode);
 
 		if (data->fd != -1) {
-#ifndef PHP_WIN32
+#ifdef PHP_WIN32
+			if (!ps_files_has_trusted_owner(data->fd)) {
+				close(data->fd);
+				data->fd = -1;
+				php_error_docref(NULL, E_WARNING, "Session data file is not owned by your user or SYSTEM");
+				return;
+			}
+#else
 			/* check that this session file was created by us or root – we
 			   don't want to end up accepting the sessions of another webapp
 
