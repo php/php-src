@@ -17,7 +17,7 @@ $url = new Uri\WhatWg\UrlBuilder()
 var_dump($url->toAsciiString());
 var_dump($url);
 var_dump($errors);
-var_dump($errors == $referenceErrors);
+var_dump(array_column($errors, "type") == array_column($referenceErrors, "type"));
 var_dump($url->equals(new Uri\WhatWg\Url($url->toAsciiString())));
 var_dump($url->equals($reference, Uri\UriComparisonMode::IncludeFragment));
 

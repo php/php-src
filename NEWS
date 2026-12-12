@@ -22,6 +22,9 @@ PHP                                                                        NEWS
     not a doctype. (Ilia Alshanetsky)
   . Fixed use-after-free reading entity references after the doctype was
     removed. (Ilia Alshanetsky)
+  . Fixed exponential backtracking in querySelector() and querySelectorAll()
+    with descendant combinators, ported from lexbor/lexbor@4c44b8c.
+    (alexandre-daubois)
 
 - Embed:
   . Don't link phpembed.lib with /GL anymore, so LLVM-toolchain embedders
@@ -46,6 +49,13 @@ PHP                                                                        NEWS
     with numeric collation enabled (GH-26077). (ChrisAbner)
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
+
+- Lexbor:
+  . Updated Lexbor to lexbor/lexbor@c78ea52 of the master branch, fixing memory
+    safety issues in the HTML parser, the CSS selectors parser, the encoders,
+    the memory pools, Punycode and the URL parser, and HTML parsing of <image>
+    in tables, of truncated markup declarations, and of DOCTYPE and CDATA
+    keywords split across input chunks. (alexandre-daubois)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE

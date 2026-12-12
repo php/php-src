@@ -18,11 +18,10 @@ typedef struct {
 lxb_unicode_idna_ctx_t;
 
 typedef struct {
-    lxb_char_t              buffer[4096];
-    lxb_char_t              *p;
-    lxb_char_t              *buf;
-    const lxb_char_t        *end;
-    lxb_unicode_idna_flag_t flags;
+    lxb_char_t       buffer[4096];
+    lxb_char_t       *p;
+    lxb_char_t       *buf;
+    const lxb_char_t *end;
 }
 lxb_unicode_idna_ascii_ctx_t;
 
@@ -356,10 +355,23 @@ static lxb_status_t
 lxb_unicode_idna_punycode_cb(const lxb_codepoint_t *cps, size_t len, void *ctx)
 {
     bool cr;
+    const lxb_codepoint_t *p, *end;
     lxb_unicode_idna_ctx_t *context = ctx;
-    lxb_unicode_idna_ascii_ctx_t *asc = context->context;
 
-    cr = lxb_unicode_idna_validity_criteria_cp(cps, len, asc->flags);
+    /* The decoded label must contain at least one non-ASCII code point. */
+
+    p = cps;
+    end = cps + len;
+
+    while (p < end && *p < 0x80) {
+        p += 1;
+    }
+
+    if (p == end) {
+        return LXB_STATUS_ERROR_UNEXPECTED_RESULT;
+    }
+
+    cr = lxb_unicode_idna_validity_criteria_cp(cps, len, context->flags);
     if (!cr) {
         return LXB_STATUS_ERROR_UNEXPECTED_RESULT;
     }
@@ -397,7 +409,6 @@ lxb_unicode_idna_to_ascii_body(lxb_unicode_idna_t *idna, const void *data,
     context.p = context.buffer;
     context.buf = context.buffer;
     context.end = context.buf + sizeof(context.buffer);
-    context.flags = flags;
 
     if (!is_cp) {
         status = lxb_unicode_idna_processing(idna, data, length,
@@ -513,7 +524,7 @@ lxb_unicode_idna_validity_criteria_h(const void *data, size_t length,
     size_t len;
     lxb_codepoint_t cp;
     const lxb_codepoint_t *cps;
-    const lxb_char_t *p, *end;
+    const lxb_char_t *p, *end, *pos;
     lxb_unicode_idna_type_t type;
 
     p = data;
@@ -526,8 +537,9 @@ lxb_unicode_idna_validity_criteria_h(const void *data, size_t length,
         if (is_cp) {
             cps = data;
 
-            if (length > 4) {
-                if (cps[3] == 0x002D || cps[4] == 0x002D) {
+            /* Third and fourth positions: indices 2 and 3. */
+            if (length >= 4) {
+                if (cps[2] == 0x002D && cps[3] == 0x002D) {
                     return false;
                 }
             }
@@ -539,14 +551,19 @@ lxb_unicode_idna_validity_criteria_h(const void *data, size_t length,
             }
         }
         else {
-            if (length > 4) {
-                if (p[3] == 0x002D || p[4] == 0x002D) {
+            if (length >= 4) {
+                pos = p;
+
+                (void) lxb_encoding_decode_valid_utf_8_single(&pos, end);
+                (void) lxb_encoding_decode_valid_utf_8_single(&pos, end);
+
+                if (end - pos >= 2 && pos[0] == 0x002D && pos[1] == 0x002D) {
                     return false;
                 }
             }
 
             if (length >= 1) {
-                if (p[0] == 0x002D || p[-1] == 0x002D) {
+                if (p[0] == 0x002D || p[length - 1] == 0x002D) {
                     return false;
                 }
             }
@@ -647,7 +664,6 @@ lxb_unicode_idna_to_unicode_body(lxb_unicode_idna_t *idna, const void *data,
     context.p = context.buffer;
     context.buf = context.buffer;
     context.end = context.buf + sizeof(context.buffer);
-    context.flags = flags;
 
     if (!is_cp) {
         status = lxb_unicode_idna_processing(idna, data, length,

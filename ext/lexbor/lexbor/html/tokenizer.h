@@ -24,7 +24,9 @@ extern "C" {
 enum {
     LXB_HTML_TOKENIZER_OPT_UNDEF               = 0x00,
     LXB_HTML_TOKENIZER_OPT_VALIDATE_INPUT      = 1 << 3,
-    LXB_HTML_TOKENIZER_OPT_ATTR_KEEP_DUPLICATE = 1 << 4
+    LXB_HTML_TOKENIZER_OPT_ATTR_KEEP_DUPLICATE = 1 << 4,
+    LXB_HTML_TOKENIZER_OPT_ATTR_REWIND         = 1 << 5,
+    LXB_HTML_TOKENIZER_OPT_ATTR_REWIND_TREE    = 1 << 6
 };
 
 /* State */
@@ -102,6 +104,9 @@ struct lxb_html_tokenizer {
 
     lxb_html_tokenizer_t             *base;
     size_t                           ref_count;
+
+    lexbor_hash_t                    *tags_self;
+    lexbor_hash_t                    *attrs_self;
 };
 
 
@@ -170,6 +175,9 @@ lxb_html_tokenizer_set_state_by_tag(lxb_html_tokenizer_t *tkz, bool scripting,
 LXB_API void
 lxb_html_tokenizer_attr_last_duplicate(lxb_html_tokenizer_t *tkz);
 
+LXB_API lxb_html_token_attr_t *
+lxb_html_tokenizer_attr_first(lxb_html_tokenizer_t *tkz);
+
 LXB_API void
 lxb_html_tokenizer_validate_close_tag(lxb_html_tokenizer_t *tkz);
 
@@ -226,6 +234,9 @@ lxb_html_tokenizer_callback_token_done_set(lxb_html_tokenizer_t *tkz,
 {
     tkz->callback_token_done = call_func;
     tkz->callback_token_ctx = ctx;
+
+    tkz->opt &= ~(LXB_HTML_TOKENIZER_OPT_ATTR_REWIND
+                  | LXB_HTML_TOKENIZER_OPT_ATTR_REWIND_TREE);
 }
 
 lxb_inline void *
@@ -288,18 +299,45 @@ lxb_html_tokenizer_keep_duplicate_set(lxb_html_tokenizer_t *tkz, bool keep)
     }
 }
 
+lxb_inline void
+lxb_html_tokenizer_attr_rewind_set(lxb_html_tokenizer_t *tkz, bool rewind)
+{
+    if (rewind) {
+        tkz->opt |= LXB_HTML_TOKENIZER_OPT_ATTR_REWIND;
+    }
+    else {
+        tkz->opt &= ~(LXB_HTML_TOKENIZER_OPT_ATTR_REWIND
+                      | LXB_HTML_TOKENIZER_OPT_ATTR_REWIND_TREE);
+    }
+}
+
 lxb_inline lxb_status_t
 lxb_html_tokenizer_temp_realloc(lxb_html_tokenizer_t *tkz, size_t size)
 {
-    size_t length = tkz->pos - tkz->start;
-    size_t new_size = (tkz->end - tkz->start) + size + 4096;
+    size_t length, capacity, new_size;
+    lxb_char_t *start;
 
-    tkz->start = (lxb_char_t *)lexbor_realloc(tkz->start, new_size);
-    if (tkz->start == NULL) {
+    length = tkz->pos - tkz->start;
+    capacity = tkz->end - tkz->start;
+
+    if (capacity > SIZE_MAX - 4096 || size > SIZE_MAX - capacity - 4096) {
         tkz->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
         return tkz->status;
     }
 
+    new_size = capacity + size + 4096;
+
+    if (capacity <= SIZE_MAX / 2 && new_size < capacity * 2) {
+        new_size = capacity * 2;
+    }
+
+    start = (lxb_char_t *) lexbor_realloc(tkz->start, new_size);
+    if (start == NULL) {
+        tkz->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+        return tkz->status;
+    }
+
+    tkz->start = start;
     tkz->pos = tkz->start + length;
     tkz->end = tkz->start + new_size;
 
@@ -312,7 +350,7 @@ lxb_html_tokenizer_temp_append_data(lxb_html_tokenizer_t *tkz,
 {
     size_t size = data - tkz->begin;
 
-    if ((tkz->pos + size) > tkz->end) {
+    if (size > (size_t)(tkz->end - tkz->pos)) {
         if(lxb_html_tokenizer_temp_realloc(tkz, size)) {
             return tkz->status;
         }
@@ -327,7 +365,7 @@ lxb_inline lxb_status_t
 lxb_html_tokenizer_temp_append(lxb_html_tokenizer_t *tkz,
                                const lxb_char_t *data, size_t size)
 {
-    if ((tkz->pos + size) > tkz->end) {
+    if (size > (size_t)(tkz->end - tkz->pos)) {
         if(lxb_html_tokenizer_temp_realloc(tkz, size)) {
             return tkz->status;
         }
@@ -382,6 +420,10 @@ lxb_html_tokenizer_tags_noi(lxb_html_tokenizer_t *tkz);
 LXB_API void
 lxb_html_tokenizer_keep_duplicate_set_noi(lxb_html_tokenizer_t *tkz,
                                           bool keep);
+
+LXB_API void
+lxb_html_tokenizer_attr_rewind_set_noi(lxb_html_tokenizer_t *tkz,
+                                       bool rewind);
 
 
 #ifdef __cplusplus
