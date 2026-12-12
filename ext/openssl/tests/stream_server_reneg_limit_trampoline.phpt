@@ -109,7 +109,7 @@ ServerClientTestCase::getInstance()->run($serverCode, $clientCode, false);
 ?>
 --CLEAN--
 <?php
-@unlink(__DIR__ . DIRECTORY_SEPARATOR . 'stream_server_reneg_limit.pem.tmp');
+@unlink(__DIR__ . DIRECTORY_SEPARATOR . 'stream_server_reneg_limit_trampoline.pem.tmp');
 ?>
 --EXPECTF--
 resource(%d) of type (stream)
