@@ -1133,6 +1133,14 @@ static php_conv_err_t php_conv_get_uint_prop_ex(const HashTable *ht, unsigned in
 	*pretval = 0;
 
 	if ((err = php_conv_get_ulong_prop_ex(ht, &l, field_name, field_name_len)) == PHP_CONV_ERR_SUCCESS) {
+		if (l > UINT_MAX) {
+			zend_value_error(
+				"%s " ZEND_ULONG_FMT " is outside the uint32_t range",
+				field_name,
+				l
+			);
+			return PHP_CONV_ERR_TOO_BIG;
+		}
 		*pretval = (unsigned int)l;
 	}
 	return err;
@@ -1164,7 +1172,12 @@ static php_conv *php_conv_open(int conv_mode, const HashTable *options, bool per
 
 			if (options != NULL) {
 				GET_STR_PROP(options, lbchars, lbchars_len, "line-break-chars", 0);
-				GET_UINT_PROP(options, line_len, "line-length");
+				if (GET_UINT_PROP(options, line_len, "line-length") == PHP_CONV_ERR_TOO_BIG) {
+					if (lbchars != NULL) {
+						pefree(lbchars, 0);
+					}
+					goto out_failure;
+				}
 				if (line_len < 4) {
 					if (lbchars != NULL) {
 						pefree(lbchars, 0);
@@ -1207,7 +1220,12 @@ static php_conv *php_conv_open(int conv_mode, const HashTable *options, bool per
 				bool opt_force_encode_first = false;
 
 				GET_STR_PROP(options, lbchars, lbchars_len, "line-break-chars", 0);
-				GET_UINT_PROP(options, line_len, "line-length");
+				if (GET_UINT_PROP(options, line_len, "line-length") == PHP_CONV_ERR_TOO_BIG) {
+					if (lbchars != NULL) {
+						pefree(lbchars, 0);
+					}
+					goto out_failure;
+				}
 				GET_BOOL_PROP(options, opt_binary, "binary");
 				GET_BOOL_PROP(options, opt_force_encode_first, "force-encode-first");
 
