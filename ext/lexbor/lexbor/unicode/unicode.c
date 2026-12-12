@@ -12,6 +12,9 @@
 #include "lexbor/encoding/encoding.h"
 
 
+#define LXB_UNICODE_REORDER_SHORT 16
+
+
 typedef union {
     lexbor_serialize_cb_cp_f cp_cb;
     lexbor_serialize_cb_f    cb;
@@ -52,6 +55,10 @@ lxb_unicode_compatibility(lxb_unicode_buffer_t *starter,
 static void
 lxb_unicode_canonical_composition(lxb_unicode_buffer_t *p,
                                   const lxb_unicode_buffer_t *end);
+
+static void
+lxb_unicode_reorder_long(lxb_unicode_buffer_t *first,
+                         lxb_unicode_buffer_t *end);
 
 static lxb_unicode_buffer_t *
 lxb_unicode_canonical_decomposition(lxb_unicode_normalizer_t *uc,
@@ -184,6 +191,31 @@ lxb_unicode_normalization_form_set(lxb_unicode_normalizer_t *uc,
     return LXB_STATUS_OK;
 }
 
+lxb_inline void
+lxb_unicode_flush_remove(lxb_unicode_normalizer_t *uc)
+{
+    size_t length, rest;
+
+    length = uc->ican - uc->buf;
+
+    if (length == 0) {
+        return;
+    }
+
+    rest = uc->p - uc->ican;
+
+    if (rest != 0) {
+        memmove(uc->buf, uc->ican, rest * sizeof(lxb_unicode_buffer_t));
+    }
+
+    uc->p -= length;
+    uc->ican = uc->buf;
+
+    if (uc->starter != NULL) {
+        uc->starter -= length;
+    }
+}
+
 lxb_status_t
 lxb_unicode_flush(lxb_unicode_normalizer_t *uc, lexbor_serialize_cb_f cb,
                   void *ctx)
@@ -219,8 +251,13 @@ lxb_unicode_flush(lxb_unicode_normalizer_t *uc, lexbor_serialize_cb_f cb,
     }
 
     if (tmp != buffer) {
-        return cb(buffer, tmp - buffer, ctx);
+        status = cb(buffer, tmp - buffer, ctx);
+        if (status != LXB_STATUS_OK) {
+            return status;
+        }
     }
+
+    lxb_unicode_flush_remove(uc);
 
     return LXB_STATUS_OK;
 }
@@ -259,8 +296,13 @@ lxb_unicode_flush_cp(lxb_unicode_normalizer_t *uc, lexbor_serialize_cb_cp_f cb,
     }
 
     if (tmp != buffer) {
-        return cb(buffer, tmp - buffer, ctx);
+        status = cb(buffer, tmp - buffer, ctx);
+        if (status != LXB_STATUS_OK) {
+            return status;
+        }
     }
+
+    lxb_unicode_flush_remove(uc);
 
     return LXB_STATUS_OK;
 }
@@ -269,7 +311,7 @@ lxb_inline void
 lxb_unicode_check_buf(lxb_unicode_normalizer_t *uc, lxb_unicode_buffer_t **p,
                       const lxb_unicode_buffer_t **end, size_t length)
 {
-    size_t len, new_len, starter_len;
+    size_t len, new_len, starter_len, ican_len;
     lxb_unicode_buffer_t *buf;
 
     static const size_t buf_length = 1024;
@@ -278,6 +320,7 @@ lxb_unicode_check_buf(lxb_unicode_normalizer_t *uc, lxb_unicode_buffer_t **p,
         len = *p - uc->buf;
         new_len = (uc->end - uc->buf) + buf_length + length;
         starter_len = (uc->starter != NULL) ? uc->starter - uc->buf : 0;
+        ican_len = uc->ican - uc->buf;
 
         buf = lexbor_realloc(uc->buf, new_len * sizeof(lxb_unicode_buffer_t));
         if (buf == NULL) {
@@ -291,6 +334,7 @@ lxb_unicode_check_buf(lxb_unicode_normalizer_t *uc, lxb_unicode_buffer_t **p,
 
         uc->buf = buf;
         uc->end = buf + new_len;
+        uc->ican = buf + ican_len;
 
         *p = buf + len;
         *end = uc->end;
@@ -305,6 +349,11 @@ lxb_unicode_reorder(lxb_unicode_buffer_t *p, lxb_unicode_buffer_t *starter)
 
     while (p > starter) {
         if (p[-1].ccc > p->ccc) {
+            if (end - starter >= LXB_UNICODE_REORDER_SHORT) {
+                lxb_unicode_reorder_long(starter, end + 1);
+                return;
+            }
+
             swap = *p;
 
             *p = p[-1];
@@ -320,37 +369,119 @@ lxb_unicode_reorder(lxb_unicode_buffer_t *p, lxb_unicode_buffer_t *starter)
     }
 }
 
-lxb_inline const lxb_char_t *
-lxb_unicode_restore(lxb_unicode_normalizer_t *uc, const lxb_char_t *data,
+lxb_inline void
+lxb_unicode_reverse(lxb_unicode_buffer_t *first, lxb_unicode_buffer_t *end)
+{
+    lxb_unicode_buffer_t swap;
+
+    while (first < end) {
+        end -= 1;
+
+        swap = *first;
+        *first = *end;
+        *end = swap;
+
+        first += 1;
+    }
+}
+
+static lxb_unicode_buffer_t *
+lxb_unicode_reorder_partition(lxb_unicode_buffer_t *first,
+                              lxb_unicode_buffer_t *end, unsigned bit)
+{
+    lxb_unicode_buffer_t *mid, *left, *right;
+
+    if (end - first == 1) {
+        return (first->ccc & bit) ? first : end;
+    }
+
+    mid = first + (end - first) / 2;
+
+    left = lxb_unicode_reorder_partition(first, mid, bit);
+    right = lxb_unicode_reorder_partition(mid, end, bit);
+
+    lxb_unicode_reverse(left, mid);
+    lxb_unicode_reverse(mid, right);
+    lxb_unicode_reverse(left, right);
+
+    return left + (right - mid);
+}
+
+static void
+lxb_unicode_reorder_long(lxb_unicode_buffer_t *first,
+                         lxb_unicode_buffer_t *end)
+{
+    unsigned bit, any, all;
+    lxb_unicode_buffer_t *p, *split;
+
+    if (end - first < 2) {
+        return;
+    }
+
+    any = 0x00;
+    all = 0xFF;
+
+    for (p = first; p < end; p++) {
+        any |= p->ccc;
+        all &= p->ccc;
+    }
+
+    any ^= all;
+
+    if (any == 0) {
+        return;
+    }
+
+    bit = 0x80;
+
+    while ((any & bit) == 0) {
+        bit >>= 1;
+    }
+
+    split = lxb_unicode_reorder_partition(first, end, bit);
+
+    lxb_unicode_reorder_long(first, split);
+    lxb_unicode_reorder_long(split, end);
+}
+
+lxb_inline bool
+lxb_unicode_restore(lxb_unicode_normalizer_t *uc, const lxb_char_t **data,
                     const lxb_char_t *end, lxb_codepoint_t *cp, bool is_last)
 {
     size_t i, len;
-    lxb_char_t *tmp;
+    const lxb_char_t *tmp;
 
-    tmp = uc->tmp;
     len = uc->tmp_lenght;
 
-    i = lxb_encoding_decode_utf_8_length(tmp[0]);
+    i = lxb_encoding_decode_utf_8_length(uc->tmp[0]);
 
-    while (len < i && data < end) {
-        tmp[ len++ ] = *data;
-        data += 1;
+    while (len < i && *data < end) {
+        uc->tmp[ len++ ] = **data;
+        *data += 1;
     }
 
-    *cp = lxb_encoding_decode_valid_utf_8_single((const lxb_char_t **) &tmp,
-                                                 tmp + i);
-    if (*cp == LXB_ENCODING_DECODE_ERROR) {
+    if (len < i) {
         if (!is_last) {
             uc->tmp_lenght = len;
-            return NULL;
+            return false;
         }
 
         *cp = LXB_ENCODING_REPLACEMENT_CODEPOINT;
     }
+    else {
+        tmp = uc->tmp;
+        *cp = lxb_encoding_decode_valid_utf_8_single(&tmp, tmp + i);
+    }
 
     uc->tmp_lenght = 0;
 
-    return data;
+    return true;
+}
+
+lxb_inline bool
+lxb_unicode_incomplete(const lxb_char_t *data, const lxb_char_t *end)
+{
+    return lxb_encoding_decode_utf_8_length(*data) > lxb_size(end - data);
 }
 
 
@@ -394,8 +525,7 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
     end = (const lxb_char_t *) data + length;
 
     if (uc->tmp_lenght != 0 && !is_cp) {
-        np = lxb_unicode_restore(uc, np, end, &cp, is_last);
-        if (np == NULL) {
+        if (!lxb_unicode_restore(uc, &np, end, &cp, is_last)) {
             return LXB_STATUS_OK;
         }
 
@@ -408,7 +538,7 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
 
             cp = lxb_encoding_decode_valid_utf_8_single(&np, end);
             if (cp == LXB_ENCODING_DECODE_ERROR) {
-                if (np >= end && !is_last) {
+                if (np >= end && !is_last && lxb_unicode_incomplete(tp, end)) {
                     uc->p = p;
                     uc->tmp_lenght = end - tp;
 
@@ -452,6 +582,8 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
                     uc->ican = p;
 
                     if (lxb_size(p - buf) >= uc->flush_cp) {
+                        uc->p = dp;
+
                         if (!is_cp) {
                             status = lxb_unicode_flush(uc, cb->cb, ctx);
                         }
@@ -463,14 +595,8 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
                             return status;
                         }
 
-                        buf->cp = p->cp;
-                        buf->ccc = p->ccc;
-
-                        dp = buf + (dp - p);
-                        p = buf;
-
-                        uc->starter = p;
-                        uc->ican = p;
+                        p = uc->starter;
+                        dp = uc->p;
                     }
                 }
             }
@@ -486,7 +612,9 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
             uc->composition(uc->starter, p - 1, p);
         }
 
+        uc->starter = NULL;
         uc->ican = p;
+        uc->p = p;
 
         if (!is_cp) {
             status = lxb_unicode_flush(uc, cb->cb, ctx);
@@ -497,7 +625,6 @@ lxb_unicode_normalize_body(lxb_unicode_normalizer_t *uc, const void *data,
 
         uc->p = uc->buf;
         uc->ican = uc->buf;
-        uc->starter = NULL;
     }
     else {
         uc->p = p;
@@ -531,9 +658,8 @@ lxb_unicode_quick_check(lxb_unicode_normalizer_t *uc, const lxb_char_t *data,
     end = data + length;
 
     if (uc->tmp_lenght != 0) {
-        data = lxb_unicode_restore(uc, data, end, &cp, is_last);
-        if (data == NULL) {
-            return LXB_STATUS_OK;
+        if (!lxb_unicode_restore(uc, &data, end, &cp, is_last)) {
+            return false;
         }
 
         goto restore;
@@ -544,7 +670,7 @@ lxb_unicode_quick_check(lxb_unicode_normalizer_t *uc, const lxb_char_t *data,
 
         cp = lxb_encoding_decode_valid_utf_8_single(&data, end);
         if (cp == LXB_ENCODING_DECODE_ERROR) {
-            if (data >= end && !is_last) {
+            if (data >= end && !is_last && lxb_unicode_incomplete(tp, end)) {
                 uc->tmp_lenght = end - tp;
 
                 memcpy(uc->tmp, tp, uc->tmp_lenght);
