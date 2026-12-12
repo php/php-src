@@ -1,8 +1,4 @@
 	/* (c) 2007,2008 Andrei Nigmatulin */
-#ifdef HAVE_TIMES
-#include <sys/times.h>
-#endif
-
 #include "fpm_config.h"
 
 #include "fpm.h"
@@ -64,14 +60,14 @@ void fpm_request_reading_headers(void)
 
 	struct timeval now;
 	clock_t now_epoch;
-#ifdef HAVE_TIMES
-	struct tms cpu;
+#ifdef HAVE_GETRUSAGE
+	struct fpm_scoreboard_cpu_s cpu;
 #endif
 
 	fpm_clock_get(&now);
 	now_epoch = time(NULL);
-#ifdef HAVE_TIMES
-	times(&cpu);
+#ifdef HAVE_GETRUSAGE
+	fpm_scoreboard_cpu_get(&cpu);
 #endif
 
 	fpm_scoreboard_update_begin(NULL);
@@ -86,7 +82,7 @@ void fpm_request_reading_headers(void)
 	proc->tv = now;
 	proc->accepted = now;
 	proc->accepted_epoch = now_epoch;
-#ifdef HAVE_TIMES
+#ifdef HAVE_GETRUSAGE
 	proc->cpu_accepted = cpu;
 #endif
 	proc->requests++;
@@ -173,14 +169,14 @@ void fpm_request_end(void)
 {
 	struct fpm_scoreboard_proc_s *proc;
 	struct timeval now;
-#ifdef HAVE_TIMES
-	struct tms cpu;
+#ifdef HAVE_GETRUSAGE
+	struct fpm_scoreboard_cpu_s cpu;
 #endif
 	size_t memory = zend_memory_peak_usage(1);
 
 	fpm_clock_get(&now);
-#ifdef HAVE_TIMES
-	times(&cpu);
+#ifdef HAVE_GETRUSAGE
+	fpm_scoreboard_cpu_get(&cpu);
 #endif
 
 	proc = fpm_scoreboard_proc_acquire(NULL, -1, 0);
@@ -191,12 +187,12 @@ void fpm_request_end(void)
 	proc->request_stage = FPM_REQUEST_FINISHED;
 	proc->tv = now;
 	timersub(&now, &proc->accepted, &proc->duration);
-#ifdef HAVE_TIMES
+#ifdef HAVE_GETRUSAGE
 	timersub(&proc->tv, &proc->accepted, &proc->cpu_duration);
-	proc->last_request_cpu.tms_utime = cpu.tms_utime - proc->cpu_accepted.tms_utime;
-	proc->last_request_cpu.tms_stime = cpu.tms_stime - proc->cpu_accepted.tms_stime;
-	proc->last_request_cpu.tms_cutime = cpu.tms_cutime - proc->cpu_accepted.tms_cutime;
-	proc->last_request_cpu.tms_cstime = cpu.tms_cstime - proc->cpu_accepted.tms_cstime;
+	timersub(&cpu.utime, &proc->cpu_accepted.utime, &proc->last_request_cpu.utime);
+	timersub(&cpu.stime, &proc->cpu_accepted.stime, &proc->last_request_cpu.stime);
+	timersub(&cpu.cutime, &proc->cpu_accepted.cutime, &proc->last_request_cpu.cutime);
+	timersub(&cpu.cstime, &proc->cpu_accepted.cstime, &proc->last_request_cpu.cstime);
 #endif
 	proc->memory = memory;
 	fpm_scoreboard_proc_release(proc);
