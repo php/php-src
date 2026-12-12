@@ -55,7 +55,7 @@ jobs:
   ALPINE:
     if: ${{ fromJson(inputs.branch).jobs.ALPINE }}
     name: ALPINE_X64_ASAN_DEBUG_ZTS
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
     timeout-minutes: 180
     container:
       image: 'alpine:3.22'
@@ -131,7 +131,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(inputs.branch).jobs.LINUX_X64.matrix }}
     name: "LINUX_X64${{ matrix.name }}_${{ matrix.debug && 'DEBUG' || 'RELEASE' }}_${{ matrix.zts && 'ZTS' || 'NTS' }}"
-    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
+    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ matrix.asan && fromJson(inputs.branch).config.sanitizer_runner_suffix || '' }}
     timeout-minutes: 180
     env:
       TEST_APACHE_MPM: ${{ (matrix.variation && fromJson(inputs.branch).jobs.LINUX_X64.config.variation_apache_prefork) && 'prefork' || '' }}
@@ -719,7 +719,7 @@ jobs:
   MSAN:
     if: ${{ fromJson(inputs.branch).jobs.MSAN }}
     name: MSAN
-    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
+    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
     timeout-minutes: 180
     steps:
       - name: git checkout
