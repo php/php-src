@@ -3139,10 +3139,7 @@ PHP_FUNCTION(iterator_apply)
 }
 /* }}} */
 
-/* Callback for spl_iterable_apply(). Both value and key are borrowed: they are
- * only guaranteed to be valid for the duration of the call, so an
- * implementation that keeps either of them must copy it. The key is UNDEF if
- * it was not requested. */
+/* value and key are borrowed. */
 typedef int (*spl_iterable_apply_func_t)(zval *value, zval *key, void *puser);
 
 typedef struct {
@@ -3162,7 +3159,6 @@ static int spl_iterable_apply_traversable(zend_object_iterator *iter, void *puse
 		return ZEND_HASH_APPLY_STOP;
 	}
 	if (!info->need_key) {
-		/* Like foreach without a key variable: do not call key(). */
 		ZVAL_UNDEF(&key);
 	} else if (iter->funcs->get_current_key) {
 		iter->funcs->get_current_key(iter, &key);
@@ -3170,12 +3166,10 @@ static int spl_iterable_apply_traversable(zend_object_iterator *iter, void *puse
 			return ZEND_HASH_APPLY_STOP;
 		}
 	} else {
-		/* Same fallback as foreach. */
 		ZVAL_LONG(&key, iter->index);
 	}
 
-	/* The user callback may advance the iterator (e.g. call next() on a
-	 * generator), which can free the current value. Hold our own reference. */
+	/* The callback may advance the iterator and free the current value. */
 	ZVAL_COPY(&value, data);
 	result = info->func(&value, &key, info->puser);
 	zval_ptr_dtor(&value);
@@ -3185,10 +3179,6 @@ static int spl_iterable_apply_traversable(zend_object_iterator *iter, void *puse
 }
 /* }}} */
 
-/* Calls func(value, key, puser) for each entry of an array or Traversable,
- * until func returns ZEND_HASH_APPLY_STOP. Without need_key, the key of a
- * Traversable is not fetched and is passed as UNDEF. Returns FAILURE if an
- * exception was thrown. */
 static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
 {
 	if (Z_TYPE_P(iterable) == IS_ARRAY) {
@@ -3215,12 +3205,8 @@ static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t 
 }
 /* }}} */
 
-/* Callbacks of the iterator_* functions follow the strict_types of the file that
- * called the function, as if that file called them directly. A callback checks
- * its arguments against the frame that called it, which for these functions is
- * the frame of the internal function: it is never strict. For each function
- * that calls callbacks, this keeps a copy of it flagged as strict, to stand in
- * for the internal function while a callback is called from a strict file. */
+/* Copies of the functions flagged as strict: a callback checks
+ * strict_types against the frame calling it. */
 static const char *const spl_strict_function_names[] = {
 	"iterator_reduce", "iterator_find", "iterator_find_key", "iterator_any",
 	"iterator_all", "iterator_map", "iterator_filter",
@@ -3242,7 +3228,6 @@ static void spl_init_strict_functions(void) /* {{{ */
 }
 /* }}} */
 
-/* Returns the strict copy of an iterator_* function that calls callbacks. */
 static zend_function *spl_strict_function(const zend_function *func) /* {{{ */
 {
 	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
@@ -3255,9 +3240,6 @@ static zend_function *spl_strict_function(const zend_function *func) /* {{{ */
 }
 /* }}} */
 
-/* spl_iterable_apply() for a function whose func calls a callback. If the
- * caller uses strict_types, the frame of the function is switched to its
- * strict copy for the duration of the iteration. */
 static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
 {
 	if (!ZEND_ARG_USES_STRICT_TYPES()) {
@@ -3286,8 +3268,6 @@ static int spl_iterable_reduce_apply(zval *value, zval *key, void *puser) /* {{{
 
 	ZEND_IGNORE_VALUE(key);
 
-	/* Same calling convention as array_reduce(): the carry is passed as a
-	 * consumed argument, so the callback may modify it in place. */
 	ZVAL_COPY_VALUE(&args[0], info->carry);
 	ZVAL_COPY_VALUE(&args[1], value);
 	info->fci->retval = info->carry;
@@ -3339,9 +3319,6 @@ PHP_FUNCTION(iterator_reduce)
 }
 /* }}} */
 
-/* Returns whether a callback result is truthy and releases it. Callbacks
- * usually return a bool, which needs neither conversion nor release (same as
- * php_is_true() in ext/standard/array.c). */
 static zend_always_inline bool spl_callback_result_is_true(zval *retval)
 {
 	switch (Z_TYPE_P(retval)) {
@@ -3371,7 +3348,6 @@ static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ *
 	zval args[2], retval;
 	bool matches;
 
-	/* Same arguments as array_find(): ($value, $key). */
 	ZVAL_COPY_VALUE(&args[0], value);
 	ZVAL_COPY_VALUE(&args[1], key);
 	zend_call_known_fcc(info->fcc, &retval, 2, args, NULL);
@@ -3395,8 +3371,6 @@ static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ *
 }
 /* }}} */
 
-/* Returns whether an entry for which the callback result (xor negate_condition)
- * is true was found, or FAILURE via *result if an exception was thrown. */
 static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc, zval *result_key, zval *result_value, bool negate_condition, bool *found) /* {{{ */
 {
 	spl_iterable_find_info info = {
@@ -3528,17 +3502,6 @@ PHP_FUNCTION(iterator_first)
 }
 /* }}} */
 
-/* {{{ LazyIterator: the iterator returned by the lazy iterator_* functions.
- *
- * It behaves like a generator wrapping a foreach over the source, which is how
- * the userland polyfill implements these functions:
- *  - nothing is pulled from the source before the first rewind(), valid(),
- *    current(), key() or next() call (getIterator() of an IteratorAggregate
- *    is not called before that either);
- *  - it can only be rewound before the first next();
- *  - an exception thrown by the source (or a callback) ends the iteration;
- *  - once the iteration has ended, the source is released. */
-
 typedef enum {
 	SPL_LAZY_VALUES,
 	SPL_LAZY_KEYS,
@@ -3548,37 +3511,22 @@ typedef enum {
 } spl_lazy_kind;
 
 typedef struct {
-	/* Array or Traversable; UNDEF once the iteration has ended. */
 	zval source;
-	/* Iterator over a Traversable source, created when the iteration starts. */
 	zend_object_iterator *inner;
-	/* Position in an array source. The array cannot change under us: we hold a
-	 * reference to it, so any write elsewhere separates it first. */
 	HashPosition pos;
-	/* Current entry; UNDEF while being computed and once the iteration has ended. */
 	zval value;
 	zval key;
-	/* Number of entries produced before the current one. */
 	zend_long position;
-	/* Callback of iterator_map() and iterator_filter(); not initialized for
-	 * iterator_filter() without a callback. Released when the iteration ends. */
 	zend_fcall_info_cache fcc;
-	/* ARRAY_FILTER_USE_* mode of iterator_filter(). */
 	zend_long filter_mode;
-	/* The iterator_* function that created the iterator, or its strict copy if
-	 * it was called from a strict file: the frame that calls the callback. */
 	zend_function *creator;
-	/* iterator_slice(): entries to skip, entries to produce (-1: all) and
-	 * entries skipped so far. */
 	zend_long slice_offset;
 	zend_long slice_length;
 	zend_long slice_skipped;
 	spl_lazy_kind kind;
 	bool started;
-	/* next() has moved past the first entry, so rewinding is no longer possible. */
 	bool advanced;
 	bool finished;
-	/* Guards against next() being called from within the iteration itself. */
 	bool running;
 	zend_object std;
 } spl_lazy_iterator;
@@ -3606,8 +3554,7 @@ static zend_object *spl_lazy_iterator_new(zend_class_entry *ce) /* {{{ */
 	intern->slice_length = -1;
 	intern->slice_skipped = 0;
 	intern->kind = SPL_LAZY_VALUES;
-	/* Until a lazy iterator_* function fills it in, the object is an empty
-	 * iterator. It cannot be created any other way, but be safe. */
+	/* Empty until initialized by an iterator_* function. */
 	intern->started = true;
 	intern->advanced = false;
 	intern->finished = true;
@@ -3627,9 +3574,6 @@ static void spl_lazy_iterator_clear_entry(spl_lazy_iterator *intern) /* {{{ */
 }
 /* }}} */
 
-/* Ends the iteration and releases everything it holds, like a generator that
- * returns. Releasing the source may run destructors or finally blocks, which
- * may throw. */
 static void spl_lazy_iterator_finish(spl_lazy_iterator *intern) /* {{{ */
 {
 	intern->finished = true;
@@ -3676,7 +3620,6 @@ static HashTable *spl_lazy_iterator_get_gc(zend_object *obj, zval **table, int *
 }
 /* }}} */
 
-/* Positions the source on its first entry. */
 static void spl_lazy_source_rewind(spl_lazy_iterator *intern) /* {{{ */
 {
 	if (Z_TYPE(intern->source) == IS_ARRAY) {
@@ -3696,7 +3639,6 @@ static void spl_lazy_source_rewind(spl_lazy_iterator *intern) /* {{{ */
 }
 /* }}} */
 
-/* Moves the source to its next entry. */
 static void spl_lazy_source_next(spl_lazy_iterator *intern) /* {{{ */
 {
 	if (Z_TYPE(intern->source) == IS_ARRAY) {
@@ -3709,11 +3651,6 @@ static void spl_lazy_source_next(spl_lazy_iterator *intern) /* {{{ */
 }
 /* }}} */
 
-/* Fetches the entry the source is positioned on into value and key, both owned
- * by the caller. The key of a Traversable is fetched only for kinds that use
- * it, as by the foreach of the polyfill; otherwise it is left UNDEF. Returns
- * false at the end of the source or if an exception was thrown, leaving value
- * and key UNDEF. */
 static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *key) /* {{{ */
 {
 	zval *data;
@@ -3740,8 +3677,7 @@ static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *
 	if (EG(exception) || !data) {
 		return false;
 	}
-	/* Our own copy: fetching the key or calling a callback may advance the
-	 * source and release its current value. */
+	/* Fetching the key or calling a callback may advance the source. */
 	ZVAL_COPY_DEREF(value, data);
 	if (intern->kind == SPL_LAZY_VALUES) {
 		return true;
@@ -3756,18 +3692,14 @@ static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *
 			return false;
 		}
 	} else {
-		/* Same fallback as foreach. */
 		ZVAL_LONG(key, iter->index);
 	}
 	return true;
 }
 /* }}} */
 
-/* Calls the callback of iterator_map() or iterator_filter() with the
- * strict_types of the file that created the iterator. The callback is called
- * from the frame consuming the iterator (foreach, iterator_to_array(), ...),
- * which may use other strict_types. In that case, push a frame of the creating
- * function (or of its strict copy) in between. */
+/* The callback is called from the frame consuming the iterator, which
+ * may use other strict_types than the file that created it. */
 static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint32_t argc, zval *args) /* {{{ */
 {
 	zend_execute_data *prev = EG(current_execute_data);
@@ -3786,16 +3718,13 @@ static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint
 	zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
 	EG(current_execute_data) = prev;
 
-	/* What zend_call_function() does when called from userland code. */
+	/* Like zend_call_function() called from userland code. */
 	if (UNEXPECTED(EG(exception)) && prev && prev->func && ZEND_USER_CODE(prev->func->type)) {
 		zend_rethrow_exception(prev);
 	}
 }
 /* }}} */
 
-/* Calls the iterator_filter() callback (or checks the value when there is
- * none), with the same arguments as array_filter(). Returns false if the entry
- * is rejected or an exception was thrown. */
 static bool spl_lazy_iterator_accepts(spl_lazy_iterator *intern, zval *value, zval *key) /* {{{ */
 {
 	if (!ZEND_FCC_INITIALIZED(intern->fcc)) {
@@ -3826,9 +3755,6 @@ static bool spl_lazy_iterator_accepts(spl_lazy_iterator *intern, zval *value, zv
 }
 /* }}} */
 
-/* Computes the current entry, starting from the source's current position.
- * Ends the iteration (leaving the entry UNDEF) at the end of the source or if
- * an exception was thrown. */
 static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 {
 	zval value, key;
@@ -3846,7 +3772,6 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 				zval_ptr_dtor(&value);
 				return;
 			case SPL_LAZY_MAP: {
-				/* Same argument as array_map() with a single array. */
 				zval retval;
 				spl_lazy_iterator_call(intern, &retval, 1, &value);
 				zval_ptr_dtor(&value);
@@ -3872,7 +3797,6 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 				if (EG(exception)) {
 					return;
 				}
-				/* Rejected: try the next entry of the source. */
 				spl_lazy_source_next(intern);
 				if (EG(exception)) {
 					return;
@@ -3880,7 +3804,6 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 				break;
 			case SPL_LAZY_SLICE:
 				if (intern->slice_skipped < intern->slice_offset) {
-					/* Skipped entries are still fetched, as by foreach. */
 					intern->slice_skipped++;
 					zval_ptr_dtor(&value);
 					zval_ptr_dtor(&key);
@@ -3900,13 +3823,11 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 }
 /* }}} */
 
-/* Runs one step of the iteration: starts it (first) or advances it. */
 static void spl_lazy_iterator_step(spl_lazy_iterator *intern, bool first) /* {{{ */
 {
 	intern->running = true;
 	if (first) {
 		if (intern->kind == SPL_LAZY_SLICE && intern->slice_length == 0) {
-			/* Nothing to produce: do not touch the source at all. */
 			spl_lazy_iterator_finish(intern);
 			intern->running = false;
 			return;
@@ -3953,7 +3874,6 @@ static void spl_lazy_iterator_next(spl_lazy_iterator *intern) /* {{{ */
 	intern->advanced = true;
 	intern->position++;
 	if (intern->kind == SPL_LAZY_SLICE && intern->slice_length >= 0 && intern->position >= intern->slice_length) {
-		/* All requested entries were produced: do not pull another one. */
 		intern->running = true;
 		spl_lazy_iterator_finish(intern);
 		intern->running = false;
@@ -4113,7 +4033,6 @@ ZEND_METHOD(LazyIterator, rewind)
 }
 /* }}} */
 
-/* Creates the LazyIterator returned by a lazy iterator_* function. */
 static spl_lazy_iterator *spl_lazy_iterator_init(zval *return_value, zval *iterable, spl_lazy_kind kind) /* {{{ */
 {
 	object_init_ex(return_value, spl_ce_LazyIterator);
