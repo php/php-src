@@ -162,7 +162,9 @@ static zend_always_inline void _zend_accel_function_hash_copy(HashTable *target,
 			if (*ZSTR_VAL(p->key) == '\0') {
 				/* Runtime definition key, keep old value */
 				continue;
-			} else if (!ZCG(accel_directives).ignore_dups) {
+			}
+			/* Only ignore a duplicate of the same cached function. */
+			if (!ZCG(accel_directives).ignore_dups || Z_PTR(p->val) != Z_PTR_P(t)) {
 				goto failure;
 			}
 			continue;

@@ -42,7 +42,8 @@ include "php_cli_server.inc";
 php_cli_server_start(getenv('TEST_PHP_EXTRA_ARGS') . " -d opcache.enable=1 -d opcache.enable_cli=1 -d opcache.file_update_protection=0 -d opcache.dups_fix=1 -d display_errors=1 -d html_errors=0");
 
 echo file_get_contents("http://" . PHP_CLI_SERVER_ADDRESS . "/$base-first.php");
-echo file_get_contents("http://" . PHP_CLI_SERVER_ADDRESS . "/$base-second.php");
+$context = stream_context_create(["http" => ["ignore_errors" => true]]);
+echo file_get_contents("http://" . PHP_CLI_SERVER_ADDRESS . "/$base-second.php", false, $context);
 ?>
 --CLEAN--
 <?php
@@ -54,3 +55,5 @@ $root = str_replace('.clean.php', '', __FILE__);
 ?>
 --EXPECTF--
 0
+
+Fatal error: Cannot redeclare function test_gh22214_dup() (previously declared in %sgh22214_002-large.inc:5) in %sgh22214_002-small.inc on line 2
