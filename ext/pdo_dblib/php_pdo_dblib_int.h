@@ -103,6 +103,8 @@ int pdo_dblib_msg_handler(DBPROCESS *dbproc, DBINT msgno, int msgstate,
 extern const pdo_driver_t pdo_dblib_driver;
 extern const struct pdo_stmt_methods dblib_stmt_methods;
 
+extern int pdo_dblib_scanner(pdo_scanner_t *s);
+
 typedef struct {
 	int severity;
 	int oserr;
