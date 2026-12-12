@@ -17,7 +17,9 @@
 
 void umsg_format_helper(MessageFormatter_object *mfo, HashTable *args,
 						UChar **formatted, int *formatted_len);
-void umsg_parse_helper(UMessageFormat *fmt, int *count, zval **args,
+void umsg_parse_helper(const MessageFormat *fmt, int *count, zval **args,
 					   UChar *source, int source_len, UErrorCode *status);
+MessageFormat *umsg_open_helper(const UChar *pattern, int32_t pattern_len,
+								const char *locale, UParseError *parse_error, UErrorCode *status);
 void umsg_set_timezone(MessageFormatter_object *mfo, intl_error& err, bool remember);
 #endif // MSG_FORMAT_HELPERS_H
