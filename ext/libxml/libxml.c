@@ -463,7 +463,7 @@ PHP_LIBXML_API php_stream_context *php_libxml_get_stream_context(void)
 	if (LIBXML(stream_context)) {
 		return LIBXML(stream_context);
 	} else {
-		return php_stream_context_get_default(false);
+		return php_stream_context_get_default();
 	}
 }
 
@@ -1149,7 +1149,7 @@ PHP_FUNCTION(libxml_set_streams_context)
 		Z_PARAM_RESOURCE(arg)
 	ZEND_PARSE_PARAMETERS_END();
 
-	php_stream_context *context = php_stream_context_from_zval(arg, true);
+	php_stream_context *context = php_stream_context_from_zval(arg);
 	if (context != NULL) {
 		if (LIBXML(stream_context)) {
 			/* Close resource associated to stream context, which will take
