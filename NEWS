@@ -241,6 +241,9 @@ PHP                                                                        NEWS
   . Fixed a use-after-free when a user stream wrapper unregisters itself from
     its constructor, destructor or __set() during unlink(), rename(), mkdir(),
     rmdir(), touch(), chmod() or stat(). (Ilia Alshanetsky)
+  . Fixed bug GH-25880 (HTTP wrapper resolves a network-path reference
+    "//host/path" in the Location header against the original host).
+    (Matyapiro31)
 
 - Standard:
   . Made extension names in ini_get_all() case-insensitive. (Weilin Du)
