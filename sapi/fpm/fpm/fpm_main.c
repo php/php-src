@@ -900,10 +900,20 @@ static int is_valid_path(const char *path)
 }
 /* }}} */
 
+/* A regular file cannot have descendants. Try the common .php/ boundary
+ * before walking back through every component of PATH_INFO. */
 static char *fpm_find_script_end(char *path)
 {
 	struct stat st;
-	char *end;
+	char *end = strstr(path, ".php/");
+	if (end) {
+		end += sizeof(".php") - 1;
+		*end = '\0';
+		if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+			return end;
+		}
+		*end = '/';
+	}
 
 	while ((end = strrchr(path, '/')) || (end = strrchr(path, '\\'))) {
 		*end = '\0';
