@@ -65,6 +65,7 @@ public:
     static const MessagePattern phpGetMessagePattern(MessageFormat* m);
     static void phpSetTimeZone(MessageFormat* m, const TimeZone& tz);
     static bool phpHasDateFormat(MessageFormat* m);
+    static bool phpHasArgTypeConflicts(const MessageFormat& m);
 private:
     static Format* phpGetCachedFormatter(MessageFormat* m, int32_t partIndex);
 };
@@ -119,6 +120,10 @@ MessageFormatAdapter::phpHasDateFormat(MessageFormat* m) {
     }
     return false;
 }
+bool
+MessageFormatAdapter::phpHasArgTypeConflicts(const MessageFormat& m) {
+    return m.hasArgTypeConflicts;
+}
 U_NAMESPACE_END
 
 using icu::Formattable;
@@ -128,6 +133,34 @@ using icu::MessageFormat;
 using icu::MessagePattern;
 using icu::MessageFormatAdapter;
 using icu::FieldPosition;
+
+MessageFormat *umsg_open_helper(const UChar *pattern, int32_t pattern_len,
+								const char *locale, UParseError *parse_error, UErrorCode *status)
+{
+	UParseError tmp_error;
+
+	if (U_FAILURE(*status)) {
+		return nullptr;
+	}
+	if (pattern == nullptr) {
+		*status = U_ILLEGAL_ARGUMENT_ERROR;
+		return nullptr;
+	}
+	if (parse_error == nullptr) {
+		parse_error = &tmp_error;
+	}
+
+	MessageFormat *mf = new MessageFormat(UnicodeString(false, pattern, pattern_len),
+		icu::Locale(locale), *parse_error, *status);
+	if (mf == nullptr) {
+		*status = U_MEMORY_ALLOCATION_ERROR;
+		return nullptr;
+	}
+	if (U_SUCCESS(*status) && MessageFormatAdapter::phpHasArgTypeConflicts(*mf)) {
+		*status = U_ARGUMENT_TYPE_MISMATCH;
+	}
+	return mf;
+}
 
 static void arg_types_dtor(zval *el) {
 	efree(Z_PTR_P(el));
@@ -149,7 +182,7 @@ static HashTable *umsg_get_numeric_types(MessageFormatter_object *mfo,
 	}
 
 	const Formattable::Type *types = MessageFormatAdapter::phpGetArgTypeList(
-		*(MessageFormat*)mfo->mf_data.umsgf, parts_count);
+		*mfo->mf_data.umsgf, parts_count);
 
 	/* Hash table will store Formattable::Type objects directly,
 	 * so no need for destructor */
@@ -184,7 +217,7 @@ static HashTable *umsg_parse_format(MessageFormatter_object *mfo,
 		return NULL;
 	}
 
-	if (!((MessageFormat *)mfo->mf_data.umsgf)->usesNamedArguments()) {
+	if (!mfo->mf_data.umsgf->usesNamedArguments()) {
 		return umsg_get_numeric_types(mfo, err);
 	}
 
@@ -335,7 +368,7 @@ static HashTable *umsg_get_types(MessageFormatter_object *mfo,
 		return mfo->mf_data.arg_types;
 	}
 
-	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
+	MessageFormat *mf = mfo->mf_data.umsgf;
 	if (!mf) {
 		intl_errors_set(&err, U_INVALID_STATE_ERROR,
 			"MessageFormatter is not initialized");
@@ -352,7 +385,7 @@ static HashTable *umsg_get_types(MessageFormatter_object *mfo,
  * that it does not change what a later format() uses. */
 void umsg_set_timezone(MessageFormatter_object *mfo, intl_error& err, bool remember)
 {
-	MessageFormat *mf = (MessageFormat *)mfo->mf_data.umsgf;
+	MessageFormat *mf = mfo->mf_data.umsgf;
 	TimeZone      *used_tz;
 
 	if (mfo->mf_data.tz_set) {
@@ -628,7 +661,7 @@ void umsg_format_helper(MessageFormatter_object *mfo,
 		return;
 	}
 
-	mf = (MessageFormat *)mfo->mf_data.umsgf;
+	mf = mfo->mf_data.umsgf;
 	if (!mf) {
 		intl_errors_set(&err, U_INVALID_STATE_ERROR,
 			"MessageFormatter is not initialized");
@@ -659,10 +692,10 @@ void umsg_format_helper(MessageFormatter_object *mfo,
 
 #define cleanup_zvals() for(int j=i;j>=0;j--) { zval_ptr_dtor((*args)+i); }
 
-void umsg_parse_helper(UMessageFormat *fmt, int *count, zval **args, UChar *source, int32_t source_len, UErrorCode *status)
+void umsg_parse_helper(const MessageFormat *fmt, int *count, zval **args, UChar *source, int32_t source_len, UErrorCode *status)
 {
     UnicodeString srcString(source, source_len);
-    Formattable *fargs = ((const MessageFormat*)fmt)->parse(srcString, *count, *status);
+    Formattable *fargs = fmt->parse(srcString, *count, *status);
 
 	if(U_FAILURE(*status)) {
 		return;

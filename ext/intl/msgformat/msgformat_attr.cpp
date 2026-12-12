@@ -80,8 +80,8 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 	}
 #endif
 
-	icu::MessageFormat *mf = reinterpret_cast<icu::MessageFormat *>(MSG_FORMAT_OBJECT(mfo));
-	std::unique_ptr<icu::MessageFormat> new_mf(static_cast<icu::MessageFormat *>(mf->clone()));
+	MessageFormat *mf = MSG_FORMAT_OBJECT(mfo);
+	std::unique_ptr<MessageFormat> new_mf(static_cast<MessageFormat *>(mf->clone()));
 	if (!new_mf) {
 		INTL_DATA_ERROR_CODE(mfo) = U_MEMORY_ALLOCATION_ERROR;
 	} else {
@@ -100,7 +100,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 	}
 
 	delete mf;
-	MSG_FORMAT_OBJECT(mfo) = reinterpret_cast<UMessageFormat *>(new_mf.release());
+	MSG_FORMAT_OBJECT(mfo) = new_mf.release();
 	mfo->mf_data.tz_set = 0;
 	if(mfo->mf_data.orig_format) {
 		efree(mfo->mf_data.orig_format);
@@ -121,7 +121,6 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 /* {{{ Get formatter locale. */
 U_CFUNC PHP_FUNCTION( msgfmt_get_locale )
 {
-	char *loc;
 	MSG_FORMAT_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -134,7 +133,6 @@ U_CFUNC PHP_FUNCTION( msgfmt_get_locale )
 	/* Fetch the object. */
 	MSG_FORMAT_METHOD_FETCH_OBJECT;
 
-	loc = (char *)umsg_getLocale(MSG_FORMAT_OBJECT(mfo));
-	RETURN_STRING(loc);
+	RETURN_STRING(MSG_FORMAT_OBJECT(mfo)->getLocale().getName());
 }
 /* }}} */

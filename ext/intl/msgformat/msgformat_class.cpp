@@ -74,10 +74,9 @@ static zend_object *MessageFormatter_object_clone(zend_object *object)
 
 	/* clone formatter object */
 	if (MSG_FORMAT_OBJECT(mfo) != NULL) {
-		UErrorCode error = U_ZERO_ERROR;
-		MSG_FORMAT_OBJECT(new_mfo) = reinterpret_cast<UMessageFormat *>(umsg_clone(MSG_FORMAT_OBJECT(mfo), &error));
+		MSG_FORMAT_OBJECT(new_mfo) = static_cast<MessageFormat *>(MSG_FORMAT_OBJECT(mfo)->clone());
 
-		if (U_FAILURE(error)) {
+		if (MSG_FORMAT_OBJECT(new_mfo) == NULL) {
 			zend_throw_error(NULL, "Failed to clone MessageFormatter");
 		}
 	} else {

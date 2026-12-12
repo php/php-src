@@ -19,14 +19,19 @@
 
 #include "../intl_error.h"
 
-#include <unicode/umsg.h>
+#ifdef __cplusplus
+#include <unicode/msgfmt.h>
+using icu::MessageFormat;
+#else
+typedef void MessageFormat;
+#endif
 
 typedef struct {
 	// error hangling
 	intl_error      error;
 
 	// formatter handling
-	UMessageFormat *umsgf;
+	MessageFormat *umsgf;
 	char*			orig_format;
 	zend_ulong		orig_format_len;
 	HashTable*		arg_types;

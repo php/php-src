@@ -17,11 +17,12 @@
 #endif
 
 #include <unicode/ustring.h>
-#include <unicode/umsg.h>
+#include <unicode/msgfmt.h>
 
 #include "php_intl.h"
 #include "msgformat_class.h"
 #include "msgformat_data.h"
+#include "msgformat_helpers.h"
 #include "intl_convert.h"
 
 /* {{{ */
@@ -66,7 +67,7 @@ static int msgfmt_ctor(INTERNAL_FUNCTION_PARAMETERS)
 #endif
 
 	/* Create an ICU message formatter. */
-	UMessageFormat *umsgf = umsg_open(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
+	MessageFormat *umsgf = umsg_open_helper(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
 
 	if(spattern) {
 		efree(spattern);
@@ -80,8 +81,8 @@ static int msgfmt_ctor(INTERNAL_FUNCTION_PARAMETERS)
 		(mfo)->mf_data.orig_format_len = pattern_len;
 		(mfo)->mf_data.tz_set = 0;
 		MSG_FORMAT_OBJECT(mfo) = umsgf;
-	} else if (umsgf) {
-		umsg_close(umsgf);
+	} else {
+		delete umsgf;
 	}
 
 	if (INTL_DATA_ERROR_CODE( mfo ) == U_PATTERN_SYNTAX_ERROR) {
