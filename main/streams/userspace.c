@@ -873,7 +873,10 @@ static int php_userstreamop_set_option(php_stream *stream, int option, int value
 	zval args[3];
 
 	switch (option) {
-	case PHP_STREAM_OPTION_CHECK_LIVENESS:
+	case PHP_STREAM_OPTION_CHECK_LIVENESS: {
+		uint32_t orig_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+		stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
+
 		ZVAL_STRINGL(&func_name, USERSTREAM_EOF, sizeof(USERSTREAM_EOF)-1);
 		call_result = call_method_if_exists(&us->object, &func_name, &retval, 0, NULL);
 		if (call_result == SUCCESS && (Z_TYPE(retval) == IS_FALSE || Z_TYPE(retval) == IS_TRUE)) {
@@ -886,7 +889,11 @@ static int php_userstreamop_set_option(php_stream *stream, int option, int value
 		}
 		zval_ptr_dtor(&retval);
 		zval_ptr_dtor(&func_name);
+
+		stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
+		stream->flags |= orig_no_fclose;
 		break;
+	}
 
 	case PHP_STREAM_OPTION_LOCKING:
 		ZVAL_LONG(&args[0], 0);
@@ -1322,7 +1329,11 @@ static ssize_t php_userstreamop_readdir(php_stream *stream, char *buf, size_t co
 
 	ZVAL_STRINGL(&func_name, USERSTREAM_DIR_READ, sizeof(USERSTREAM_DIR_READ)-1);
 
+	uint32_t orig_no_closedir = stream->flags & PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= PHP_STREAM_FLAG_NO_CLOSEDIR;
 	call_result = call_method_if_exists(&us->object, &func_name, &retval, 0, NULL);
+	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= orig_no_closedir;
 
 	if (call_result == SUCCESS && Z_TYPE(retval) != IS_FALSE && Z_TYPE(retval) != IS_TRUE) {
 		convert_to_string(&retval);
@@ -1371,7 +1382,11 @@ static int php_userstreamop_rewinddir(php_stream *stream, zend_off_t offset, int
 
 	ZVAL_STRINGL(&func_name, USERSTREAM_DIR_REWIND, sizeof(USERSTREAM_DIR_REWIND)-1);
 
+	uint32_t orig_no_closedir = stream->flags & PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= PHP_STREAM_FLAG_NO_CLOSEDIR;
 	call_method_if_exists(&us->object, &func_name, &retval, 0, NULL);
+	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= orig_no_closedir;
 
 	zval_ptr_dtor(&retval);
 	zval_ptr_dtor(&func_name);
