@@ -2226,13 +2226,12 @@ static int zend_jit_undefined_function_stub(zend_jit_ctx *jit)
 	} else {
 		arg3 = ir_LOAD_A(arg3);
 	}
-	arg3 = ir_ADD_OFFSET(arg3, offsetof(zend_string, val));
 
 	ir_CALL_3(IR_VOID,
 		ir_CONST_FUNC_PROTO(zend_throw_error,
 			ir_proto_2(&jit->ctx, IR_VARARG_FUNC, IR_VOID, IR_ADDR, IR_ADDR)),
 		IR_NULL,
-		ir_CONST_ADDR("Call to undefined function %s()"),
+		ir_CONST_ADDR("Call to undefined function %pS()"),
 		arg3);
 
 	ir_IJMP(jit_STUB_ADDR(jit, jit_stub_exception_handler));
