@@ -20,6 +20,10 @@ PHP                                                                        NEWS
   . With zend.multibyte disabled, declare(encoding=...) no longer emits a
     warning for UTF-8, UTF8, ASCII, and US-ASCII (GH-21538). (Weilin Du)
 
+- Core:
+  . Fixed bug GH-23617 (Inconsistent past-the-end array internal pointers after
+    compaction). (Dmitry Rantovov)
+
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
     curl_setopt() to return false. (Sjoerd Langkemper)
