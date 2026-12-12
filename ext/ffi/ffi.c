@@ -2895,10 +2895,14 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 	free_alloca(ret, ret_use_heap);
 
 exit:
-	zend_string_release(EX(func)->common.function_name);
-	if (EX(func)->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
-		zend_free_trampoline(EX(func));
-		EX(func) = NULL;
+	{
+		zend_function *func = EX(func);
+		zend_string *name = func->common.function_name;
+		if (func->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+			EX(func) = NULL;
+			zend_free_trampoline(func);
+		}
+		zend_string_release(name);
 	}
 }
 /* }}} */
