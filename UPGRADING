@@ -121,6 +121,8 @@ PHP 8.7 UPGRADE NOTES
     array of CURLFile or CURLStringFile objects to CURLOPT_POSTFIELDS.
   . Support for upstream options CURLOPT_ECH, CURLOPT_HAPROXY_CLIENT_IP, and
     CURLOPT_SERVER_RESPONSE_TIMEOUT_MS.
+  . Added the CURLSHE_* constants for the error codes returned by
+    curl_share_errno() and accepted by curl_share_strerror().
 
 - Intl:
   . Added IntlRelativeDateTimeFormatter to format relative date and time offsets
