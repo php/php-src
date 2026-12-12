@@ -32,8 +32,6 @@ print "done!";
 [*] Received: 170000001653454c454354206974656d2046524f4d206974656d73
 [*] Sending - Malicious Stmt Prepare items [Field length over-read]: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656d0c6974656d0ce000c8000000fd011000000005000003fe00000200
 
-Warning: mysqli::prepare(): Protocol error. Server sent false length. Expected 12 in %s on line %d
-
 Warning: mysqli::prepare(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
 
 Warning: mysqli::prepare(): Result set field packet shorter than expected in %s on line %d
