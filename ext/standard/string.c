@@ -1175,7 +1175,9 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 		while (prefix < numelems && Z_TYPE(items[prefix]) == IS_STRING) {
 			const zend_string *part = Z_STR(items[prefix]);
 			if (UNEXPECTED(len > ZSTR_MAX_LEN - ZSTR_LEN(part))) {
-				zend_mm_unrecoverable_error("Integer overflow in memory allocation");
+				zend_mm_delayed_error_or_panic(/* delay */ true,
+					"Possible integer overflow in memory allocation (%zu + %zu)", len, ZSTR_LEN(part));
+				RETURN_OOM();
 			}
 			len += ZSTR_LEN(part);
 			flags &= ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(part);
