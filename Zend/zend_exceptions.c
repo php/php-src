@@ -528,6 +528,20 @@ ZEND_METHOD(ErrorException, getSeverity)
 		} \
 	} while (0)
 
+static bool _build_trace_is_include(zval *function) /* {{{ */
+{
+	if (Z_TYPE_P(function) != IS_STRING) {
+		return false;
+	}
+
+	zend_string *name = Z_STR_P(function);
+	return zend_string_equals_literal(name, "include")
+		|| zend_string_equals_literal(name, "include_once")
+		|| zend_string_equals_literal(name, "require")
+		|| zend_string_equals_literal(name, "require_once");
+}
+/* }}} */
+
 static void _build_trace_args(zval *arg, smart_str *str) /* {{{ */
 {
 	/* the trivial way would be to do
@@ -597,8 +611,16 @@ static void _build_trace_string(smart_str *str, HashTable *ht, uint32_t num) /* 
 	TRACE_APPEND_KEY(ZSTR_KNOWN(ZEND_STR_CLASS));
 	TRACE_APPEND_KEY(ZSTR_KNOWN(ZEND_STR_TYPE));
 	TRACE_APPEND_KEY(ZSTR_KNOWN(ZEND_STR_FUNCTION));
-	smart_str_appendc(str, '(');
+	tmp = zend_hash_find_known_hash(ht, ZSTR_KNOWN(ZEND_STR_FUNCTION));
+	bool is_include = tmp && _build_trace_is_include(tmp);
 	tmp = zend_hash_find_known_hash(ht, ZSTR_KNOWN(ZEND_STR_ARGS));
+	if (is_include) {
+		if (tmp && Z_TYPE_P(tmp) == IS_ARRAY && zend_hash_num_elements(Z_ARRVAL_P(tmp)) > 0) {
+			smart_str_appendc(str, ' ');
+		}
+	} else {
+		smart_str_appendc(str, '(');
+	}
 	if (tmp) {
 		if (Z_TYPE_P(tmp) == IS_ARRAY) {
 			size_t last_len = ZSTR_LEN(str->s);
@@ -620,7 +642,10 @@ static void _build_trace_string(smart_str *str, HashTable *ht, uint32_t num) /* 
 			zend_error(E_WARNING, "args element is not an array");
 		}
 	}
-	smart_str_appends(str, ")\n");
+	if (!is_include) {
+		smart_str_appendc(str, ')');
+	}
+	smart_str_appendc(str, '\n');
 }
 /* }}} */
 
