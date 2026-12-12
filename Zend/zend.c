@@ -848,6 +848,11 @@ static void executor_globals_ctor(zend_executor_globals *executor_globals) /* {{
 #ifdef ZEND_CHECK_STACK_LIMIT
 	executor_globals->stack_limit = (void*)0;
 	executor_globals->stack_base = (void*)0;
+	executor_globals->deferred_garbage = NULL;
+	executor_globals->deferred_garbage_count = 0;
+	executor_globals->deferred_garbage_size = 0;
+	executor_globals->deferred_garbage_draining = false;
+	executor_globals->deferred_garbage_frame = NULL;
 #endif
 #ifdef ZEND_MAX_EXECUTION_TIMERS
 	executor_globals->pid = 0;
@@ -1286,6 +1291,12 @@ ZEND_NORETURN ZEND_API ZEND_COLD void _zend_bailout(const char *filename, uint32
 	CG(in_compilation) = 0;
 	CG(memoize_mode) = 0;
 	EG(current_execute_data) = NULL;
+#ifdef ZEND_CHECK_STACK_LIMIT
+	/* The frame draining the deferred garbage may be abandoned. Values still
+	 * queued are released by the next deferral, see zend_defer_garbage(). */
+	EG(deferred_garbage_draining) = false;
+	EG(deferred_garbage_frame) = NULL;
+#endif
 	LONGJMP(*EG(bailout), FAILURE);
 }
 /* }}} */

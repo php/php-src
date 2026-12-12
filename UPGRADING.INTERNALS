@@ -92,6 +92,17 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     from zend_is_callable(const zval *callable, uint32_t check_flags, zend_string **callable_name).
     This new signature covers the most common parameters used with
     zend_is_callable_ex().
+  . zend_array_destroy() and zend_objects_store_del() no longer assume that
+    the stack has room for one more nesting level. When the native stack is
+    within ZEND_GARBAGE_STACK_MARGIN (128 KiB) of the limit set by
+    zend.max_allowed_stack_size, the array or object is queued instead of being
+    destroyed, and that caller destroys the queue in a loop. The
+    array or object may therefore still be alive when these functions return,
+    and a queued object holds one reference until its destructor has run. This
+    avoids a stack overflow when releasing deeply nested arrays or objects
+    (GH-15869). It does not apply where the stack limit is not supported or is
+    disabled with zend.max_allowed_stack_size=-1. The executor globals gained
+    the deferred_garbage* fields for this.
 
 - Added:
   . The zend_object_copy() function was added to increases the refcount of a
