@@ -176,7 +176,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stripos)
 
 	if ( is_ascii ) {
 		char *haystack_dup, *needle_dup;
-		int32_t noffset = offset >= 0 ? offset : (int32_t)haystack_len + offset;
+		size_t noffset = offset >= 0 ? (size_t)offset : haystack_len - (size_t)-(zend_long)offset;
 		needle_dup = estrndup(needle, needle_len);
 		zend_str_tolower(needle_dup, needle_len);
 		haystack_dup = estrndup(haystack, haystack_len);
