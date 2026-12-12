@@ -445,6 +445,54 @@ static int php_htoi(const char *s)
 
 static const unsigned char hexchars[] = "0123456789ABCDEF";
 
+#ifdef XSSE2
+static zend_always_inline __m128i php_url_unreserved_mask(__m128i in, bool raw)
+{
+	__m128i mask;
+	const __m128i _A = _mm_set1_epi8('A' - 1);
+	const __m128i Z_ = _mm_set1_epi8('Z' + 1);
+	const __m128i _a = _mm_set1_epi8('a' - 1);
+	const __m128i z_ = _mm_set1_epi8('z' + 1);
+	const __m128i _zero = _mm_set1_epi8('0' - 1);
+	const __m128i nine_ = _mm_set1_epi8('9' + 1);
+	const __m128i dot = _mm_set1_epi8('.');
+	const __m128i minus = _mm_set1_epi8('-');
+	const __m128i under = _mm_set1_epi8('_');
+
+	__m128i gt = _mm_cmpgt_epi8(in, _A);
+	__m128i lt = _mm_cmplt_epi8(in, Z_);
+	mask = _mm_and_si128(lt, gt); /* upper */
+	gt = _mm_cmpgt_epi8(in, _a);
+	lt = _mm_cmplt_epi8(in, z_);
+	mask = _mm_or_si128(mask, _mm_and_si128(lt, gt)); /* lower */
+	gt = _mm_cmpgt_epi8(in, _zero);
+	lt = _mm_cmplt_epi8(in, nine_);
+	mask = _mm_or_si128(mask, _mm_and_si128(lt, gt)); /* number */
+	mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, dot));
+	mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, minus));
+	mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, under));
+	if (raw) {
+		const __m128i wavy = _mm_set1_epi8('~');
+		mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, wavy));
+	}
+	return mask;
+}
+#endif
+
+static zend_always_inline bool php_url_is_unreserved(unsigned char c, bool raw)
+{
+	/* 1 marks characters common to both encodings, 2 is raw-only. */
+	static const unsigned char unreserved[256] = {
+		['-'] = 1, ['.'] = 1, ['_'] = 1, ['~'] = 2,
+		['0'] = 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+		['A'] = 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+		        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+		['a'] = 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+		        1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+	};
+	return unreserved[c] & (raw ? 3 : 1);
+}
+
 static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const char *s, size_t len, bool raw) /* {{{ */ {
 	unsigned char c;
 	unsigned char const *from, *end;
@@ -454,33 +502,10 @@ static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const ch
 	end = (unsigned char *)s + len;
 
 #ifdef XSSE2
-	while (from + 16 < end) {
-		__m128i mask;
+	while (end - from >= 16) {
 		uint32_t bits;
-		const __m128i _A = _mm_set1_epi8('A' - 1);
-		const __m128i Z_ = _mm_set1_epi8('Z' + 1);
-		const __m128i _a = _mm_set1_epi8('a' - 1);
-		const __m128i z_ = _mm_set1_epi8('z' + 1);
-		const __m128i _zero = _mm_set1_epi8('0' - 1);
-		const __m128i nine_ = _mm_set1_epi8('9' + 1);
-		const __m128i dot = _mm_set1_epi8('.');
-		const __m128i minus = _mm_set1_epi8('-');
-		const __m128i under = _mm_set1_epi8('_');
-
 		__m128i in = _mm_loadu_si128((__m128i *)from);
-
-		__m128i gt = _mm_cmpgt_epi8(in, _A);
-		__m128i lt = _mm_cmplt_epi8(in, Z_);
-		mask = _mm_and_si128(lt, gt); /* upper */
-		gt = _mm_cmpgt_epi8(in, _a);
-		lt = _mm_cmplt_epi8(in, z_);
-		mask = _mm_or_si128(mask, _mm_and_si128(lt, gt)); /* lower */
-		gt = _mm_cmpgt_epi8(in, _zero);
-		lt = _mm_cmplt_epi8(in, nine_);
-		mask = _mm_or_si128(mask, _mm_and_si128(lt, gt)); /* number */
-		mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, dot));
-		mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, minus));
-		mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, under));
+		__m128i mask = php_url_unreserved_mask(in, raw);
 
 		if (!raw) {
 			const __m128i blank = _mm_set1_epi8(' ');
@@ -489,10 +514,6 @@ static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const ch
 				in = _mm_add_epi8(in, _mm_and_si128(eq, _mm_set1_epi8('+' - ' ')));
 				mask = _mm_or_si128(mask, eq);
 			}
-		}
-		if (raw) {
-			const __m128i wavy = _mm_set1_epi8('~');
-			mask = _mm_or_si128(mask, _mm_cmpeq_epi8(in, wavy));
 		}
 		if (((bits = _mm_movemask_epi8(mask)) & 0xffff) == 0xffff) {
 			_mm_storeu_si128((__m128i*)to, in);
@@ -518,10 +539,7 @@ static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const ch
 
 		if (!raw && c == ' ') {
 			*to++ = '+';
-		} else if ((c < '0' && c != '-' && c != '.') ||
-				(c < 'A' && c > '9') ||
-				(c > 'Z' && c < 'a' && c != '_') ||
-				(c > 'z' && (!raw || c != '~'))) {
+		} else if (!php_url_is_unreserved(c, raw)) {
 			to[0] = '%';
 			to[1] = hexchars[c >> 4];
 			to[2] = hexchars[c & 15];
@@ -535,19 +553,54 @@ static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const ch
 }
 /* }}} */
 
-static zend_always_inline zend_string *php_url_encode_helper(char const *s, size_t len, bool raw)
+static zend_always_inline zend_string *php_url_encode_helper(const char *s, size_t len, bool raw, size_t prefix)
 {
-	zend_string *result = zend_string_safe_alloc(3, len, 0, false);
-	size_t length = php_url_encode_impl((unsigned char *) ZSTR_VAL(result), s, len, raw);
+	zend_string *result = zend_string_safe_alloc(3, len - prefix, prefix, false);
+	if (prefix) {
+		memcpy(ZSTR_VAL(result), s, prefix);
+	}
+	size_t length = prefix + php_url_encode_impl((unsigned char *) ZSTR_VAL(result) + prefix,
+		s + prefix, len - prefix, raw);
 	ZSTR_VAL(result)[length] = '\0';
 	ZEND_ASSERT(!ZSTR_IS_INTERNED(result) && GC_REFCOUNT(result) == 1);
 	return zend_string_truncate(result, length, false);
 }
 
+static zend_always_inline zend_string *php_url_encode_string(zend_string *str, bool raw)
+{
+	const char *s = ZSTR_VAL(str);
+	size_t len = ZSTR_LEN(str);
+	size_t prefix = 0;
+
+	/* Avoid the SIMD scan for inputs that start with a byte requiring encoding. */
+	if (len && !php_url_is_unreserved((unsigned char) s[0], raw)) {
+		goto encode;
+	}
+#ifdef XSSE2
+	while (len - prefix >= 16) {
+		__m128i in = _mm_loadu_si128((const __m128i *) (s + prefix));
+		if (_mm_movemask_epi8(php_url_unreserved_mask(in, raw)) != 0xffff) {
+			goto encode;
+		}
+		prefix += 16;
+	}
+#endif
+	while (prefix < len) {
+		if (!php_url_is_unreserved((unsigned char) s[prefix], raw)) {
+			goto encode;
+		}
+		prefix++;
+	}
+	return zend_string_copy(str);
+
+encode:
+	return php_url_encode_helper(s, len, raw, prefix);
+}
+
 /* {{{ php_url_encode */
 PHPAPI zend_string *php_url_encode(char const *s, size_t len)
 {
-	return php_url_encode_helper(s, len, false);
+	return php_url_encode_helper(s, len, false, 0);
 }
 /* }}} */
 
@@ -560,7 +613,7 @@ PHP_FUNCTION(urlencode)
 		Z_PARAM_STR(in_str)
 	ZEND_PARSE_PARAMETERS_END();
 
-	RETURN_NEW_STR(php_url_encode(ZSTR_VAL(in_str), ZSTR_LEN(in_str)));
+	RETURN_STR(php_url_encode_string(in_str, false));
 }
 /* }}} */
 
@@ -614,7 +667,7 @@ PHPAPI size_t php_url_decode(char *str, size_t len)
 /* {{{ php_raw_url_encode */
 PHPAPI zend_string *php_raw_url_encode(char const *s, size_t len)
 {
-	return php_url_encode_helper(s, len, true);
+	return php_url_encode_helper(s, len, true, 0);
 }
 /* }}} */
 
@@ -636,7 +689,7 @@ PHP_FUNCTION(rawurlencode)
 		Z_PARAM_STR(in_str)
 	ZEND_PARSE_PARAMETERS_END();
 
-	RETURN_NEW_STR(php_raw_url_encode(ZSTR_VAL(in_str), ZSTR_LEN(in_str)));
+	RETURN_STR(php_url_encode_string(in_str, true));
 }
 /* }}} */
 
