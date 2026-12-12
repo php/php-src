@@ -702,6 +702,9 @@ lxb_selectors_find(lxb_selectors_t *selectors, const xmlNode *root,
 	selectors->current = &nested;
 	selectors->status = LXB_STATUS_OK;
 
+	selectors->nth_used = 0;
+	memset(selectors->nth_cache, 0, sizeof(selectors->nth_cache));
+
 	return lxb_selectors_tree(selectors, root);
 }
 
@@ -730,6 +733,9 @@ lxb_selectors_match_node(lxb_selectors_t *selectors, const xmlNode *node,
 
 	selectors->current = &nested;
 	selectors->status = LXB_STATUS_OK;
+
+	selectors->nth_used = 0;
+	memset(selectors->nth_cache, 0, sizeof(selectors->nth_cache));
 
 	status = lxb_selectors_run(selectors, node);
 
@@ -1937,13 +1943,133 @@ lxb_selectors_nested_make(lxb_selectors_t *selectors, const xmlNode *node,
 	return selectors->current;
 }
 
+lxb_inline bool
+lxb_selectors_nth_sibling(const xmlNode *node, const xmlNode *base,
+						  bool of_type)
+{
+	return CMP_NODE_TYPE(node, XML_ELEMENT_NODE)
+		&& (!of_type || (xmlStrEqual(node->name, base->name)
+						 && lxb_selectors_adapted_cmp_ns(node, base)));
+}
+
+static size_t
+lxb_selectors_nth_index(lxb_selectors_t *selectors, const xmlNode *node,
+						bool of_type, bool from_end)
+{
+	size_t i, count, first, last;
+	uintptr_t key;
+	const xmlNode *sibling;
+	lxb_selectors_nth_cache_t *set, *cache;
+
+	key = (uintptr_t) node->parent;
+
+	if (of_type) {
+		key ^= (uintptr_t) node->name;
+	}
+
+	set = &selectors->nth_cache[(((uint64_t) key * UINT64_C(0x9E3779B97F4A7C15))
+								 >> (64 - LXB_SELECTORS_NTH_CACHE_BITS))
+								* LXB_SELECTORS_NTH_CACHE_WAYS];
+
+	cache = NULL;
+
+	for (i = 0; i < LXB_SELECTORS_NTH_CACHE_WAYS; i++) {
+		if (set[i].node != NULL && set[i].of_type == of_type
+			&& set[i].node->parent == node->parent
+			&& lxb_selectors_nth_sibling(set[i].node, node, of_type))
+		{
+			cache = &set[i];
+			break;
+		}
+	}
+
+	first = 0;
+	last = 0;
+
+	if (cache == NULL) {
+		cache = &set[0];
+
+		for (i = 1; i < LXB_SELECTORS_NTH_CACHE_WAYS; i++) {
+			if (set[i].used < cache->used) {
+				cache = &set[i];
+			}
+		}
+	}
+	else if (cache->node == node) {
+		first = cache->first;
+		last = cache->last;
+	}
+	else {
+		count = 0;
+		sibling = node->prev;
+
+		while (sibling != NULL && sibling != cache->node) {
+			if (lxb_selectors_nth_sibling(sibling, node, of_type)) {
+				count++;
+			}
+
+			sibling = sibling->prev;
+		}
+
+		if (sibling != NULL) {
+			if (cache->first != 0) {
+				first = cache->first + count + 1;
+			}
+
+			if (cache->last != 0) {
+				last = cache->last - count - 1;
+			}
+		}
+		else {
+			first = count + 1;
+		}
+	}
+
+	if (!from_end && first == 0) {
+		count = 0;
+		sibling = node->prev;
+
+		while (sibling != NULL) {
+			if (lxb_selectors_nth_sibling(sibling, node, of_type)) {
+				count++;
+			}
+
+			sibling = sibling->prev;
+		}
+
+		first = count + 1;
+	}
+
+	if (from_end && last == 0) {
+		count = 0;
+		sibling = node->next;
+
+		while (sibling != NULL) {
+			if (lxb_selectors_nth_sibling(sibling, node, of_type)) {
+				count++;
+			}
+
+			sibling = sibling->next;
+		}
+
+		last = count + 1;
+	}
+
+	cache->node = node;
+	cache->first = first;
+	cache->last = last;
+	cache->used = ++selectors->nth_used;
+	cache->of_type = of_type;
+
+	return from_end ? last : first;
+}
+
 static bool
 lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
 									const lxb_css_selector_t *selector,
 									const xmlNode *node)
 {
 	size_t index;
-	const xmlNode *base;
 	lxb_selectors_nested_t *current;
 	const lxb_css_selector_list_t *list;
 	const lxb_css_selector_anb_of_t *anb;
@@ -2006,60 +2132,15 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
 				return true;
 			}
 
-			index = 0;
-
-			if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD) {
-				while (node != NULL) {
-					if (CMP_NODE_TYPE(node, XML_ELEMENT_NODE))
-					{
-						index++;
-					}
-
-					node = node->prev;
-				}
-			}
-			else {
-				while (node != NULL) {
-					if (CMP_NODE_TYPE(node, XML_ELEMENT_NODE))
-					{
-						index++;
-					}
-
-					node = node->next;
-				}
-			}
+			index = lxb_selectors_nth_index(selectors, node, false,
+				pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD);
 
 			return lxb_selectors_anb_calc(pseudo->data, index);
 
 		case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
 		case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
-			index = 0;
-			base = node;
-
-			if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE) {
-				while (node != NULL) {
-					if(CMP_NODE_TYPE(node, XML_ELEMENT_NODE)
-						&& xmlStrEqual(node->name, base->name)
-						&& lxb_selectors_adapted_cmp_ns(node, base))
-					{
-						index++;
-					}
-
-					node = node->prev;
-				}
-			}
-			else {
-				while (node != NULL) {
-					if(CMP_NODE_TYPE(node, XML_ELEMENT_NODE)
-						&& xmlStrEqual(node->name, base->name)
-						&& lxb_selectors_adapted_cmp_ns(node, base))
-					{
-						index++;
-					}
-
-					node = node->next;
-				}
-			}
+			index = lxb_selectors_nth_index(selectors, node, true,
+				pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE);
 
 			return lxb_selectors_anb_calc(pseudo->data, index);
 
