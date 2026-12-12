@@ -67,6 +67,21 @@ void intl_convert_utf8_to_utf16(
 		return;
 	}
 
+	if (*target == NULL) {
+		/* UTF-16 never needs more code units than UTF-8 needs bytes. */
+		dst_buf = eumalloc(src_len + 1);
+		u_strFromUTF8(dst_buf, (int32_t)src_len + 1, &dst_len, src, (int32_t)src_len, status);
+		if (U_FAILURE(*status)) {
+			efree(dst_buf);
+			return;
+		}
+		*status = U_ZERO_ERROR;
+		dst_buf[dst_len] = 0;
+		*target = dst_buf;
+		*target_len = dst_len;
+		return;
+	}
+
 	u_strFromUTF8( *target, *target_len, &dst_len, src, (int32_t)src_len, status );
 
 	if( *status == U_ZERO_ERROR )
@@ -169,6 +184,18 @@ zend_string* intl_convert_utf16_to_utf8(
 {
 	zend_string* dst;
 	int32_t      dst_len;
+
+	if (src_len >= 0 && src_len <= 256) {
+		/* A UTF-16 code unit never needs more than 3 UTF-8 bytes. */
+		char buf[256 * 3];
+		*status = U_ZERO_ERROR;
+		u_strToUTF8(buf, sizeof(buf), &dst_len, src, src_len, status);
+		if (U_FAILURE(*status)) {
+			return NULL;
+		}
+		*status = U_ZERO_ERROR;
+		return zend_string_init(buf, dst_len, 0);
+	}
 
 	/* Determine required destination buffer size (pre-flighting). */
 	*status = U_ZERO_ERROR;
