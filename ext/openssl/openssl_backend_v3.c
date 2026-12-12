@@ -82,6 +82,117 @@ EVP_PKEY_CTX *php_openssl_pkey_new_from_pkey(EVP_PKEY *pkey)
 	return  EVP_PKEY_CTX_new_from_pkey(PHP_OPENSSL_LIBCTX, pkey, PHP_OPENSSL_PROPQ);
 }
 
+static const char *php_openssl_pkey_kem_operation(EVP_PKEY *pkey)
+{
+#if OPENSSL_VERSION_NUMBER < 0x30500000
+	/* OpenSSL 3.5 selects these operations by default, older versions have no default. */
+	if (EVP_PKEY_is_a(pkey, "RSA")) {
+		return OSSL_KEM_PARAM_OPERATION_RSASVE;
+	}
+	if (EVP_PKEY_is_a(pkey, "EC") || EVP_PKEY_is_a(pkey, "X25519") || EVP_PKEY_is_a(pkey, "X448")) {
+		return "DHKEM"; /* OSSL_KEM_PARAM_OPERATION_DHKEM since OpenSSL 3.2 */
+	}
+#endif
+	return NULL;
+}
+
+static bool php_openssl_pkey_kem_set_operation(EVP_PKEY_CTX *ctx, const char *op)
+{
+	OSSL_PARAM params[2];
+	params[0] = OSSL_PARAM_construct_utf8_string(OSSL_KEM_PARAM_OPERATION, (char *) op, 0);
+	params[1] = OSSL_PARAM_construct_end();
+	return EVP_PKEY_CTX_set_params(ctx, params) > 0;
+}
+
+bool php_openssl_pkey_encapsulate(EVP_PKEY *pkey, zend_string **ciphertext, zend_string **secret)
+{
+	size_t ct_len = 0, ss_len = 0;
+	zend_string *ct = NULL, *ss = NULL;
+	const char *op = php_openssl_pkey_kem_operation(pkey);
+	EVP_PKEY_CTX *ctx = php_openssl_pkey_new_from_pkey(pkey);
+	if (!ctx || EVP_PKEY_encapsulate_init(ctx, NULL) <= 0) {
+		goto fail;
+	}
+
+	if (op && !php_openssl_pkey_kem_set_operation(ctx, op)) {
+		goto fail;
+	}
+
+	if (EVP_PKEY_encapsulate(ctx, NULL, &ct_len, NULL, &ss_len) <= 0) {
+		goto fail;
+	}
+
+	ct = zend_string_alloc(ct_len, 0);
+	ss = zend_string_alloc(ss_len, 0);
+	if (EVP_PKEY_encapsulate(ctx, (unsigned char *) ZSTR_VAL(ct), &ct_len,
+			(unsigned char *) ZSTR_VAL(ss), &ss_len) <= 0) {
+		goto fail;
+	}
+
+	EVP_PKEY_CTX_free(ctx);
+	ZSTR_LEN(ct) = ct_len;
+	ZSTR_VAL(ct)[ct_len] = '\0';
+	ZSTR_LEN(ss) = ss_len;
+	ZSTR_VAL(ss)[ss_len] = '\0';
+	*ciphertext = ct;
+	*secret = ss;
+	return true;
+
+fail:
+	php_openssl_store_errors();
+	php_error_docref(NULL, E_WARNING, "Key encapsulation failed");
+	EVP_PKEY_CTX_free(ctx);
+	if (ct) {
+		zend_string_release_ex(ct, 0);
+	}
+	if (ss) {
+		OPENSSL_cleanse(ZSTR_VAL(ss), ZSTR_LEN(ss));
+		zend_string_release_ex(ss, 0);
+	}
+	return false;
+}
+
+zend_string *php_openssl_pkey_decapsulate(EVP_PKEY *pkey, const char *ciphertext, size_t ciphertext_len)
+{
+	size_t ss_len = 0;
+	zend_string *ss = NULL;
+	const char *op = php_openssl_pkey_kem_operation(pkey);
+	EVP_PKEY_CTX *ctx = php_openssl_pkey_new_from_pkey(pkey);
+	if (!ctx || EVP_PKEY_decapsulate_init(ctx, NULL) <= 0) {
+		goto fail;
+	}
+
+	if (op && !php_openssl_pkey_kem_set_operation(ctx, op)) {
+		goto fail;
+	}
+
+	if (EVP_PKEY_decapsulate(ctx, NULL, &ss_len,
+			(const unsigned char *) ciphertext, ciphertext_len) <= 0) {
+		goto fail;
+	}
+
+	ss = zend_string_alloc(ss_len, 0);
+	if (EVP_PKEY_decapsulate(ctx, (unsigned char *) ZSTR_VAL(ss), &ss_len,
+			(const unsigned char *) ciphertext, ciphertext_len) <= 0) {
+		goto fail;
+	}
+
+	EVP_PKEY_CTX_free(ctx);
+	ZSTR_LEN(ss) = ss_len;
+	ZSTR_VAL(ss)[ss_len] = '\0';
+	return ss;
+
+fail:
+	php_openssl_store_errors();
+	php_error_docref(NULL, E_WARNING, "Key decapsulation failed");
+	EVP_PKEY_CTX_free(ctx);
+	if (ss) {
+		OPENSSL_cleanse(ZSTR_VAL(ss), ZSTR_LEN(ss));
+		zend_string_release_ex(ss, 0);
+	}
+	return NULL;
+}
+
 EVP_PKEY *php_openssl_pkey_init_rsa(zval *data)
 {
 	BIGNUM *n = NULL, *e = NULL, *d = NULL, *p = NULL, *q = NULL;

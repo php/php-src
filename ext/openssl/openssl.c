@@ -235,6 +235,30 @@ PHP_METHOD(Openssl_Psk, __construct)
 	}
 }
 
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+/* Openssl\EncapsulationResult class */
+
+static zend_class_entry *php_openssl_encapsulation_result_ce;
+
+static zend_object_handlers php_openssl_encapsulation_result_object_handlers;
+
+static zend_object *php_openssl_encapsulation_result_create_object(zend_class_entry *class_type)
+{
+	zend_object *object = zend_objects_new(class_type);
+
+	object_properties_init(object, class_type);
+
+	return object;
+}
+
+static zend_function *php_openssl_encapsulation_result_get_constructor(zend_object *object)
+{
+	zend_throw_error(NULL, "Cannot directly construct Openssl\\EncapsulationResult, use openssl_pkey_encapsulate() instead");
+	return NULL;
+}
+
+#endif
+
 /* Openssl\Session class */
 
 zend_class_entry *php_openssl_session_ce;
@@ -806,6 +830,17 @@ PHP_MINIT_FUNCTION(openssl)
 	php_openssl_session_object_handlers.get_constructor = php_openssl_session_get_constructor;
 	php_openssl_session_object_handlers.clone_obj = NULL;
 	php_openssl_session_object_handlers.compare = zend_objects_not_comparable;
+
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+	php_openssl_encapsulation_result_ce = register_class_Openssl_EncapsulationResult();
+	php_openssl_encapsulation_result_ce->create_object = php_openssl_encapsulation_result_create_object;
+	php_openssl_encapsulation_result_ce->default_object_handlers = &php_openssl_encapsulation_result_object_handlers;
+
+	memcpy(&php_openssl_encapsulation_result_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
+	php_openssl_encapsulation_result_object_handlers.get_constructor = php_openssl_encapsulation_result_get_constructor;
+	php_openssl_encapsulation_result_object_handlers.clone_obj = NULL;
+	php_openssl_encapsulation_result_object_handlers.compare = zend_objects_not_comparable;
+#endif
 
 	register_openssl_symbols(module_number);
 
@@ -2825,6 +2860,58 @@ PHP_FUNCTION(openssl_pkey_derive)
 }
 /* }}} */
 
+
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+/* {{{ Encapsulates a shared secret to a public key (KEM) */
+PHP_FUNCTION(openssl_pkey_encapsulate)
+{
+	zval *zkey;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_OBJECT_OF_CLASS(zkey, php_openssl_pkey_ce)
+	ZEND_PARSE_PARAMETERS_END();
+
+	EVP_PKEY *pkey = Z_OPENSSL_PKEY_P(zkey)->pkey;
+	ZEND_ASSERT(pkey);
+
+	zend_string *ciphertext, *secret;
+	if (!php_openssl_pkey_encapsulate(pkey, &ciphertext, &secret)) {
+		RETURN_FALSE;
+	}
+
+	object_init_ex(return_value, php_openssl_encapsulation_result_ce);
+	zend_update_property_str(php_openssl_encapsulation_result_ce, Z_OBJ_P(return_value),
+		ZEND_STRL("ciphertext"), ciphertext);
+	zend_update_property_str(php_openssl_encapsulation_result_ce, Z_OBJ_P(return_value),
+		ZEND_STRL("sharedSecret"), secret);
+	zend_string_release_ex(ciphertext, 0);
+	zend_string_release_ex(secret, 0);
+}
+/* }}} */
+
+/* {{{ Recovers the shared secret from a ciphertext with a private key (KEM) */
+PHP_FUNCTION(openssl_pkey_decapsulate)
+{
+	zval *zkey;
+	char *ciphertext;
+	size_t ciphertext_len;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_OBJECT_OF_CLASS(zkey, php_openssl_pkey_ce)
+		Z_PARAM_STRING(ciphertext, ciphertext_len)
+	ZEND_PARSE_PARAMETERS_END();
+
+	EVP_PKEY *pkey = Z_OPENSSL_PKEY_P(zkey)->pkey;
+	ZEND_ASSERT(pkey);
+
+	zend_string *secret = php_openssl_pkey_decapsulate(pkey, ciphertext, ciphertext_len);
+	if (!secret) {
+		RETURN_FALSE;
+	}
+	RETURN_NEW_STR(secret);
+}
+/* }}} */
+#endif
 
 /* {{{ Generates a PKCS5 v2 PBKDF2 string, defaults to sha1 */
 PHP_FUNCTION(openssl_pbkdf2)

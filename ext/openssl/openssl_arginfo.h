@@ -1,5 +1,5 @@
 /* This is a generated file, edit openssl.stub.php instead.
- * Stub hash: 28a534a72142f6813e1e93e0ed42db2c2a2cbea0 */
+ * Stub hash: 2a5a9aee84c0700c41f6a72d099712e12e7d4242 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -373,6 +373,17 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_openssl_pkey_derive, 0, 2, MAY_B
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, key_length, IS_LONG, 0, "0")
 ZEND_END_ARG_INFO()
 
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_TYPE_MASK_EX(arginfo_openssl_pkey_encapsulate, 0, 1, Openssl\\EncapsulationResult, MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, public_key, OpenSSLAsymmetricKey, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_openssl_pkey_decapsulate, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, private_key, OpenSSLAsymmetricKey, 0)
+	ZEND_ARG_TYPE_INFO(0, ciphertext, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+#endif
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_openssl_random_pseudo_bytes, 0, 1, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, length, IS_LONG, 0)
 	ZEND_ARG_INFO_WITH_DEFAULT_VALUE(1, strong_result, "null")
@@ -506,6 +517,10 @@ ZEND_FUNCTION(openssl_cipher_iv_length);
 ZEND_FUNCTION(openssl_cipher_key_length);
 ZEND_FUNCTION(openssl_dh_compute_key);
 ZEND_FUNCTION(openssl_pkey_derive);
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+ZEND_FUNCTION(openssl_pkey_encapsulate);
+ZEND_FUNCTION(openssl_pkey_decapsulate);
+#endif
 ZEND_FUNCTION(openssl_random_pseudo_bytes);
 ZEND_FUNCTION(openssl_spki_new);
 ZEND_FUNCTION(openssl_spki_verify);
@@ -590,6 +605,10 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(openssl_cipher_key_length, arginfo_openssl_cipher_key_length)
 	ZEND_FE(openssl_dh_compute_key, arginfo_openssl_dh_compute_key)
 	ZEND_FE(openssl_pkey_derive, arginfo_openssl_pkey_derive)
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+	ZEND_FE(openssl_pkey_encapsulate, arginfo_openssl_pkey_encapsulate)
+	ZEND_FE(openssl_pkey_decapsulate, arginfo_openssl_pkey_decapsulate)
+#endif
 	ZEND_FE(openssl_random_pseudo_bytes, arginfo_openssl_random_pseudo_bytes)
 	ZEND_FE(openssl_spki_new, arginfo_openssl_spki_new)
 	ZEND_FE(openssl_spki_verify, arginfo_openssl_spki_verify)
@@ -890,6 +909,30 @@ static zend_class_entry *register_class_Openssl_Session(void)
 
 	return class_entry;
 }
+
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+static zend_class_entry *register_class_Openssl_EncapsulationResult(void)
+{
+	zend_class_entry ce, *class_entry;
+
+	INIT_NS_CLASS_ENTRY(ce, "Openssl", "EncapsulationResult", NULL);
+	class_entry = zend_register_internal_class_with_flags(&ce, NULL, ZEND_ACC_FINAL|ZEND_ACC_NO_DYNAMIC_PROPERTIES|ZEND_ACC_NOT_SERIALIZABLE|ZEND_ACC_READONLY_CLASS);
+
+	zval property_ciphertext_default_value;
+	ZVAL_UNDEF(&property_ciphertext_default_value);
+	zend_string *property_ciphertext_name = zend_string_init("ciphertext", sizeof("ciphertext") - 1, true);
+	zend_declare_typed_property(class_entry, property_ciphertext_name, &property_ciphertext_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
+	zend_string_release_ex(property_ciphertext_name, true);
+
+	zval property_sharedSecret_default_value;
+	ZVAL_UNDEF(&property_sharedSecret_default_value);
+	zend_string *property_sharedSecret_name = zend_string_init("sharedSecret", sizeof("sharedSecret") - 1, true);
+	zend_declare_typed_property(class_entry, property_sharedSecret_name, &property_sharedSecret_default_value, ZEND_ACC_PUBLIC|ZEND_ACC_READONLY, NULL, (zend_type) ZEND_TYPE_INIT_MASK(MAY_BE_STRING));
+	zend_string_release_ex(property_sharedSecret_name, true);
+
+	return class_entry;
+}
+#endif
 
 static zend_class_entry *register_class_OpenSSLCertificate(void)
 {

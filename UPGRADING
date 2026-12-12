@@ -210,6 +210,10 @@ PHP 8.7 UPGRADE NOTES
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
+- OpenSSL:
+  . Added openssl_pkey_encapsulate() and openssl_pkey_decapsulate() for key
+    encapsulation (KEM). They require OpenSSL 3.0 or later.
+
 ========================================
 7. New Classes and Interfaces
 ========================================
@@ -229,6 +233,9 @@ PHP 8.7 UPGRADE NOTES
     IntlNumberFormatter::createFromSkeleton() rejects a scale/ option in
     exponent notation, e.g. "scale/1e3".
     It is supported from icu 63.
+
+- OpenSSL:
+  . Openssl\EncapsulationResult, returned by openssl_pkey_encapsulate().
 
 ========================================
 8. Removed Extensions and SAPIs
