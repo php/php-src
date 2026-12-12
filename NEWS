@@ -57,6 +57,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25957 (Segfault when a stream finalizes the HashContext
     during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
+- JSON:
+  . Improved performance of json_decode(), json_validate() and json_encode()
+    for input containing strings. (zeynallow)
+
 - Intl:
   . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
   . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
