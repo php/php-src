@@ -107,6 +107,10 @@ PHP 8.7 UPGRADE NOTES
     to 16 by default. Set the stream context option max_filter_count to change
     this.
 
+- Zlib:
+  . inflate_add() with ZLIB_FINISH now emits an E_WARNING and returns false
+    when the stream is truncated, instead of returning the data decoded so far.
+
 ========================================
 2. New Features
 ========================================
