@@ -1,5 +1,5 @@
 /* This is a generated file, edit locale.stub.php instead.
- * Stub hash: e97ec6e00ca483b42672fbd12df2f5aff0dcc183 */
+ * Stub hash: 007b3355b92b40c4c34ed9585aabc22c0a352e06 */
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_Locale_getDefault, 0, 0, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -15,6 +15,12 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_Locale_getScript arginfo_class_Locale_getPrimaryLanguage
 
 #define arginfo_class_Locale_getRegion arginfo_class_Locale_getPrimaryLanguage
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_Locale_getISO3Language, 0, 1, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_Locale_getISO3Country arginfo_class_Locale_getISO3Language
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_MASK_EX(arginfo_class_Locale_getKeywords, 0, 1, MAY_BE_ARRAY|MAY_BE_FALSE|MAY_BE_NULL)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
@@ -90,6 +96,8 @@ ZEND_FUNCTION(locale_set_default);
 ZEND_FUNCTION(locale_get_primary_language);
 ZEND_FUNCTION(locale_get_script);
 ZEND_FUNCTION(locale_get_region);
+ZEND_FUNCTION(locale_get_iso3_language);
+ZEND_FUNCTION(locale_get_iso3_country);
 ZEND_FUNCTION(locale_get_keywords);
 ZEND_FUNCTION(locale_get_display_script);
 ZEND_FUNCTION(locale_get_display_region);
@@ -115,6 +123,8 @@ static const zend_function_entry class_Locale_methods[] = {
 	ZEND_RAW_FENTRY("getPrimaryLanguage", zif_locale_get_primary_language, arginfo_class_Locale_getPrimaryLanguage, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
 	ZEND_RAW_FENTRY("getScript", zif_locale_get_script, arginfo_class_Locale_getScript, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
 	ZEND_RAW_FENTRY("getRegion", zif_locale_get_region, arginfo_class_Locale_getRegion, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
+	ZEND_RAW_FENTRY("getISO3Language", zif_locale_get_iso3_language, arginfo_class_Locale_getISO3Language, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
+	ZEND_RAW_FENTRY("getISO3Country", zif_locale_get_iso3_country, arginfo_class_Locale_getISO3Country, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
 	ZEND_RAW_FENTRY("getKeywords", zif_locale_get_keywords, arginfo_class_Locale_getKeywords, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
 	ZEND_RAW_FENTRY("getDisplayScript", zif_locale_get_display_script, arginfo_class_Locale_getDisplayScript, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)
 	ZEND_RAW_FENTRY("getDisplayRegion", zif_locale_get_display_region, arginfo_class_Locale_getDisplayRegion, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC, NULL, NULL)

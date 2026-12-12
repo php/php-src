@@ -185,6 +185,11 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getISO3Language() and Locale::getISO3Country() to retrieve
+    three-letter ISO language and country codes from a locale ID. Each returns
+    an empty string if ICU has no code for the requested component.
+    The procedural aliases are locale_get_iso3_language() and
+    locale_get_iso3_country().
   . Added IntlCalendar::getTemporalMonthCode() and
     intlcal_get_temporal_month_code() to retrieve the Temporal month code
     for a calendar date, such as "M05L" for Adar I in the Hebrew calendar.

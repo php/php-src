@@ -58,6 +58,7 @@ PHP                                                                        NEWS
     during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
 - Intl:
+  . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
   . Added IntlCalendar::getTemporalMonthCode(). (Weilin Du)
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
   . Added Spoofchecker::getAllowedChars(). (Weilin Du)
