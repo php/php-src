@@ -26,6 +26,7 @@
 #include "zend_constants.h"
 #include "zend_language_scanner.h"
 #include "zend_exceptions.h"
+#include "zend_smart_str.h"
 
 #define YYSIZE_T size_t
 #define yytnamerr zend_yytnamerr
@@ -1751,7 +1752,7 @@ static YYSIZE_T zend_yytnamerr(char *yyres, const char *yystr)
 	if (CG(parse_error) % 2 == 0) {
 		/* The unexpected token */
 		char buffer[120];
-		const unsigned char *tokcontent, *tokcontent_end;
+		const unsigned char *tokcontent;
 		size_t tokcontent_len;
 
 		CG(parse_error)++;
@@ -1821,12 +1822,6 @@ static YYSIZE_T zend_yytnamerr(char *yyres, const char *yystr)
 			return sizeof("character 0x00")-1;
 		}
 
-		/* Truncate at line end to avoid messing up log formats */
-		tokcontent_end = memchr(tokcontent, '\n', tokcontent_len);
-		if (tokcontent_end != NULL) {
-			tokcontent_len = (tokcontent_end - tokcontent);
-		}
-
 		/* Try to be helpful about what kind of string was found, before stripping the quotes */
 		if (tokcontent_len > 0 && strcmp(yystr, "\"quoted string\"") == 0) {
 			if (*tokcontent == '"') {
@@ -1848,20 +1843,34 @@ static YYSIZE_T zend_yytnamerr(char *yyres, const char *yystr)
 			tokcontent_len--;
 		}
 
-		/* Truncate to 30 characters and add a ... */
-		if (tokcontent_len > 30 + sizeof("...")-1) {
-			if (yyres) {
-				snprintf(buffer, sizeof(buffer), "%.*s \"%.*s...\"", (int)toktype_len, toktype, 30, tokcontent);
-				yystpcpy(yyres, buffer);
-			}
-			return toktype_len + 30 + sizeof(" \"...\"")-1;
+		/* Truncate before escaping so we never split an escape sequence. */
+		bool truncated = tokcontent_len > 30 + sizeof("...")-1;
+		if (truncated) {
+			tokcontent_len = 30;
 		}
 
-		if (yyres) {
-			snprintf(buffer, sizeof(buffer), "%.*s \"%.*s\"", (int)toktype_len, toktype, (int)tokcontent_len, tokcontent);
-			yystpcpy(yyres, buffer);
+		smart_str token = {0};
+		smart_str_appendl(&token, toktype, toktype_len);
+		smart_str_appends(&token, " \"");
+		for (size_t i = 0; i < tokcontent_len; i++) {
+			if (tokcontent[i] < 0x20 || tokcontent[i] == 0x7f) {
+				smart_str_append_escaped(&token, (const char *) &tokcontent[i], 1);
+			} else {
+				smart_str_appendc(&token, tokcontent[i]);
+			}
 		}
-		return toktype_len + tokcontent_len + sizeof(" \"\"")-1;
+		if (truncated) {
+			smart_str_appends(&token, "...");
+		}
+		smart_str_appendc(&token, '"');
+
+		size_t len = ZSTR_LEN(token.s);
+		if (yyres) {
+			memcpy(yyres, ZSTR_VAL(token.s), len);
+			yyres[len] = '\0';
+		}
+		smart_str_free(&token);
+		return len;
 	}
 
 	/* One of the expected tokens */
