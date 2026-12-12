@@ -67,6 +67,12 @@ PHP 8.7 UPGRADE NOTES
     Parsing a date or time throws an IntlException if the formatter needs
     PHP's default time zone and ICU does not recognize it.
 
+- OpenSSL:
+  . The "timed_out" element of stream_get_meta_data() is now reset on TLS
+    streams as it is on plain socket streams: by the next blocking read from
+    the socket, and by the next blocking write that has to wait. Previously
+    it stayed true until stream_set_timeout() was called.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
