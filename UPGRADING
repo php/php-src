@@ -93,6 +93,8 @@ PHP 8.7 UPGRADE NOTES
     now emits a warning and leaves the setting unchanged. Previously such a
     value was appended to the Set-Cookie header verbatim, which let an
     application terminate one attribute and append further ones.
+  . The "mm" session handler and its "--with-mm" configure option have been
+    removed.
 
 - Standard:
   . ini_get_all() now matches extension names case-insensitively using ASCII

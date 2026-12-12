@@ -58,7 +58,6 @@ runs:
           libldap2-dev \
           libsodium-dev \
           libargon2-dev \
-          libmm-dev \
           libsnmp-dev \
           postgresql \
           postgresql-contrib \
