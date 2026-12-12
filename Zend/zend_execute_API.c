@@ -850,6 +850,7 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 	uint32_t call_info;
 	void *object_or_called_scope;
 	zend_object *pinned_this = NULL;
+	zend_object *pinned_closure = NULL;
 
 	ZVAL_UNDEF(fci->retval);
 
@@ -903,6 +904,10 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 		pinned_this = zend_object_copy(fci_cache->object);
 	}
 
+	if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_CLOSURE)) {
+		pinned_closure = zend_object_copy(ZEND_CLOSURE_OBJECT(func));
+	}
+
 	if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_DEPRECATED)) {
 		zend_deprecated_function(func);
 
@@ -910,6 +915,9 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 			zend_release_fcall_info_cache(fci_cache);
 			if (pinned_this) {
 				OBJ_RELEASE(pinned_this);
+			}
+			if (pinned_closure) {
+				OBJ_RELEASE(pinned_closure);
 			}
 			return SUCCESS;
 		}
@@ -921,6 +929,9 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 		zend_release_fcall_info_cache(fci_cache);
 		if (pinned_this) {
 			OBJ_RELEASE(pinned_this);
+		}
+		if (pinned_closure) {
+			OBJ_RELEASE(pinned_closure);
 		}
 		return SUCCESS;
 	}
@@ -961,6 +972,9 @@ cleanup_args:
 						zend_release_fcall_info_cache(fci_cache);
 						if (pinned_this) {
 							OBJ_RELEASE(pinned_this);
+						}
+						if (pinned_closure) {
+							OBJ_RELEASE(pinned_closure);
 						}
 						return SUCCESS;
 					}
@@ -1059,15 +1073,16 @@ cleanup_args:
 			if (pinned_this) {
 				OBJ_RELEASE(pinned_this);
 			}
+			if (pinned_closure) {
+				OBJ_RELEASE(pinned_closure);
+			}
 			return SUCCESS;
 		}
 	}
 
-	if (UNEXPECTED(func->op_array.fn_flags & ZEND_ACC_CLOSURE)) {
-		uint32_t call_info;
+	if (UNEXPECTED(pinned_closure)) {
+		uint32_t call_info = ZEND_CALL_CLOSURE;
 
-		GC_ADDREF(ZEND_CLOSURE_OBJECT(func));
-		call_info = ZEND_CALL_CLOSURE;
 		if (func->common.fn_flags & ZEND_ACC_FAKE_CLOSURE) {
 			call_info |= ZEND_CALL_FAKE_CLOSURE;
 		}
