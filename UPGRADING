@@ -55,6 +55,11 @@ PHP 8.7 UPGRADE NOTES
   . imagelayereffect() now throws a ValueError when $effect is not one of the
     IMG_EFFECT_* constants. Previously, any value was accepted without error.
 
+- Gettext:
+  . bindtextdomain() now throws a ValueError when $directory is "0", like
+    textdomain() does for its $domain. It previously treated it as an empty
+    string and bound the domain to the current directory.
+
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of
