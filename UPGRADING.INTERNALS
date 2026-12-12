@@ -115,6 +115,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     ZEND_LONG_UINT_OVFL(), ZEND_SIZE_T_INT_OVFL(), ZEND_SIZE_T_UINT_OVFL() and
     the *_CAN_OVFL_* flags were deprecated. Use ZEND_IN_RANGE_OF() instead.
 
+- On i386 builds using SSE2 floating point math (__SSE2_MATH__ defined),
+  zend_init_fpu() and zend_ensure_fpu_mode() no longer switch the x87 FPU
+  precision. Builds using x87 math are unchanged.
+
 ========================
 2. Build system changes
 ========================
