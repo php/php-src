@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 tmp_dir=/tmp/php-src-download-bundled/jit-ir
 rm -rf "$tmp_dir"
 
-revision=281a66a87aedc4444ca09f696b9b8e9dab89ad32
+revision=ba8d5dfc032b361f5c3af8029c2a7c7a1437060c
 
 git clone --depth 1 --revision="$revision" https://github.com/dstogov/ir.git "$tmp_dir"
 
@@ -22,6 +22,7 @@ rm -r examples
 rm -r tests
 rm -r tools
 rm -r fuzz
+rm -r llvm_tests
 rm README.md
 rm TODO
 rm ir.g
@@ -33,7 +34,6 @@ rm ir_load_llvm.c
 rm ir_main.c
 rm ir_mem2ssa.c
 rm ir_ra_fast.c
-rm ir_ra_simple.c
 
 # add extra files
 git restore README

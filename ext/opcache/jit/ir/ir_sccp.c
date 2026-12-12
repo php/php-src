@@ -316,15 +316,25 @@ IR_ALWAYS_INLINE bool ir_sccp_meet(const ir_ctx *ctx, ir_sccp_val *_values, ir_b
 }
 #endif
 
+/* Folding rules recognize BOOL constants by comparing refs with IR_TRUE/IR_FALSE */
+static ir_ref ir_sccp_fold_operand(const ir_ctx *ctx, const ir_sccp_val *_values, ir_ref ref)
+{
+	ref = ir_sccp_identity(ctx, _values, ref);
+	if (ref > 0 && _values[ref].op == IR_C_BOOL) {
+		ref = _values[ref].val.b ? IR_TRUE : IR_FALSE;
+	}
+	return ref;
+}
+
 static ir_ref ir_sccp_fold(const ir_ctx *ctx, ir_sccp_val *_values, ir_bitqueue *worklist, ir_ref ref, const ir_insn *insn)
 {
 	const ir_insn *op1_insn, *op2_insn, *op3_insn;
 	ir_ref op1, op2, op3, copy;
 	uint32_t opt = insn->opt;
 
-	op1 = ir_sccp_identity(ctx, _values, insn->op1);
-	op2 = ir_sccp_identity(ctx, _values, insn->op2);
-	op3 = ir_sccp_identity(ctx, _values, insn->op3);
+	op1 = ir_sccp_fold_operand(ctx, _values, insn->op1);
+	op2 = ir_sccp_fold_operand(ctx, _values, insn->op2);
+	op3 = ir_sccp_fold_operand(ctx, _values, insn->op3);
 
 restart:
 	op1_insn = (op1 > 0 && IR_IS_CONST_OP(_values[op1].op)) ? &_values[op1].insn : ctx->ir_base + op1;
@@ -363,6 +373,22 @@ meet_const:
 		default:
 			IR_ASSERT(0);
 			return 0;
+	}
+}
+
+static void ir_sccp_add_phi_inputs(const ir_ctx *ctx, ir_sccp_val *_values, ir_bitqueue *worklist, ir_ref i, const ir_insn *insn)
+{
+	ir_ref n, input;
+	const ir_ref *merge_input, *p;
+
+	n = insn->inputs_count;
+	p = insn->ops + 2;
+	merge_input = ctx->ir_base[insn->op1].ops + 1;
+	for (; --n > 0; p++, merge_input++) {
+		input = *p;
+		if (IR_IS_REACHABLE(*merge_input) && IR_IS_TOP(input)) {
+			ir_sccp_add_input(ctx, _values, worklist, input);
+		}
 	}
 }
 
@@ -514,6 +540,15 @@ next:
 	return ir_sccp_meet_const(ctx, _values, worklist, i, new_const);
 
 make_bottom:
+	/* the remaining feasible PHI inputs have to be analyzed as well */
+	p++;
+	merge_input++;
+	for (; --n > 0; p++, merge_input++) {
+		input = *p;
+		if (IR_IS_REACHABLE(*merge_input) && IR_IS_TOP(input)) {
+			ir_sccp_add_input(ctx, _values, worklist, input);
+		}
+	}
 	IR_MAKE_BOTTOM_EX(i);
 	return 1;
 }
@@ -521,14 +556,6 @@ make_bottom:
 static bool ir_is_dead_load_ex(const ir_ctx *ctx, ir_ref ref, uint32_t flags, const ir_insn *insn)
 {
 	return (flags & IR_OP_FLAG_NO_SIDE_EFFECT) && ctx->use_lists[ref].count == 1;
-}
-
-static bool ir_is_dead_load(const ir_ctx *ctx, ir_ref ref)
-{
-	if (ctx->use_lists[ref].count == 1) {
-		return (ir_op_flags[ctx->ir_base[ref].op] & IR_OP_FLAG_NO_SIDE_EFFECT) != 0;
-	}
-	return 0;
 }
 
 static bool ir_is_dead(const ir_ctx *ctx, ir_ref ref)
@@ -726,10 +753,16 @@ static IR_NEVER_INLINE void ir_sccp_analyze(const ir_ctx *ctx, ir_sccp_val *_val
 				} else {
 					continue;
 				}
-				if (ctx->flags2 & IR_MEM2SSA_VARS) {
-					/* MEM2SSA puts new PHI at the bottom, but we like to process them now */
-					use_list = &ctx->use_lists[i];
-					n = use_list->count;
+
+				use_list = &ctx->use_lists[i];
+				n = use_list->count;
+				if (n == 1) {
+					/* No PHI(s) only the next control */
+					use = ctx->use_edges[use_list->refs];
+					if (_values[use].op != IR_BOTTOM) {
+						ir_bitqueue_add(worklist, use);
+					}
+				} else {
 					for (p = &ctx->use_edges[use_list->refs]; n > 0; p++, n--) {
 						use = *p;
 						if (_values[use].op != IR_BOTTOM) {
@@ -743,10 +776,16 @@ static IR_NEVER_INLINE void ir_sccp_analyze(const ir_ctx *ctx, ir_sccp_val *_val
 							} else {
 								ir_bitqueue_add(worklist, use);
 							}
+						} else {
+							if (ctx->ir_base[use].op == IR_PHI) {
+								if (ctx->use_lists[use].count != 0) {
+									ir_sccp_add_phi_inputs(ctx, _values, worklist, use, &ctx->ir_base[use]);
+								}
+							}
 						}
 					}
-					continue;
 				}
+				continue;
 			} else {
 				IR_ASSERT(insn->op == IR_START || IR_IS_REACHABLE(insn->op1));
 				IR_MAKE_BOTTOM(i);
@@ -866,7 +905,7 @@ static IR_NEVER_INLINE void ir_sccp_analyze(const ir_ctx *ctx, ir_sccp_val *_val
 	}
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_SCCP) {
+	if (ctx->debug_flags & IR_DEBUG_SCCP) {
 		for (i = 1; i < ctx->insns_count; i++) {
 			if (IR_IS_CONST_OP(_values[i].op) || IR_IS_SYM_CONST(_values[i].op)) {
 				fprintf(stderr, "%d. CONST(", i);
@@ -1115,6 +1154,9 @@ static bool ir_sccp_remove_unfeasible_merge_inputs(ir_ctx *ctx, ir_ref ref, ir_i
 						k++;
 					} else if (input > 0) {
 						ir_use_list_remove_one(ctx, input, use);
+						if (ir_is_dead(ctx, input)) {
+							ir_bitqueue_add(worklist, input);
+						}
 					}
 				}
 				while (k <= old_merge_inputs) {
@@ -1820,15 +1862,12 @@ static bool ir_may_promote_trunc(const ir_ctx *ctx, ir_type type, ir_ref ref)
 			case IR_TRUNC:
 				return ctx->ir_base[insn->op1].type == type || ctx->use_lists[ref].count == 1;
 			case IR_NEG:
-			case IR_ABS:
 			case IR_NOT:
 				return ctx->use_lists[ref].count == 1 &&
 					ir_may_promote_trunc(ctx, type, insn->op1);
 			case IR_ADD:
 			case IR_SUB:
 			case IR_MUL:
-			case IR_MIN:
-			case IR_MAX:
 			case IR_OR:
 			case IR_AND:
 			case IR_XOR:
@@ -1951,7 +1990,6 @@ static ir_ref ir_promote_i2i(ir_ctx *ctx, ir_type type, ir_ref ref, ir_ref use)
 				}
 				return insn->op1;
 			case IR_NEG:
-			case IR_ABS:
 			case IR_NOT:
 				op = ir_promote_i2i(ctx, type, insn->op1, ref);
 				insn = &ctx->ir_base[ref];
@@ -1961,8 +1999,6 @@ static ir_ref ir_promote_i2i(ir_ctx *ctx, ir_type type, ir_ref ref, ir_ref use)
 			case IR_ADD:
 			case IR_SUB:
 			case IR_MUL:
-			case IR_MIN:
-			case IR_MAX:
 			case IR_OR:
 			case IR_AND:
 			case IR_XOR:
@@ -2216,6 +2252,11 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 	ir_use_list *use_list;
 	ir_ref n, *p, use, ext_ref_2 = IR_UNUSED;
 
+	if (op == IR_ZEXT) {
+		// TODO: disable promotion only if induction variable may overflow or wrap-around ???
+		return 0;
+	}
+
 	/* Check if we may change the type of the induction variable */
 	use_list = &ctx->use_lists[phi_ref];
 	n = use_list->count;
@@ -2323,7 +2364,9 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 			if (use_insn->op1 != phi_ref) {
 				if (IR_IS_CONST_REF(use_insn->op1)
 				 && !IR_IS_SYM_CONST(ctx->ir_base[use_insn->op1].op)) {
-					ctx->ir_base[use].op1 = ir_ext_const(ctx, &ctx->ir_base[use_insn->op1], op, type);
+					ir_ref tmp = ir_ext_const(ctx, &ctx->ir_base[use_insn->op1], op, type);
+					use_insn = &ctx->ir_base[use];
+					use_insn->op1 = tmp;
 				} else {
 					ir_ref tmp = ir_ext_ref(ctx, use, use_insn->op1, op, type);
 					use_insn = &ctx->ir_base[use];
@@ -2334,7 +2377,9 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 			if (use_insn->op2 != phi_ref) {
 				if (IR_IS_CONST_REF(use_insn->op2)
 				 && !IR_IS_SYM_CONST(ctx->ir_base[use_insn->op2].op)) {
-					ctx->ir_base[use].op2 = ir_ext_const(ctx, &ctx->ir_base[use_insn->op2], op, type);
+					ir_ref tmp = ir_ext_const(ctx, &ctx->ir_base[use_insn->op2], op, type);
+					use_insn = &ctx->ir_base[use];
+					use_insn->op2 = tmp;
 				} else {
 					ir_ref tmp = ir_ext_ref(ctx, use, use_insn->op2, op, type);
 					use_insn = &ctx->ir_base[use];
@@ -2364,7 +2409,9 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 				if (use_insn->op1 != op_ref) {
 					if (IR_IS_CONST_REF(use_insn->op1)
 					 && !IR_IS_SYM_CONST(ctx->ir_base[use_insn->op1].op)) {
-						ctx->ir_base[use].op1 = ir_ext_const(ctx, &ctx->ir_base[use_insn->op1], op, type);
+						ir_ref tmp = ir_ext_const(ctx, &ctx->ir_base[use_insn->op1], op, type);
+						use_insn = &ctx->ir_base[use];
+						use_insn->op1 = tmp;
 					} else {
 						ir_ref tmp = ir_ext_ref(ctx, use, use_insn->op1, op, type);
 						use_insn = &ctx->ir_base[use];
@@ -2375,7 +2422,9 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 				if (use_insn->op2 != op_ref) {
 					if (IR_IS_CONST_REF(use_insn->op2)
 					 && !IR_IS_SYM_CONST(ctx->ir_base[use_insn->op2].op)) {
-						ctx->ir_base[use].op2 = ir_ext_const(ctx, &ctx->ir_base[use_insn->op2], op, type);
+						ir_ref tmp = ir_ext_const(ctx, &ctx->ir_base[use_insn->op2], op, type);
+						use_insn = &ctx->ir_base[use];
+						use_insn->op2 = tmp;
 					} else {
 						ir_ref tmp = ir_ext_ref(ctx, use, use_insn->op2, op, type);
 						use_insn = &ctx->ir_base[use];
@@ -2399,7 +2448,8 @@ static bool ir_try_promote_induction_var_ext(ir_ctx *ctx, ir_ref ext_ref, ir_ref
 	phi_insn->type = type;
 	if (IR_IS_CONST_REF(phi_insn->op2)
 	 && !IR_IS_SYM_CONST(ctx->ir_base[phi_insn->op2].op)) {
-		ctx->ir_base[phi_ref].op2 = ir_ext_const(ctx, &ctx->ir_base[phi_insn->op2], op, type);
+		ir_ref tmp = ir_ext_const(ctx, &ctx->ir_base[phi_insn->op2], op, type);
+		ctx->ir_base[phi_ref].op2 = tmp;
 	} else {
 		ir_ref tmp = ir_ext_ref(ctx, phi_ref, phi_insn->op2, op, type);
 		ctx->ir_base[phi_ref].op2 = tmp;
@@ -2456,10 +2506,15 @@ static bool ir_try_promote_ext(ir_ctx *ctx, ir_ref ext_ref, ir_insn *insn)
 
 		ir_op op = ctx->ir_base[ext_ref].op;
 		ir_type type = ctx->ir_base[ext_ref].type;
+		ir_ref tmp;
 
 		insn->type = type;
-		insn->op2 = ir_ext_const(ctx, &ctx->ir_base[insn->op2], op, type);;
-		insn->op3 = ir_ext_const(ctx, &ctx->ir_base[insn->op3], op, type);;
+		tmp = ir_ext_const(ctx, &ctx->ir_base[insn->op2], op, type);
+		insn = &ctx->ir_base[ref];
+		insn->op2 = tmp;
+		tmp = ir_ext_const(ctx, &ctx->ir_base[insn->op3], op, type);
+		insn = &ctx->ir_base[ref];
+		insn->op3 = tmp;
 		ir_iter_replace_insn(ctx, ext_ref, ref);
 	}
 
@@ -2664,7 +2719,7 @@ static bool ir_try_remove_empty_diamond(ir_ctx *ctx, ir_ref ref, ir_insn *insn)
 			MAKE_NOP(end);   CLEAR_USES(end_ref);
 		}
 
-		MAKE_NOP(insn);   CLEAR_USES(ref);
+		ir_sccp_make_nop(ctx, ref);
 
 		if (ctx->ir_base[next->op1].op == IR_BEGIN || ctx->ir_base[next->op1].op == IR_MERGE) {
 			ir_bitqueue_add(ctx->iter_worklist, next->op1);
@@ -3673,7 +3728,7 @@ static ir_ref ir_iter_optimize_condition(ir_ctx *ctx, ir_ref control, ir_ref con
 {
 	ir_insn *condition_insn = &ctx->ir_base[condition];
 
-	while (((condition_insn->op == IR_BITCAST && IR_IS_TYPE_SCALAR(ctx->ir_base[condition_insn->op1].type))
+	while (((condition_insn->op == IR_BITCAST && IR_IS_TYPE_INT(ctx->ir_base[condition_insn->op1].type))
 	  || condition_insn->op == IR_ZEXT
 	  || condition_insn->op == IR_SEXT)
 	 && ctx->use_lists[condition].count == 1) {
@@ -3711,7 +3766,7 @@ static ir_ref ir_iter_optimize_condition(ir_ctx *ctx, ir_ref control, ir_ref con
 
 	if (condition_insn->op == IR_SHL && IR_IS_CONST_REF(condition_insn->op1)) {
 		ir_insn *val_insn = &ctx->ir_base[condition_insn->op1];
-		if (!IR_IS_SYM_CONST(val_insn->op) && val_insn->val.u64 == 1) {
+		if (!IR_IS_SYM_CONST(val_insn->op) && val_insn->val.u64 == 1 && ir_type_size[condition_insn->type] >= 4) {
 			return IR_TRUE;
 		}
 	} else if (condition_insn->op == IR_SHR
@@ -3766,10 +3821,10 @@ static ir_ref ir_iter_optimize_condition(ir_ctx *ctx, ir_ref control, ir_ref con
 
 		switch (ir_type_size[condition_insn->type]) {
 			case 1:
-				val.u64 = (uint8_t)((uint8_t)((uint8_t)(-1) << ((uint8_t)c2 & 7)) >> ((uint8_t)c1 & 7));
+				val.u64 = (uint8_t)((uint8_t)((uint32_t)0xff << (c2 & 0x1f)) >> (c1 & 0x1f));
 				break;
 			case 2:
-				val.u64 = (uint16_t)((uint16_t)((uint16_t)(-1) << ((uint16_t)c2 & 0xf)) >> ((uint16_t)c1 & 0xf));
+				val.u64 = (uint16_t)((uint16_t)((uint32_t)0xffff << (c2 & 0x1f)) >> (c1 & 0x1f));
 				break;
 			case 4:
 				val.u64 = (uint32_t)((uint32_t)((uint32_t)(-1) << ((uint32_t)c2 & 0x1f)) >> ((uint32_t)c1 & 0x1f));
@@ -3820,7 +3875,7 @@ static ir_ref ir_iter_optimize_condition(ir_ctx *ctx, ir_ref control, ir_ref con
 		}
 	}
 
-	while (((condition_insn->op == IR_BITCAST && IR_IS_TYPE_SCALAR(ctx->ir_base[condition_insn->op1].type))
+	while (((condition_insn->op == IR_BITCAST && IR_IS_TYPE_INT(ctx->ir_base[condition_insn->op1].type))
 	  || condition_insn->op == IR_ZEXT
 	  || condition_insn->op == IR_SEXT)
 	 && ctx->use_lists[condition].count == 1) {
@@ -4030,7 +4085,8 @@ void ir_iter_opt(ir_ctx *ctx, ir_bitqueue *worklist)
 						}
 						goto folding;
 					case IR_TRUNC:
-						if (ir_may_promote_trunc(ctx, insn->type, insn->op1)) {
+						/* narrowing to bool would turn arithmetic into invalid bool arithmetic */
+						if (insn->type != IR_BOOL && ir_may_promote_trunc(ctx, insn->type, insn->op1)) {
 							ir_ref ref = ir_promote_i2i(ctx, insn->type, insn->op1, i);
 							insn = &ctx->ir_base[i];
 							insn->op1 = ref;
