@@ -26,6 +26,7 @@
 #include "spl_array.h" /* For spl_ce_ArrayIterator */
 #include "spl_exceptions.h"
 #include "zend_smart_str.h"
+#include "ext/standard/php_array.h" /* For ARRAY_FILTER_USE_* */
 
 #ifdef accept
 #undef accept
@@ -39,6 +40,7 @@ PHPAPI zend_class_entry *spl_ce_RecursiveFilterIterator;
 PHPAPI zend_class_entry *spl_ce_RecursiveCallbackFilterIterator;
 PHPAPI zend_class_entry *spl_ce_ParentIterator;
 PHPAPI zend_class_entry *spl_ce_SeekableIterator;
+PHPAPI zend_class_entry *spl_ce_LazyIterator;
 PHPAPI zend_class_entry *spl_ce_LimitIterator;
 PHPAPI zend_class_entry *spl_ce_CachingIterator;
 PHPAPI zend_class_entry *spl_ce_RecursiveCachingIterator;
@@ -3137,6 +3139,1027 @@ PHP_FUNCTION(iterator_apply)
 }
 /* }}} */
 
+/* value and key are borrowed. */
+typedef int (*spl_iterable_apply_func_t)(zval *value, zval *key, void *puser);
+
+typedef struct {
+	spl_iterable_apply_func_t func;
+	void *puser;
+	bool need_key;
+} spl_iterable_apply_info;
+
+static int spl_iterable_apply_traversable(zend_object_iterator *iter, void *puser) /* {{{ */
+{
+	spl_iterable_apply_info *info = puser;
+	zval *data, value, key;
+	int result;
+
+	data = iter->funcs->get_current_data(iter);
+	if (EG(exception) || data == NULL) {
+		return ZEND_HASH_APPLY_STOP;
+	}
+	if (!info->need_key) {
+		ZVAL_UNDEF(&key);
+	} else if (iter->funcs->get_current_key) {
+		iter->funcs->get_current_key(iter, &key);
+		if (EG(exception)) {
+			return ZEND_HASH_APPLY_STOP;
+		}
+	} else {
+		ZVAL_LONG(&key, iter->index);
+	}
+
+	/* The callback may advance the iterator and free the current value. */
+	ZVAL_COPY(&value, data);
+	result = info->func(&value, &key, info->puser);
+	zval_ptr_dtor(&value);
+	zval_ptr_dtor(&key);
+
+	return result;
+}
+/* }}} */
+
+static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
+{
+	if (Z_TYPE_P(iterable) == IS_ARRAY) {
+		zend_ulong num_key;
+		zend_string *str_key;
+		zval *operand, key;
+
+		ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(iterable), num_key, str_key, operand) {
+			if (str_key) {
+				ZVAL_STR(&key, str_key);
+			} else {
+				ZVAL_LONG(&key, num_key);
+			}
+			if (func(operand, &key, puser) == ZEND_HASH_APPLY_STOP) {
+				break;
+			}
+		} ZEND_HASH_FOREACH_END();
+
+		return EG(exception) ? FAILURE : SUCCESS;
+	}
+
+	spl_iterable_apply_info info = { .func = func, .puser = puser, .need_key = need_key };
+	return spl_iterator_apply(iterable, spl_iterable_apply_traversable, &info);
+}
+/* }}} */
+
+/* Copies of the functions flagged as strict: a callback checks
+ * strict_types against the frame calling it. */
+static const char *const spl_strict_function_names[] = {
+	"iterator_reduce", "iterator_find", "iterator_find_key", "iterator_any",
+	"iterator_all", "iterator_map", "iterator_filter",
+};
+#define SPL_STRICT_FUNCTIONS (sizeof(spl_strict_function_names) / sizeof(spl_strict_function_names[0]))
+static zend_function *spl_strict_originals[SPL_STRICT_FUNCTIONS];
+static zend_internal_function spl_strict_copies[SPL_STRICT_FUNCTIONS];
+
+static void spl_init_strict_functions(void) /* {{{ */
+{
+	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
+		zend_function *func = zend_hash_str_find_ptr(CG(function_table),
+			spl_strict_function_names[i], strlen(spl_strict_function_names[i]));
+		ZEND_ASSERT(func && func->type == ZEND_INTERNAL_FUNCTION);
+		spl_strict_originals[i] = func;
+		spl_strict_copies[i] = func->internal_function;
+		spl_strict_copies[i].fn_flags |= ZEND_ACC_STRICT_TYPES;
+	}
+}
+/* }}} */
+
+static zend_function *spl_strict_function(const zend_function *func) /* {{{ */
+{
+	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
+		if (spl_strict_originals[i] == func) {
+			return (zend_function *) &spl_strict_copies[i];
+		}
+	}
+	ZEND_UNREACHABLE();
+	return NULL;
+}
+/* }}} */
+
+static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
+{
+	if (!ZEND_ARG_USES_STRICT_TYPES()) {
+		return spl_iterable_apply(iterable, func, puser, need_key);
+	}
+
+	zend_execute_data *execute_data = EG(current_execute_data);
+	zend_function *orig = execute_data->func;
+	execute_data->func = spl_strict_function(orig);
+	zend_result result = spl_iterable_apply(iterable, func, puser, need_key);
+	execute_data->func = orig;
+	return result;
+}
+/* }}} */
+
+typedef struct {
+	zend_fcall_info *fci;
+	zend_fcall_info_cache *fcc;
+	zval *carry;
+} spl_iterable_reduce_info;
+
+static int spl_iterable_reduce_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	spl_iterable_reduce_info *info = puser;
+	zval args[2];
+
+	ZEND_IGNORE_VALUE(key);
+
+	ZVAL_COPY_VALUE(&args[0], info->carry);
+	ZVAL_COPY_VALUE(&args[1], value);
+	info->fci->retval = info->carry;
+	info->fci->param_count = 2;
+	info->fci->params = args;
+	info->fci->consumed_args = zend_fci_consumed_arg(0);
+
+	zend_call_function(info->fci, info->fcc);
+	zval_ptr_dtor(&args[0]);
+
+	if (UNEXPECTED(Z_ISUNDEF_P(info->carry))) {
+		ZVAL_NULL(info->carry);
+		return ZEND_HASH_APPLY_STOP;
+	}
+	if (UNEXPECTED(Z_ISREF_P(info->carry))) {
+		zend_unwrap_reference(info->carry);
+	}
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
+/* {{{ Iteratively reduce the iterable to a single value using a callback function */
+PHP_FUNCTION(iterator_reduce)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	zval *initial = NULL;
+
+	ZEND_PARSE_PARAMETERS_START(2, 3)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC(fci, fcc)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL(initial)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (initial) {
+		ZVAL_COPY(return_value, initial);
+	} else {
+		ZVAL_NULL(return_value);
+	}
+
+	spl_iterable_reduce_info info = { .fci = &fci, .fcc = &fcc, .carry = return_value };
+	if (spl_iterable_apply_callback(iterable, spl_iterable_reduce_apply, &info, false) == FAILURE) {
+		zval_ptr_dtor(return_value);
+		ZVAL_UNDEF(return_value);
+		RETURN_THROWS();
+	}
+}
+/* }}} */
+
+static zend_always_inline bool spl_callback_result_is_true(zval *retval)
+{
+	switch (Z_TYPE_P(retval)) {
+		case IS_TRUE:
+			return true;
+		case IS_FALSE:
+			return false;
+		default: {
+			bool result = zend_is_true(retval);
+			zval_ptr_dtor(retval);
+			return result;
+		}
+	}
+}
+
+typedef struct {
+	zend_fcall_info_cache *fcc;
+	zval *result_key;
+	zval *result_value;
+	bool negate_condition;
+	bool found;
+} spl_iterable_find_info;
+
+static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	spl_iterable_find_info *info = puser;
+	zval args[2], retval;
+	bool matches;
+
+	ZVAL_COPY_VALUE(&args[0], value);
+	ZVAL_COPY_VALUE(&args[1], key);
+	zend_call_known_fcc(info->fcc, &retval, 2, args, NULL);
+
+	if (UNEXPECTED(Z_ISUNDEF(retval))) {
+		return ZEND_HASH_APPLY_STOP;
+	}
+	matches = spl_callback_result_is_true(&retval);
+
+	if (matches ^ info->negate_condition) {
+		info->found = true;
+		if (info->result_value) {
+			ZVAL_COPY_DEREF(info->result_value, value);
+		}
+		if (info->result_key) {
+			ZVAL_COPY_DEREF(info->result_key, key);
+		}
+		return ZEND_HASH_APPLY_STOP;
+	}
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
+static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc, zval *result_key, zval *result_value, bool negate_condition, bool *found) /* {{{ */
+{
+	spl_iterable_find_info info = {
+		.fcc = fcc,
+		.result_key = result_key,
+		.result_value = result_value,
+		.negate_condition = negate_condition,
+		.found = false,
+	};
+	zend_result result = spl_iterable_apply_callback(iterable, spl_iterable_find_apply, &info, true);
+
+	*found = info.found;
+	return result;
+}
+/* }}} */
+
+/* {{{ Return the value of the first entry for which the callback returns true */
+PHP_FUNCTION(iterator_find)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	bool found;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, return_value, false, &found);
+	zend_release_fcall_info_cache(&fcc);
+	if (result == FAILURE) {
+		zval_ptr_dtor(return_value);
+		ZVAL_UNDEF(return_value);
+		RETURN_THROWS();
+	}
+}
+/* }}} */
+
+/* {{{ Return the key of the first entry for which the callback returns true */
+PHP_FUNCTION(iterator_find_key)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	bool found;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_result result = spl_iterable_find(iterable, &fcc, return_value, NULL, false, &found);
+	zend_release_fcall_info_cache(&fcc);
+	if (result == FAILURE) {
+		zval_ptr_dtor(return_value);
+		ZVAL_UNDEF(return_value);
+		RETURN_THROWS();
+	}
+}
+/* }}} */
+
+/* {{{ Check whether the callback returns true for at least one entry */
+PHP_FUNCTION(iterator_any)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	bool found;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, false, &found);
+	zend_release_fcall_info_cache(&fcc);
+	if (result == FAILURE) {
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(found);
+}
+/* }}} */
+
+/* {{{ Check whether the callback returns true for every entry */
+PHP_FUNCTION(iterator_all)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+	bool found;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, true, &found);
+	zend_release_fcall_info_cache(&fcc);
+	if (result == FAILURE) {
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(!found);
+}
+/* }}} */
+
+static int spl_iterable_first_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	ZEND_IGNORE_VALUE(key);
+	ZVAL_COPY_DEREF((zval *) puser, value);
+	return ZEND_HASH_APPLY_STOP;
+}
+/* }}} */
+
+/* {{{ Return the first value of the iterable, or null if it is empty */
+PHP_FUNCTION(iterator_first)
+{
+	zval *iterable;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ITERABLE(iterable)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (spl_iterable_apply(iterable, spl_iterable_first_apply, return_value, false) == FAILURE) {
+		zval_ptr_dtor(return_value);
+		ZVAL_UNDEF(return_value);
+		RETURN_THROWS();
+	}
+}
+/* }}} */
+
+typedef enum {
+	SPL_LAZY_VALUES,
+	SPL_LAZY_KEYS,
+	SPL_LAZY_MAP,
+	SPL_LAZY_FILTER,
+	SPL_LAZY_SLICE,
+} spl_lazy_kind;
+
+typedef struct {
+	zval source;
+	zend_object_iterator *inner;
+	HashPosition pos;
+	zval value;
+	zval key;
+	zend_long position;
+	zend_fcall_info_cache fcc;
+	zend_long filter_mode;
+	zend_function *creator;
+	zend_long slice_offset;
+	zend_long slice_length;
+	zend_long slice_skipped;
+	spl_lazy_kind kind;
+	bool started;
+	bool advanced;
+	bool finished;
+	bool running;
+	zend_object std;
+} spl_lazy_iterator;
+
+static zend_object_handlers spl_handlers_lazy_iterator;
+
+static zend_always_inline spl_lazy_iterator *spl_lazy_iterator_from_obj(zend_object *obj)
+{
+	return (spl_lazy_iterator *) ((char *) obj - offsetof(spl_lazy_iterator, std));
+}
+
+static zend_object *spl_lazy_iterator_new(zend_class_entry *ce) /* {{{ */
+{
+	spl_lazy_iterator *intern = zend_object_alloc(sizeof(spl_lazy_iterator), ce);
+
+	ZVAL_UNDEF(&intern->source);
+	intern->inner = NULL;
+	intern->pos = 0;
+	ZVAL_UNDEF(&intern->value);
+	ZVAL_UNDEF(&intern->key);
+	intern->position = 0;
+	intern->fcc = empty_fcall_info_cache;
+	intern->filter_mode = ARRAY_FILTER_USE_VALUE;
+	intern->slice_offset = 0;
+	intern->slice_length = -1;
+	intern->slice_skipped = 0;
+	intern->kind = SPL_LAZY_VALUES;
+	/* Empty until initialized by an iterator_* function. */
+	intern->started = true;
+	intern->advanced = false;
+	intern->finished = true;
+	intern->running = false;
+
+	zend_object_std_init(&intern->std, ce);
+	return &intern->std;
+}
+/* }}} */
+
+static void spl_lazy_iterator_clear_entry(spl_lazy_iterator *intern) /* {{{ */
+{
+	zval_ptr_dtor(&intern->value);
+	ZVAL_UNDEF(&intern->value);
+	zval_ptr_dtor(&intern->key);
+	ZVAL_UNDEF(&intern->key);
+}
+/* }}} */
+
+static void spl_lazy_iterator_finish(spl_lazy_iterator *intern) /* {{{ */
+{
+	intern->finished = true;
+	spl_lazy_iterator_clear_entry(intern);
+	if (intern->inner) {
+		zend_object_iterator *inner = intern->inner;
+		intern->inner = NULL;
+		zend_iterator_dtor(inner);
+	}
+	zval_ptr_dtor(&intern->source);
+	ZVAL_UNDEF(&intern->source);
+	if (ZEND_FCC_INITIALIZED(intern->fcc)) {
+		zend_fcc_dtor(&intern->fcc);
+	}
+}
+/* }}} */
+
+static void spl_lazy_iterator_free(zend_object *obj) /* {{{ */
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(obj);
+
+	spl_lazy_iterator_finish(intern);
+	zend_object_std_dtor(&intern->std);
+}
+/* }}} */
+
+static HashTable *spl_lazy_iterator_get_gc(zend_object *obj, zval **table, int *n) /* {{{ */
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(obj);
+	zend_get_gc_buffer *gc_buffer = zend_get_gc_buffer_create();
+
+	zend_get_gc_buffer_add_zval(gc_buffer, &intern->source);
+	if (intern->inner) {
+		zend_get_gc_buffer_add_obj(gc_buffer, &intern->inner->std);
+	}
+	zend_get_gc_buffer_add_zval(gc_buffer, &intern->value);
+	zend_get_gc_buffer_add_zval(gc_buffer, &intern->key);
+	if (ZEND_FCC_INITIALIZED(intern->fcc)) {
+		zend_get_gc_buffer_add_fcc(gc_buffer, &intern->fcc);
+	}
+
+	zend_get_gc_buffer_use(gc_buffer, table, n);
+	return NULL;
+}
+/* }}} */
+
+static void spl_lazy_source_rewind(spl_lazy_iterator *intern) /* {{{ */
+{
+	if (Z_TYPE(intern->source) == IS_ARRAY) {
+		zend_hash_internal_pointer_reset_ex(Z_ARRVAL(intern->source), &intern->pos);
+		return;
+	}
+
+	zend_class_entry *ce = Z_OBJCE(intern->source);
+	intern->inner = ce->get_iterator(ce, &intern->source, 0);
+	if (!intern->inner || EG(exception)) {
+		return;
+	}
+	intern->inner->index = 0;
+	if (intern->inner->funcs->rewind) {
+		intern->inner->funcs->rewind(intern->inner);
+	}
+}
+/* }}} */
+
+static void spl_lazy_source_next(spl_lazy_iterator *intern) /* {{{ */
+{
+	if (Z_TYPE(intern->source) == IS_ARRAY) {
+		zend_hash_move_forward_ex(Z_ARRVAL(intern->source), &intern->pos);
+		return;
+	}
+
+	intern->inner->index++;
+	intern->inner->funcs->move_forward(intern->inner);
+}
+/* }}} */
+
+static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *key) /* {{{ */
+{
+	zval *data;
+
+	ZVAL_UNDEF(value);
+	ZVAL_UNDEF(key);
+
+	if (Z_TYPE(intern->source) == IS_ARRAY) {
+		HashTable *ht = Z_ARRVAL(intern->source);
+		data = zend_hash_get_current_data_ex(ht, &intern->pos);
+		if (!data) {
+			return false;
+		}
+		ZVAL_COPY_DEREF(value, data);
+		zend_hash_get_current_key_zval_ex(ht, key, &intern->pos);
+		return true;
+	}
+
+	zend_object_iterator *iter = intern->inner;
+	if (iter->funcs->valid(iter) == FAILURE || EG(exception)) {
+		return false;
+	}
+	data = iter->funcs->get_current_data(iter);
+	if (EG(exception) || !data) {
+		return false;
+	}
+	/* Fetching the key or calling a callback may advance the source. */
+	ZVAL_COPY_DEREF(value, data);
+	if (intern->kind == SPL_LAZY_VALUES) {
+		return true;
+	}
+	if (iter->funcs->get_current_key) {
+		iter->funcs->get_current_key(iter, key);
+		if (EG(exception)) {
+			zval_ptr_dtor(value);
+			ZVAL_UNDEF(value);
+			zval_ptr_dtor(key);
+			ZVAL_UNDEF(key);
+			return false;
+		}
+	} else {
+		ZVAL_LONG(key, iter->index);
+	}
+	return true;
+}
+/* }}} */
+
+/* The callback is called from the frame consuming the iterator, which
+ * may use other strict_types than the file that created it. */
+static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint32_t argc, zval *args) /* {{{ */
+{
+	zend_execute_data *prev = EG(current_execute_data);
+
+	if (EXPECTED(prev && prev->func)
+	 && ((prev->func->common.fn_flags ^ intern->creator->common.fn_flags) & ZEND_ACC_STRICT_TYPES) == 0) {
+		zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+		return;
+	}
+
+	zend_execute_data frame;
+	memset(&frame, 0, sizeof(frame));
+	frame.func = intern->creator;
+	frame.prev_execute_data = prev;
+	EG(current_execute_data) = &frame;
+	zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+	EG(current_execute_data) = prev;
+
+	/* Like zend_call_function() called from userland code. */
+	if (UNEXPECTED(EG(exception)) && prev && prev->func && ZEND_USER_CODE(prev->func->type)) {
+		zend_rethrow_exception(prev);
+	}
+}
+/* }}} */
+
+static bool spl_lazy_iterator_accepts(spl_lazy_iterator *intern, zval *value, zval *key) /* {{{ */
+{
+	if (!ZEND_FCC_INITIALIZED(intern->fcc)) {
+		return zend_is_true(value);
+	}
+
+	zval args[2], retval;
+	uint32_t argc = 1;
+
+	switch (intern->filter_mode) {
+		case ARRAY_FILTER_USE_KEY:
+			ZVAL_COPY_VALUE(&args[0], key);
+			break;
+		case ARRAY_FILTER_USE_BOTH:
+			ZVAL_COPY_VALUE(&args[0], value);
+			ZVAL_COPY_VALUE(&args[1], key);
+			argc = 2;
+			break;
+		default:
+			ZVAL_COPY_VALUE(&args[0], value);
+			break;
+	}
+	spl_lazy_iterator_call(intern, &retval, argc, args);
+	if (Z_ISUNDEF(retval)) {
+		return false;
+	}
+	return spl_callback_result_is_true(&retval);
+}
+/* }}} */
+
+static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
+{
+	zval value, key;
+
+	while (spl_lazy_source_fetch(intern, &value, &key)) {
+		switch (intern->kind) {
+			case SPL_LAZY_VALUES:
+				ZVAL_COPY_VALUE(&intern->value, &value);
+				ZVAL_LONG(&intern->key, intern->position);
+				zval_ptr_dtor(&key);
+				return;
+			case SPL_LAZY_KEYS:
+				ZVAL_COPY_VALUE(&intern->value, &key);
+				ZVAL_LONG(&intern->key, intern->position);
+				zval_ptr_dtor(&value);
+				return;
+			case SPL_LAZY_MAP: {
+				zval retval;
+				spl_lazy_iterator_call(intern, &retval, 1, &value);
+				zval_ptr_dtor(&value);
+				if (Z_ISUNDEF(retval)) {
+					zval_ptr_dtor(&key);
+					return;
+				}
+				if (Z_ISREF(retval)) {
+					zend_unwrap_reference(&retval);
+				}
+				ZVAL_COPY_VALUE(&intern->value, &retval);
+				ZVAL_COPY_VALUE(&intern->key, &key);
+				return;
+			}
+			case SPL_LAZY_FILTER:
+				if (spl_lazy_iterator_accepts(intern, &value, &key)) {
+					ZVAL_COPY_VALUE(&intern->value, &value);
+					ZVAL_COPY_VALUE(&intern->key, &key);
+					return;
+				}
+				zval_ptr_dtor(&value);
+				zval_ptr_dtor(&key);
+				if (EG(exception)) {
+					return;
+				}
+				spl_lazy_source_next(intern);
+				if (EG(exception)) {
+					return;
+				}
+				break;
+			case SPL_LAZY_SLICE:
+				if (intern->slice_skipped < intern->slice_offset) {
+					intern->slice_skipped++;
+					zval_ptr_dtor(&value);
+					zval_ptr_dtor(&key);
+					spl_lazy_source_next(intern);
+					if (EG(exception)) {
+						return;
+					}
+					break;
+				}
+				ZVAL_COPY_VALUE(&intern->value, &value);
+				ZVAL_COPY_VALUE(&intern->key, &key);
+				return;
+			default:
+				ZEND_UNREACHABLE();
+		}
+	}
+}
+/* }}} */
+
+static void spl_lazy_iterator_step(spl_lazy_iterator *intern, bool first) /* {{{ */
+{
+	intern->running = true;
+	if (first) {
+		if (intern->kind == SPL_LAZY_SLICE && intern->slice_length == 0) {
+			spl_lazy_iterator_finish(intern);
+			intern->running = false;
+			return;
+		}
+		spl_lazy_source_rewind(intern);
+	} else {
+		spl_lazy_source_next(intern);
+	}
+	if (!EG(exception)) {
+		spl_lazy_iterator_produce(intern);
+	}
+	if (EG(exception) || Z_ISUNDEF(intern->value)) {
+		spl_lazy_iterator_finish(intern);
+	}
+	intern->running = false;
+}
+/* }}} */
+
+static zend_result spl_lazy_iterator_ensure_started(spl_lazy_iterator *intern) /* {{{ */
+{
+	if (!intern->started) {
+		intern->started = true;
+		spl_lazy_iterator_step(intern, true);
+	}
+	return EG(exception) ? FAILURE : SUCCESS;
+}
+/* }}} */
+
+static void spl_lazy_iterator_next(spl_lazy_iterator *intern) /* {{{ */
+{
+	if (intern->running) {
+		zend_throw_error(NULL, "Cannot resume an already running LazyIterator");
+		return;
+	}
+	if (!intern->started) {
+		/* Like a generator: next() first moves to the first entry. */
+		if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+			return;
+		}
+	}
+	if (intern->finished) {
+		return;
+	}
+	intern->advanced = true;
+	intern->position++;
+	if (intern->kind == SPL_LAZY_SLICE && intern->slice_length >= 0 && intern->position >= intern->slice_length) {
+		intern->running = true;
+		spl_lazy_iterator_finish(intern);
+		intern->running = false;
+		return;
+	}
+	spl_lazy_iterator_clear_entry(intern);
+	spl_lazy_iterator_step(intern, false);
+}
+/* }}} */
+
+static void spl_lazy_iterator_rewind(spl_lazy_iterator *intern) /* {{{ */
+{
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+		return;
+	}
+	if (intern->advanced) {
+		zend_throw_exception(NULL, "Cannot rewind a LazyIterator that was already run", 0);
+	}
+}
+/* }}} */
+
+/* {{{ foreach support, without going through the PHP methods */
+static void spl_lazy_iterator_it_dtor(zend_object_iterator *iter)
+{
+	zval_ptr_dtor(&iter->data);
+}
+
+static zend_result spl_lazy_iterator_it_valid(zend_object_iterator *iter)
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ(iter->data));
+
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+		return FAILURE;
+	}
+	return intern->finished ? FAILURE : SUCCESS;
+}
+
+static zval *spl_lazy_iterator_it_get_current_data(zend_object_iterator *iter)
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ(iter->data));
+
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE || Z_ISUNDEF(intern->value)) {
+		return NULL;
+	}
+	return &intern->value;
+}
+
+static void spl_lazy_iterator_it_get_current_key(zend_object_iterator *iter, zval *key)
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ(iter->data));
+
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE || Z_ISUNDEF(intern->key)) {
+		ZVAL_NULL(key);
+		return;
+	}
+	ZVAL_COPY(key, &intern->key);
+}
+
+static void spl_lazy_iterator_it_move_forward(zend_object_iterator *iter)
+{
+	spl_lazy_iterator_next(spl_lazy_iterator_from_obj(Z_OBJ(iter->data)));
+}
+
+static void spl_lazy_iterator_it_rewind(zend_object_iterator *iter)
+{
+	spl_lazy_iterator_rewind(spl_lazy_iterator_from_obj(Z_OBJ(iter->data)));
+}
+
+static HashTable *spl_lazy_iterator_it_get_gc(zend_object_iterator *iter, zval **table, int *n)
+{
+	*table = &iter->data;
+	*n = 1;
+	return NULL;
+}
+
+static const zend_object_iterator_funcs spl_lazy_iterator_it_funcs = {
+	spl_lazy_iterator_it_dtor,
+	spl_lazy_iterator_it_valid,
+	spl_lazy_iterator_it_get_current_data,
+	spl_lazy_iterator_it_get_current_key,
+	spl_lazy_iterator_it_move_forward,
+	spl_lazy_iterator_it_rewind,
+	NULL,
+	spl_lazy_iterator_it_get_gc,
+};
+
+static zend_object_iterator *spl_lazy_iterator_get_iterator(zend_class_entry *ce, zval *object, int by_ref)
+{
+	if (by_ref) {
+		zend_throw_error(NULL, "An iterator cannot be used with foreach by reference");
+		return NULL;
+	}
+
+	zend_object_iterator *iter = emalloc(sizeof(zend_object_iterator));
+	zend_iterator_init(iter);
+	ZVAL_OBJ_COPY(&iter->data, Z_OBJ_P(object));
+	iter->funcs = &spl_lazy_iterator_it_funcs;
+	return iter;
+}
+/* }}} */
+
+/* {{{ LazyIterator methods */
+ZEND_METHOD(LazyIterator, __construct)
+{
+	zend_throw_error(NULL, "Cannot directly construct LazyIterator, use the iterator_* functions instead");
+}
+
+ZEND_METHOD(LazyIterator, current)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ_P(ZEND_THIS));
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+		RETURN_THROWS();
+	}
+	if (!Z_ISUNDEF(intern->value)) {
+		RETURN_COPY(&intern->value);
+	}
+}
+
+ZEND_METHOD(LazyIterator, key)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ_P(ZEND_THIS));
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+		RETURN_THROWS();
+	}
+	if (!Z_ISUNDEF(intern->key)) {
+		RETURN_COPY(&intern->key);
+	}
+}
+
+ZEND_METHOD(LazyIterator, next)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	spl_lazy_iterator_next(spl_lazy_iterator_from_obj(Z_OBJ_P(ZEND_THIS)));
+}
+
+ZEND_METHOD(LazyIterator, valid)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ_P(ZEND_THIS));
+	if (spl_lazy_iterator_ensure_started(intern) == FAILURE) {
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(!intern->finished);
+}
+
+ZEND_METHOD(LazyIterator, rewind)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	spl_lazy_iterator_rewind(spl_lazy_iterator_from_obj(Z_OBJ_P(ZEND_THIS)));
+}
+/* }}} */
+
+static spl_lazy_iterator *spl_lazy_iterator_init(zval *return_value, zval *iterable, spl_lazy_kind kind) /* {{{ */
+{
+	object_init_ex(return_value, spl_ce_LazyIterator);
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(Z_OBJ_P(return_value));
+
+	ZVAL_COPY(&intern->source, iterable);
+	intern->kind = kind;
+	intern->creator = EG(current_execute_data)->func;
+	if ((kind == SPL_LAZY_MAP || kind == SPL_LAZY_FILTER) && ZEND_ARG_USES_STRICT_TYPES()) {
+		intern->creator = spl_strict_function(intern->creator);
+	}
+	intern->started = false;
+	intern->finished = false;
+	return intern;
+}
+/* }}} */
+
+/* {{{ Return a lazy iterator applying the callback to every value, preserving keys */
+PHP_FUNCTION(iterator_map)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_init(return_value, iterable, SPL_LAZY_MAP);
+	zend_fcc_dup(&intern->fcc, &fcc);
+}
+/* }}} */
+
+/* {{{ Return a lazy iterator over the entries accepted by the callback, preserving keys */
+PHP_FUNCTION(iterator_filter)
+{
+	zval *iterable;
+	zend_fcall_info fci = empty_fcall_info;
+	zend_fcall_info_cache fcc = empty_fcall_info_cache;
+	zend_long mode = ARRAY_FILTER_USE_VALUE;
+
+	ZEND_PARSE_PARAMETERS_START(1, 3)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE_OR_NULL(fci, fcc)
+		Z_PARAM_LONG(mode)
+	ZEND_PARSE_PARAMETERS_END();
+
+	switch (mode) {
+		case ARRAY_FILTER_USE_VALUE:
+		case ARRAY_FILTER_USE_BOTH:
+		case ARRAY_FILTER_USE_KEY:
+			break;
+		default:
+			if (ZEND_FCC_INITIALIZED(fcc)) {
+				zend_release_fcall_info_cache(&fcc);
+			}
+			zend_argument_value_error(3, "must be one of ARRAY_FILTER_USE_VALUE, ARRAY_FILTER_USE_KEY, or ARRAY_FILTER_USE_BOTH");
+			RETURN_THROWS();
+	}
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_init(return_value, iterable, SPL_LAZY_FILTER);
+	intern->filter_mode = mode;
+	if (ZEND_FCC_INITIALIZED(fcc)) {
+		zend_fcc_dup(&intern->fcc, &fcc);
+	}
+}
+/* }}} */
+
+/* {{{ Return a lazy iterator skipping $offset entries and producing at most $length of the following ones, preserving keys */
+PHP_FUNCTION(iterator_slice)
+{
+	zval *iterable;
+	zend_long offset;
+	zend_long length = 0;
+	bool length_is_null = true;
+
+	ZEND_PARSE_PARAMETERS_START(2, 3)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_LONG(offset)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG_OR_NULL(length, length_is_null)
+	ZEND_PARSE_PARAMETERS_END();
+
+	/* Negative values would require buffering the whole source. */
+	if (offset < 0) {
+		zend_argument_value_error(2, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
+	if (!length_is_null && length < 0) {
+		zend_argument_value_error(3, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
+
+	spl_lazy_iterator *intern = spl_lazy_iterator_init(return_value, iterable, SPL_LAZY_SLICE);
+	intern->slice_offset = offset;
+	intern->slice_length = length_is_null ? -1 : length;
+}
+/* }}} */
+
+/* {{{ Return a lazy iterator over the keys of the iterable, as a list */
+PHP_FUNCTION(iterator_keys)
+{
+	zval *iterable;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ITERABLE(iterable)
+	ZEND_PARSE_PARAMETERS_END();
+
+	spl_lazy_iterator_init(return_value, iterable, SPL_LAZY_KEYS);
+}
+/* }}} */
+
+/* {{{ Return a lazy iterator over the values of the iterable, as a list */
+PHP_FUNCTION(iterator_values)
+{
+	zval *iterable;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ITERABLE(iterable)
+	ZEND_PARSE_PARAMETERS_END();
+
+	spl_lazy_iterator_init(return_value, iterable, SPL_LAZY_VALUES);
+}
+/* }}} */
+
 /* {{{ PHP_MINIT_FUNCTION(spl_iterators) */
 PHP_MINIT_FUNCTION(spl_iterators)
 {
@@ -3212,6 +4235,18 @@ PHP_MINIT_FUNCTION(spl_iterators)
 
 	spl_ce_RecursiveTreeIterator = register_class_RecursiveTreeIterator(spl_ce_RecursiveIteratorIterator);
 	spl_ce_RecursiveTreeIterator->create_object = spl_RecursiveTreeIterator_new;
+
+	spl_ce_LazyIterator = register_class_LazyIterator(zend_ce_iterator);
+	spl_init_strict_functions();
+	spl_ce_LazyIterator->create_object = spl_lazy_iterator_new;
+	spl_ce_LazyIterator->default_object_handlers = &spl_handlers_lazy_iterator;
+	spl_ce_LazyIterator->get_iterator = spl_lazy_iterator_get_iterator;
+
+	memcpy(&spl_handlers_lazy_iterator, &std_object_handlers, sizeof(zend_object_handlers));
+	spl_handlers_lazy_iterator.offset = offsetof(spl_lazy_iterator, std);
+	spl_handlers_lazy_iterator.free_obj = spl_lazy_iterator_free;
+	spl_handlers_lazy_iterator.get_gc = spl_lazy_iterator_get_gc;
+	spl_handlers_lazy_iterator.clone_obj = NULL;
 
 	return SUCCESS;
 }
