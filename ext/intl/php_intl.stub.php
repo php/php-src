@@ -479,6 +479,10 @@ function locale_get_script(string $locale): ?string {}
 
 function locale_get_region(string $locale): ?string {}
 
+function locale_get_iso3_language(string $locale): string {}
+
+function locale_get_iso3_country(string $locale): string {}
+
 /**
  * @return array<string, string>|false|null
  * @refcount 1

@@ -561,6 +561,27 @@ U_CFUNC PHP_FUNCTION(locale_get_primary_language )
 }
 /* }}} */
 
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_language)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Language(ZSTR_VAL(locale)));
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_country)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Country(ZSTR_VAL(locale)));
+}
 
 /* {{{
  * common code shared by display_xyz functions to  get the value from ICU

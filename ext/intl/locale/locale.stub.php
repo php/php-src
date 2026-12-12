@@ -57,6 +57,12 @@ class Locale
      */
     public static function getRegion(string $locale): ?string {}
 
+    /** @alias locale_get_iso3_language */
+    public static function getISO3Language(string $locale): string {}
+
+    /** @alias locale_get_iso3_country */
+    public static function getISO3Country(string $locale): string {}
+
     /**
      * @return array<string, string>|false|null
      * @tentative-return-type
