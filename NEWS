@@ -34,6 +34,7 @@ PHP                                                                        NEWS
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
+  . Improved performance of strtotime() with "now". (Alexander Danilov)
 
 - DOM:
   . Fixed use-after-free when a php:function() callback of DOMXPath or
