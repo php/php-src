@@ -292,6 +292,10 @@ PHP 8.7 UPGRADE NOTES
     others) and of converting long numeric strings to float ((float) casts,
     json_decode(), unserialize() and others).
 
+- Date:
+  . Improved performance of date(), DateTimeInterface::format() and
+    DateInterval::format().
+
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
