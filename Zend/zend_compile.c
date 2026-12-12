@@ -65,6 +65,8 @@
 typedef struct _zend_loop_var {
 	uint8_t opcode;
 	uint8_t var_type;
+	/* Freed when leaving the enclosing loop early, not a loop level. */
+	bool is_extra_var;
 	uint32_t   var_num;
 	uint32_t   try_catch_offset;
 } zend_loop_var;
@@ -5593,6 +5595,485 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 	return SUCCESS;
 }
 
+/* Compiles iterator_* calls with closure callbacks into loops. A temporary
+ * freed by ZEND_FREE_ON_RETURN on an early exit path must still end with
+ * a FREE for the live range calculation, so it is passed as a copy. */
+
+typedef enum {
+	ZEND_ITER_MAP,
+	ZEND_ITER_FILTER,
+} zend_iter_stage_kind;
+
+typedef enum {
+	ZEND_ITER_FOREACH,
+	ZEND_ITER_REDUCE,
+	ZEND_ITER_FIND,
+	ZEND_ITER_FIND_KEY,
+	ZEND_ITER_ANY,
+	ZEND_ITER_ALL,
+} zend_iter_terminal_kind;
+
+#define ZEND_ITER_MAX_STAGES 16
+
+typedef struct {
+	zend_iter_stage_kind kind;
+	zend_ast *callback_ast;
+	zend_string *lcname;
+	znode callback;
+} zend_iter_stage;
+
+static bool zend_iter_is_plain_closure(const zend_ast *ast) /* {{{ */
+{
+	if (ast->kind != ZEND_AST_CLOSURE && ast->kind != ZEND_AST_ARROW_FUNC) {
+		return false;
+	}
+	const zend_ast_list *params = zend_ast_get_list(((const zend_ast_decl *) ast)->child[0]);
+	for (uint32_t i = 0; i < params->children; i++) {
+		if (params->child[i]->attr & ZEND_PARAM_REF) {
+			return false;
+		}
+	}
+	return true;
+}
+/* }}} */
+
+static bool zend_is_closure_literal(zend_ast *ast) /* {{{ */
+{
+	if (ast->kind == ZEND_AST_CLOSURE || ast->kind == ZEND_AST_ARROW_FUNC) {
+		return !(((zend_ast_decl *) ast)->flags & ZEND_ACC_RETURN_REFERENCE);
+	}
+	if (ast->kind == ZEND_AST_CALL || ast->kind == ZEND_AST_STATIC_CALL || ast->kind == ZEND_AST_METHOD_CALL) {
+		return zend_ast_call_get_args(ast)->kind == ZEND_AST_CALLABLE_CONVERT;
+	}
+	return false;
+}
+/* }}} */
+
+static zend_string *zend_iter_get_internal_call(zend_ast *ast) /* {{{ */
+{
+	if (ast->kind != ZEND_AST_CALL) {
+		return NULL;
+	}
+	zend_ast *name_ast = ast->child[0];
+	zend_ast *args_ast = ast->child[1];
+	if (name_ast->kind != ZEND_AST_ZVAL || Z_TYPE_P(zend_ast_get_zval(name_ast)) != IS_STRING
+	 || args_ast->kind == ZEND_AST_CALLABLE_CONVERT
+	 || zend_args_contain_unpack_or_named(zend_ast_get_list(args_ast))
+	 || (CG(compiler_options) & ZEND_COMPILE_NO_BUILTINS)) {
+		return NULL;
+	}
+
+	znode name_node;
+	bool runtime_resolution = zend_compile_function_name(&name_node, name_ast);
+	zend_string *lcname = zend_string_tolower(Z_STR(name_node.u.constant));
+	zval_ptr_dtor(&name_node.u.constant);
+	if (runtime_resolution) {
+		zend_string_release(lcname);
+		return NULL;
+	}
+
+	const zend_function *fbc = zend_hash_find_ptr(CG(function_table), lcname);
+	if (!fbc || fbc->type != ZEND_INTERNAL_FUNCTION
+	 || zend_compile_ignore_function(fbc, CG(active_op_array)->filename)) {
+		zend_string_release(lcname);
+		return NULL;
+	}
+	return lcname;
+}
+/* }}} */
+
+static zend_ast *zend_iter_collect_stages(zend_ast *ast, zend_iter_stage *stages, uint32_t *num_stages) /* {{{ */
+{
+	*num_stages = 0;
+	while (*num_stages < ZEND_ITER_MAX_STAGES) {
+		zend_string *lcname = zend_iter_get_internal_call(ast);
+		if (!lcname) {
+			break;
+		}
+		zend_iter_stage_kind kind;
+		if (zend_string_equals_literal(lcname, "iterator_map")) {
+			kind = ZEND_ITER_MAP;
+		} else if (zend_string_equals_literal(lcname, "iterator_filter")) {
+			kind = ZEND_ITER_FILTER;
+		} else {
+			zend_string_release(lcname);
+			break;
+		}
+		zend_ast_list *args = zend_ast_get_list(ast->child[1]);
+		if (args->children != 2 || !zend_is_closure_literal(args->child[1])) {
+			zend_string_release(lcname);
+			break;
+		}
+		stages[*num_stages].kind = kind;
+		stages[*num_stages].callback_ast = args->child[1];
+		stages[*num_stages].lcname = lcname;
+		(*num_stages)++;
+		ast = args->child[0];
+	}
+	return ast;
+}
+/* }}} */
+
+static void zend_iter_release_stages(zend_iter_stage *stages, uint32_t num_stages) /* {{{ */
+{
+	for (uint32_t i = 0; i < num_stages; i++) {
+		zend_string_release(stages[i].lcname);
+	}
+}
+/* }}} */
+
+static void zend_iter_compile_tmp(znode *result, zend_ast *ast) /* {{{ */
+{
+	znode node;
+	zend_compile_expr(&node, ast);
+	if (node.op_type == IS_TMP_VAR || node.op_type == IS_CONST) {
+		*result = node;
+	} else {
+		zend_emit_op_tmp(result, ZEND_QM_ASSIGN, &node, NULL);
+	}
+}
+/* }}} */
+
+static void zend_iter_copy(znode *result, znode *node) /* {{{ */
+{
+	if (node->op_type == IS_CONST) {
+		*result = *node;
+		Z_TRY_ADDREF(result->u.constant);
+	} else {
+		zend_emit_op_tmp(result, ZEND_COPY_TMP, node, NULL);
+	}
+}
+/* }}} */
+
+static void zend_iter_pass(znode *result, znode *node, bool last_use, bool freed_early) /* {{{ */
+{
+	if (last_use && !freed_early) {
+		*result = *node;
+		node->op_type = IS_UNUSED;
+	} else {
+		zend_iter_copy(result, node);
+	}
+}
+/* }}} */
+
+static void zend_iter_free(znode *node, bool on_return) /* {{{ */
+{
+	if (node->op_type == IS_TMP_VAR) {
+		zend_op *opline = zend_emit_op(NULL, ZEND_FREE, node, NULL);
+		if (on_return) {
+			opline->extended_value = ZEND_FREE_ON_RETURN;
+		}
+	}
+}
+/* }}} */
+
+static void zend_iter_emit_call(znode *result, znode *callback, bool plain_closure, uint32_t argc, znode *args, zend_string *lcname) /* {{{ */
+{
+	znode callback_copy;
+	zend_op *opline;
+	zend_iter_copy(&callback_copy, callback);
+	if (plain_closure) {
+		opline = zend_emit_op(NULL, ZEND_INIT_DYNAMIC_CALL, NULL, &callback_copy);
+	} else {
+		opline = zend_emit_op(NULL, ZEND_INIT_USER_CALL, NULL, &callback_copy);
+		opline->op1_type = IS_CONST;
+		LITERAL_STR(opline->op1, zend_string_copy(lcname));
+	}
+	opline->extended_value = argc;
+	for (uint32_t i = 0; i < argc; i++) {
+		opline = zend_emit_op(NULL, plain_closure ? ZEND_SEND_VAL_EX : ZEND_SEND_USER, &args[i], NULL);
+		opline->op2.num = i + 1;
+		opline->result.var = EX_NUM_TO_VAR(i);
+	}
+	zend_emit_op_tmp(result, ZEND_DO_FCALL, NULL, NULL);
+}
+/* }}} */
+
+static uint32_t zend_iter_emit_leave(znode *value, znode *key, bool need_key, uint32_t target) /* {{{ */
+{
+	zend_iter_free(value, true);
+	if (need_key) {
+		zend_iter_free(key, true);
+	}
+	return zend_emit_jump(target);
+}
+/* }}} */
+
+static void zend_iter_emit_source_assert(znode *source, zend_string *lcname) /* {{{ */
+{
+	if (source->op_type == IS_CONST) {
+		return;
+	}
+	znode name;
+	name.op_type = IS_CONST;
+	ZVAL_STR_COPY(&name.u.constant, lcname);
+	zend_op *opline = zend_emit_op(NULL, ZEND_TYPE_ASSERT, &name, source);
+	opline->extended_value = (1 << 16) | IS_ARRAY;
+	const zval *fbc_zv = zend_hash_find(CG(function_table), lcname);
+	const Bucket *fbc_bucket = ZEND_CONTAINER_OF(fbc_zv, Bucket, val);
+	Z_EXTRA_P(CT_CONSTANT(opline->op1)) = fbc_bucket - CG(function_table)->arData;
+}
+/* }}} */
+
+static bool zend_iter_ast_contains_goto(zend_ast *ast) /* {{{ */
+{
+	if (!ast) {
+		return false;
+	}
+	if (ast->kind == ZEND_AST_GOTO) {
+		return true;
+	}
+	if (ast->kind == ZEND_AST_CLOSURE || ast->kind == ZEND_AST_ARROW_FUNC
+	 || ast->kind == ZEND_AST_FUNC_DECL || ast->kind == ZEND_AST_CLASS
+	 || ast->kind == ZEND_AST_METHOD) {
+		return false;
+	}
+	if (zend_ast_is_list(ast)) {
+		zend_ast_list *list = zend_ast_get_list(ast);
+		for (uint32_t i = 0; i < list->children; i++) {
+			if (zend_iter_ast_contains_goto(list->child[i])) {
+				return true;
+			}
+		}
+		return false;
+	}
+	if (zend_ast_is_special(ast) || ast->kind == ZEND_AST_ZVAL || ast->kind == ZEND_AST_CONSTANT
+	 || ast->kind == ZEND_AST_ZNODE) {
+		return false;
+	}
+	uint32_t children = zend_ast_get_num_children(ast);
+	for (uint32_t i = 0; i < children; i++) {
+		if (zend_iter_ast_contains_goto(ast->child[i])) {
+			return true;
+		}
+	}
+	return false;
+}
+/* }}} */
+
+static zend_result zend_compile_iterator_loop(
+		znode *result, zend_iter_terminal_kind terminal, zend_string *terminal_lcname,
+		zend_ast *iterable_ast, zend_ast *callback_ast, zend_ast *initial_ast,
+		zend_ast *foreach_ast) /* {{{ */
+{
+	zend_iter_stage stages[ZEND_ITER_MAX_STAGES];
+	uint32_t num_stages;
+	zend_ast *source_ast = zend_iter_collect_stages(iterable_ast, stages, &num_stages);
+
+	if (terminal == ZEND_ITER_FOREACH) {
+		if (num_stages == 0 || zend_iter_ast_contains_goto(foreach_ast->child[3])) {
+			zend_iter_release_stages(stages, num_stages);
+			return FAILURE;
+		}
+	} else if (!zend_is_closure_literal(callback_ast)) {
+		zend_iter_release_stages(stages, num_stages);
+		return FAILURE;
+	}
+
+	znode source;
+	zend_iter_compile_tmp(&source, source_ast);
+	if (source.op_type == IS_CONST && Z_TYPE(source.u.constant) != IS_ARRAY) {
+		znode tmp = source;
+		zend_emit_op_tmp(&source, ZEND_QM_ASSIGN, &tmp, NULL);
+	}
+	zend_string *innermost_lcname = num_stages ? stages[num_stages - 1].lcname : terminal_lcname;
+	znode callback = {0};
+	for (uint32_t i = num_stages; i-- > 0;) {
+		zend_iter_compile_tmp(&stages[i].callback, stages[i].callback_ast);
+		if (i == num_stages - 1) {
+			zend_iter_emit_source_assert(&source, innermost_lcname);
+		}
+	}
+	if (terminal != ZEND_ITER_FOREACH) {
+		zend_iter_compile_tmp(&callback, callback_ast);
+	}
+
+	znode init;
+	init.op_type = IS_CONST;
+	switch (terminal) {
+		case ZEND_ITER_REDUCE:
+			if (initial_ast) {
+				zend_iter_compile_tmp(&init, initial_ast);
+			} else {
+				ZVAL_NULL(&init.u.constant);
+			}
+			break;
+		case ZEND_ITER_FIND:
+		case ZEND_ITER_FIND_KEY:
+			ZVAL_NULL(&init.u.constant);
+			break;
+		case ZEND_ITER_ANY:
+			ZVAL_FALSE(&init.u.constant);
+			break;
+		case ZEND_ITER_ALL:
+			ZVAL_TRUE(&init.u.constant);
+			break;
+		case ZEND_ITER_FOREACH:
+			break;
+	}
+	if (num_stages == 0) {
+		zend_iter_emit_source_assert(&source, innermost_lcname);
+	}
+	if (terminal != ZEND_ITER_FOREACH) {
+		zend_emit_op_tmp(result, ZEND_QM_ASSIGN, &init, NULL);
+	}
+
+	if (terminal == ZEND_ITER_FOREACH) {
+		for (uint32_t i = num_stages; i-- > 0;) {
+			zend_loop_var info = {0};
+			info.opcode = ZEND_FREE;
+			info.var_type = IS_TMP_VAR;
+			info.var_num = stages[i].callback.u.op.var;
+			info.is_extra_var = true;
+			zend_stack_push(&CG(loop_var_stack), &info);
+		}
+	}
+
+	bool need_key = num_stages > 0 || terminal != ZEND_ITER_REDUCE;
+	bool value_freed_early = false, key_freed_early = false;
+
+	uint32_t opnum_reset = get_next_op_number();
+	znode reset_node;
+	zend_op *opline = zend_emit_op(&reset_node, ZEND_FE_RESET_R, &source, NULL);
+	opline->result_type = IS_TMP_VAR;
+	reset_node.op_type = IS_TMP_VAR;
+	zend_begin_loop(ZEND_FE_FREE, &reset_node, false);
+
+	uint32_t opnum_fetch = get_next_op_number();
+	znode value, key;
+	value.op_type = IS_TMP_VAR;
+	value.u.op.var = get_temporary_variable();
+	if (need_key) {
+		zend_emit_op_tmp(&key, ZEND_FE_FETCH_R, &reset_node, &value);
+	} else {
+		zend_emit_op(NULL, ZEND_FE_FETCH_R, &reset_node, &value);
+	}
+
+	for (uint32_t i = num_stages; i-- > 0;) {
+		znode arg, retval;
+		bool filter = stages[i].kind == ZEND_ITER_FILTER;
+		zend_iter_pass(&arg, &value, !filter, value_freed_early);
+		zend_iter_emit_call(&retval, &stages[i].callback, zend_iter_is_plain_closure(stages[i].callback_ast), 1, &arg, stages[i].lcname);
+		if (filter) {
+			uint32_t opnum_accept = zend_emit_cond_jump(ZEND_JMPNZ, &retval, 0);
+			zend_iter_emit_leave(&value, &key, need_key, opnum_fetch);
+			zend_update_jump_target_to_next(opnum_accept);
+			value_freed_early = key_freed_early = true;
+		} else {
+			zend_iter_free(&value, false);
+			value = retval;
+			value_freed_early = false;
+		}
+	}
+
+	switch (terminal) {
+		case ZEND_ITER_FOREACH: {
+			zend_ast *value_ast = foreach_ast->child[1];
+			zend_ast *key_ast = foreach_ast->child[2];
+			znode copy;
+			if (value_ast->kind == ZEND_AST_ARRAY) {
+				zend_compile_list_assign(NULL, value_ast, &value, value_ast->attr, BP_VAR_R);
+			} else {
+				zend_iter_pass(&copy, &value, true, value_freed_early);
+				zend_emit_assign_znode(value_ast, &copy);
+				zend_iter_free(&value, false);
+			}
+			if (key_ast) {
+				zend_iter_pass(&copy, &key, true, key_freed_early);
+				zend_emit_assign_znode(key_ast, &copy);
+			}
+			zend_iter_free(&key, false);
+			zend_compile_stmt(foreach_ast->child[3]);
+			CG(zend_lineno) = foreach_ast->lineno;
+			zend_emit_jump(opnum_fetch);
+			break;
+		}
+		case ZEND_ITER_REDUCE: {
+			znode args[2], retval;
+			args[0] = *result;
+			zend_iter_pass(&args[1], &value, true, value_freed_early);
+			zend_iter_emit_call(&retval, &callback, zend_iter_is_plain_closure(callback_ast), 2, args, terminal_lcname);
+			opline = &CG(active_op_array)->opcodes[get_next_op_number() - 1];
+			SET_NODE(opline->result, result);
+			zend_iter_free(&value, false);
+			if (need_key) {
+				zend_iter_free(&key, false);
+			}
+			zend_emit_jump(opnum_fetch);
+			break;
+		}
+		case ZEND_ITER_FIND:
+		case ZEND_ITER_FIND_KEY:
+		case ZEND_ITER_ANY:
+		case ZEND_ITER_ALL: {
+			znode args[2], retval;
+			zend_iter_pass(&args[0], &value, terminal != ZEND_ITER_FIND, value_freed_early);
+			zend_iter_pass(&args[1], &key, terminal != ZEND_ITER_FIND_KEY, key_freed_early);
+			zend_iter_emit_call(&retval, &callback, zend_iter_is_plain_closure(callback_ast), 2, args, terminal_lcname);
+			uint32_t opnum_next = zend_emit_cond_jump(
+				terminal == ZEND_ITER_ALL ? ZEND_JMPNZ : ZEND_JMPZ, &retval, 0);
+			znode found;
+			switch (terminal) {
+				case ZEND_ITER_FIND:
+					zend_iter_copy(&found, &value);
+					break;
+				case ZEND_ITER_FIND_KEY:
+					zend_iter_copy(&found, &key);
+					break;
+				default:
+					found.op_type = IS_CONST;
+					ZVAL_BOOL(&found.u.constant, terminal == ZEND_ITER_ANY);
+					break;
+			}
+			opline = zend_emit_op(NULL, ZEND_QM_ASSIGN, &found, NULL);
+			SET_NODE(opline->result, result);
+			uint32_t opnum_break = zend_iter_emit_leave(&value, &key, need_key, 0);
+			zend_update_jump_target_to_next(opnum_next);
+			zend_iter_free(&value, false);
+			zend_iter_free(&key, false);
+			zend_emit_jump(opnum_fetch);
+			zend_update_jump_target(opnum_break, get_next_op_number());
+			break;
+		}
+	}
+
+	uint32_t opnum_loop_end = get_next_op_number();
+	CG(active_op_array)->opcodes[opnum_reset].op2.opline_num = opnum_loop_end;
+	CG(active_op_array)->opcodes[opnum_fetch].extended_value = opnum_loop_end;
+	zend_end_loop(opnum_fetch, &reset_node);
+	zend_emit_op(NULL, ZEND_FE_FREE, &reset_node, NULL);
+
+	for (uint32_t i = num_stages; i-- > 0;) {
+		if (terminal == ZEND_ITER_FOREACH) {
+			zend_stack_del_top(&CG(loop_var_stack));
+		}
+	}
+	for (uint32_t i = num_stages; i-- > 0;) {
+		zend_iter_free(&stages[i].callback, false);
+	}
+	if (terminal != ZEND_ITER_FOREACH) {
+		zend_iter_free(&callback, false);
+	}
+
+	zend_iter_release_stages(stages, num_stages);
+	return SUCCESS;
+}
+/* }}} */
+
+static zend_result zend_compile_func_iterator_terminal(znode *result, zend_ast_list *args, zend_string *lcname, zend_iter_terminal_kind terminal) /* {{{ */
+{
+	if (terminal == ZEND_ITER_REDUCE) {
+		if (args->children != 2 && args->children != 3) {
+			return FAILURE;
+		}
+	} else if (args->children != 2) {
+		return FAILURE;
+	}
+	return zend_compile_iterator_loop(result, terminal, lcname, args->child[0], args->child[1],
+		args->children == 3 ? args->child[2] : NULL, NULL);
+}
+/* }}} */
+
 static zend_result zend_try_compile_special_func_ex(znode *result, zend_string *lcname, zend_ast_list *args, uint32_t type, uint32_t lineno) /* {{{ */
 {
 	if (zend_string_equals_literal(lcname, "strlen")) {
@@ -5660,6 +6141,16 @@ static zend_result zend_try_compile_special_func_ex(znode *result, zend_string *
 		return zend_compile_func_clone(result, args);
 	} else if (zend_string_equals_literal(lcname, "array_map")) {
 		return zend_compile_func_array_map(result, args, lcname, lineno);
+	} else if (zend_string_equals_literal(lcname, "iterator_reduce")) {
+		return zend_compile_func_iterator_terminal(result, args, lcname, ZEND_ITER_REDUCE);
+	} else if (zend_string_equals_literal(lcname, "iterator_find")) {
+		return zend_compile_func_iterator_terminal(result, args, lcname, ZEND_ITER_FIND);
+	} else if (zend_string_equals_literal(lcname, "iterator_find_key")) {
+		return zend_compile_func_iterator_terminal(result, args, lcname, ZEND_ITER_FIND_KEY);
+	} else if (zend_string_equals_literal(lcname, "iterator_any")) {
+		return zend_compile_func_iterator_terminal(result, args, lcname, ZEND_ITER_ANY);
+	} else if (zend_string_equals_literal(lcname, "iterator_all")) {
+		return zend_compile_func_iterator_terminal(result, args, lcname, ZEND_ITER_ALL);
 	} else {
 		return FAILURE;
 	}
@@ -6263,6 +6754,12 @@ static bool zend_handle_loops_and_finally_ex(zend_long depth, znode *return_valu
 		} else if (loop_var->opcode == ZEND_RETURN) {
 			/* Stack separator */
 			break;
+		} else if (loop_var->is_extra_var) {
+			zend_op *opline = get_next_op();
+			opline->opcode = loop_var->opcode;
+			opline->op1_type = loop_var->var_type;
+			opline->op1.var = loop_var->var_num;
+			opline->extended_value = ZEND_FREE_ON_RETURN;
 		} else if (depth <= 1) {
 			return true;
 		} else if (loop_var->opcode == ZEND_NOP) {
@@ -6306,6 +6803,7 @@ static bool zend_has_finally_ex(zend_long depth) /* {{{ */
 		} else if (loop_var->opcode == ZEND_RETURN) {
 			/* Stack separator */
 			return false;
+		} else if (loop_var->is_extra_var) {
 		} else if (depth <= 1) {
 			return false;
 		} else {
@@ -6768,6 +7266,10 @@ static void zend_compile_foreach(zend_ast *ast) /* {{{ */
 
 	if (value_ast->kind == ZEND_AST_ARRAY && zend_propagate_list_refs(value_ast)) {
 		by_ref = true;
+	}
+
+	if (!by_ref && zend_compile_iterator_loop(NULL, ZEND_ITER_FOREACH, NULL, expr_ast, NULL, NULL, ast) == SUCCESS) {
+		return;
 	}
 
 	if (by_ref && is_variable) {
