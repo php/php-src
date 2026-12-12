@@ -807,7 +807,7 @@ static zend_string* mb_cut_utf16be(unsigned char *str, size_t from, size_t len, 
 		if (start_cp >= 0xDC00 && start_cp <= 0xDFFF) {
 			uint32_t preceding_cp = (*(start - 2) << 8) + *(start - 1);
 			if (preceding_cp >= 0xD800 && preceding_cp <= 0xDBFF) {
-				from -= 2;
+				start -= 2;
 			}
 		}
 	}
@@ -840,7 +840,7 @@ static zend_string* mb_cut_utf16le(unsigned char *str, size_t from, size_t len, 
 		if (start_cp >= 0xDC00 && start_cp <= 0xDFFF) {
 			uint32_t preceding_cp = (*(start - 1) << 8) + *(start - 2);
 			if (preceding_cp >= 0xD800 && preceding_cp <= 0xDBFF) {
-				from -= 2;
+				start -= 2;
 			}
 		}
 	}
