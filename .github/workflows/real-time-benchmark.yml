@@ -86,25 +86,42 @@ jobs:
       - name: Setup benchmark environment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_NUMBER: ${{ inputs.pull_request }}
         run: |
           YEAR="$(date '+%Y')"
           echo "YEAR=$YEAR" >> $GITHUB_ENV
 
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            PR_INFO=$(gh pr view ${{ inputs.pull_request }} --json headRepositoryOwner,headRepository,headRefName,headRefOid,baseRefName --repo ${{ github.repository }} | jq -r '.headRepositoryOwner.login, .headRepository.name, .headRefName, .headRefOid, .baseRefName')
+          if [ "$GITHUB_EVENT_NAME" = "workflow_dispatch" ]; then
+            if [[ ! "$PR_NUMBER" =~ ^[0-9]+$ ]]; then
+              echo "Invalid pull request number" >&2
+              exit 1
+            fi
 
-            REPOSITORY="$(echo "$PR_INFO" | sed -n '1p')/$(echo "$PR_INFO" | sed -n '2p')"
-            echo "REPOSITORY=$REPOSITORY" >> $GITHUB_ENV
+            PR_INFO=$(gh pr view "$PR_NUMBER" --json headRepositoryOwner,headRepository,headRefOid,baseRefOid --repo "$GITHUB_REPOSITORY")
 
-            BRANCH=$(echo "$PR_INFO" | sed -n '3p')
-            echo "BRANCH=$BRANCH" >> $GITHUB_ENV
+            REPOSITORY="$(jq -er '.headRepositoryOwner.login + "/" + .headRepository.name' <<< "$PR_INFO")"
+            if [[ ! "$REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]; then
+              echo "Invalid pull request repository" >&2
+              exit 1
+            fi
+            printf 'REPOSITORY=%s\n' "$REPOSITORY" >> "$GITHUB_ENV"
 
-            COMMIT=$(echo "$PR_INFO" | sed -n '4p')
-            echo "COMMIT=$COMMIT" >> $GITHUB_ENV
+            # Use the immutable commit as the benchmark ref. PR branch names are
+            # attacker-controlled and can become shell syntax in later steps.
+            COMMIT="$(jq -er '.headRefOid' <<< "$PR_INFO")"
+            BASELINE_BRANCH="$(jq -er '.baseRefOid' <<< "$PR_INFO")"
+            if [[ ! "$COMMIT" =~ ^[0-9a-f]{40}$ || ! "$BASELINE_BRANCH" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Invalid pull request commit SHA" >&2
+              exit 1
+            fi
+            printf 'BRANCH=%s\n' "$COMMIT" >> "$GITHUB_ENV"
+            printf 'COMMIT=%s\n' "$COMMIT" >> "$GITHUB_ENV"
 
-            BASELINE_BRANCH=$(echo "$PR_INFO" | sed -n '5p')
-
-            BASELINE_COMMIT=$(gh api /repos/${{ github.repository }}/compare/$BASELINE_BRANCH...$COMMIT --jq '.merge_base_commit.sha')
+            BASELINE_COMMIT="$(gh api "/repos/$GITHUB_REPOSITORY/compare/$BASELINE_BRANCH...$COMMIT" --jq '.merge_base_commit.sha')"
+            if [[ ! "$BASELINE_COMMIT" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "Invalid baseline commit SHA" >&2
+              exit 1
+            fi
             echo "BASELINE_COMMIT=$BASELINE_COMMIT" >> $GITHUB_ENV
 
             echo "ID=benchmarked" >> $GITHUB_ENV
