@@ -299,6 +299,9 @@ PHP 8.7 UPGRADE NOTES
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
 
+- Opcache:
+  . Improved performance of file cache checksum verification on AArch64.
+
 - Standard:
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
