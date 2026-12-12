@@ -34,6 +34,11 @@ had several contributions accepted, commit privileges are often quickly granted.
 PHP welcomes pull requests to [add tests](#writing-tests), fix bugs and to
 implement RFCs. Please be sure to include tests as appropriate!
 
+Contributors without write access can have up to five pull requests open at a
+time in `php/php-src`. If you reach the limit, close a pull request you no
+longer need or wait for one to be merged before opening another. Pull requests
+in private forks created for [security advisories](SECURITY.md) are exempt.
+
 Before starting work and again before submitting a pull request, search the
 [existing pull requests](https://github.com/php/php-src/pulls?q=is%3Apr),
 including closed ones, for the same issue or change. Check the bug report for
