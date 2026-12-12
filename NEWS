@@ -201,6 +201,10 @@ PHP                                                                        NEWS
   . Fixed a heap over-read in the interactive shell prompt when cli.prompt is
     set to an empty string. (Ilia Alshanetsky)
 
+- Reflection:
+  . Fixed floats losing precision in __toString() output.
+    (Jorg Sowa)
+
 - Session:
   . Fixed php_serialize session data with a non-array top-level value being
     accepted as $_SESSION. (jorgsowa)
