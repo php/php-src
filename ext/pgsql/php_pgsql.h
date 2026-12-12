@@ -142,6 +142,7 @@ typedef struct pgsql_link_handle {
 	zend_string *hash;
 	HashTable *notices;
 	bool persistent;
+	bool in_notice;
 	zend_object std;
 } pgsql_link_handle;
 
@@ -189,6 +190,7 @@ ZEND_BEGIN_MODULE_GLOBALS(pgsql)
 	HashTable field_oids;
 	HashTable table_oids;
 	HashTable connections;
+	HashTable notice_links;
 ZEND_END_MODULE_GLOBALS(pgsql)
 
 ZEND_EXTERN_MODULE_GLOBALS(pgsql)
