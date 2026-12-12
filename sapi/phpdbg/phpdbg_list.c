@@ -222,10 +222,10 @@ void phpdbg_list_function_byname(const char *str, size_t len) /* {{{ */
 
 /* Note: do not free the original file handler, let original compile_file() or caller do that. Caller may rely on its value to check success */
 zend_op_array *phpdbg_compile_file(zend_file_handle *file, int type) {
-	phpdbg_file_source data, *dataptr;
+	phpdbg_file_source *dataptr;
 	zend_op_array *ret;
 	uint32_t line;
-	char *bufptr, *endptr;
+	char *buf, *bufptr, *endptr;
 	size_t len;
 
 	/* Copy file contents before calling original compile_file,
@@ -239,28 +239,29 @@ zend_op_array *phpdbg_compile_file(zend_file_handle *file, int type) {
 		return NULL;
 	}
 
-	data.buf = estrndup(bufptr, len);
-	data.len = len;
+	buf = estrndup(bufptr, len);
 
 	ret = PHPDBG_G(compile_file)(file, type);
 	if (ret == NULL) {
-		efree(data.buf);
+		efree(buf);
 		return ret;
 	}
 
-	data.buf[data.len] = '\0';
-	data.line[0] = 0;
-	*(dataptr = emalloc(sizeof(phpdbg_file_source) + sizeof(uint32_t) * data.len)) = data;
+	buf[len] = '\0';
+	dataptr = emalloc(PHPDBG_FILE_SOURCE_SIZE(len));
+	dataptr->buf = buf;
+	dataptr->len = len;
+	dataptr->line[0] = 0;
 
-	for (line = 0, bufptr = data.buf - 1, endptr = data.buf + data.len; ++bufptr < endptr;) {
+	for (line = 0, bufptr = buf - 1, endptr = buf + len; ++bufptr < endptr;) {
 		if (*bufptr == '\n') {
-			dataptr->line[++line] = (uint32_t)(bufptr - data.buf) + 1;
+			dataptr->line[++line] = (uint32_t)(bufptr - buf) + 1;
 		}
 	}
 
 	dataptr->lines = ++line;
-	dataptr = erealloc(dataptr, sizeof(phpdbg_file_source) + sizeof(uint32_t) * line);
-	dataptr->line[line] = endptr - data.buf;
+	dataptr = erealloc(dataptr, PHPDBG_FILE_SOURCE_SIZE(line));
+	dataptr->line[line] = endptr - buf;
 
 	zend_hash_del(&PHPDBG_G(file_sources), ret->filename);
 	zend_hash_add_ptr(&PHPDBG_G(file_sources), ret->filename, dataptr);
@@ -315,7 +316,7 @@ zend_op_array *phpdbg_compile_string(zend_string *source_string, const char *fil
 		return PHPDBG_G(compile_string)(source_string, filename, position);
 	}
 
-	dataptr = emalloc(sizeof(phpdbg_file_source) + sizeof(uint32_t) * ZSTR_LEN(source_string));
+	dataptr = emalloc(PHPDBG_FILE_SOURCE_SIZE(ZSTR_LEN(source_string)));
 	dataptr->buf = estrndup(ZSTR_VAL(source_string), ZSTR_LEN(source_string));
 	dataptr->len = ZSTR_LEN(source_string);
 	dataptr->line[0] = 0;
@@ -337,7 +338,7 @@ zend_op_array *phpdbg_compile_string(zend_string *source_string, const char *fil
 
 	fake_name = strpprintf(0, "%s%c%p", filename, 0, op_array->opcodes);
 
-	dataptr = erealloc(dataptr, sizeof(phpdbg_file_source) + sizeof(uint32_t) * line);
+	dataptr = erealloc(dataptr, PHPDBG_FILE_SOURCE_SIZE(line));
 	zend_hash_add_ptr(&PHPDBG_G(file_sources), fake_name, dataptr);
 
 	zend_string_release(fake_name);

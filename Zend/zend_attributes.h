@@ -38,7 +38,7 @@
 #define ZEND_ATTRIBUTE_STRICT_TYPES (1<<1)
 
 #define ZEND_ATTRIBUTE_SIZE(argc) \
-	(sizeof(zend_attribute) + sizeof(zend_attribute_arg) * (argc) - sizeof(zend_attribute_arg))
+	(offsetof(zend_attribute, args) + sizeof(zend_attribute_arg) * (argc))
 
 BEGIN_EXTERN_C()
 
@@ -76,7 +76,7 @@ typedef struct _zend_attribute {
 	 * Everything else uses 0. */
 	uint32_t offset;
 	uint32_t argc;
-	zend_attribute_arg args[1];
+	zend_attribute_arg args[];
 } zend_attribute;
 
 typedef struct _zend_internal_attribute {

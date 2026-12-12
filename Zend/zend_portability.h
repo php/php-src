@@ -844,6 +844,15 @@ extern "C++" {
 # define ZEND_VOIDP(ptr) (ptr)
 #endif
 
+/* Flexible array members are part of C99, but not of C++. MSVC accepts them in
+ * C++ as an extension and yields C4200 for each declaration, which fails the
+ * build of C++ code that includes the Zend headers with /WX. The warning stays
+ * disabled for the rest of the translation unit because the declarations are
+ * spread over several headers. */
+#if defined(_MSC_VER) && defined(__cplusplus)
+# pragma warning(disable: 4200)
+#endif
+
 #if __has_attribute(__indirect_return__)
 # define ZEND_INDIRECT_RETURN __attribute__((__indirect_return__))
 #else

@@ -20,20 +20,21 @@ the strings length, along with some other fields. It looks as follows:
        zend_refcounted_h gc;
        zend_ulong        h; /* hash value */
        size_t            len;
-       char              val[1];
+       char              val[];
    };
 
 The ``gc`` field is used for :doc:`./reference-counting`. The ``h`` field contains a hash value,
 which is used for `hash table <todo>`__ lookups. The ``len`` field stores the length of the string
 in bytes, and the ``val`` field contains the actual string data.
 
-You may wonder why the ``val`` field is declared as ``char val[1]``. This is called the `struct
-hack`_ in C. It is used to create structs with a flexible size, namely by allowing the last element
-to be expanded arbitrarily. In this case, the size of ``zend_string`` depends on the string's
-length, which is determined at runtime (see ``_ZSTR_STRUCT_SIZE``). When allocating the string, we
-append enough bytes to the allocation to hold the strings content.
+You may wonder why the ``val`` field is declared as ``char val[]``. This is called a `flexible array
+member`_ in C. It is used to create structs with a flexible size, namely by declaring the last
+member as an array without a size, whose elements are stored directly behind the other members. In
+this case, the size of ``zend_string`` depends on the string's length, which is determined at
+runtime (see ``_ZSTR_STRUCT_SIZE``). When allocating the string, we append enough bytes to the
+allocation to hold the strings content.
 
-.. _struct hack: https://www.geeksforgeeks.org/struct-hack/
+.. _flexible array member: https://en.wikipedia.org/wiki/Flexible_array_member
 
 Here's a basic example of how to use ``zend_string``:
 

@@ -9910,7 +9910,7 @@ static void zend_compile_trait_precedence(const zend_ast *ast) /* {{{ */
 	const zend_ast_list *insteadof_list = zend_ast_get_list(insteadof_ast);
 	uint32_t i;
 
-	zend_trait_precedence *precedence = emalloc(sizeof(zend_trait_precedence) + (insteadof_list->children - 1) * sizeof(zend_string*));
+	zend_trait_precedence *precedence = emalloc(offsetof(zend_trait_precedence, exclude_class_names) + insteadof_list->children * sizeof(zend_string*));
 	zend_compile_method_ref(method_ref_ast, &precedence->trait_method);
 	precedence->num_excludes = insteadof_list->children;
 

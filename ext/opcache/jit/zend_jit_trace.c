@@ -9030,7 +9030,7 @@ static int zend_jit_setup_hot_trace_counters(zend_op_array *op_array)
 
 	ZEND_ASSERT(sizeof(zend_op_trace_info) == sizeof(zend_op));
 
-	jit_extension = (zend_jit_op_array_trace_extension*)zend_shared_alloc(sizeof(zend_jit_op_array_trace_extension) + (op_array->last - 1) * sizeof(zend_op_trace_info));
+	jit_extension = (zend_jit_op_array_trace_extension*)zend_shared_alloc(offsetof(zend_jit_op_array_trace_extension, trace_info) + op_array->last * sizeof(zend_op_trace_info));
 	if (!jit_extension) {
 		return FAILURE;
 	}

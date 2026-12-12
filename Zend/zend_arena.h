@@ -131,7 +131,7 @@ struct _zend_arena {
 	void **ptr;
 	void **end;
 	struct _zend_arena *prev;
-	void *ptrs[0];
+	void *ptrs[];
 };
 
 #define ZEND_TRACKED_ARENA_SIZE 1000
