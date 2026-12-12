@@ -49,6 +49,27 @@ static const icu::Normalizer2 *intl_get_normalizer(zend_long form, UErrorCode *e
 	return NULL;
 }/*}}}*/
 
+static bool intl_normalizer_is_ascii(const char *str, size_t len)
+{
+	const unsigned char *p = (const unsigned char *) str;
+	const unsigned char *end = p + len;
+
+	while (end - p >= (ptrdiff_t) sizeof(uint64_t)) {
+		uint64_t chunk;
+		memcpy(&chunk, p, sizeof(chunk));
+		if (chunk & UINT64_C(0x8080808080808080)) {
+			return false;
+		}
+		p += sizeof(chunk);
+	}
+	while (p < end) {
+		if (*p++ & 0x80) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static int32_t intl_normalize(zend_long form, const UChar *src, int32_t src_len, UChar *dst, int32_t dst_len, UErrorCode *err)
 {/*{{{*/
 	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
@@ -118,6 +139,10 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 		default:
 			zend_argument_value_error(2, "must be a valid normalization form");
 			RETURN_THROWS();
+	}
+
+	if (form != NORMALIZER_FORM_KC_CF && intl_normalizer_is_ascii(input, input_len)) {
+		RETURN_STRINGL(input, input_len);
 	}
 
 	/*
@@ -243,6 +268,10 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_is_normalized)
 			RETURN_THROWS();
 	}
 
+
+	if (form != NORMALIZER_FORM_KC_CF && intl_normalizer_is_ascii(input, input_len)) {
+		RETURN_TRUE;
+	}
 
 	/*
 	 * Test normalization of string (converting it to UTF-16 first).
