@@ -214,6 +214,10 @@ AX_CHECK_COMPILE_FLAG([-Wstrict-prototypes],
   [CFLAGS="-Wstrict-prototypes $CFLAGS"])
 AX_CHECK_COMPILE_FLAG([-fno-common],
   [CFLAGS="-fno-common $CFLAGS"])
+dnl Report implicit conversions that drop the upper 32 bits (clang only). Not an
+dnl error yet, also not with --enable-werror, until the existing ones are fixed.
+AX_CHECK_COMPILE_FLAG([-Wshorten-64-to-32],
+  [CFLAGS="$CFLAGS -Wshorten-64-to-32 -Wno-error=shorten-64-to-32"])
 
 ZEND_CHECK_ALIGNMENT
 ZEND_CHECK_SIGNALS

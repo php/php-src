@@ -348,19 +348,19 @@ static zend_string *php_password_argon2_hash(const zend_string *password, zend_a
 
 	out = zend_string_alloc(32, 0);
 	encoded_len = argon2_encodedlen(
-		time_cost,
-		memory_cost,
-		threads,
+		(uint32_t)time_cost,
+		(uint32_t)memory_cost,
+		(uint32_t)threads,
 		(uint32_t)ZSTR_LEN(salt),
-		ZSTR_LEN(out),
+		(uint32_t)ZSTR_LEN(out),
 		type
 	);
 
 	encoded = zend_string_alloc(encoded_len - 1, 0);
 	status = argon2_hash(
-		time_cost,
-		memory_cost,
-		threads,
+		(uint32_t)time_cost,
+		(uint32_t)memory_cost,
+		(uint32_t)threads,
 		ZSTR_VAL(password),
 		ZSTR_LEN(password),
 		ZSTR_VAL(salt),
