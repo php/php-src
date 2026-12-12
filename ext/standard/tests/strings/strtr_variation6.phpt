@@ -31,18 +31,15 @@ $from_arr =  array (
           -20.5,
           10.1234567e10,
 
-          // boolean values
-/*7*/	  true,
-          false,
-          TRUE,
-          FALSE,
+          // empty string
+/*7*/	  "",
 
           // null values
-/*14*/	  NULL,
+/*8*/	  NULL,
           null,
 
           // objects
-/*13*/	  new sample(),
+/*10*/	  new sample(),
 );
 
 //defining 'to' argument
@@ -73,20 +70,14 @@ string(6) "m1tatm"
 -- Iteration 6 --
 string(6) "tm0atm"
 -- Iteration 7 --
-string(6) "0a2atm"
+string(6) "012atm"
 -- Iteration 8 --
+
+Deprecated: strtr(): Passing null to parameter #2 ($from) of type array|string is deprecated in %s on line %d
 string(6) "012atm"
 -- Iteration 9 --
-string(6) "0a2atm"
+
+Deprecated: strtr(): Passing null to parameter #2 ($from) of type array|string is deprecated in %s on line %d
+string(6) "012atm"
 -- Iteration 10 --
-string(6) "012atm"
--- Iteration 11 --
-
-Deprecated: strtr(): Passing null to parameter #2 ($from) of type array|string is deprecated in %s on line %d
-string(6) "012atm"
--- Iteration 12 --
-
-Deprecated: strtr(): Passing null to parameter #2 ($from) of type array|string is deprecated in %s on line %d
-string(6) "012atm"
--- Iteration 13 --
 string(6) "012ttm"

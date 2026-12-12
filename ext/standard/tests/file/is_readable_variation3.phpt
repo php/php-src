@@ -15,8 +15,8 @@ $misc_files = array(
   0,
   1234,
   -2.34555,
-  TRUE,
-  FALSE,
+  "1",
+  "",
   " ",
 );
 /* loop through to test each element in the above array

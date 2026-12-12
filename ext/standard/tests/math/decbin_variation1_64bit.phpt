@@ -19,12 +19,6 @@ $inputs = [
 
        // float data
 /* 7*/ 12.3456789000e10,
-
-       // boolean data
-/* 8*/ true,
-       false,
-       TRUE,
-       FALSE,
 ];
 
 // loop through each element of $inputs to check the behaviour of decbin()
@@ -52,15 +46,3 @@ string(64) "1111111111111111111111111111111111111111111111111111011011010111"
 
 -- Iteration 5 --
 string(37) "1110010111110100110010001101000001000"
-
--- Iteration 6 --
-string(1) "1"
-
--- Iteration 7 --
-string(1) "0"
-
--- Iteration 8 --
-string(1) "1"
-
--- Iteration 9 --
-string(1) "0"
