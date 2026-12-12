@@ -132,6 +132,19 @@ static void zend_check_stack_limit(void)
 }
 #endif /* ZEND_CHECK_STACK_LIMIT */
 
+/* Transitional helper for callers that do not propagate compile errors yet */
+ZEND_NORETURN static zend_never_inline ZEND_COLD void zend_compile_error_bailout(void)
+{
+	if (EG(exception) && zend_is_unwind_exit(EG(exception))) {
+		zend_clear_exception();
+	}
+	if (CG(in_compilation)) {
+		shutdown_compiler();
+		zend_init_compiler_data_structures();
+	}
+	zend_bailout();
+}
+
 static void init_op(zend_op *op)
 {
 	MAKE_NOP(op);
@@ -7848,25 +7861,28 @@ ZEND_API void zend_set_function_arg_flags(zend_function *func) /* {{{ */
 }
 /* }}} */
 
-static zend_type zend_compile_single_typename(zend_ast *ast)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_single_typename(zend_type *type, zend_ast *ast)
 {
 	ZEND_ASSERT(!(ast->attr & ZEND_TYPE_NULLABLE));
 	if (ast->kind == ZEND_AST_TYPE) {
 		if (ast->attr == IS_STATIC && !CG(active_class_entry) && zend_is_scope_known()) {
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"Cannot use \"static\" when no class scope is active");
+			return FAILURE;
 		}
 
-		return (zend_type) ZEND_TYPE_INIT_CODE(ast->attr, 0, 0);
+		*type = (zend_type) ZEND_TYPE_INIT_CODE(ast->attr, 0, 0);
+		return SUCCESS;
 	} else {
 		zend_string *type_name = zend_ast_get_str(ast);
 		uint8_t type_code = zend_lookup_builtin_type_by_name(type_name);
 
 		if (type_code != 0) {
 			if ((ast->attr & ZEND_NAME_NOT_FQ) != ZEND_NAME_NOT_FQ) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type declaration '%pS' must be unqualified",
 					zend_string_tolower(type_name));
+				return FAILURE;
 			}
 
 			ZEND_ASSERT(type_code != IS_STATIC && type_code != IS_ARRAY && type_code != IS_CALLABLE
@@ -7875,12 +7891,13 @@ static zend_type zend_compile_single_typename(zend_ast *ast)
 			/* Transform iterable into a type union alias */
 			if (type_code == IS_ITERABLE) {
 				/* Set iterable bit for BC compat during Reflection and string representation of type */
-				zend_type iterable = (zend_type) ZEND_TYPE_INIT_CLASS_MASK(ZSTR_KNOWN(ZEND_STR_TRAVERSABLE),
+				*type = (zend_type) ZEND_TYPE_INIT_CLASS_MASK(ZSTR_KNOWN(ZEND_STR_TRAVERSABLE),
                 	(MAY_BE_ARRAY|_ZEND_TYPE_ITERABLE_BIT));
-				return iterable;
+				return SUCCESS;
 			}
 
-			return (zend_type) ZEND_TYPE_INIT_CODE(type_code, 0, 0);
+			*type = (zend_type) ZEND_TYPE_INIT_CODE(type_code, 0, 0);
+			return SUCCESS;
 		} else {
 			const char *correct_name;
 			uint32_t fetch_type = zend_get_class_fetch_type_ast(ast);
@@ -7935,12 +7952,13 @@ static zend_type zend_compile_single_typename(zend_ast *ast)
 
 			class_name = zend_new_interned_string(class_name);
 			zend_alloc_ce_cache(class_name);
-			return (zend_type) ZEND_TYPE_INIT_CLASS(class_name, /* allow null */ false, 0);
+			*type = (zend_type) ZEND_TYPE_INIT_CLASS(class_name, /* allow null */ false, 0);
+			return SUCCESS;
 		}
 	}
 }
 
-static void zend_are_intersection_types_redundant(const zend_type left_type, const zend_type right_type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_are_intersection_types_redundant(const zend_type left_type, const zend_type right_type)
 {
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(left_type));
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(right_type));
@@ -7981,16 +7999,20 @@ static void zend_are_intersection_types_redundant(const zend_type left_type, con
 			larger_type_str = zend_type_to_string(right_type);
 		}
 		if (smaller_type_list->num_types == larger_type_list->num_types) {
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant with type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant with type %pS",
 				smaller_type_str, larger_type_str);
+			return FAILURE;
 		} else {
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
 				larger_type_str, smaller_type_str);
+			return FAILURE;
 		}
 	}
+
+	return SUCCESS;
 }
 
-static void zend_is_intersection_type_redundant_by_single_type(const zend_type intersection_type, const zend_type single_type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_is_intersection_type_redundant_by_single_type(const zend_type intersection_type, const zend_type single_type)
 {
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(intersection_type));
 	ZEND_ASSERT(!ZEND_TYPE_IS_INTERSECTION(single_type));
@@ -8000,32 +8022,40 @@ static void zend_is_intersection_type_redundant_by_single_type(const zend_type i
 		if (zend_string_equals_ci(ZEND_TYPE_NAME(*single_intersection_type), ZEND_TYPE_NAME(single_type))) {
 			zend_string *single_type_str = zend_type_to_string(single_type);
 			zend_string *complete_type = zend_type_to_string(intersection_type);
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
 					complete_type, single_type_str);
+			return FAILURE;
 		}
 	} ZEND_TYPE_FOREACH_END();
+
+	return SUCCESS;
 }
 
 /* Used by both intersection and union types prior to transforming the type list to a full zend_type */
-static void zend_is_type_list_redundant_by_single_type(const zend_type_list *type_list, const zend_type type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_is_type_list_redundant_by_single_type(const zend_type_list *type_list, const zend_type type)
 {
 	ZEND_ASSERT(!ZEND_TYPE_IS_INTERSECTION(type));
 	for (size_t i = 0; i < type_list->num_types - 1; i++) {
 		if (ZEND_TYPE_IS_INTERSECTION(type_list->types[i])) {
-			zend_is_intersection_type_redundant_by_single_type(type_list->types[i], type);
+			if (zend_is_intersection_type_redundant_by_single_type(type_list->types[i], type) == FAILURE) {
+				return FAILURE;
+			}
 			continue;
 		}
 		if (zend_string_equals_ci(ZEND_TYPE_NAME(type_list->types[i]), ZEND_TYPE_NAME(type))) {
 			zend_string *single_type_str = zend_type_to_string(type);
-			zend_error_noreturn(E_COMPILE_ERROR, "Duplicate type %pS is redundant", single_type_str);
+			zend_error_unwind(E_COMPILE_ERROR, "Duplicate type %pS is redundant", single_type_str);
+			return FAILURE;
 		}
 	}
+
+	return SUCCESS;
 }
 
-static zend_type zend_compile_typename(zend_ast *ast);
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename(zend_type *type_ptr, zend_ast *ast);
 
-static zend_type zend_compile_typename_ex(
-		zend_ast *ast, bool force_allow_null, bool *forced_allow_null) /* {{{ */
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename_ex(
+		zend_type *type_ptr, zend_ast *ast, bool force_allow_null, bool *forced_allow_null) /* {{{ */
 {
 	bool is_marked_nullable = ast->attr & ZEND_TYPE_NULLABLE;
 	zend_ast_attr orig_ast_attr = ast->attr;
@@ -8064,7 +8094,9 @@ static zend_type zend_compile_typename_ex(
 				/* Mark type as list type */
 				ZEND_TYPE_SET_LIST(type, type_list);
 
-				single_type = zend_compile_typename(type_ast);
+				if (zend_compile_typename(&single_type, type_ast) == FAILURE) {
+					return FAILURE;
+				}
 				ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(single_type));
 
 				type_list->types[type_list->num_types++] = single_type;
@@ -8072,20 +8104,27 @@ static zend_type zend_compile_typename_ex(
 				/* Check for trivially redundant class types */
 				for (size_t i = 0; i < type_list->num_types - 1; i++) {
 					if (ZEND_TYPE_IS_INTERSECTION(type_list->types[i])) {
-						zend_are_intersection_types_redundant(single_type, type_list->types[i]);
+						if (zend_are_intersection_types_redundant(single_type, type_list->types[i]) == FAILURE) {
+							return FAILURE;
+						}
 						continue;
 					}
 					/* Type from type list is a simple type */
-					zend_is_intersection_type_redundant_by_single_type(single_type, type_list->types[i]);
+					if (zend_is_intersection_type_redundant_by_single_type(single_type, type_list->types[i]) == FAILURE) {
+						return FAILURE;
+					}
 				}
 				continue;
 			}
 
-			single_type = zend_compile_single_typename(type_ast);
+			if (zend_compile_single_typename(&single_type, type_ast) == FAILURE) {
+				return FAILURE;
+			}
 			uint32_t single_type_mask = ZEND_TYPE_PURE_MASK(single_type);
 
 			if (single_type_mask == MAY_BE_ANY) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Type mixed can only be used as a standalone type");
+				zend_error_unwind(E_COMPILE_ERROR, "Type mixed can only be used as a standalone type");
+				return FAILURE;
 			}
 			if (ZEND_TYPE_IS_COMPLEX(single_type) && !ZEND_TYPE_IS_ITERABLE_FALLBACK(single_type)) {
 				has_only_iterable_class = false;
@@ -8095,14 +8134,16 @@ static zend_type zend_compile_typename_ex(
 			if (type_mask_overlap) {
 				zend_type overlap_type = ZEND_TYPE_INIT_MASK(type_mask_overlap);
 				zend_string *overlap_type_str = zend_type_to_string(overlap_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Duplicate type %pS is redundant", overlap_type_str);
+				return FAILURE;
 			}
 
 			if ( ((type_mask & MAY_BE_TRUE) && (single_type_mask == MAY_BE_FALSE))
 					|| ((type_mask & MAY_BE_FALSE) && (single_type_mask == MAY_BE_TRUE)) ) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type contains both true and false, bool must be used instead");
+				return FAILURE;
 			}
 			ZEND_TYPE_FULL_MASK(type) |= ZEND_TYPE_PURE_MASK(single_type);
 			/* Clear MAY_BE_* type flags */
@@ -8126,7 +8167,9 @@ static zend_type zend_compile_typename_ex(
 					type_list->types[type_list->num_types++] = single_type;
 
 					/* Check for trivially redundant class types */
-					zend_is_type_list_redundant_by_single_type(type_list, single_type);
+					if (zend_is_type_list_redundant_by_single_type(type_list, single_type) == FAILURE) {
+						return FAILURE;
+					}
 				}
 			}
 		}
@@ -8147,9 +8190,10 @@ static zend_type zend_compile_typename_ex(
 		if ((type_mask & MAY_BE_OBJECT) &&
 				((!has_only_iterable_class && ZEND_TYPE_IS_COMPLEX(type)) || (type_mask & MAY_BE_STATIC))) {
 			zend_string *type_str = zend_type_to_string(type);
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"Type %pS contains both object and a class type, which is redundant",
 				type_str);
+			return FAILURE;
 		}
 	} else if (ast->kind == ZEND_AST_TYPE_INTERSECTION) {
 		const zend_ast_list *list = zend_ast_get_list(ast);
@@ -8164,35 +8208,43 @@ static zend_type zend_compile_typename_ex(
 
 		for (uint32_t i = 0; i < list->children; i++) {
 			zend_ast *type_ast = list->child[i];
-			zend_type single_type = zend_compile_single_typename(type_ast);
+			zend_type single_type;
+			if (zend_compile_single_typename(&single_type, type_ast) == FAILURE) {
+				return FAILURE;
+			}
 
 			/* An intersection of union types cannot exist so invalidate it
 			 * Currently only can happen with iterable getting canonicalized to Traversable|array */
 			if (ZEND_TYPE_IS_ITERABLE_FALLBACK(single_type)) {
 				zend_string *standard_type_str = zend_type_to_string(single_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", standard_type_str);
+				return FAILURE;
 			}
 			/* An intersection of standard types cannot exist so invalidate it */
 			if (ZEND_TYPE_IS_ONLY_MASK(single_type)) {
 				zend_string *standard_type_str = zend_type_to_string(single_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", standard_type_str);
+				return FAILURE;
 			}
 			/* Check for "self" and "parent" too */
 			if (
 				zend_string_equals_ci(ZEND_TYPE_NAME(single_type), ZSTR_KNOWN(ZEND_STR_SELF))
 				|| zend_string_equals_ci(ZEND_TYPE_NAME(single_type), ZSTR_KNOWN(ZEND_STR_PARENT))
 			) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", ZEND_TYPE_NAME(single_type));
+				return FAILURE;
 			}
 
 			/* Add type to the type list */
 			type_list->types[type_list->num_types++] = single_type;
 
 			/* Check for trivially redundant class types */
-			zend_is_type_list_redundant_by_single_type(type_list, single_type);
+			if (zend_is_type_list_redundant_by_single_type(type_list, single_type) == FAILURE) {
+				return FAILURE;
+			}
 		}
 
 		ZEND_ASSERT(list->children == type_list->num_types);
@@ -8218,17 +8270,21 @@ static zend_type zend_compile_typename_ex(
 			ZEND_TYPE_FULL_MASK(type) |= _ZEND_TYPE_ARENA_BIT;
 		}
 	} else {
-		type = zend_compile_single_typename(ast);
+		if (zend_compile_single_typename(&type, ast) == FAILURE) {
+			return FAILURE;
+		}
 	}
 
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 
 	if (type_mask == MAY_BE_ANY && is_marked_nullable) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Type mixed cannot be marked as nullable since mixed already includes null");
+		zend_error_unwind(E_COMPILE_ERROR, "Type mixed cannot be marked as nullable since mixed already includes null");
+		return FAILURE;
 	}
 
 	if ((type_mask & MAY_BE_NULL) && is_marked_nullable) {
-		zend_error_noreturn(E_COMPILE_ERROR, "null cannot be marked as nullable");
+		zend_error_unwind(E_COMPILE_ERROR, "null cannot be marked as nullable");
+		return FAILURE;
 	}
 
 	if (force_allow_null && !is_marked_nullable && !(type_mask & MAY_BE_NULL)) {
@@ -8241,22 +8297,25 @@ static zend_type zend_compile_typename_ex(
 	}
 
 	if ((type_mask & MAY_BE_VOID) && (ZEND_TYPE_IS_COMPLEX(type) || type_mask != MAY_BE_VOID)) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Void can only be used as a standalone type");
+		zend_error_unwind(E_COMPILE_ERROR, "Void can only be used as a standalone type");
+		return FAILURE;
 	}
 
 	if ((type_mask & MAY_BE_NEVER) && (ZEND_TYPE_IS_COMPLEX(type) || type_mask != MAY_BE_NEVER)) {
-		zend_error_noreturn(E_COMPILE_ERROR, "never can only be used as a standalone type");
+		zend_error_unwind(E_COMPILE_ERROR, "never can only be used as a standalone type");
+		return FAILURE;
 	}
 
 	ast->attr = orig_ast_attr;
-	return type;
+	*type_ptr = type;
+	return SUCCESS;
 }
 /* }}} */
 
-static zend_type zend_compile_typename(zend_ast *ast)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename(zend_type *type_ptr, zend_ast *ast)
 {
 	bool forced_allow_null;
-	return zend_compile_typename_ex(ast, false, &forced_allow_null);
+	return zend_compile_typename_ex(type_ptr, ast, false, &forced_allow_null);
 }
 
 /* May convert value from int to float. */
@@ -8498,7 +8557,9 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		arg_infos = safe_emalloc(list->children + 1, sizeof(zend_arg_info), 0);
 		arg_infos->name = NULL;
 		if (return_type_ast) {
-			arg_infos->type = zend_compile_typename(return_type_ast);
+			if (zend_compile_typename(&arg_infos->type, return_type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 			ZEND_TYPE_FULL_MASK(arg_infos->type) |= _ZEND_ARG_INFO_FLAGS(
 				(op_array->fn_flags & ZEND_ACC_RETURN_REFERENCE) != 0, /* is_variadic */ 0, /* is_tentative */ 0);
 		} else {
@@ -8618,7 +8679,9 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 			bool force_nullable = default_type == IS_NULL && !is_promoted;
 
 			op_array->fn_flags |= ZEND_ACC_HAS_TYPE_HINTS;
-			arg_info->type = zend_compile_typename_ex(type_ast, force_nullable, &forced_allow_nullable);
+			if (zend_compile_typename_ex(&arg_info->type, type_ast, force_nullable, &forced_allow_nullable) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 			if (forced_allow_nullable) {
 				zend_string *func_name = get_function_or_method_name((zend_function *) op_array);
 				zend_error(E_DEPRECATED,
@@ -8715,8 +8778,8 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 
 			/* Recompile the type, as it has different memory management requirements. */
 			zend_type type = ZEND_TYPE_INIT_NONE(0);
-			if (type_ast) {
-				type = zend_compile_typename(type_ast);
+			if (type_ast && zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
 			}
 
 			/* Don't give the property an explicit default value. For typed properties this means
@@ -9702,7 +9765,9 @@ static void zend_compile_prop_decl(zend_ast *ast, zend_ast *type_ast, uint32_t f
 		}
 
 		if (type_ast) {
-			type = zend_compile_typename(type_ast);
+			if (zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 
 			if (ZEND_TYPE_FULL_MASK(type) & (MAY_BE_VOID|MAY_BE_NEVER|MAY_BE_CALLABLE)) {
 				zend_string *str = zend_type_to_string(type);
@@ -9823,7 +9888,9 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 		zend_type type = ZEND_TYPE_INIT_NONE(0);
 
 		if (type_ast) {
-			type = zend_compile_typename(type_ast);
+			if (zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 
 			uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 
@@ -10035,7 +10102,10 @@ static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 static void zend_compile_enum_backing_type(zend_class_entry *ce, zend_ast *enum_backing_type_ast)
 {
 	ZEND_ASSERT(ce->ce_flags & ZEND_ACC_ENUM);
-	zend_type type = zend_compile_typename(enum_backing_type_ast);
+	zend_type type;
+	if (zend_compile_typename(&type, enum_backing_type_ast) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 	if (ZEND_TYPE_IS_COMPLEX(type) || (type_mask != MAY_BE_LONG && type_mask != MAY_BE_STRING)) {
 		zend_string *type_string = zend_type_to_string(type);

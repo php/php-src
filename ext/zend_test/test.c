@@ -2849,3 +2849,21 @@ static PHP_FUNCTION(zend_test_gh19792)
 	zend_error(E_WARNING, "a warning");
 	zend_throw_error(NULL, "an exception");
 }
+
+static PHP_FUNCTION(zend_test_error_unwind)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(error_type)
+		Z_PARAM_STR(error_msg)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		RETURN_THROWS();
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+}
