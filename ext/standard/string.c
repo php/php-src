@@ -1015,14 +1015,45 @@ PHP_FUNCTION(explode)
 }
 /* }}} */
 
-/* {{{ php_implode */
-PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return_value)
+/* String lists need no conversions, so copy directly from the packed array. */
+static zend_always_inline void php_implode_string_list(
+		const zend_string *glue, const zval *items, uint32_t count, size_t len, uint32_t flags, zval *return_value)
+{
+	zend_string *str = zend_string_safe_falloc(count - 1, ZSTR_LEN(glue), len, 0, /* fallible */ true);
+	if (UNEXPECTED(!str)) {
+		RETURN_OOM();
+	}
+	GC_ADD_FLAGS(str, flags);
+
+	char *out = zend_mempcpy(ZSTR_VAL(str), Z_STRVAL(items[0]), Z_STRLEN(items[0]));
+	if (ZSTR_LEN(glue) == 0) {
+		for (uint32_t i = 1; i < count; i++) {
+			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+		}
+	} else if (ZSTR_LEN(glue) == 1) {
+		for (uint32_t i = 1; i < count; i++) {
+			*out++ = ZSTR_VAL(glue)[0];
+			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+		}
+	} else {
+		for (uint32_t i = 1; i < count; i++) {
+			out = zend_mempcpy(out, ZSTR_VAL(glue), ZSTR_LEN(glue));
+			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+		}
+	}
+	ZEND_ASSERT(out == ZSTR_VAL(str) + ZSTR_LEN(str));
+	*out = '\0';
+	RETURN_NEW_STR(str);
+}
+
+static zend_never_inline void php_implode_convert(
+		const zend_string *glue, HashTable *pieces, zval *return_value,
+		uint32_t prefix, size_t len, uint32_t flags)
 {
 	zval         *tmp;
 	uint32_t      numelems;
 	zend_string  *str;
 	char         *cptr;
-	size_t        len = 0;
 	struct {
 		zend_string *str;
 		zend_long    lval;
@@ -1030,24 +1061,20 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 	ALLOCA_FLAG(use_heap)
 
 	numelems = zend_hash_num_elements(pieces);
-
-	if (numelems == 0) {
-		RETURN_EMPTY_STRING();
-	} else if (numelems == 1) {
-		/* loop to search the first not undefined element... */
-		ZEND_HASH_FOREACH_VAL(pieces, tmp) {
-			RETURN_STR(zval_get_string(tmp));
-		} ZEND_HASH_FOREACH_END();
-	}
-
 	ptr = strings = do_alloca((sizeof(*strings)) * numelems, use_heap);
-
-	uint32_t flags = ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(glue);
+	/* The lengths and properties of the leading strings are already accounted for. */
+	for (uint32_t i = 0; i < prefix; i++) {
+		ptr->str = Z_STR(pieces->arPacked[i]);
+		ptr->lval = 0;
+		ptr++;
+	}
 
 	/* Converting an element may call __toString(), which can destroy pieces. */
 	GC_TRY_ADDREF(pieces);
 
-	ZEND_HASH_FOREACH_VAL(pieces, tmp) {
+	zend_string *unused_key;
+	ZEND_HASH_FOREACH_STR_KEY_VAL_FROM(pieces, unused_key, tmp, prefix) {
+		(void) unused_key;
 		if (EXPECTED(Z_TYPE_P(tmp) == IS_STRING)) {
 			ptr->str = Z_STR_P(tmp);
 			len += ZSTR_LEN(ptr->str);
@@ -1123,6 +1150,44 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 	free_alloca(strings, use_heap);
 	GC_TRY_DTOR_NO_REF(pieces);
 	RETURN_NEW_STR(str);
+}
+
+/* {{{ php_implode */
+PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return_value)
+{
+	zval *tmp;
+	size_t len = 0;
+	uint32_t numelems = zend_hash_num_elements(pieces);
+
+	if (numelems == 0) {
+		RETURN_EMPTY_STRING();
+	} else if (numelems == 1) {
+		/* loop to search the first not undefined element... */
+		ZEND_HASH_FOREACH_VAL(pieces, tmp) {
+			RETURN_STR(zval_get_string(tmp));
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	uint32_t flags = ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(glue);
+	uint32_t prefix = 0;
+	if (HT_IS_PACKED(pieces) && HT_IS_WITHOUT_HOLES(pieces)) {
+		const zval *items = pieces->arPacked;
+		while (prefix < numelems && Z_TYPE(items[prefix]) == IS_STRING) {
+			const zend_string *part = Z_STR(items[prefix]);
+			if (UNEXPECTED(len > ZSTR_MAX_LEN - ZSTR_LEN(part))) {
+				zend_mm_unrecoverable_error("Integer overflow in memory allocation");
+			}
+			len += ZSTR_LEN(part);
+			flags &= ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(part);
+			prefix++;
+		}
+		if (prefix == numelems) {
+			php_implode_string_list(glue, items, numelems, len, flags, return_value);
+			return;
+		}
+	}
+
+	php_implode_convert(glue, pieces, return_value, prefix, len, flags);
 }
 /* }}} */
 
