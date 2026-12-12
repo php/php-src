@@ -24077,6 +24077,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -24100,6 +24113,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -24153,6 +24170,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CONST != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -24167,6 +24190,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -26792,6 +26820,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -26815,6 +26856,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -26867,6 +26912,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_TMP_VAR != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -26881,6 +26932,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -28938,6 +28994,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_UNUSED != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -28952,6 +29014,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -30609,6 +30676,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -30632,6 +30712,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -30685,6 +30769,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CV != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -30699,6 +30789,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -33114,6 +33209,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -33137,6 +33245,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -35247,6 +35359,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -35270,6 +35395,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -37837,6 +37966,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -37860,6 +38002,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -41948,6 +42094,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -41971,6 +42130,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -42025,6 +42188,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CONST != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -42039,6 +42208,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -45787,6 +45961,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -45810,6 +45997,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -45863,6 +46054,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_TMP_VAR != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -45877,6 +46074,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -48646,6 +48848,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_UNUSED != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -48660,6 +48868,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -50892,6 +51105,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -50915,6 +51141,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -50969,6 +51199,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CV != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -50983,6 +51219,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -76785,6 +77026,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -76808,6 +77062,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -76861,6 +77119,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CONST != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -76875,6 +77139,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -79500,6 +79769,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -79523,6 +79805,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -79575,6 +79861,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_TMP_VAR != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -79589,6 +79881,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -81646,6 +81943,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_UNUSED != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -81660,6 +81963,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -83317,6 +83625,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -83340,6 +83661,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -83393,6 +83718,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CV != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -83407,6 +83738,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -85822,6 +86158,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -85845,6 +86194,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -87955,6 +88308,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -87978,6 +88344,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -90545,6 +90915,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -90568,6 +90951,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -94656,6 +95043,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -94679,6 +95079,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -94733,6 +95137,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CONST != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -94747,6 +95157,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -98495,6 +98910,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -98518,6 +98946,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -98571,6 +99003,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_TMP_VAR != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -98585,6 +99023,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -101354,6 +101797,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_UNUSED != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -101368,6 +101817,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
@@ -103498,6 +103952,19 @@ assign_op_object:
 				}
 			} else {
 				zend_reference *ref;
+				HashTable *properties = zobj->properties;
+
+				/* zptr points into the object or into its dynamic property table.
+				 * The operation may call user code (__toString(), an error handler)
+				 * that releases the object or adds properties, which would leave
+				 * zptr dangling. Keep both alive; adding a property then separates
+				 * the property table instead of reallocating it. */
+				GC_ADDREF(zobj);
+				if (properties && !(GC_FLAGS(properties) & IS_ARRAY_IMMUTABLE)) {
+					GC_ADDREF(properties);
+				} else {
+					properties = NULL;
+				}
 
 				do {
 					if (UNEXPECTED(Z_ISREF_P(zptr))) {
@@ -103521,6 +103988,10 @@ assign_op_object:
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+				if (properties && UNEXPECTED(GC_DELREF(properties) == 0)) {
+					zend_array_destroy(properties);
+				}
+				OBJ_RELEASE(zobj);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -103575,6 +104046,12 @@ assign_dim_op_new_array:
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
+		/* var_ptr points into ht. The operation may call user code (__toString(),
+		 * an error handler) that modifies or releases the array, which would
+		 * leave var_ptr dangling. Hold a reference so that such a modification
+		 * separates the array instead of reallocating or freeing ht. */
+		GC_ADDREF(ht);
+
 		do {
 			if (IS_CV != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
 				zend_reference *ref = Z_REF_P(var_ptr);
@@ -103589,6 +104066,11 @@ assign_dim_op_new_array:
 
 		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+		}
+		if (UNEXPECTED(GC_DELREF(ht) == 0)) {
+			/* The array was separated or released during the operation,
+			 * nothing else refers to the version we wrote to. */
+			zend_array_destroy(ht);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {
