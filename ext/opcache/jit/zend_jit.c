@@ -824,6 +824,8 @@ static bool zend_jit_may_be_modified(const zend_function *func, const zend_op_ar
 # pragma clang diagnostic pop
 #endif
 
+#include "jit/zend_jit_callback.c"
+
 #ifdef _WIN32
 # include <Windows.h>
 #else
@@ -2092,6 +2094,32 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 					case ZEND_INIT_FCALL:
 					case ZEND_INIT_FCALL_BY_NAME:
 					case ZEND_INIT_NS_FCALL_BY_NAME:
+						if (opline->opcode == ZEND_INIT_FCALL) {
+							const zend_op *limit = op_array->opcodes + end;
+							int cb_kind;
+							const zend_op *cb_send, *arr_send;
+							const zend_op *span = zend_jit_callback_span(opline, limit, &cb_kind, &cb_send, &arr_send);
+							bool try_inline = span != NULL;
+
+							if (try_inline && ctx.ra && ssa->ops
+							 && (span->result_type & (IS_TMP_VAR|IS_VAR|IS_CV))) {
+								int def = ssa->ops[span - op_array->opcodes].result_def;
+
+								if (def >= 0 && ctx.ra[def].ref) {
+									try_inline = false;
+								}
+							}
+							if (try_inline) {
+								const zend_op *done_op = zend_jit_inline_callback_builtin(
+										&ctx, op_array, ssa, NULL, opline, limit);
+
+								if (done_op) {
+									i = (int)(done_op - op_array->opcodes);
+									opline = (zend_op *)done_op;
+									goto done;
+								}
+							}
+						}
 						if (!zend_jit_init_fcall(&ctx, opline, b, op_array, ssa, ssa_op, call_level, NULL, 0)) {
 							goto jit_failure;
 						}
