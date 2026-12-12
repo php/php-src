@@ -1,0 +1,50 @@
+# Borrowed from https://github.com/haproxy/haproxy/blob/master/.github/workflows/issue-template.yml.
+# SPDX-License-Identifier: GPL-2.0-or-later
+
+name: Require issue templates
+
+on:
+  issues:
+    types: [opened]
+
+permissions:
+  issues: write
+
+jobs:
+  close-blank-issue:
+    runs-on: ubuntu-latest
+    steps:
+    - uses: actions/github-script@v9
+      with:
+        script: |
+          const { owner, repo } = context.repo;
+          const issue_number = context.issue.number;
+          const { data: issue } = await github.rest.issues.get({
+            owner,
+            repo,
+            issue_number,
+          });
+
+          if (issue.state !== 'open' ||
+              issue.labels.some(label => label.name === 'Bug' || label.name === 'Feature')) {
+            return;
+          }
+
+          await github.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number,
+            body: 'This issue has been automatically closed because it was opened without an issue template and has no `Bug` or `Feature` label. ' +
+                  `Please submit it using one of the [issue templates](https://github.com/${owner}/${repo}/issues/new/choose).\n\n` +
+                  'Users of AI agents must still follow the ' +
+                  `[CONTRIBUTING guidelines](https://github.com/${owner}/${repo}/blob/HEAD/CONTRIBUTING.md).\n\n` +
+                  'Before submitting a security report, read and follow ' +
+                  `[SECURITY.md](https://github.com/${owner}/${repo}/blob/HEAD/SECURITY.md).`,
+          });
+          await github.rest.issues.update({
+            owner,
+            repo,
+            issue_number,
+            state: 'closed',
+            state_reason: 'not_planned',
+          });
