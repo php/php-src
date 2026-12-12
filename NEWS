@@ -153,6 +153,10 @@ PHP                                                                        NEWS
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
 
+- OpenSSL:
+  . openssl_cms_sign() now supports detached signatures with S/MIME encoding
+    (multipart/signed) instead of failing with a warning. (Alexander Danilov)
+
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid
     column index. (Ilia Alshanetsky)
