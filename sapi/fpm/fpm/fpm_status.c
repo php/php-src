@@ -155,7 +155,7 @@ int fpm_status_handle_request(void) /* {{{ */
 {
 	struct fpm_scoreboard_s *scoreboard_p;
 	struct fpm_scoreboard_proc_s *proc;
-	char *buffer, *time_format, time_buffer[64];
+	char *buffer, *time_format, time_buffer[64] = "";
 	time_t now_epoch;
 	int full, has_start_time;
 	bool encode_html, encode_json;
@@ -560,6 +560,7 @@ int fpm_status_handle_request(void) /* {{{ */
 			char *auth_user_string, *script_filename_string;
 			struct timeval duration, now;
 			float cpu;
+			time_t last_start = scoreboard_p->start_epoch;
 
 			fpm_clock_get(&now);
 
@@ -600,7 +601,11 @@ int fpm_status_handle_request(void) /* {{{ */
 				} else {
 					timersub(&now, &proc->accepted, &duration);
 				}
-				strftime(time_buffer, sizeof(time_buffer) - 1, time_format, localtime(&proc->start_epoch));
+				/* Workers often start in the same second as the pool or the previous worker. */
+				if (has_start_time && proc->start_epoch != last_start) {
+					last_start = proc->start_epoch;
+					strftime(time_buffer, sizeof(time_buffer) - 1, time_format, localtime(&last_start));
+				}
 				spprintf(&buffer, 0, full_syntax,
 					(int) proc->pid,
 					fpm_request_get_stage_name(proc->request_stage),
