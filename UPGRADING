@@ -303,6 +303,10 @@ PHP 8.7 UPGRADE NOTES
     others) and of converting long numeric strings to float ((float) casts,
     json_decode(), unserialize() and others).
 
+- Date:
+  . Improved performance of new DateTime(), new DateTimeImmutable() and
+    date_create() without a time string or with "now".
+
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
