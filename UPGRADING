@@ -185,6 +185,12 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
+    ICU's lists of language and country codes. The language list includes
+    two-letter codes and selected three-letter codes. The country list uses
+    two-letter codes.
+    The procedural aliases are locale_get_iso_languages() and
+    locale_get_iso_countries().
   . Added Locale::getISO3Language() and Locale::getISO3Country() to retrieve
     three-letter ISO language and country codes from a locale ID. Each returns
     an empty string if ICU has no code for the requested component.

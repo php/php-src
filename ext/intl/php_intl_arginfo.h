@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: f113a45f8e8aa2a49a66f640c43aa46602875cfa */
+ * Stub hash: b2962e6f9bff67f939966a8374a99702adee25b4 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -560,6 +560,10 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_locale_get_iso3_country arginfo_locale_get_iso3_language
 
+#define arginfo_locale_get_iso_languages arginfo_intlcal_get_available_locales
+
+#define arginfo_locale_get_iso_countries arginfo_intlcal_get_available_locales
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_get_keywords, 0, 1, MAY_BE_ARRAY|MAY_BE_FALSE|MAY_BE_NULL)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -984,6 +988,8 @@ ZEND_FUNCTION(locale_get_script);
 ZEND_FUNCTION(locale_get_region);
 ZEND_FUNCTION(locale_get_iso3_language);
 ZEND_FUNCTION(locale_get_iso3_country);
+ZEND_FUNCTION(locale_get_iso_languages);
+ZEND_FUNCTION(locale_get_iso_countries);
 ZEND_FUNCTION(locale_get_keywords);
 ZEND_FUNCTION(locale_get_display_script);
 ZEND_FUNCTION(locale_get_display_region);
@@ -1186,6 +1192,8 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(locale_get_region, arginfo_locale_get_region)
 	ZEND_FE(locale_get_iso3_language, arginfo_locale_get_iso3_language)
 	ZEND_FE(locale_get_iso3_country, arginfo_locale_get_iso3_country)
+	ZEND_FE(locale_get_iso_languages, arginfo_locale_get_iso_languages)
+	ZEND_FE(locale_get_iso_countries, arginfo_locale_get_iso_countries)
 	ZEND_FE(locale_get_keywords, arginfo_locale_get_keywords)
 	ZEND_FE(locale_get_display_script, arginfo_locale_get_display_script)
 	ZEND_FE(locale_get_display_region, arginfo_locale_get_display_region)

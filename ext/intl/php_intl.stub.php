@@ -484,6 +484,18 @@ function locale_get_iso3_language(string $locale): string {}
 function locale_get_iso3_country(string $locale): string {}
 
 /**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_languages(): array {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_countries(): array {}
+
+/**
  * @return array<string, string>|false|null
  * @refcount 1
  */

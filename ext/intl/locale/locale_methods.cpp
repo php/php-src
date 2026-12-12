@@ -583,6 +583,28 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_country)
 	RETURN_STRING(uloc_getISO3Country(ZSTR_VAL(locale)));
 }
 
+static void locale_return_iso_codes(zval *return_value, const char *const *codes)
+{
+	array_init(return_value);
+	for (; *codes != nullptr; ++codes) {
+		add_next_index_string(return_value, *codes);
+	}
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_languages)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOLanguages());
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_countries)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOCountries());
+}
+
 /* {{{
  * common code shared by display_xyz functions to  get the value from ICU
  }}} */
