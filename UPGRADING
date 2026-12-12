@@ -210,6 +210,10 @@ PHP 8.7 UPGRADE NOTES
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
+- Standard:
+  . Added gethostaddresses() to resolve a hostname to its IPv4 and IPv6
+    addresses through the system resolver.
+
 ========================================
 7. New Classes and Interfaces
 ========================================
