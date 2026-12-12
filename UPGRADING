@@ -221,6 +221,11 @@ PHP 8.7 UPGRADE NOTES
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
+- Standard:
+  . Added array_transpose(), which transposes the rows and columns of an
+    array of arrays while keeping the keys of both levels.
+    RFC: https://wiki.php.net/rfc/array_transpose
+
 ========================================
 7. New Classes and Interfaces
 ========================================

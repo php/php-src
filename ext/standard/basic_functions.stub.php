@@ -1895,6 +1895,9 @@ function array_all(array $array, callable $callback): bool {}
 
 function array_map(?callable $callback, array $array, array ...$arrays): array {}
 
+/** @compile-time-eval */
+function array_transpose(array $array): array {}
+
 /**
  * @param string|int $key
  * @compile-time-eval

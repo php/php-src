@@ -7328,6 +7328,231 @@ PHP_FUNCTION(array_map)
 }
 /* }}} */
 
+/* Column layout taken from the first non-empty row. Used for input whose rows
+ * do not all share one layout: values that sit where the layout expects them
+ * need no hash lookup. */
+typedef struct {
+	uint32_t num;
+	HashTable **tables;
+	zend_ulong *indexes;
+	zend_string **keys;
+} php_array_transpose_columns;
+
+/* Finds the column for a key that is not where the layout expects it,
+ * adding it to the result in first-seen order if it is new. */
+static HashTable *php_array_transpose_lookup_column(HashTable *result, zend_ulong col_idx, zend_string *col_key)
+{
+	zval *column = col_key
+		? zend_hash_lookup(result, col_key)
+		: zend_hash_index_lookup(result, col_idx);
+
+	if (Z_TYPE_P(column) == IS_NULL) {
+		array_init(column);
+	}
+
+	return Z_ARRVAL_P(column);
+}
+
+/* Adds every value of one row to its column: $result[$col][$row] = $value. */
+static void php_array_transpose_row(HashTable *result, const php_array_transpose_columns *cols,
+	HashTable *row, zend_ulong row_idx, zend_string *row_key)
+{
+	zend_ulong col_idx;
+	zend_string *col_key;
+	zval *value;
+	uint32_t pos = 0;
+
+	ZEND_HASH_FOREACH_KEY_VAL(row, col_idx, col_key, value) {
+		HashTable *column;
+
+		if (pos < cols->num && (col_key
+				? (cols->keys[pos] && zend_string_equals(col_key, cols->keys[pos]))
+				: (!cols->keys[pos] && col_idx == cols->indexes[pos]))) {
+			column = cols->tables[pos];
+		} else {
+			column = php_array_transpose_lookup_column(result, col_idx, col_key);
+		}
+		pos++;
+
+		/* Never leak PHP references into the result. */
+		ZVAL_DEREF(value);
+		Z_TRY_ADDREF_P(value);
+
+		/* A row key occurs at most once per column, so the add cannot clash. */
+		if (row_key) {
+			zend_hash_add_new(column, row_key, value);
+		} else if (HT_IS_PACKED(column) && row_idx == column->nNumUsed && row_idx < column->nTableSize) {
+			/* Rows of a list arrive in order: append to the packed column
+			 * directly. Columns are presized, so no growth is needed. */
+			ZVAL_COPY_VALUE(&column->arPacked[row_idx], value);
+			column->nNumUsed++;
+			column->nNumOfElements++;
+			column->nNextFreeElement = (zend_long) row_idx + 1;
+		} else {
+			zend_hash_index_add_new(column, row_idx, value);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
+
+/* Whether a row is a list of exactly n values without holes, so that its
+ * value j can be read directly. */
+static bool php_array_transpose_is_list_of(const HashTable *row, uint32_t n)
+{
+	return HT_IS_PACKED(row) && HT_IS_WITHOUT_HOLES(row) && zend_hash_num_elements(row) == n;
+}
+
+/* Builds column j of a matrix (a list of equal-length lists), reading the
+ * rows by position. Each column is written in one sequential pass. */
+static void php_array_transpose_matrix_column(HashTable *input, HashTable **rows, uint32_t num_rows,
+	uint32_t j, zval *column)
+{
+	array_init_size(column, num_rows);
+
+	if (HT_IS_PACKED(input) && HT_IS_WITHOUT_HOLES(input)) {
+		/* Row keys are 0, 1, 2, ...: the column is a list. */
+		zend_hash_real_init_packed(Z_ARRVAL_P(column));
+		ZEND_HASH_FILL_PACKED(Z_ARRVAL_P(column)) {
+			for (uint32_t i = 0; i < num_rows; i++) {
+				zval *value = &rows[i]->arPacked[j];
+
+				ZVAL_DEREF(value);
+				Z_TRY_ADDREF_P(value);
+				ZEND_HASH_FILL_ADD(value);
+			}
+		} ZEND_HASH_FILL_END();
+	} else {
+		zend_ulong row_idx;
+		zend_string *row_key;
+		uint32_t i = 0;
+
+		ZEND_HASH_FOREACH_KEY(input, row_idx, row_key) {
+			zval *value = &rows[i++]->arPacked[j];
+
+			ZVAL_DEREF(value);
+			Z_TRY_ADDREF_P(value);
+			if (row_key) {
+				zend_hash_add_new(Z_ARRVAL_P(column), row_key, value);
+			} else {
+				zend_hash_index_add_new(Z_ARRVAL_P(column), row_idx, value);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+}
+
+/* {{{ Transposes an array of arrays: $result[$j][$i] = $array[$i][$j].
+ * Keys of both levels are kept. Rows of different lengths or with different
+ * keys are allowed: a missing value is simply absent from its column. */
+PHP_FUNCTION(array_transpose)
+{
+	HashTable *input, *first = NULL, *result, **rows;
+	zend_ulong idx;
+	zend_string *key;
+	zval *row;
+	php_array_transpose_columns cols;
+	uint32_t num_rows, i;
+	bool uniform;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ARRAY_HT(input)
+	ZEND_PARSE_PARAMETERS_END();
+
+	/* Validate first, so that no partial result is built on error. */
+	ZEND_HASH_FOREACH_VAL(input, row) {
+		ZVAL_DEREF(row);
+		if (UNEXPECTED(Z_TYPE_P(row) != IS_ARRAY)) {
+			zend_argument_type_error(1, "must contain only arrays, %s given", zend_zval_value_name(row));
+			RETURN_THROWS();
+		}
+		if (!first && zend_hash_num_elements(Z_ARRVAL_P(row)) > 0) {
+			first = Z_ARRVAL_P(row);
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	if (!first) {
+		RETURN_EMPTY_ARRAY();
+	}
+
+	num_rows = zend_hash_num_elements(input);
+
+	/* Fast path for matrices: every row is a list of the same length. Each
+	 * column is then built in one pass, reading the rows by position. Rows
+	 * with string keys (such as database results) are faster row by row,
+	 * on the general path below. */
+	uniform = php_array_transpose_is_list_of(first, zend_hash_num_elements(first));
+	rows = uniform ? safe_emalloc(num_rows, sizeof(HashTable *), 0) : NULL;
+	i = 0;
+	if (uniform) {
+		ZEND_HASH_FOREACH_VAL(input, row) {
+			ZVAL_DEREF(row);
+			rows[i] = Z_ARRVAL_P(row);
+			if (!php_array_transpose_is_list_of(rows[i], zend_hash_num_elements(first))) {
+				uniform = false;
+				break;
+			}
+			i++;
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	if (uniform) {
+		uint32_t num_cols = zend_hash_num_elements(first);
+
+		array_init_size(return_value, num_cols);
+		result = Z_ARRVAL_P(return_value);
+		zend_hash_real_init_packed(result);
+
+		for (uint32_t j = 0; j < num_cols; j++) {
+			zval column;
+
+			php_array_transpose_matrix_column(input, rows, num_rows, j, &column);
+			zend_hash_next_index_insert_new(result, &column);
+		}
+
+		efree(rows);
+		return;
+	}
+
+	if (rows) {
+		efree(rows);
+	}
+
+	/* General path: rows of different lengths or keys. */
+	cols.num = zend_hash_num_elements(first);
+	cols.tables = safe_emalloc(cols.num, sizeof(HashTable *), 0);
+	cols.indexes = safe_emalloc(cols.num, sizeof(zend_ulong), 0);
+	cols.keys = safe_emalloc(cols.num, sizeof(zend_string *), 0);
+
+	/* Create the columns of the first non-empty row up front, each sized
+	 * for one value per row. */
+	array_init_size(return_value, cols.num);
+	result = Z_ARRVAL_P(return_value);
+
+	uint32_t pos = 0;
+	ZEND_HASH_FOREACH_KEY(first, idx, key) {
+		zval column;
+
+		array_init_size(&column, num_rows);
+		cols.tables[pos] = Z_ARRVAL(column);
+		cols.indexes[pos] = idx;
+		cols.keys[pos] = key;
+		if (key) {
+			zend_hash_add_new(result, key, &column);
+		} else {
+			zend_hash_index_add_new(result, idx, &column);
+		}
+		pos++;
+	} ZEND_HASH_FOREACH_END();
+
+	ZEND_HASH_FOREACH_KEY_VAL(input, idx, key, row) {
+		ZVAL_DEREF(row);
+		php_array_transpose_row(result, &cols, Z_ARRVAL_P(row), idx, key);
+	} ZEND_HASH_FOREACH_END();
+
+	efree(cols.tables);
+	efree(cols.indexes);
+	efree(cols.keys);
+}
+/* }}} */
+
 /* {{{ Checks if the given key or index exists in the array */
 PHP_FUNCTION(array_key_exists)
 {
