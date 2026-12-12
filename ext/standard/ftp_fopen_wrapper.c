@@ -551,7 +551,7 @@ php_stream * php_stream_url_wrap_ftp(php_stream_wrapper *wrapper, const char *pa
 	}
 
 	/* set up the passive connection */
-	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), &hoststart);
+	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), NULL);
 
 	if (!portno) {
 		goto errexit;
@@ -755,7 +755,7 @@ static php_stream * php_stream_ftp_opendir(php_stream_wrapper *wrapper, const ch
 	tmp_line[0] = '\0';
 
 	/* set up the passive connection */
-	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), &hoststart);
+	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), NULL);
 
 	if (!portno) {
 		goto opendir_errexit;
