@@ -32,4 +32,4 @@ $unused = max(0, 0, test(1));
 @unlink(__DIR__ . '/oom_stale_opline_runtime_jit.inc');
 ?>
 --EXPECTF--
-Fatal error: Allowed memory size of %d bytes exhausted%S(tried to allocate %d bytes) in %soom_stale_opline_runtime_jit.inc on line %r(2|3)%r
+Fatal error: Allowed memory size of %d bytes exhausted%S(tried to allocate %d bytes) in %soom_stale_opline_runtime_jit.inc on line 3
