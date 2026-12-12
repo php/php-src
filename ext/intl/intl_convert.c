@@ -24,6 +24,8 @@
 
 #include <unicode/utf16.h>
 
+#define INTL_UTF8_SINGLE_PASS_MAX 4096
+
 /* {{{ intl_convert_utf8_to_utf16
  * Convert given string from UTF-8 to UTF-16 to *target buffer.
  *
@@ -67,7 +69,7 @@ void intl_convert_utf8_to_utf16(
 		return;
 	}
 
-	if (*target == NULL) {
+	if (*target == NULL && src_len <= INTL_UTF8_SINGLE_PASS_MAX) {
 		/* UTF-16 never needs more code units than UTF-8 needs bytes. */
 		dst_buf = eumalloc(src_len + 1);
 		u_strFromUTF8(dst_buf, (int32_t)src_len + 1, &dst_len, src, (int32_t)src_len, status);

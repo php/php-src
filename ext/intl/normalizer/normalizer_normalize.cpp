@@ -141,7 +141,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 			RETURN_THROWS();
 	}
 
-	if (form != NORMALIZER_FORM_KC_CF && intl_normalizer_is_ascii(input, input_len)) {
+	if (form != NORMALIZER_FORM_KC_CF && input_len <= INT32_MAX && intl_normalizer_is_ascii(input, input_len)) {
 		RETURN_STRINGL(input, input_len);
 	}
 
@@ -269,7 +269,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_is_normalized)
 	}
 
 
-	if (form != NORMALIZER_FORM_KC_CF && intl_normalizer_is_ascii(input, input_len)) {
+	if (form != NORMALIZER_FORM_KC_CF && input_len <= INT32_MAX && intl_normalizer_is_ascii(input, input_len)) {
 		RETURN_TRUE;
 	}
 
