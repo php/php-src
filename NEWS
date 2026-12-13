@@ -85,6 +85,10 @@ PHP                                                                        NEWS
   . Added grapheme_str_pad(). (Chris Abner Herrera Navarro)
   . Added Locale::COMPOSE_ADD_KEYWORDS flag to Locale::composeLocale() and
     locale_compose() (GH-20393). (Chris Abner Herrera Navarro)
+  . Improved performance of Normalizer::normalize() and
+    Normalizer::isNormalized() for ASCII input, of Collator::sort() and
+    Collator::asort() for non-numeric strings, of the Locale getters and of
+    the UTF-8/UTF-16 conversions. (David Carlier)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

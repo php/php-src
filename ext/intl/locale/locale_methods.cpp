@@ -253,8 +253,9 @@ static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &statu
 static int16_t findOffset(const char* const* list, const char* key)
 {
 	const char* const* anchor = list;
+	const char first = key[0] | 0x20;
 	while (*list != nullptr) {
-		if (strcasecmp(key, *list) == 0) {
+		if (((*list)[0] | 0x20) == first && strcasecmp(key, *list) == 0) {
 			return (int16_t)(list - anchor);
 		}
 		list++;
