@@ -3350,9 +3350,63 @@ typedef struct {
 	zend_fcall_info_cache *fcc;
 	zval *result_key;
 	zval *result_value;
+	uint32_t argc;
 	bool negate_condition;
 	bool found;
 } spl_iterable_find_info;
+
+static bool spl_is_func_args_name(const zend_string *name) /* {{{ */
+{
+	static const char *const names[] = {"func_get_args", "func_get_arg", "func_num_args"};
+
+	for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+		size_t len = strlen(names[i]);
+		if (ZSTR_LEN(name) >= len
+		 && zend_binary_strcasecmp(ZSTR_VAL(name) + ZSTR_LEN(name) - len, len, names[i], len) == 0
+		 && (ZSTR_LEN(name) == len || ZSTR_VAL(name)[ZSTR_LEN(name) - len - 1] == '\\')) {
+			return true;
+		}
+	}
+	return false;
+}
+/* }}} */
+
+/* Whether a callback called with $value, $key can be called with $value
+ * only: a user function that declares no second parameter and cannot read
+ * it with func_get_args(), func_get_arg() or func_num_args(), which cannot
+ * be called dynamically. Passing an argument that is not declared is
+ * comparatively expensive. */
+static bool spl_callback_ignores_key(const zend_fcall_info_cache *fcc) /* {{{ */
+{
+	const zend_function *func = fcc->function_handler;
+
+	if (func->type != ZEND_USER_FUNCTION
+	 || func->common.num_args >= 2
+	 || (func->common.fn_flags & (ZEND_ACC_VARIADIC | ZEND_ACC_CALL_VIA_TRAMPOLINE))) {
+		return false;
+	}
+
+	const zend_op_array *op_array = &func->op_array;
+	const zend_op *end = op_array->opcodes + op_array->last;
+	for (const zend_op *opline = op_array->opcodes; opline < end; opline++) {
+		switch (opline->opcode) {
+			case ZEND_FUNC_GET_ARGS:
+			case ZEND_FUNC_NUM_ARGS:
+				return false;
+			case ZEND_INIT_FCALL:
+			case ZEND_INIT_FCALL_BY_NAME:
+			case ZEND_INIT_NS_FCALL_BY_NAME: {
+				const zval *name = RT_CONSTANT(opline, opline->op2);
+				if (Z_TYPE_P(name) != IS_STRING || spl_is_func_args_name(Z_STR_P(name))) {
+					return false;
+				}
+				break;
+			}
+		}
+	}
+	return true;
+}
+/* }}} */
 
 static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ */
 {
@@ -3362,7 +3416,7 @@ static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ *
 
 	ZVAL_COPY_VALUE(&args[0], value);
 	ZVAL_COPY_VALUE(&args[1], key);
-	zend_call_known_fcc(info->fcc, &retval, 2, args, NULL);
+	zend_call_known_fcc(info->fcc, &retval, info->argc, args, NULL);
 
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
 		return ZEND_HASH_APPLY_STOP;
@@ -3389,6 +3443,7 @@ static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc,
 		.fcc = fcc,
 		.result_key = result_key,
 		.result_value = result_value,
+		.argc = spl_callback_ignores_key(fcc) ? 1 : 2,
 		.negate_condition = negate_condition,
 		.found = false,
 	};
