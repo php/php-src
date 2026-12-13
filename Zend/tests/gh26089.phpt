@@ -64,14 +64,45 @@ set_error_handler(function () {
 $a = ["k" => "C"];
 var_dump($a["k"] .= []);
 var_dump($a);
+class WriteOtherKey {
+    public function __toString(): string {
+        global $w;
+        $w["y"] = 1;
+        return "!";
+    }
+}
+
+$w = ["x" => "hello"];
+$w["x"] .= new WriteOtherKey();
+var_dump($w);
+
+class CopyArray {
+    public function __toString(): string {
+        global $c, $copy;
+        $copy = $c;
+        return "!";
+    }
+}
+
+$c = ["x" => "hello"];
+$c["x"] .= new CopyArray();
+var_dump($c["x"], $copy["x"]);
 ?>
 --EXPECT--
-string(32) "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+string(33) "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX"
 int(129)
-string(32) "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+string(33) "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAX"
 int(136)
 Holder::__destruct
 string(2) "BX"
 NULL
 string(6) "CArray"
 NULL
+array(2) {
+  ["x"]=>
+  string(6) "hello!"
+  ["y"]=>
+  int(1)
+}
+string(6) "hello!"
+string(5) "hello"
