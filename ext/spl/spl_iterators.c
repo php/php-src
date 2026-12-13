@@ -3206,7 +3206,18 @@ static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t 
 /* }}} */
 
 /* Copies of the functions flagged as strict: a callback checks
- * strict_types against the frame calling it. */
+ * strict_types against the frame calling it. The order must match
+ * spl_strict_function_names. */
+typedef enum {
+	SPL_FN_REDUCE,
+	SPL_FN_FIND,
+	SPL_FN_FIND_KEY,
+	SPL_FN_ANY,
+	SPL_FN_ALL,
+	SPL_FN_MAP,
+	SPL_FN_FILTER,
+} spl_strict_fn;
+
 static const char *const spl_strict_function_names[] = {
 	"iterator_reduce", "iterator_find", "iterator_find_key", "iterator_any",
 	"iterator_all", "iterator_map", "iterator_filter",
@@ -3228,19 +3239,15 @@ static void spl_init_strict_functions(void) /* {{{ */
 }
 /* }}} */
 
-static zend_function *spl_strict_function(const zend_function *func) /* {{{ */
+/* The functions are identified by index, not by the function of the
+ * calling frame: called through a Closure (iterator_map(...),
+ * Closure::fromCallable()), the frame runs a copy owned by the Closure. */
+static zend_always_inline zend_function *spl_strict_function(spl_strict_fn fn, bool strict)
 {
-	for (size_t i = 0; i < SPL_STRICT_FUNCTIONS; i++) {
-		if (spl_strict_originals[i] == func) {
-			return (zend_function *) &spl_strict_copies[i];
-		}
-	}
-	ZEND_UNREACHABLE();
-	return NULL;
+	return strict ? (zend_function *) &spl_strict_copies[fn] : spl_strict_originals[fn];
 }
-/* }}} */
 
-static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
+static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_apply_func_t func, void *puser, bool need_key, spl_strict_fn fn) /* {{{ */
 {
 	if (!ZEND_ARG_USES_STRICT_TYPES()) {
 		return spl_iterable_apply(iterable, func, puser, need_key);
@@ -3248,9 +3255,14 @@ static zend_result spl_iterable_apply_callback(zval *iterable, spl_iterable_appl
 
 	zend_execute_data *execute_data = EG(current_execute_data);
 	zend_function *orig = execute_data->func;
-	execute_data->func = spl_strict_function(orig);
+	/* ZEND_CLOSURE_OBJECT() must not be computed from the copy. The frame
+	 * keeps its reference to the Closure, it is only hidden from the GC. */
+	uint32_t closure_flag = ZEND_CALL_INFO(execute_data) & ZEND_CALL_CLOSURE;
+	ZEND_DEL_CALL_FLAG(execute_data, closure_flag);
+	execute_data->func = spl_strict_function(fn, true);
 	zend_result result = spl_iterable_apply(iterable, func, puser, need_key);
 	execute_data->func = orig;
+	ZEND_ADD_CALL_FLAG(execute_data, closure_flag);
 	return result;
 }
 /* }}} */
@@ -3311,7 +3323,7 @@ PHP_FUNCTION(iterator_reduce)
 	}
 
 	spl_iterable_reduce_info info = { .fci = &fci, .fcc = &fcc, .carry = return_value };
-	if (spl_iterable_apply_callback(iterable, spl_iterable_reduce_apply, &info, false) == FAILURE) {
+	if (spl_iterable_apply_callback(iterable, spl_iterable_reduce_apply, &info, false, SPL_FN_REDUCE) == FAILURE) {
 		zval_ptr_dtor(return_value);
 		ZVAL_UNDEF(return_value);
 		RETURN_THROWS();
@@ -3371,7 +3383,7 @@ static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ *
 }
 /* }}} */
 
-static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc, zval *result_key, zval *result_value, bool negate_condition, bool *found) /* {{{ */
+static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc, zval *result_key, zval *result_value, bool negate_condition, bool *found, spl_strict_fn fn) /* {{{ */
 {
 	spl_iterable_find_info info = {
 		.fcc = fcc,
@@ -3380,7 +3392,7 @@ static zend_result spl_iterable_find(zval *iterable, zend_fcall_info_cache *fcc,
 		.negate_condition = negate_condition,
 		.found = false,
 	};
-	zend_result result = spl_iterable_apply_callback(iterable, spl_iterable_find_apply, &info, true);
+	zend_result result = spl_iterable_apply_callback(iterable, spl_iterable_find_apply, &info, true, fn);
 
 	*found = info.found;
 	return result;
@@ -3400,7 +3412,7 @@ PHP_FUNCTION(iterator_find)
 		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_result result = spl_iterable_find(iterable, &fcc, NULL, return_value, false, &found);
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, return_value, false, &found, SPL_FN_FIND);
 	zend_release_fcall_info_cache(&fcc);
 	if (result == FAILURE) {
 		zval_ptr_dtor(return_value);
@@ -3423,7 +3435,7 @@ PHP_FUNCTION(iterator_find_key)
 		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_result result = spl_iterable_find(iterable, &fcc, return_value, NULL, false, &found);
+	zend_result result = spl_iterable_find(iterable, &fcc, return_value, NULL, false, &found, SPL_FN_FIND_KEY);
 	zend_release_fcall_info_cache(&fcc);
 	if (result == FAILURE) {
 		zval_ptr_dtor(return_value);
@@ -3446,7 +3458,7 @@ PHP_FUNCTION(iterator_any)
 		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, false, &found);
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, false, &found, SPL_FN_ANY);
 	zend_release_fcall_info_cache(&fcc);
 	if (result == FAILURE) {
 		RETURN_THROWS();
@@ -3468,7 +3480,7 @@ PHP_FUNCTION(iterator_all)
 		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, true, &found);
+	zend_result result = spl_iterable_find(iterable, &fcc, NULL, NULL, true, &found, SPL_FN_ALL);
 	zend_release_fcall_info_cache(&fcc);
 	if (result == FAILURE) {
 		RETURN_THROWS();
@@ -3567,10 +3579,15 @@ static zend_object *spl_lazy_iterator_new(zend_class_entry *ce) /* {{{ */
 
 static void spl_lazy_iterator_clear_entry(spl_lazy_iterator *intern) /* {{{ */
 {
-	zval_ptr_dtor(&intern->value);
+	zval value, key;
+
+	/* A destructor may call current() or key(), or run the GC. */
+	ZVAL_COPY_VALUE(&value, &intern->value);
 	ZVAL_UNDEF(&intern->value);
-	zval_ptr_dtor(&intern->key);
+	ZVAL_COPY_VALUE(&key, &intern->key);
 	ZVAL_UNDEF(&intern->key);
+	zval_ptr_dtor(&value);
+	zval_ptr_dtor(&key);
 }
 /* }}} */
 
@@ -3583,10 +3600,14 @@ static void spl_lazy_iterator_finish(spl_lazy_iterator *intern) /* {{{ */
 		intern->inner = NULL;
 		zend_iterator_dtor(inner);
 	}
-	zval_ptr_dtor(&intern->source);
+	zval source;
+	ZVAL_COPY_VALUE(&source, &intern->source);
 	ZVAL_UNDEF(&intern->source);
+	zval_ptr_dtor(&source);
 	if (ZEND_FCC_INITIALIZED(intern->fcc)) {
-		zend_fcc_dtor(&intern->fcc);
+		zend_fcall_info_cache fcc = intern->fcc;
+		intern->fcc = empty_fcall_info_cache;
+		zend_fcc_dtor(&fcc);
 	}
 }
 /* }}} */
@@ -4040,9 +4061,10 @@ static spl_lazy_iterator *spl_lazy_iterator_init(zval *return_value, zval *itera
 
 	ZVAL_COPY(&intern->source, iterable);
 	intern->kind = kind;
-	intern->creator = EG(current_execute_data)->func;
-	if ((kind == SPL_LAZY_MAP || kind == SPL_LAZY_FILTER) && ZEND_ARG_USES_STRICT_TYPES()) {
-		intern->creator = spl_strict_function(intern->creator);
+	/* Only the kinds with a callback use the creator. */
+	if (kind == SPL_LAZY_MAP || kind == SPL_LAZY_FILTER) {
+		intern->creator = spl_strict_function(
+			kind == SPL_LAZY_MAP ? SPL_FN_MAP : SPL_FN_FILTER, ZEND_ARG_USES_STRICT_TYPES());
 	}
 	intern->started = false;
 	intern->finished = false;
