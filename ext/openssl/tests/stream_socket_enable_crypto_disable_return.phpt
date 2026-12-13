@@ -37,7 +37,8 @@ $clientCode = <<<'CODE'
     phpt_notify();
 
     echo "Stream without crypto support:\n";
-    [$a, $b] = stream_socket_pair(STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
+    [$a, $b] = stream_socket_pair(
+        PHP_OS_FAMILY === "Windows" ? STREAM_PF_INET : STREAM_PF_UNIX, STREAM_SOCK_STREAM, 0);
     var_dump(stream_socket_enable_crypto($a, false));
 CODE;
 
