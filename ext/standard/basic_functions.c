@@ -431,9 +431,11 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 		BG(strtok_string) = NULL;
 	}
 #ifdef HAVE_PUTENV
-	tsrm_env_lock();
-	zend_hash_destroy(&BG(putenv_ht));
-	tsrm_env_unlock();
+	if (HT_IS_INITIALIZED(&BG(putenv_ht))) {
+		tsrm_env_lock();
+		zend_hash_destroy(&BG(putenv_ht));
+		tsrm_env_unlock();
+	}
 #endif
 
 	if (BG(umask) != -1) {
