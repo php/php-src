@@ -455,6 +455,12 @@ function grapheme_strrev(string $string): string|false {}
 
 function grapheme_str_pad(string $string, int $length, string $pad_string = " ", int $pad_type = STR_PAD_RIGHT): string|false {}
 
+function grapheme_trim(string $string, ?array $characters = null): string|false {}
+
+function grapheme_ltrim(string $string, ?array $characters = null): string|false {}
+
+function grapheme_rtrim(string $string, ?array $characters = null): string|false {}
+
 /** @param int $next */
 function grapheme_extract(string $haystack, int $size, int $type = GRAPHEME_EXTR_COUNT, int $offset = 0, &$next = null): string|false {}
 
