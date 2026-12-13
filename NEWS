@@ -89,6 +89,8 @@ PHP                                                                        NEWS
     Normalizer::isNormalized() for ASCII input, of Collator::sort() and
     Collator::asort() for non-numeric strings, of the Locale getters and of
     the UTF-8/UTF-16 conversions. (David Carlier)
+  . Fixed NumberFormatter::getTextAttribute() and setTextAttribute() accepting
+    out-of-range attributes that truncate to a valid one. (David Carlier)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
