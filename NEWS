@@ -2,9 +2,60 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.2.37
 
+- Apache:
+  . Fixed GHSA-6mvj-rw88-vq2q (PHP Apache module use-after-free during internal
+    redirects). (CVE-2026-151113) (Jakub Zelenka)
+  . Fixed GHSA-q3c8-9r63-7m6r (PHP Apache module memory corruption after an
+    included script is aborted). (CVE-2026-150630) (Jakub Zelenka)
+
+- Core:
+  . Fixed GHSA-626f-5vcj-8h2p (Temporary files left behind by aborted requests
+    can fill the disk). (CVE-2024-8928) (Alexandre Daubois, Jakub Zelenka)
+  . Fixed zend_mm_alloc_pages() not retrying the allocation after zend_mm_gc()
+    freed pages. (Arnaud Le Blanc)
+
+- Date:
+  . Fixed GHSA-2cjx-4p9f-p5vq (Unbounded loop in DateTimeZone::getTransitions()
+    can lead to denial of service). (CVE-2026-150739) (Derick Rethans)
+
+- FPM:
+  . Fixed GHSA-q8fm-p8fx-h6r6 (PHP-FPM sample status page XSS via status values
+    inserted as HTML). (CVE-2026-150387) (Jakub Zelenka)
+
+- MySQLnd:
+  . Fixed GHSA-2pc2-jj6q-5rph (MySQL string escaping bypass with the gb18030
+    charset can lead to SQL injection). (CVE-2026-151070) (KentarouTakeda)
+  . Fixed GHSA-588p-2r25-9crr (Mysqlnd over-reads in greeting and column
+    definition packets). (CVE-2026-151083) (Kamil Tekiela)
+
+- Opcache:
+  . Fixed GHSA-72xx-jh52-448m (JIT memory corruption after a process is
+    terminated during a compilation). (CVE-2026-150691) (Kévin Dunglas)
+  . Fixed GHSA-846w-7xwm-8x7c (OPcache shared cache type confusion can crash PHP
+    workers). (CVE-2026-150690) (Levi Morrison)
+
+- PDO_Firebird:
+  . Fixed GHSA-jh9v-8282-q3w8 (PDO Firebird BLOB fetch can return uninitialized
+    memory). (CVE-2026-151112) (Alexandre Daubois)
+
+- Session:
+  . Fixed GHSA-8mvj-9vcm-2r68 (Session files handler leaks path existence in
+    strict mode). (CVE-2026-150728) (Alexandre Daubois)
+
 - SOAP:
   . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
     (Jakub Zelenka, ndossche)
+  . Fixed GHSA-m3cq-rxj5-32q9 (SOAP WSDL schema attribute that refers to itself
+    can crash PHP). (CVE-2026-151055) (Alexandre Daubois)
+  . Fixed GHSA-2j6r-mvv5-p6pf (SOAP WSDL schema group references resolved
+    without a depth limit can crash PHP). (CVE-2026-151056) (Alexandre Daubois,
+    Ilia Alshanetsky)
+
+- Standard:
+  . Fixed GHSA-8w5p-3fr7-83xp (Shell escaping bypass with legacy charsets can
+    lead to command injection). (CVE-2026-128988) (Jakub Zelenka)
+  . Fixed GHSA-m3cg-vcm6-v2vc (Stale multibyte state in shell escaping can hang
+    requests on ZTS builds). (CVE-2026-150185) (Jakub Zelenka)
 
 19 Nov 2026, PHP 8.2.36
 
