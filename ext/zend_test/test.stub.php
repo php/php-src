@@ -375,6 +375,8 @@ namespace {
      * @return resource|null
      */
 	function zend_resource_or_null_slow_zpp($param) {}
+
+	function zend_variadic_post_args(mixed ...$args): array {}
 	
     function zend_test_emalloc(int $size): void {}
 

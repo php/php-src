@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: b3c6209d96da50e9aa0e0dbd0ee5e9926d64be4d
+ * Stub hash: a9371f0b5a881162ab48ccddeab299813f076c89
  * Has decl header: yes */
 
 #include "zend_constants.h"
@@ -151,6 +151,10 @@ ZEND_END_ARG_INFO()
 #define arginfo_zend_resource_slow_zpp arginfo_zend_bool
 
 #define arginfo_zend_resource_or_null_slow_zpp arginfo_zend_bool
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_variadic_post_args, 0, 0, 0)
+	ZEND_ARG_VARIADIC_INFO(0, args)
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_emalloc, 0, 0, 1)
 	ZEND_ARG_INFO(0, size)
@@ -455,6 +459,7 @@ static ZEND_FUNCTION(zend_resource);
 static ZEND_FUNCTION(zend_resource_or_null);
 static ZEND_FUNCTION(zend_resource_slow_zpp);
 static ZEND_FUNCTION(zend_resource_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_variadic_post_args);
 static ZEND_FUNCTION(zend_test_emalloc);
 static ZEND_FUNCTION(zend_test_callback);
 static ZEND_FUNCTION(zend_string_or_object);
@@ -616,6 +621,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_resource_or_null, arginfo_zend_resource_or_null)
 	ZEND_FE(zend_resource_slow_zpp, arginfo_zend_resource_slow_zpp)
 	ZEND_FE(zend_resource_or_null_slow_zpp, arginfo_zend_resource_or_null_slow_zpp)
+	ZEND_FE(zend_variadic_post_args, arginfo_zend_variadic_post_args)
 	ZEND_FE(zend_test_emalloc, arginfo_zend_test_emalloc)
 	ZEND_FE(zend_test_callback, arginfo_zend_test_callback)
 	ZEND_FE(zend_string_or_object, arginfo_zend_string_or_object)

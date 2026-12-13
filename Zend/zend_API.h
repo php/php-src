@@ -2175,6 +2175,7 @@ ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string 
 			dest = NULL; \
 			dest_num = 0; \
 		} \
+		_min_num_args = _num_args; \
 		if (UNEXPECTED(ZEND_CALL_INFO(execute_data) & ZEND_CALL_HAS_EXTRA_NAMED_PARAMS)) { \
 			_expected_type = Z_EXPECTED_NO_EXTRA_NAMED; \
 			break; \
