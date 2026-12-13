@@ -19,6 +19,12 @@ $value = 'TWO';
 echo implode('/', $pieces), "\n";
 echo implode('/', ['one', 'two', 3]), "\n";
 
+$mixed = ['1', '2', '3', '4', '5', '6', '7', 42];
+foreach (['', ',', '::'] as $separator) {
+    echo implode($separator, $mixed), "\n";
+}
+echo implode('::', ['', '', -42, 'tail']), "\n";
+
 $pieces = ['one', new class {
     public function __toString(): string {
         global $pieces;
@@ -39,6 +45,10 @@ string(0) ""
 one/two
 one/TWO/three
 one/two/3
+123456742
+1,2,3,4,5,6,7,42
+1::2::3::4::5::6::7::42
+::::-42::tail
 one/two/three
 array(0) {
 }

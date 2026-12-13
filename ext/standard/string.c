@@ -1015,17 +1015,11 @@ PHP_FUNCTION(explode)
 }
 /* }}} */
 
-/* String lists need no conversions, so copy directly from the packed array. */
-static zend_always_inline void php_implode_string_list(
-		const zend_string *glue, const zval *items, uint32_t count, size_t len, uint32_t flags, zval *return_value)
+/* Copy the leading strings directly from a packed array. */
+static zend_always_inline char *php_implode_copy_strings(
+		char *out, const zend_string *glue, const zval *items, uint32_t count)
 {
-	zend_string *str = zend_string_safe_falloc(count - 1, ZSTR_LEN(glue), len, 0, /* fallible */ true);
-	if (UNEXPECTED(!str)) {
-		RETURN_OOM();
-	}
-	GC_ADD_FLAGS(str, flags);
-
-	char *out = zend_mempcpy(ZSTR_VAL(str), Z_STRVAL(items[0]), Z_STRLEN(items[0]));
+	out = zend_mempcpy(out, Z_STRVAL(items[0]), Z_STRLEN(items[0]));
 	if (ZSTR_LEN(glue) == 0) {
 		for (uint32_t i = 1; i < count; i++) {
 			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
@@ -1041,9 +1035,16 @@ static zend_always_inline void php_implode_string_list(
 			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
 		}
 	}
-	ZEND_ASSERT(out == ZSTR_VAL(str) + ZSTR_LEN(str));
-	*out = '\0';
-	RETURN_NEW_STR(str);
+	return out;
+}
+
+static zend_always_inline void php_implode_copy_glue(char *out, const zend_string *glue)
+{
+	if (ZSTR_LEN(glue) == 1) {
+		*out = ZSTR_VAL(glue)[0];
+	} else {
+		memcpy(out, ZSTR_VAL(glue), ZSTR_LEN(glue));
+	}
 }
 
 static zend_never_inline void php_implode_convert(
@@ -1061,13 +1062,7 @@ static zend_never_inline void php_implode_convert(
 	ALLOCA_FLAG(use_heap)
 
 	numelems = zend_hash_num_elements(pieces);
-	ptr = strings = do_alloca((sizeof(*strings)) * numelems, use_heap);
-	/* The lengths and properties of the leading strings are already accounted for. */
-	for (uint32_t i = 0; i < prefix; i++) {
-		ptr->str = Z_STR(pieces->arPacked[i]);
-		ptr->lval = 0;
-		ptr++;
-	}
+	ptr = strings = do_alloca(sizeof(*strings) * (numelems - prefix), use_heap);
 
 	/* Converting an element may call __toString(), which can destroy pieces. */
 	GC_TRY_ADDREF(pieces);
@@ -1140,11 +1135,14 @@ static zend_never_inline void php_implode_convert(
 		}
 
 		cptr -= ZSTR_LEN(glue);
-		if (ZSTR_LEN(glue) == 1) {
-			*cptr = ZSTR_VAL(glue)[0];
-		} else {
-			memcpy(cptr, ZSTR_VAL(glue), ZSTR_LEN(glue));
-		}
+		php_implode_copy_glue(cptr, glue);
+	}
+
+	/* The suffix was written backwards. Finish the prefix with the joining separator. */
+	if (prefix) {
+		char *end = php_implode_copy_strings(ZSTR_VAL(str), glue, pieces->arPacked, prefix);
+		ZEND_ASSERT(end + ZSTR_LEN(glue) == cptr);
+		php_implode_copy_glue(end, glue);
 	}
 
 	free_alloca(strings, use_heap);
@@ -1184,8 +1182,15 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 			prefix++;
 		}
 		if (prefix == numelems) {
-			php_implode_string_list(glue, items, numelems, len, flags, return_value);
-			return;
+			zend_string *str = zend_string_safe_falloc(numelems - 1, ZSTR_LEN(glue), len, 0, /* fallible */ true);
+			if (UNEXPECTED(!str)) {
+				RETURN_OOM();
+			}
+			GC_ADD_FLAGS(str, flags);
+			char *out = php_implode_copy_strings(ZSTR_VAL(str), glue, items, numelems);
+			ZEND_ASSERT(out == ZSTR_VAL(str) + ZSTR_LEN(str));
+			*out = '\0';
+			RETURN_NEW_STR(str);
 		}
 	}
 
