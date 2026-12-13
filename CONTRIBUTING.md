@@ -36,8 +36,10 @@ implement RFCs. Please be sure to include tests as appropriate!
 
 Contributors without write access can have up to five pull requests open at a
 time in `php/php-src`. If you reach the limit, close a pull request you no
-longer need or wait for one to be merged before opening another. Pull requests
-in private forks created for [security advisories](SECURITY.md) are exempt.
+longer need or wait for one to be merged before opening another.
+
+For work in progress, you can open a pull request against your own fork.
+When your changes are ready for review, open one against `php/php-src`.
 
 Before starting work and again before submitting a pull request, search the
 [existing pull requests](https://github.com/php/php-src/pulls?q=is%3Apr),
