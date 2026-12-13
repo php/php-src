@@ -2668,16 +2668,12 @@ class ConstInfo extends VariableLike
     ): DOMElement {
         $indentation = str_repeat(" ", $indentationLevel);
 
-        $element = $doc->createElement($name);
+        $element = $doc->createElementNS($manualConstantElements->item(0)?->namespaceURI, $name);
 
         $typeElement = ($this->phpDocType ?? $this->type)->getTypeForDoc($doc);
 
         foreach ($manualConstantElements as $i => $manualConstantElement) {
-            $constantElement = $doc->createElement("constant");
-            $constantElement->textContent = $manualConstantElement->textContent;
-            foreach ($manualConstantElement->attributes as $attribute) {
-                $constantElement->setAttribute($attribute->nodeName, $attribute->nodeValue);
-            }
+            $constantElement = $manualConstantElement->cloneNode(true);
 
             if ($i > 0) {
                 $element->appendChild(new DOMText(","));
