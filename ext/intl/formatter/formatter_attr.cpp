@@ -546,7 +546,6 @@ U_CFUNC PHP_FUNCTION( numfmt_set_pattern )
 U_CFUNC PHP_FUNCTION( numfmt_get_locale )
 {
 	zend_long type = ULOC_ACTUAL_LOCALE;
-	const char* loc;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -559,8 +558,13 @@ U_CFUNC PHP_FUNCTION( numfmt_get_locale )
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
 
-	loc = FORMATTER_OBJECT(nfo)->getLocaleID(static_cast<ULocDataLocaleType>(type), INTL_DATA_ERROR_CODE(nfo));
+	icu::Locale locale = FORMATTER_OBJECT(nfo)->getLocale(static_cast<ULocDataLocaleType>(type), INTL_DATA_ERROR_CODE(nfo));
 	INTL_METHOD_CHECK_STATUS( nfo, "Error getting locale" );
+
+	const char *loc = locale.getName();
+	if (loc[0] == '\0') {
+		loc = "root";
+	}
 	RETURN_STRING(loc);
 }
 /* }}} */
