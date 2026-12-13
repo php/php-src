@@ -245,6 +245,8 @@ typedef struct _zend_ini_parser_param {
 
 #ifndef ZTS
 # define ZEND_INI_GET_BASE() ((char *) mh_arg2)
+#elif defined(ZEND_TLS_DIRECT)
+# define ZEND_INI_GET_BASE() TSRMG_BULK_STATIC(*(int *) mh_arg2, char *)
 #else
 # define ZEND_INI_GET_BASE() ((char *) ts_resource(*((int *) mh_arg2)))
 #endif
