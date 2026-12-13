@@ -3522,9 +3522,12 @@ typedef enum {
 	SPL_LAZY_SLICE,
 } spl_lazy_kind;
 
-typedef struct {
+typedef struct _spl_lazy_iterator {
 	zval source;
 	zend_object_iterator *inner;
+	/* Set instead of inner when the source is a LazyIterator: it is read
+	 * directly, not through a zend_object_iterator. Owned by source. */
+	struct _spl_lazy_iterator *inner_lazy;
 	HashPosition pos;
 	zval value;
 	zval key;
@@ -3556,6 +3559,7 @@ static zend_object *spl_lazy_iterator_new(zend_class_entry *ce) /* {{{ */
 
 	ZVAL_UNDEF(&intern->source);
 	intern->inner = NULL;
+	intern->inner_lazy = NULL;
 	intern->pos = 0;
 	ZVAL_UNDEF(&intern->value);
 	ZVAL_UNDEF(&intern->key);
@@ -3601,6 +3605,7 @@ static void spl_lazy_iterator_finish(spl_lazy_iterator *intern) /* {{{ */
 		zend_iterator_dtor(inner);
 	}
 	zval source;
+	intern->inner_lazy = NULL;
 	ZVAL_COPY_VALUE(&source, &intern->source);
 	ZVAL_UNDEF(&intern->source);
 	zval_ptr_dtor(&source);
@@ -3641,14 +3646,41 @@ static HashTable *spl_lazy_iterator_get_gc(zend_object *obj, zval **table, int *
 }
 /* }}} */
 
+static zend_result spl_lazy_iterator_ensure_started(spl_lazy_iterator *intern);
+static void spl_lazy_iterator_next(spl_lazy_iterator *intern);
+static void spl_lazy_iterator_rewind(spl_lazy_iterator *intern);
+
 static void spl_lazy_source_rewind(spl_lazy_iterator *intern) /* {{{ */
 {
 	if (Z_TYPE(intern->source) == IS_ARRAY) {
-		zend_hash_internal_pointer_reset_ex(Z_ARRVAL(intern->source), &intern->pos);
+		HashTable *ht = Z_ARRVAL(intern->source);
+
+		intern->pos = 0;
+		/* The skipped entries of an array cannot be observed. */
+		if (intern->kind == SPL_LAZY_SLICE && intern->slice_offset > 0) {
+			if ((zend_ulong) intern->slice_offset >= zend_hash_num_elements(ht)) {
+				intern->pos = ht->nNumUsed;
+			} else if (HT_IS_WITHOUT_HOLES(ht)) {
+				intern->pos = (HashPosition) intern->slice_offset;
+			} else {
+				zend_hash_internal_pointer_reset_ex(ht, &intern->pos);
+				for (zend_long i = 0; i < intern->slice_offset; i++) {
+					zend_hash_move_forward_ex(ht, &intern->pos);
+				}
+			}
+			intern->slice_skipped = intern->slice_offset;
+		}
 		return;
 	}
 
 	zend_class_entry *ce = Z_OBJCE(intern->source);
+	if (ce == spl_ce_LazyIterator) {
+		/* The same calls as through its zend_object_iterator. */
+		intern->inner_lazy = spl_lazy_iterator_from_obj(Z_OBJ(intern->source));
+		spl_lazy_iterator_rewind(intern->inner_lazy);
+		return;
+	}
+
 	intern->inner = ce->get_iterator(ce, &intern->source, 0);
 	if (!intern->inner || EG(exception)) {
 		return;
@@ -3663,7 +3695,12 @@ static void spl_lazy_source_rewind(spl_lazy_iterator *intern) /* {{{ */
 static void spl_lazy_source_next(spl_lazy_iterator *intern) /* {{{ */
 {
 	if (Z_TYPE(intern->source) == IS_ARRAY) {
-		zend_hash_move_forward_ex(Z_ARRVAL(intern->source), &intern->pos);
+		/* spl_lazy_source_fetch() skips the holes. */
+		intern->pos++;
+		return;
+	}
+	if (intern->inner_lazy) {
+		spl_lazy_iterator_next(intern->inner_lazy);
 		return;
 	}
 
@@ -3680,13 +3717,53 @@ static bool spl_lazy_source_fetch(spl_lazy_iterator *intern, zval *value, zval *
 	ZVAL_UNDEF(key);
 
 	if (Z_TYPE(intern->source) == IS_ARRAY) {
+		/* The array is not modified while the iterator holds it. */
 		HashTable *ht = Z_ARRVAL(intern->source);
-		data = zend_hash_get_current_data_ex(ht, &intern->pos);
-		if (!data) {
+		uint32_t idx = intern->pos;
+
+		if (HT_IS_PACKED(ht)) {
+			while (idx < ht->nNumUsed && Z_TYPE(ht->arPacked[idx]) == IS_UNDEF) {
+				idx++;
+			}
+			intern->pos = idx;
+			if (idx >= ht->nNumUsed) {
+				return false;
+			}
+			ZVAL_COPY_DEREF(value, &ht->arPacked[idx]);
+			ZVAL_LONG(key, idx);
+		} else {
+			while (idx < ht->nNumUsed && Z_TYPE(ht->arData[idx].val) == IS_UNDEF) {
+				idx++;
+			}
+			intern->pos = idx;
+			if (idx >= ht->nNumUsed) {
+				return false;
+			}
+			Bucket *bucket = &ht->arData[idx];
+			ZVAL_COPY_DEREF(value, &bucket->val);
+			if (bucket->key) {
+				ZVAL_STR_COPY(key, bucket->key);
+			} else {
+				ZVAL_LONG(key, bucket->h);
+			}
+		}
+		return true;
+	}
+
+	if (intern->inner_lazy) {
+		spl_lazy_iterator *inner = intern->inner_lazy;
+
+		if (spl_lazy_iterator_ensure_started(inner) == FAILURE || inner->finished || Z_ISUNDEF(inner->value)) {
 			return false;
 		}
-		ZVAL_COPY_DEREF(value, data);
-		zend_hash_get_current_key_zval_ex(ht, key, &intern->pos);
+		ZVAL_COPY_DEREF(value, &inner->value);
+		if (intern->kind != SPL_LAZY_VALUES) {
+			if (Z_ISUNDEF(inner->key)) {
+				ZVAL_NULL(key);
+			} else {
+				ZVAL_COPY(key, &inner->key);
+			}
+		}
 		return true;
 	}
 
