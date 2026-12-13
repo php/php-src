@@ -1288,15 +1288,11 @@ static zend_always_inline size_t html_verbatim_prefix_len(const unsigned char *o
 			if (old[pos] < 0x80 || charset != cs_utf_8) {
 				return pos;
 			}
-			/* Validate consecutive UTF-8 characters before resuming the SIMD scan. */
 			do {
 				if (!html_skip_utf8_char(old, oldlen, &pos)) {
 					return pos;
 				}
 			} while (pos < oldlen && old[pos] >= 0x80);
-			if (pos == oldlen) {
-				return pos;
-			}
 		}
 	}
 #endif
