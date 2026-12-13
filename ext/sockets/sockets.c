@@ -1178,7 +1178,7 @@ PHP_FUNCTION(socket_create)
 #endif
 
 	/* $type is narrowed to int by socket(), a value outside of its range would wrap to another type */
-	if (ZEND_LONG_EXCEEDS_INT(type) || checktype > 10) {
+	if (!ZEND_IN_RANGE_OF(type, int) || checktype > 10) {
 		zend_argument_value_error(2, "must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET,"
 			" SOCK_RAW, or SOCK_RDM"
 #ifdef SOCK_NONBLOCK
@@ -1188,7 +1188,7 @@ PHP_FUNCTION(socket_create)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(protocol)) {
+	if (!ZEND_IN_RANGE_OF(protocol, int)) {
 		zend_argument_value_error(3, "must be between %d and %d", INT_MIN, INT_MAX);
 		RETURN_THROWS();
 	}
@@ -2474,7 +2474,7 @@ PHP_FUNCTION(socket_create_pair)
 #endif
 
 	/* $type is narrowed to int by socket(), a value outside of its range would wrap to another type */
-	if (ZEND_LONG_EXCEEDS_INT(type) || checktype > 10) {
+	if (!ZEND_IN_RANGE_OF(type, int) || checktype > 10) {
 		zend_argument_value_error(2, "must be one of SOCK_STREAM, SOCK_DGRAM, SOCK_SEQPACKET,"
 			" SOCK_RAW, or SOCK_RDM"
 #ifdef SOCK_NONBLOCK
@@ -2484,7 +2484,7 @@ PHP_FUNCTION(socket_create_pair)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(protocol)) {
+	if (!ZEND_IN_RANGE_OF(protocol, int)) {
 		zend_argument_value_error(3, "must be between %d and %d", INT_MIN, INT_MAX);
 		RETURN_THROWS();
 	}
