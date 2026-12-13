@@ -6116,9 +6116,9 @@ function replaceMethodSynopses(
         if ($isVerifyManual) {
             $matches = [];
             preg_match("/<refname>\s*([\w:]+)\s*<\/refname>\s*<refpurpose>\s*&Alias;\s*<(?:function|methodname)>\s*([\w:]+)\s*<\/(?:function|methodname)>\s*<\/refpurpose>/i", $xml, $matches);
-            $aliasName = $matches[1] ?? null;
+            $aliasName = $matches[1] ?? "";
             $alias = $funcMap[$aliasName] ?? null;
-            $funcName = $matches[2] ?? null;
+            $funcName = $matches[2] ?? "";
             $func = $funcMap[$funcName] ?? null;
 
             if ($alias &&
@@ -6131,7 +6131,7 @@ function replaceMethodSynopses(
 
             $matches = [];
             preg_match("/<(?:para|simpara)>\s*(?:&info.function.alias;|&info.method.alias;|&Alias;)\s+<(?:function|methodname)>\s*([\w:]+)\s*<\/(?:function|methodname)>/i", $xml, $matches);
-            $descriptionFuncName = $matches[1] ?? null;
+            $descriptionFuncName = $matches[1] ?? "";
             $descriptionFunc = $funcMap[$descriptionFuncName] ?? null;
             if ($descriptionFunc && $funcName !== $descriptionFuncName) {
                 $methodSynopsisWarnings[] = "Alias in the method synopsis description of $pathName doesn't match the alias in the <refpurpose>";
