@@ -133,6 +133,8 @@ jobs:
     name: "LINUX_X64${{ matrix.name }}_${{ matrix.debug && 'DEBUG' || 'RELEASE' }}_${{ matrix.zts && 'ZTS' || 'NTS' }}"
     runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ matrix.asan && fromJson(inputs.branch).config.sanitizer_runner_suffix || '' }}
     timeout-minutes: 180
+    env:
+      TEST_APACHE_MPM: ${{ (matrix.variation && fromJson(inputs.branch).jobs.LINUX_X64.config.variation_apache_prefork) && 'prefork' || '' }}
     steps:
       - name: git checkout
         uses: actions/checkout@v7
