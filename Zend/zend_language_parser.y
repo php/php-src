@@ -93,7 +93,7 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %token <ast> T_NAME_RELATIVE "namespace-relative name"
 %token <ast> T_NAME_QUALIFIED "namespaced name"
 %token <ast> T_VARIABLE  "variable"
-%token <ast> T_INLINE_HTML
+%token <ast> T_INLINE_HTML "inline HTML"
 %token <ast> T_ENCAPSED_AND_WHITESPACE  "string content"
 %token <ast> T_CONSTANT_ENCAPSED_STRING "quoted string"
 %token <ast> T_STRING_VARNAME "variable name"
