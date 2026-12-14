@@ -13,6 +13,7 @@ permissions:
 jobs:
   close-blank-issue:
     runs-on: ubuntu-latest
+    if: github.repository == 'php/php-src'
     steps:
     - uses: actions/github-script@v9
       with:
