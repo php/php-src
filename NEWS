@@ -32,6 +32,8 @@ PHP                                                                        NEWS
 - Filter:
   . Fixed bug GH-26058 (Creating a reference to a filter_var_array option
     breaks the filtering). (Harp404)
+  . Fixed FILTER_VALIDATE_URL rejecting a user or password with a
+    percent-encoded byte from 0xA0 to 0xFF. (trestoncuzzort)
 
 - FPM:
   . Fixed bug GH-26069 (getenv() does not find FastCGI params with
