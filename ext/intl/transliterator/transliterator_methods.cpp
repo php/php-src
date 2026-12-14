@@ -346,7 +346,12 @@ U_CFUNC PHP_FUNCTION( transliterator_transliterate )
 
 	/* end argument parsing/validation */
 
-	TRANSLITERATOR_METHOD_FETCH_OBJECT;
+	TRANSLITERATOR_METHOD_FETCH_OBJECT_NO_CHECK;
+	if( to->utrans == NULL )
+	{
+		zend_throw_error( NULL, "Found unconstructed transliterator" );
+		goto cleanup_object;
+	}
 
 	intl_convert_utf8_to_utf16(&ustr, &ustr_len, str, str_len, TRANSLITERATOR_ERROR_CODE_P(to));
 	INTL_METHOD_CHECK_STATUS_OR_GOTO(to, "String conversion of string to UTF-16 failed", cleanup_object);
@@ -414,8 +419,10 @@ cleanup:
 		efree( ustr );
 
 	if( success ) {
-		/* frees uresult even on error */
-		INTL_METHOD_RETVAL_UTF8( to, uresult, uresult_len, 1 );
+		zend_string *u8str = intl_convert_utf16_to_utf8( uresult, uresult_len, TRANSLITERATOR_ERROR_CODE_P( to ) );
+		efree( uresult );
+		INTL_METHOD_CHECK_STATUS_OR_GOTO( to, "Error converting value to UTF-8", cleanup_object );
+		RETVAL_NEW_STR( u8str );
 	}
 	else
 	{
