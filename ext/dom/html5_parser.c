@@ -350,6 +350,14 @@ static lexbor_libxml2_bridge_status lexbor_libxml2_bridge_convert(
             }
             xmlAddChild(lxml_parent, lxml_comment);
             lxml_comment->line = sanitize_line_nr(node->line);
+        } else if (node->type == LXB_DOM_NODE_TYPE_PROCESSING_INSTRUCTION) {
+            lxb_dom_processing_instruction_t *pi = lxb_dom_interface_processing_instruction(node);
+            xmlNodePtr lxml_pi = xmlNewDocPI(lxml_doc, pi->target.data, pi->char_data.data.data);
+            if (UNEXPECTED(lxml_pi == NULL)) {
+                retval = LEXBOR_LIBXML2_BRIDGE_STATUS_OOM;
+                break;
+            }
+            xmlAddChild(lxml_parent, lxml_pi);
         }
     }
 

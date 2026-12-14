@@ -34,4 +34,4 @@ int(5)
 DOMException: Invalid Character Error
 int(5)
 DOMException: Invalid character sequence "?>" in processing instruction
-<?foo ><?foo bar>
+<?foo ?><?foo bar?>
