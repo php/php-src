@@ -367,6 +367,11 @@ static int mysqli_object_has_property(zend_object *object, zend_string *name, in
 
 HashTable *mysqli_object_get_debug_info(zend_object *object, int *is_temp)
 {
+	/* As we have a custom implementation, we must manually check for overrides. */
+	if (object->ce->__debugInfo) {
+		return zend_std_get_debug_info(object, is_temp);
+	}
+
 	mysqli_object *obj = php_mysqli_fetch_object(object);
 	HashTable *retval, *props = obj->prop_handler;
 	zend_string *name;
