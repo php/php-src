@@ -2,7 +2,6 @@
 CSV parsing of unquoted records and transitions to quoted fields
 --FILE--
 <?php
-setlocale(LC_CTYPE, 'C');
 $lines = [
     ",a,,b,\r\n",
     "  a , b\t,\r",
