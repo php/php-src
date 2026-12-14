@@ -234,6 +234,12 @@ zval *mysqli_read_property(zend_object *object, zend_string *name, int type, voi
 	if (obj->prop_handler) {
 		mysqli_prop_handler *hnd = zend_hash_find_ptr(obj->prop_handler, name);
 		if (hnd) {
+			/* Only writable properties get here: mysqli_get_property_ptr_ptr() rejects the others. */
+			if (UNEXPECTED(type == BP_VAR_W || type == BP_VAR_RW || type == BP_VAR_UNSET)) {
+				zend_throw_error(NULL, "Indirect modification of %pS::$%pS is not allowed",
+					object->ce->name, name);
+				return &EG(error_zval);
+			}
 			if (hnd->read_func(obj, rv, type == BP_VAR_IS) == SUCCESS) {
 				return rv;
 			} else {
@@ -279,6 +285,35 @@ zval *mysqli_write_property(zend_object *object, zend_string *name, zval *value,
 	return zend_std_write_property(object, name, value, cache_slot);
 }
 /* }}} */
+
+/* The properties are virtual, so there is no storage for the engine to modify in place.
+ * Returning NULL makes the engine read and write the property through the handlers. */
+static zval *mysqli_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	const mysqli_object *obj = php_mysqli_fetch_object(object);
+	if (obj->prop_handler) {
+		const mysqli_prop_handler *hnd = zend_hash_find_ptr(obj->prop_handler, name);
+		if (hnd) {
+			if (!hnd->write_func) {
+				zend_throw_error(NULL, "Cannot write read-only property %pS::$%pS",
+					object->ce->name, name);
+				return &EG(error_zval);
+			}
+			return NULL;
+		}
+	}
+	return zend_std_get_property_ptr_ptr(object, name, type, cache_slot);
+}
+
+static void mysqli_unset_property(zend_object *object, zend_string *name, void **cache_slot)
+{
+	const mysqli_object *obj = php_mysqli_fetch_object(object);
+	if (obj->prop_handler && zend_hash_exists(obj->prop_handler, name)) {
+		zend_throw_error(NULL, "Cannot unset %pS::$%pS", object->ce->name, name);
+		return;
+	}
+	zend_std_unset_property(object, name, cache_slot);
+}
 
 /* {{{ void mysqli_add_property(HashTable *h, char *pname, mysqli_read_t r_func, mysqli_write_t w_func) */
 void mysqli_add_property(HashTable *h, const char *pname, size_t pname_len, mysqli_read_t r_func, mysqli_write_t w_func) {
@@ -459,6 +494,8 @@ PHP_MINIT_FUNCTION(mysqli)
 	mysqli_object_handlers.clone_obj = NULL;
 	mysqli_object_handlers.read_property = mysqli_read_property;
 	mysqli_object_handlers.write_property = mysqli_write_property;
+	mysqli_object_handlers.get_property_ptr_ptr = mysqli_get_property_ptr_ptr;
+	mysqli_object_handlers.unset_property = mysqli_unset_property;
 	mysqli_object_handlers.has_property = mysqli_object_has_property;
 	mysqli_object_handlers.get_debug_info = mysqli_object_get_debug_info;
 	memcpy(&mysqli_object_driver_handlers, &mysqli_object_handlers, sizeof(zend_object_handlers));

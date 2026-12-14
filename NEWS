@@ -138,6 +138,9 @@ PHP                                                                        NEWS
     failed reconnection. (Kamil Tekiela)
   . Fixed memory leak when closing a prepared statement after its connection
     was killed. (Kamil Tekiela)
+  . Declared the properties of the mysqli classes as virtual, so that casting
+    to array, var_export() and similar functions no longer show values that
+    differ from the properties. (Kamil Tekiela)
 
 - MySQLnd:
   . Fixed field_count not resetting on OK packet. (Kamil Tekiela)
