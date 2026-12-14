@@ -3371,6 +3371,26 @@ static zend_always_inline bool spl_callback_result_is_true(zval *retval)
 	}
 }
 
+/* zend_call_function() clears the function_handler of a trampoline. */
+static zend_always_inline void spl_call_fcc(zend_fcall_info_cache *fcc, zval *retval, uint32_t argc, zval *args)
+{
+	if (UNEXPECTED(fcc->function_handler->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+		zend_call_known_fcc(fcc, retval, argc, args, NULL);
+		return;
+	}
+
+	zend_fcall_info fci;
+	fci.size = sizeof(fci);
+	ZVAL_UNDEF(&fci.function_name);
+	fci.object = NULL;
+	fci.retval = retval;
+	fci.param_count = argc;
+	fci.params = args;
+	fci.named_params = NULL;
+	fci.consumed_args = 0;
+	zend_call_function(&fci, fcc);
+}
+
 typedef struct {
 	zend_fcall_info_cache *fcc;
 	zval *result_key;
@@ -3441,7 +3461,7 @@ static int spl_iterable_find_apply(zval *value, zval *key, void *puser) /* {{{ *
 
 	ZVAL_COPY_VALUE(&args[0], value);
 	ZVAL_COPY_VALUE(&args[1], key);
-	zend_call_known_fcc(info->fcc, &retval, info->argc, args, NULL);
+	spl_call_fcc(info->fcc, &retval, info->argc, args);
 
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
 		return ZEND_HASH_APPLY_STOP;
@@ -3890,7 +3910,7 @@ static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint
 
 	if (EXPECTED(prev && prev->func)
 	 && ((prev->func->common.fn_flags ^ intern->creator->common.fn_flags) & ZEND_ACC_STRICT_TYPES) == 0) {
-		zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+		spl_call_fcc(&intern->fcc, retval, argc, args);
 		return;
 	}
 
@@ -3899,7 +3919,7 @@ static void spl_lazy_iterator_call(spl_lazy_iterator *intern, zval *retval, uint
 	frame.func = intern->creator;
 	frame.prev_execute_data = prev;
 	EG(current_execute_data) = &frame;
-	zend_call_known_fcc(&intern->fcc, retval, argc, args, NULL);
+	spl_call_fcc(&intern->fcc, retval, argc, args);
 	EG(current_execute_data) = prev;
 
 	/* Like zend_call_function() called from userland code. */
