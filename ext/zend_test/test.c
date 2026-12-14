@@ -433,25 +433,6 @@ static ZEND_FUNCTION(zend_int_or_null)
 	RETURN_LONG(v);
 }
 
-static ZEND_FUNCTION(zend_variadic_post_args)
-{
-	zval *args;
-	uint32_t argc;
-	zend_long post;
-
-	ZEND_PARSE_PARAMETERS_START(1, -1)
-		Z_PARAM_VARIADIC_EX('*', args, argc, 1)
-		Z_PARAM_LONG(post)
-	ZEND_PARSE_PARAMETERS_END();
-
-	array_init(return_value);
-	for (uint32_t i = 0; i < argc; i++) {
-		Z_TRY_ADDREF(args[i]);
-		add_next_index_zval(return_value, &args[i]);
-	}
-	add_assoc_long(return_value, "post", post);
-}
-
 static ZEND_FUNCTION(zend_int_slow_zpp)
 {
 	zend_long v;

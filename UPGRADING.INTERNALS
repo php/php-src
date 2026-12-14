@@ -85,6 +85,8 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . php_reserve_tsrm_memory() has been removed.
   . The REGISTER_INI_DISPLAYER() and REGISTER_INI_BOOLEAN() macros, which were
     unused, have been removed.
+  . Removed Z_PARAM_VARIADIC_EX(). Use Z_PARAM_VARIADIC() instead. Fast ZPP
+    does not support parameters after a variadic.
 
 - Changed:
   . The signature of zend_is_callable() has been changed to
