@@ -494,23 +494,8 @@ PHP_METHOD(PDOStatement, execute)
 }
 /* }}} */
 
-static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, zend_long colno, enum pdo_param_type *type_override) /* {{{ */
+static zend_never_inline void fetch_value_convert(pdo_stmt_t *stmt, zval *dest, enum pdo_param_type *type_override)
 {
-	if (colno < 0) {
-		zend_value_error("Column index must be greater than or equal to 0");
-		ZVAL_NULL(dest);
-		return;
-	}
-
-	if (colno >= stmt->column_count) {
-		zend_value_error("Invalid column index");
-		ZVAL_NULL(dest);
-		return;
-	}
-
-	ZVAL_NULL(dest);
-	stmt->methods->get_col(stmt, (int) colno, dest, type_override);
-
 	if (Z_TYPE_P(dest) == IS_STRING && Z_STRLEN_P(dest) == 0
 			&& stmt->dbh->oracle_nulls == PDO_NULL_EMPTY_STRING) {
 		zval_ptr_dtor_str(dest);
@@ -572,7 +557,27 @@ static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, zend_long colno, en
 		ZVAL_EMPTY_STRING(dest);
 	}
 }
-/* }}} */
+
+static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, zend_long colno, enum pdo_param_type *type_override)
+{
+	ZVAL_NULL(dest);
+
+	if (colno < 0) {
+		zend_value_error("Column index must be greater than or equal to 0");
+		return;
+	}
+
+	if (colno >= stmt->column_count) {
+		zend_value_error("Invalid column index");
+		return;
+	}
+
+	stmt->methods->get_col(stmt, (int) colno, dest, type_override);
+
+	if (UNEXPECTED(type_override || stmt->dbh->stringify || stmt->dbh->oracle_nulls != PDO_NULL_NATURAL)) {
+		fetch_value_convert(stmt, dest, type_override);
+	}
+}
 
 static bool do_fetch_common(pdo_stmt_t *stmt, enum pdo_fetch_orientation ori, zend_long offset) /* {{{ */
 {
