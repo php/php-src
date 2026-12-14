@@ -4540,7 +4540,6 @@ PHP_FUNCTION(array_key_last)
 		} ZEND_HASH_FOREACH_END();
 	}
 }
-/* }}} */
 
 PHP_FUNCTION(array_first)
 {
