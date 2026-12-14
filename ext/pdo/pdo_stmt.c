@@ -863,24 +863,57 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 		column_index_to_fetch++;
 	}
 
+	/* No user code runs while these modes build the row, so
+	 * ATTR_STRINGIFY_FETCHES and ATTR_ORACLE_NULLS cannot change between
+	 * two columns. */
+	if (how == PDO_FETCH_ASSOC || how == PDO_FETCH_NUM || how == PDO_FETCH_OBJ
+			|| how == PDO_FETCH_BOTH || how == PDO_FETCH_USE_DEFAULT) {
+		const bool convert = stmt->dbh->stringify || stmt->dbh->oracle_nulls != PDO_NULL_NATURAL;
+		const int column_count = stmt->column_count;
+		HashTable *ht = Z_ARRVAL_P(return_value);
+		zval val;
+
+		for (; column_index_to_fetch < column_count; column_index_to_fetch++) {
+			ZVAL_NULL(&val);
+			stmt->methods->get_col(stmt, column_index_to_fetch, &val, NULL);
+			if (UNEXPECTED(convert)) {
+				fetch_value_convert(stmt, &val, NULL);
+			}
+			zend_string *column_name = stmt->columns[column_index_to_fetch].name;
+
+			switch (how) {
+				case PDO_FETCH_ASSOC:
+					zend_symtable_update(ht, column_name, &val);
+					break;
+				case PDO_FETCH_NUM:
+					zend_hash_next_index_insert_new(ht, &val);
+					break;
+				case PDO_FETCH_OBJ:
+					zend_hash_update(ht, column_name, &val);
+					break;
+				case PDO_FETCH_USE_DEFAULT:
+				case PDO_FETCH_BOTH:
+					zend_symtable_update(ht, column_name, &val);
+					if (zend_hash_index_add(ht, column_index_to_fetch, &val) != NULL) {
+						Z_TRY_ADDREF(val);
+					}
+					break;
+				default: ZEND_UNREACHABLE();
+			}
+		}
+		if (how == PDO_FETCH_OBJ) {
+			object_and_properties_init(return_value, zend_standard_class_def, ht);
+		}
+		stmt->in_fetch = false;
+		return true;
+	}
+
 	for (; column_index_to_fetch < stmt->column_count; column_index_to_fetch++) {
 		zval val;
 		fetch_value(stmt, &val, column_index_to_fetch, NULL);
 		zend_string *column_name = stmt->columns[column_index_to_fetch].name;
 
 		switch (how) {
-			case PDO_FETCH_ASSOC:
-				zend_symtable_update(Z_ARRVAL_P(return_value), column_name, &val);
-				break;
-
-			case PDO_FETCH_USE_DEFAULT:
-			case PDO_FETCH_BOTH:
-				zend_symtable_update(Z_ARRVAL_P(return_value), column_name, &val);
-				if (zend_hash_index_add(Z_ARRVAL_P(return_value), column_index_to_fetch, &val) != NULL) {
-					Z_TRY_ADDREF(val);
-				}
-				break;
-
 			case PDO_FETCH_NAMED:
 				/* already have an item with this name? */
 				{
@@ -915,14 +948,6 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 				}
 				break;
 
-			case PDO_FETCH_NUM:
-				zend_hash_next_index_insert_new(Z_ARRVAL_P(return_value), &val);
-				break;
-
-			case PDO_FETCH_OBJ:
-				zend_hash_update(Z_ARRVAL_P(return_value), column_name, &val);
-				break;
-
 			case PDO_FETCH_CLASS:
 			case PDO_FETCH_INTO:
 				zend_update_property_ex(ce, Z_OBJ_P(return_value), column_name, &val);
@@ -934,10 +959,6 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 				break;
 			default: ZEND_UNREACHABLE();
 		}
-	}
-
-	if (how == PDO_FETCH_OBJ) {
-		object_and_properties_init(return_value, zend_standard_class_def, Z_ARRVAL_P(return_value));
 	}
 
 	/* Run constructor for objects if not already run and not unserialized */
