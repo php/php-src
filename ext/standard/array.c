@@ -4518,7 +4518,6 @@ PHP_FUNCTION(array_key_first)
 }
 /* }}} */
 
-/* {{{ Get the key of the last element of the array */
 PHP_FUNCTION(array_key_last)
 {
 	HashTable *array;
