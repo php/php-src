@@ -8,6 +8,11 @@
       - any-glob-to-any-file:
         - Zend/Optimizer/**/*
 
+"Category: JIT":
+  - changed-files:
+      - any-glob-to-any-file:
+        - ext/opcache/jit/**/*
+
 "Category: Build System":
   - changed-files:
       - any-glob-to-any-file:
