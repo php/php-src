@@ -82,6 +82,8 @@ PHP                                                                        NEWS
     conversion of false to array" deprecations for ASSIGN_DIM. (fQwQf)
   . Fixed JIT warnings being truncated at a NUL byte in an array key, property
     name or string offset. (Jorg Sowa)
+  . Fixed JIT allowing array auto-initialization inside typed properties that
+    do not accept arrays. (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
