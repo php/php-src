@@ -553,48 +553,50 @@ static zend_always_inline size_t php_url_encode_impl(unsigned char *to, const ch
 }
 /* }}} */
 
-static zend_always_inline zend_string *php_url_encode_helper(const char *s, size_t len, bool raw, size_t prefix)
+static zend_always_inline zend_string *php_url_encode_helper(const char *s, size_t len, bool raw, size_t prefix_len)
 {
-	zend_string *result = zend_string_safe_alloc(3, len - prefix, prefix, false);
-	if (prefix) {
-		memcpy(ZSTR_VAL(result), s, prefix);
+	zend_string *result = zend_string_safe_alloc(3, len - prefix_len, prefix_len, false);
+	char *p = ZSTR_VAL(result);
+	if (prefix_len) {
+		p = zend_mempcpy(p, s, prefix_len);
 	}
-	size_t length = prefix + php_url_encode_impl((unsigned char *) ZSTR_VAL(result) + prefix,
-		s + prefix, len - prefix, raw);
-	ZSTR_VAL(result)[length] = '\0';
+	p += php_url_encode_impl((unsigned char *) p, s + prefix_len, len - prefix_len, raw);
+	*p = '\0';
+	size_t length = p - ZSTR_VAL(result);
 	ZEND_ASSERT(!ZSTR_IS_INTERNED(result) && GC_REFCOUNT(result) == 1);
 	return zend_string_truncate(result, length, false);
 }
 
-static zend_always_inline zend_string *php_url_encode_string(zend_string *str, bool raw)
+static zend_string *php_url_encode_string(zend_string *str, bool raw)
 {
 	const char *s = ZSTR_VAL(str);
 	size_t len = ZSTR_LEN(str);
-	size_t prefix = 0;
+	size_t prefix_len = 0;
 
-	/* Avoid the SIMD scan for inputs that start with a byte requiring encoding. */
-	if (len && !php_url_is_unreserved((unsigned char) s[0], raw)) {
-		goto encode;
+	/* For a short prefix, encode from the start to avoid a separate copy. */
+	if (len && (!php_url_is_unreserved((unsigned char) s[0], raw)
+			|| (len > 1 && !php_url_is_unreserved((unsigned char) s[1], raw)))) {
+		return raw ? php_raw_url_encode(s, len) : php_url_encode(s, len);
 	}
 #ifdef XSSE2
-	while (len - prefix >= 16) {
-		__m128i in = _mm_loadu_si128((const __m128i *) (s + prefix));
+	while (len - prefix_len >= 16) {
+		__m128i in = _mm_loadu_si128((const __m128i *) (s + prefix_len));
 		if (_mm_movemask_epi8(php_url_unreserved_mask(in, raw)) != 0xffff) {
 			goto encode;
 		}
-		prefix += 16;
+		prefix_len += 16;
 	}
 #endif
-	while (prefix < len) {
-		if (!php_url_is_unreserved((unsigned char) s[prefix], raw)) {
+	while (prefix_len < len) {
+		if (!php_url_is_unreserved((unsigned char) s[prefix_len], raw)) {
 			goto encode;
 		}
-		prefix++;
+		prefix_len++;
 	}
 	return zend_string_copy(str);
 
 encode:
-	return php_url_encode_helper(s, len, raw, prefix);
+	return php_url_encode_helper(s, len, raw, prefix_len);
 }
 
 /* {{{ php_url_encode */

@@ -3,7 +3,7 @@ urlencode() and rawurlencode() preserve unreserved bytes across block boundaries
 --FILE--
 <?php
 $common = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.';
-foreach ([0, 1, 15, 16, 17, 31, 32, 33] as $len) {
+foreach ([0, 1, 2, 15, 16, 17, 31, 32, 33] as $len) {
     $prefix = str_repeat('a', $len);
     for ($i = 0; $i < 256; $i++) {
         $byte = chr($i);
