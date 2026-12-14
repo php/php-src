@@ -471,12 +471,26 @@ AC_ARG_ENABLE([zend-max-execution-timers],
     [ZEND_MAX_EXECUTION_TIMERS=$enableval],
     [ZEND_MAX_EXECUTION_TIMERS=$ZEND_ZTS])
 
-AS_CASE([$host_alias], [*linux*|*freebsd*],,
-  [ZEND_MAX_EXECUTION_TIMERS=no])
+dnl Determine whether the platform supports Zend max execution timers,
+dnl independently of the --enable/--disable toggle above. This drives the
+dnl layout of zend_executor_globals, so that toggling the feature does not
+dnl change the struct layout (which would shift the offsets of subsequent
+dnl members, and of zend_compiler_globals in ZTS builds).
+zend_max_execution_timers_supported=no
+AS_CASE([$host_alias], [*linux*|*freebsd*],
+  [AC_SEARCH_LIBS([timer_create], [rt],
+    [zend_max_execution_timers_supported=yes],
+    [zend_max_execution_timers_supported=no])])
 
-AS_VAR_IF([ZEND_MAX_EXECUTION_TIMERS], [yes],
-  [AC_SEARCH_LIBS([timer_create], [rt],,
-    [ZEND_MAX_EXECUTION_TIMERS=no])])
+AS_VAR_IF([zend_max_execution_timers_supported], [yes],
+  [AC_DEFINE([ZEND_MAX_EXECUTION_TIMERS_SUPPORTED], [1],
+    [Define to 1 if the platform supports Zend max execution timers.])
+    AS_VAR_APPEND([CFLAGS], [" -DZEND_MAX_EXECUTION_TIMERS_SUPPORTED"])])
+
+dnl The feature itself is enabled only when the platform supports it and the
+dnl user has not disabled it.
+AS_VAR_IF([zend_max_execution_timers_supported], [no],
+  [ZEND_MAX_EXECUTION_TIMERS=no])
 
 AS_VAR_IF([ZEND_MAX_EXECUTION_TIMERS], [yes],
   [AC_DEFINE([ZEND_MAX_EXECUTION_TIMERS], [1],
