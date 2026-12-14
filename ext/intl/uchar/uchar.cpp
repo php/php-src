@@ -248,7 +248,16 @@ IC_METHOD(charName) {
 		RETURN_NULL();
 	}
 
-	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, NULL, 0, &error);
+	char name[128];
+
+	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, name, sizeof(name), &error);
+	if (error != U_BUFFER_OVERFLOW_ERROR) {
+		if (U_FAILURE(error)) {
+			INTL_CHECK_STATUS_OR_NULL(error, "Failure getting character name");
+		}
+		RETURN_STRINGL(name, buffer_len);
+	}
+
 	buffer = zend_string_alloc(buffer_len, 0);
 	error = U_ZERO_ERROR;
 	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, ZSTR_VAL(buffer), ZSTR_LEN(buffer) + 1, &error);

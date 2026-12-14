@@ -325,6 +325,8 @@ PHP 8.7 UPGRADE NOTES
     Locale::getScript(), Locale::getRegion() and others).
   . Improved performance of the conversions between UTF-8 and UTF-16 used
     throughout the extension.
+  . Improved performance of IntlDateFormatter::format() and
+    IntlChar::charName().
 
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
