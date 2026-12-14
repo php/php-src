@@ -173,6 +173,9 @@ PHP                                                                        NEWS
   . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
   . Fixed mysqli_execute_query() not reporting a missing index for statements
     without a result set. (Kamil Tekiela)
+  . Declared the properties of the mysqli classes as virtual, so that casting
+    to array, var_export() and similar functions no longer show values that
+    differ from the properties. (Kamil Tekiela)
 
 - MySQLnd:
   . Fixed field_count not resetting on OK packet. (Kamil Tekiela)
