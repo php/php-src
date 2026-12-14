@@ -141,6 +141,8 @@ PHP                                                                        NEWS
   . Declared the properties of the mysqli classes as virtual, so that casting
     to array, var_export() and similar functions no longer show values that
     differ from the properties. (Kamil Tekiela)
+  . Fixed __debugInfo() of classes extending the mysqli classes being ignored
+    by var_dump() and print_r(). (Kamil Tekiela)
 
 - MySQLnd:
   . Fixed field_count not resetting on OK packet. (Kamil Tekiela)
