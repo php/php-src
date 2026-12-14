@@ -3036,6 +3036,26 @@ static int spl_iterator_to_values_apply(zend_object_iterator *iter, void *puser)
 }
 /* }}} */
 
+/* value and key are borrowed. */
+typedef int (*spl_iterable_apply_func_t)(zval *value, zval *key, void *puser);
+static zend_result spl_lazy_iterator_apply(zend_object *obj, spl_iterable_apply_func_t func, void *puser, bool need_key);
+
+static int spl_lazy_to_array_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	array_set_zval_key(Z_ARRVAL_P((zval *) puser), key, value);
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
+static int spl_lazy_to_values_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	ZEND_IGNORE_VALUE(key);
+	Z_TRY_ADDREF_P(value);
+	add_next_index_zval((zval *) puser, value);
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
 /* {{{ Copy the iterator into an array */
 PHP_FUNCTION(iterator_to_array)
 {
@@ -3057,6 +3077,10 @@ PHP_FUNCTION(iterator_to_array)
 	}
 
 	array_init(return_value);
+	if (Z_OBJCE_P(obj) == spl_ce_LazyIterator) {
+		spl_lazy_iterator_apply(Z_OBJ_P(obj), use_keys ? spl_lazy_to_array_apply : spl_lazy_to_values_apply, return_value, use_keys);
+		return;
+	}
 	spl_iterator_apply(obj, use_keys ? spl_iterator_to_array_apply : spl_iterator_to_values_apply, (void*)return_value);
 } /* }}} */
 
@@ -3139,9 +3163,6 @@ PHP_FUNCTION(iterator_apply)
 }
 /* }}} */
 
-/* value and key are borrowed. */
-typedef int (*spl_iterable_apply_func_t)(zval *value, zval *key, void *puser);
-
 typedef struct {
 	spl_iterable_apply_func_t func;
 	void *puser;
@@ -3172,8 +3193,8 @@ static int spl_iterable_apply_traversable(zend_object_iterator *iter, void *puse
 	/* The callback may advance the iterator and free the current value. */
 	ZVAL_COPY(&value, data);
 	result = info->func(&value, &key, info->puser);
-	zval_ptr_dtor(&value);
-	zval_ptr_dtor(&key);
+	i_zval_ptr_dtor(&value);
+	i_zval_ptr_dtor(&key);
 
 	return result;
 }
@@ -3198,6 +3219,10 @@ static zend_result spl_iterable_apply(zval *iterable, spl_iterable_apply_func_t 
 		} ZEND_HASH_FOREACH_END();
 
 		return EG(exception) ? FAILURE : SUCCESS;
+	}
+
+	if (Z_OBJCE_P(iterable) == spl_ce_LazyIterator) {
+		return spl_lazy_iterator_apply(Z_OBJ_P(iterable), func, puser, need_key);
 	}
 
 	spl_iterable_apply_info info = { .func = func, .puser = puser, .need_key = need_key };
@@ -3640,6 +3665,12 @@ static void spl_lazy_iterator_clear_entry(spl_lazy_iterator *intern) /* {{{ */
 {
 	zval value, key;
 
+	if (!Z_REFCOUNTED(intern->value) && !Z_REFCOUNTED(intern->key)) {
+		ZVAL_UNDEF(&intern->value);
+		ZVAL_UNDEF(&intern->key);
+		return;
+	}
+
 	/* A destructor may call current() or key(), or run the GC. */
 	ZVAL_COPY_VALUE(&value, &intern->value);
 	ZVAL_UNDEF(&intern->value);
@@ -3917,17 +3948,17 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 			case SPL_LAZY_VALUES:
 				ZVAL_COPY_VALUE(&intern->value, &value);
 				ZVAL_LONG(&intern->key, intern->position);
-				zval_ptr_dtor(&key);
+				i_zval_ptr_dtor(&key);
 				return;
 			case SPL_LAZY_KEYS:
 				ZVAL_COPY_VALUE(&intern->value, &key);
 				ZVAL_LONG(&intern->key, intern->position);
-				zval_ptr_dtor(&value);
+				i_zval_ptr_dtor(&value);
 				return;
 			case SPL_LAZY_MAP: {
 				zval retval;
 				spl_lazy_iterator_call(intern, &retval, 1, &value);
-				zval_ptr_dtor(&value);
+				i_zval_ptr_dtor(&value);
 				if (Z_ISUNDEF(retval)) {
 					zval_ptr_dtor(&key);
 					return;
@@ -3945,8 +3976,8 @@ static void spl_lazy_iterator_produce(spl_lazy_iterator *intern) /* {{{ */
 					ZVAL_COPY_VALUE(&intern->key, &key);
 					return;
 				}
-				zval_ptr_dtor(&value);
-				zval_ptr_dtor(&key);
+				i_zval_ptr_dtor(&value);
+				i_zval_ptr_dtor(&key);
 				if (EG(exception)) {
 					return;
 				}
@@ -4045,6 +4076,40 @@ static void spl_lazy_iterator_rewind(spl_lazy_iterator *intern) /* {{{ */
 	if (intern->advanced) {
 		zend_throw_exception(NULL, "Cannot rewind a LazyIterator that was already run", 0);
 	}
+}
+/* }}} */
+
+/* Makes the calls spl_iterator_apply() makes through the
+ * zend_object_iterator of a LazyIterator, without creating one. */
+static zend_result spl_lazy_iterator_apply(zend_object *obj, spl_iterable_apply_func_t func, void *puser, bool need_key) /* {{{ */
+{
+	spl_lazy_iterator *intern = spl_lazy_iterator_from_obj(obj);
+	zval value, key;
+	int result;
+
+	GC_ADDREF(obj);
+	spl_lazy_iterator_rewind(intern);
+	while (!EG(exception) && !intern->finished && !Z_ISUNDEF(intern->value)) {
+		/* The callback may advance the iterator and free the current value. */
+		ZVAL_COPY(&value, &intern->value);
+		if (!need_key) {
+			ZVAL_UNDEF(&key);
+		} else if (Z_ISUNDEF(intern->key)) {
+			ZVAL_NULL(&key);
+		} else {
+			ZVAL_COPY(&key, &intern->key);
+		}
+		result = func(&value, &key, puser);
+		i_zval_ptr_dtor(&value);
+		i_zval_ptr_dtor(&key);
+		if (result == ZEND_HASH_APPLY_STOP || EG(exception)) {
+			break;
+		}
+		spl_lazy_iterator_next(intern);
+	}
+	OBJ_RELEASE(obj);
+
+	return EG(exception) ? FAILURE : SUCCESS;
 }
 /* }}} */
 
