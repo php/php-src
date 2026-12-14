@@ -57,29 +57,27 @@ static zend_always_inline const char *zend_jit_trace_star_desc(uint8_t trace_fla
  * switches fibers (e.g. Fiber::resume()), the recording is suspended with its
  * stack until the context is switched back to. Keep the flag per fiber
  * context, so a suspended recording doesn't prevent tracing in other
- * contexts. */
-static int zend_jit_fiber_tracing_rid = -1;
-
+ * contexts.
+ *
+ * The flag is kept in the zend_fiber_context.reserved[] slot of the
+ * Optimizer's resource handle (zend_func_info_rid), which is acquired at
+ * engine startup and is otherwise used only in zend_op_array.reserved[]. */
 static void zend_jit_trace_fiber_init(zend_fiber_context *context)
 {
-	context->reserved[zend_jit_fiber_tracing_rid] = NULL;
+	context->reserved[zend_func_info_rid] = NULL;
 }
 
 static void zend_jit_trace_fiber_switch(zend_fiber_context *from, zend_fiber_context *to)
 {
-	from->reserved[zend_jit_fiber_tracing_rid] = (void*)(uintptr_t)JIT_G(tracing);
-	JIT_G(tracing) = to->reserved[zend_jit_fiber_tracing_rid] != NULL;
+	from->reserved[zend_func_info_rid] = (void*)(uintptr_t)JIT_G(tracing);
+	JIT_G(tracing) = to->reserved[zend_func_info_rid] != NULL;
 }
 
 static void zend_jit_trace_fiber_startup(void)
 {
-	if (zend_jit_fiber_tracing_rid < 0) {
-		zend_jit_fiber_tracing_rid = zend_get_resource_handle(ACCELERATOR_PRODUCT_NAME " JIT");
-	}
-	if (zend_jit_fiber_tracing_rid >= 0) {
-		zend_observer_fiber_init_register(zend_jit_trace_fiber_init);
-		zend_observer_fiber_switch_register(zend_jit_trace_fiber_switch);
-	}
+	ZEND_ASSERT(zend_func_info_rid >= 0);
+	zend_observer_fiber_init_register(zend_jit_trace_fiber_init);
+	zend_observer_fiber_switch_register(zend_jit_trace_fiber_switch);
 }
 
 static void zend_jit_trace_startup(bool reattached)
