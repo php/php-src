@@ -12,6 +12,8 @@ PHP                                                                        NEWS
   . Fixed pipe optimization with aliased assert(). (prateekbhujel)
   . Fixed pipe/array_map optimization for forbid-dynamic-calls functions.
     (prateekbhujel)
+  . Fixed a memory leak when parsing doc comments in attribute arguments.
+    (Yudai Takada)
 
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
