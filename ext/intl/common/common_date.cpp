@@ -52,10 +52,7 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(int type,
 		case TIMELIB_ZONETYPE_OFFSET: {
 			int offset_mins = is_datetime
 				? ((php_date_obj*)object)->time->z / 60
-				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60,
-				hours = offset_mins / 60,
-				minutes = offset_mins - hours * 60;
-			minutes *= minutes > 0 ? 1 : -1;
+				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60;
 
 			if (offset_mins <= -24 * 60 || offset_mins >= 24 * 60) {
 				spprintf(&message, 0, "%s: object has an time zone offset "
@@ -67,8 +64,8 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(int type,
 			}
 
 			id = offset_id;
-			id_len = slprintf(id, sizeof(offset_id), "GMT%+03d:%02d",
-				hours, minutes);
+			id_len = slprintf(id, sizeof(offset_id), "GMT%c%02d:%02d",
+				offset_mins < 0 ? '-' : '+', abs(offset_mins / 60), abs(offset_mins % 60));
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
