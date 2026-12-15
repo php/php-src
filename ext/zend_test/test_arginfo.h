@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 2844146c2528d0cbf44d0f068df8091ce4e1c14e
+ * Stub hash: 570f1d293e35bb7ea3a2de7467d15343587709f6
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -389,6 +389,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_error_unwind, 0, 2, IS
 	ZEND_ARG_TYPE_INFO(0, error_msg, IS_STRING, 0)
 ZEND_END_ARG_INFO()
 
+#define arginfo_zend_test_error_unwind_frameless arginfo_zend_test_error_unwind
+
 #define arginfo_ZendTestNS2_namespaced_func arginfo_zend_test_is_pcre_bundled
 
 #define arginfo_ZendTestNS2_namespaced_deprecated_func arginfo_zend_test_void_return
@@ -477,6 +479,15 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_ZendTestNS2_Foo_method arginfo_zend_test_void_return
 
 #define arginfo_class_ZendTestNS2_ZendSubNS_Foo_method arginfo_zend_test_void_return
+
+
+#if (PHP_VERSION_ID >= 80400)
+ZEND_FRAMELESS_FUNCTION(zend_test_error_unwind_frameless, 2);
+static const zend_frameless_function_info frameless_function_infos_zend_test_error_unwind_frameless[] = {
+	{ ZEND_FRAMELESS_FUNCTION_NAME(zend_test_error_unwind_frameless, 2), 2 },
+	{ 0 },
+};
+#endif
 
 static ZEND_FUNCTION(zend_trigger_bailout);
 static ZEND_FUNCTION(zend_return_non_interned_string);
@@ -594,6 +605,7 @@ static ZEND_FUNCTION(zend_test_handle_post_data);
 static ZEND_FUNCTION(zend_new_singleton_array);
 static ZEND_FUNCTION(zend_test_set_local_var);
 static ZEND_FUNCTION(zend_test_error_unwind);
+static ZEND_FUNCTION(zend_test_error_unwind_frameless);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_func);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_deprecated_func);
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_func);
@@ -792,6 +804,11 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_new_singleton_array, arginfo_zend_new_singleton_array)
 	ZEND_FE(zend_test_set_local_var, arginfo_zend_test_set_local_var)
 	ZEND_FE(zend_test_error_unwind, arginfo_zend_test_error_unwind)
+#if (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY("zend_test_error_unwind_frameless", zif_zend_test_error_unwind_frameless, arginfo_zend_test_error_unwind_frameless, 0, frameless_function_infos_zend_test_error_unwind_frameless, NULL)
+#else
+	ZEND_RAW_FENTRY("zend_test_error_unwind_frameless", zif_zend_test_error_unwind_frameless, arginfo_zend_test_error_unwind_frameless, 0)
+#endif
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_func"), zif_ZendTestNS2_namespaced_func, arginfo_ZendTestNS2_namespaced_func, 0, NULL, NULL)
 #else

@@ -485,6 +485,14 @@ function zend_test_override_libxml_global_state(): void {}
     function zend_test_set_local_var(string $name, mixed $value): bool {}
 
     function zend_test_error_unwind(int $error_type, string $error_msg): void {}
+
+    /**
+     * Same as zend_test_error_unwind(), but as a frameless function, so that
+     * the error is raised while the calling user frame is the current frame.
+     *
+     * @frameless-function {"arity": 2}
+     */
+    function zend_test_error_unwind_frameless(int $error_type, string $error_msg): void {}
 }
 
 namespace ZendTestNS {
