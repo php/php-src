@@ -18,8 +18,10 @@ unset($x);
 
 posix_kill(posix_getpid(), SIGUSR1);
 pcntl_signal_dispatch();
+var_dump(pcntl_signal_get_handler(SIGUSR1) === SIG_DFL);
 echo "done\n";
 ?>
 --EXPECTF--
 called:%d:64
+bool(true)
 done
