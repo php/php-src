@@ -986,8 +986,11 @@ else
   }
 
 EXIT:
+/* Free our internal match data. Note that a caller-supplied match data block
+must be left exactly as the final call to pcre2_match() left it, as promised
+by our API contract. */
+
 if (internal_match_data != NULL) pcre2_match_data_free(internal_match_data);
-  else match_data->rc = rc;
 return rc;
 
 NOROOM:

@@ -79,6 +79,7 @@ in others, so I abandoned this code. */
 #define NLBLOCK mb             /* Block containing newline information */
 #define PSSTART start_subject  /* Field containing processed string start */
 #define PSEND   end_subject    /* Field containing processed string end */
+#define PSCHECK check_subject  /* Field containing UTF-checked string start */
 
 #include "pcre2_internal.h"
 
@@ -399,8 +400,8 @@ return (mb->callout)(cb, mb->callout_data);
 
 /* This function is called when internal_dfa_match() is about to be called
 recursively and there is insufficient working space left in the current
-workspace block. If there's an existing next block, use it; otherwise get a new
-block unless the heap limit is reached.
+workspace block. If there's a sufficiently large next block, use it; get a new
+block unless the heap limit is (or has been) reached.
 
 Arguments:
   rwsptr     pointer to block pointer (updated)
@@ -416,9 +417,17 @@ more_workspace(RWS_anchor **rwsptr, unsigned int ovecsize, dfa_match_block *mb)
 {
 RWS_anchor *rws = *rwsptr;
 RWS_anchor *new;
+uint32_t requested;
+
+requested = RWS_RSIZE + ovecsize + RWS_ANCHOR_SIZE;
 
 if (rws->next != NULL)
   {
+  /* Although the initial block is large, and subsequent ones try to double, the
+  heap limit may cause the last one to be smaller; in this case, we have already
+  hit the heap limit and allocating a larger block will not be possible. */
+  if (rws->next->size < requested)
+    return PCRE2_ERROR_HEAPLIMIT;
   new = rws->next;
   }
 
@@ -428,14 +437,30 @@ overflow. */
 
 else
   {
-  uint32_t newsize = (rws->size >= UINT32_MAX/(sizeof(int)*2))? UINT32_MAX/sizeof(int) : rws->size * 2;
+  uint32_t newsize = (rws->size >= (UINT32_MAX/sizeof(int))/2)?
+    UINT32_MAX/sizeof(int) : rws->size * 2;
   uint32_t newsizeK = newsize/(1024/sizeof(int));
 
-  if (newsizeK + mb->heap_used > mb->heap_limit)
-    newsizeK = (uint32_t)(mb->heap_limit - mb->heap_used);
-  newsize = newsizeK*(1024/sizeof(int));
+  /* Clamp the allocation to the remaining heap allowance with care for overflows */
 
-  if (newsize < RWS_RSIZE + ovecsize + RWS_ANCHOR_SIZE)
+  if (mb->heap_used >= mb->heap_limit)
+    {
+    newsize = 0;
+    newsizeK = 0;
+    }
+  else
+    {
+    PCRE2_SIZE availableK = mb->heap_limit - mb->heap_used;
+    /* newsize always capped at UINT32_MAX/sizeof(int), so newsizeK also capped;
+    and - if availableK is smaller - then multiplication to form newsize is safe */
+    if (newsizeK > availableK)
+      {
+      newsize = (uint32_t)(availableK*(1024/sizeof(int)));
+      newsizeK = availableK;
+      }
+    }
+
+  if (newsize < requested)
     return PCRE2_ERROR_HEAPLIMIT;
   new = mb->memctl.malloc(newsize*sizeof(int), mb->memctl.memory_data);
   if (new == NULL) return PCRE2_ERROR_NOMEMORY;
@@ -598,7 +623,9 @@ if (*this_start_code == OP_ASSERTBACK || *this_start_code == OP_ASSERTBACK_NOT)
   while (*end_code == OP_ALT);
 
   /* If we can't go back the amount required for the longest lookbehind
-  pattern, go back as far as we can; some alternatives may still be viable. */
+  pattern, go back as far as we can; some alternatives may still be viable.
+  In UTF mode, characters before check_subject have not been UTF-checked, so
+  we cannot go back past it. */
 
 #ifdef SUPPORT_UNICODE
   /* In character mode we have to step back character by character */
@@ -607,9 +634,9 @@ if (*this_start_code == OP_ASSERTBACK || *this_start_code == OP_ASSERTBACK_NOT)
     {
     for (gone_back = 0; gone_back < max_back; gone_back++)
       {
-      if (current_subject <= start_subject) break;
+      if (current_subject <= mb->check_subject) break;
       current_subject--;
-      ACROSSCHAR(current_subject > start_subject, current_subject,
+      ACROSSCHAR(current_subject > mb->check_subject, current_subject,
         current_subject--);
       }
     }
@@ -1107,7 +1134,9 @@ for (;;)
         {
         int left_word, right_word;
 
-        if (ptr > start_subject)
+        /* Characters before check_subject have not been UTF-checked. */
+
+        if (ptr > mb->check_subject)
           {
           PCRE2_SPTR temp = ptr - 1;
           if (temp < mb->start_used_ptr) mb->start_used_ptr = temp;
@@ -1587,7 +1616,7 @@ for (;;)
           active_count--;           /* Remove non-match possibility */
           next_active_state--;
           }
-        (void)PRIV(extuni)(c, ptr + clen, mb->start_subject, end_subject, utf,
+        (void)PRIV(extuni)(c, ptr + clen, mb->check_subject, end_subject, utf,
           &ncount);
         count++;
         ADD_NEW_DATA(-state_offset, count, ncount);
@@ -1862,7 +1891,7 @@ for (;;)
           active_count--;           /* Remove non-match possibility */
           next_active_state--;
           }
-        (void)PRIV(extuni)(c, ptr + clen, mb->start_subject, end_subject, utf,
+        (void)PRIV(extuni)(c, ptr + clen, mb->check_subject, end_subject, utf,
           &ncount);
         ADD_NEW_DATA(-(state_offset + count), 0, ncount);
         }
@@ -2148,7 +2177,7 @@ for (;;)
           active_count--;           /* Remove non-match possibility */
           next_active_state--;
           }
-        nptr = PRIV(extuni)(c, ptr + clen, mb->start_subject, end_subject, utf,
+        nptr = PRIV(extuni)(c, ptr + clen, mb->check_subject, end_subject, utf,
           &ncount);
         if (nptr >= end_subject && (mb->moptions & PCRE2_PARTIAL_HARD) != 0)
             reset_could_continue = TRUE;
@@ -2327,7 +2356,7 @@ for (;;)
       if (clen > 0)
         {
         int ncount = 0;
-        PCRE2_SPTR nptr = PRIV(extuni)(c, ptr + clen, mb->start_subject,
+        PCRE2_SPTR nptr = PRIV(extuni)(c, ptr + clen, mb->check_subject,
           end_subject, utf, &ncount);
         if (nptr >= end_subject && (mb->moptions & PCRE2_PARTIAL_HARD) != 0)
             reset_could_continue = TRUE;
@@ -3532,6 +3561,7 @@ mb->start_code = (PCRE2_UCHAR *)((uint8_t *)re + sizeof(pcre2_real_code)) +
   re->name_count * re->name_entry_size;
 mb->tables = re->tables;
 mb->start_subject = subject;
+mb->check_subject = subject;
 mb->end_subject = end_subject;
 mb->start_offset = start_offset;
 mb->allowemptypartial = (re->max_lookbehind > 0) ||
@@ -3625,6 +3655,7 @@ if (utf && (options & PCRE2_NO_UTF_CHECK) == 0)
     match_data->startchar += (PCRE2_SIZE)(check_subject - subject);
     return match_data->rc;
     }
+  mb->check_subject = check_subject;
   }
 #endif  /* SUPPORT_UNICODE */
 

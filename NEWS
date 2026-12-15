@@ -63,6 +63,15 @@ PHP                                                                        NEWS
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
     failed TLS setup. (adapik)
 
+- PCRE:
+  . Applied security fixes to bundled PCRE2 10.44 and disabled its legacy ARM64
+    SIMD optimization (GHSA-2p8c-ff85-vh9x, GHSA-q8g2-wprr-34m9,
+    GHSA-9qww-pwc4-77qq, GHSA-fmgr-6ggq-9859, GHSA-3r4p-g7gg-ppmf,
+    GHSA-r9hj-j2rw-4q3m, GHSA-43gg-c3xx-7w7g, GHSA-rfj8-xwmg-p66r,
+    GHSA-vr8p-cpfq-gccg, GHSA-pf7j-2p4h-chjw, GHSA-9j6p-q2hq-x8g6,
+    GHSA-mpcf-fc95-ww6h, GHSA-33wj-pvmj-x8j8, GHSA-x6g7-56qr-5xwv,
+    GHSA-46fg-xrp3-pq67, and GHSA-x6q9-rrjj-fq64). (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
