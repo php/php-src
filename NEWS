@@ -91,6 +91,9 @@ PHP                                                                        NEWS
   . Fixed crash when a server sends a truncated or missing metadata EOF packet
     for a prepared statement. (Ilia Alshanetsky)
 
+- MySQLi:
+  . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
+
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
     dropped). (merrillh, Ilia Alshanetsky)

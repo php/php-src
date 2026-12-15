@@ -467,9 +467,6 @@ void close_stmt_and_copy_errors(MY_STMT *stmt, MY_MYSQL *mysql)
 {
 	/* mysql_stmt_close() clears errors, so we have to store them temporarily */
 	MYSQLND_ERROR_INFO error_info = *stmt->stmt->data->error_info;
-	stmt->stmt->data->error_info->error_list.head = NULL;
-	stmt->stmt->data->error_info->error_list.tail = NULL;
-	stmt->stmt->data->error_info->error_list.count = 0;
 
 	/* we also remember affected_rows which gets cleared too */
 	uint64_t affected_rows = mysql->mysql->data->upsert_status->affected_rows;
@@ -479,8 +476,11 @@ void close_stmt_and_copy_errors(MY_STMT *stmt, MY_MYSQL *mysql)
 	php_clear_stmt_bind(stmt);
 
 	/* restore error messages, but into the mysql object */
-	zend_llist_clean(&mysql->mysql->data->error_info->error_list);
-	*mysql->mysql->data->error_info = error_info;
+	MYSQLND_ERROR_INFO *conn_error_info = mysql->mysql->data->error_info;
+	conn_error_info->m->reset(conn_error_info);
+	if (error_info.error_no) {
+		conn_error_info->m->set_client_error(conn_error_info, error_info.error_no, error_info.sqlstate, error_info.error);
+	}
 	mysql->mysql->data->upsert_status->affected_rows = affected_rows;
 }
 
