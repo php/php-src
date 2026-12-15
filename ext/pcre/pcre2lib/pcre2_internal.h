@@ -467,7 +467,10 @@ PCRE (both APIs) for a long time. */
 "any" and "anycrlf" at present). The following macros are used to package up
 testing for newlines. NLBLOCK, PSSTART, and PSEND are defined in the various
 modules to indicate in which datablock the parameters exist, and what the
-start/end of string field names are. */
+start/end of string field names are. Modules that use WAS_NEWLINE also define
+PSCHECK, the start of the UTF-checked part of the string. A newline other than a
+fixed one may be a multi-code-unit character, so WAS_NEWLINE does not look for
+one before PSCHECK. */
 
 #define NLTYPE_FIXED    0     /* Newline is a fixed length string */
 #define NLTYPE_ANY      1     /* Newline is any Unicode line ending */
@@ -491,8 +494,8 @@ start/end of string field names are. */
 
 #define WAS_NEWLINE(p) \
   ((NLBLOCK->nltype != NLTYPE_FIXED)? \
-    ((p) > NLBLOCK->PSSTART && \
-     PRIV(was_newline)((p), NLBLOCK->nltype, NLBLOCK->PSSTART, \
+    ((p) > NLBLOCK->PSCHECK && \
+     PRIV(was_newline)((p), NLBLOCK->nltype, NLBLOCK->PSCHECK, \
        &(NLBLOCK->nllen), utf)) \
     : \
     ((p) >= NLBLOCK->PSSTART + NLBLOCK->nllen && \
@@ -1990,6 +1993,7 @@ is available. */
 #define _pcre2_is_newline            PCRE2_SUFFIX(_pcre2_is_newline_)
 #define _pcre2_jit_free_rodata       PCRE2_SUFFIX(_pcre2_jit_free_rodata_)
 #define _pcre2_jit_free              PCRE2_SUFFIX(_pcre2_jit_free_)
+#define _pcre2_jit_check_exec        PCRE2_SUFFIX(_pcre2_jit_check_exec_)
 #define _pcre2_jit_get_size          PCRE2_SUFFIX(_pcre2_jit_get_size_)
 #define _pcre2_jit_get_target        PCRE2_SUFFIX(_pcre2_jit_get_target_)
 #define _pcre2_memctl_malloc         PCRE2_SUFFIX(_pcre2_memctl_malloc_)
@@ -2017,6 +2021,7 @@ extern BOOL         _pcre2_is_newline(PCRE2_SPTR, uint32_t, PCRE2_SPTR,
                       uint32_t *, BOOL);
 extern void         _pcre2_jit_free_rodata(void *, void *);
 extern void         _pcre2_jit_free(void *, pcre2_memctl *);
+extern BOOL         _pcre2_jit_check_exec(void *, uint32_t);
 extern size_t       _pcre2_jit_get_size(void *);
 const char *        _pcre2_jit_get_target(void);
 extern void *       _pcre2_memctl_malloc(size_t, pcre2_memctl *);
