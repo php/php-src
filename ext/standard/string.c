@@ -1015,24 +1015,32 @@ PHP_FUNCTION(explode)
 }
 /* }}} */
 
+static zend_always_inline char *php_implode_copy_string(char *out, const zend_string *str)
+{
+	/* Avoid the cost of libc mempcpy() for short strings in the copy loop. */
+	size_t len = ZSTR_LEN(str);
+	memcpy(out, ZSTR_VAL(str), len);
+	return out + len;
+}
+
 /* Copy the leading strings directly from a packed array. */
 static zend_always_inline char *php_implode_copy_strings(
 		char *out, const zend_string *glue, const zval *items, uint32_t count)
 {
-	out = zend_mempcpy(out, Z_STRVAL(items[0]), Z_STRLEN(items[0]));
+	out = php_implode_copy_string(out, Z_STR(items[0]));
 	if (ZSTR_LEN(glue) == 0) {
 		for (uint32_t i = 1; i < count; i++) {
-			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+			out = php_implode_copy_string(out, Z_STR(items[i]));
 		}
 	} else if (ZSTR_LEN(glue) == 1) {
 		for (uint32_t i = 1; i < count; i++) {
 			*out++ = ZSTR_VAL(glue)[0];
-			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+			out = php_implode_copy_string(out, Z_STR(items[i]));
 		}
 	} else {
 		for (uint32_t i = 1; i < count; i++) {
-			out = zend_mempcpy(out, ZSTR_VAL(glue), ZSTR_LEN(glue));
-			out = zend_mempcpy(out, Z_STRVAL(items[i]), Z_STRLEN(items[i]));
+			out = php_implode_copy_string(out, glue);
+			out = php_implode_copy_string(out, Z_STR(items[i]));
 		}
 	}
 	return out;
