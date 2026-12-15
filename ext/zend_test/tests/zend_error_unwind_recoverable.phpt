@@ -1,5 +1,7 @@
 --TEST--
 zend_error_unwind(E_RECOVERABLE_ERROR)
+--EXTENSIONS--
+zend_test
 --FILE--
 <?php
 
