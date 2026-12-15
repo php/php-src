@@ -387,11 +387,13 @@ U_CFUNC PHP_FUNCTION( transliterator_transliterate )
 		to->utrans->transliterate( ustr, (int32_t) start,
 			limit == -1 ? ustr.length() : (int32_t) limit );
 
-		u8str = intl_charFromString( ustr, TRANSLITERATOR_ERROR_CODE_P( to ) );
-		if( !u8str && U_SUCCESS( TRANSLITERATOR_ERROR_CODE( to ) ) )
+		if( UNEXPECTED( ustr.isBogus() ) )
 		{
-			TRANSLITERATOR_ERROR_CODE( to ) = U_MEMORY_ALLOCATION_ERROR;
+			intl_errors_set(TRANSLITERATOR_ERROR_P(to), U_MEMORY_ALLOCATION_ERROR, "transliteration failed");
+			goto cleanup;
 		}
+
+		u8str = intl_convert_utf16_to_utf8( ustr.getBuffer(), ustr.length(), TRANSLITERATOR_ERROR_CODE_P( to ) );
 		INTL_METHOD_CHECK_STATUS_OR_GOTO(to, "Error converting value to UTF-8", cleanup_object);
 	}
 
