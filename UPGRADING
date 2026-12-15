@@ -124,6 +124,13 @@ PHP 8.7 UPGRADE NOTES
     outside the bcrypt alphabet or has non-zero padding bits. Such strings
     could never be verified by password_verify().
 
+- Streams:
+  . The https:// wrapper now allows TLS 1.3 by default through a proxy and
+    negotiates it when the server supports it, as direct connections do.
+    Previously it stopped at TLS 1.2. Set the max_proto_version SSL context
+    option to limit the version; the crypto_method option has no effect on
+    these connections.
+
 ========================================
 2. New Features
 ========================================
