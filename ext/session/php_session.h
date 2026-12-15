@@ -187,7 +187,7 @@ typedef struct _php_ps_globals {
 		bool mod_user_is_open;
 		bool mod_user_uses_object_methods_as_handlers;
 		bool in_rfc1867_update;    /* php_session_rfc1867_update() is running */
-	} ZEND_END_MODULE_REQUEST_GLOBALS()
+	} ZEND_END_MODULE_REQUEST_GLOBALS();
 } php_ps_globals;
 
 typedef php_ps_globals zend_ps_globals;

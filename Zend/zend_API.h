@@ -251,7 +251,7 @@ typedef struct _zend_fcall_info_cache {
 	} zend_##module_name##_globals;
 
 #ifndef _MSC_VER
-# define _ZEND_ENSURE_LAST_FIELD(name) char ___##name[];
+# define _ZEND_ENSURE_LAST_FIELD(name) char ___##name[]
 #else
 # define _ZEND_ENSURE_LAST_FIELD(name)
 #endif
