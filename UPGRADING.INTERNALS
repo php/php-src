@@ -113,6 +113,13 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . php_post_entries is now exposed as a symbol. Anything replacing POST
     handlers should use this when switching back to PHP's defaults, rather
     than having a copy of it.
+  . ZEND_BEGIN_MODULE_REQUEST_GLOBALS(), ZEND_END_MODULE_REQUEST_GLOBALS(),
+    ZEND_MODULE_GLOBALS_EX() were added. Extensions with globals are encouraged
+    to enclose request-scoped fields between
+    ZEND_BEGIN_MODULE_REQUEST_GLOBALS() and ZEND_END_MODULE_REQUEST_GLOBALS(),
+    and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
+    ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
+    requests.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
