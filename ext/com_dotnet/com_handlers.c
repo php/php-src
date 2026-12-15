@@ -275,10 +275,14 @@ static PHP_FUNCTION(com_method_handler)
 
 exit:
 	/* Cleanup trampoline */
-	ZEND_ASSERT(EX(func)->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE);
-	zend_string_release(EX(func)->common.function_name);
-	zend_free_trampoline(EX(func));
-	EX(func) = NULL;
+	{
+		zend_function *func = EX(func);
+		zend_string *name = func->common.function_name;
+		ZEND_ASSERT(func->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE);
+		EX(func) = NULL;
+		zend_free_trampoline(func);
+		zend_string_release(name);
+	}
 }
 
 static zend_function *com_method_get(zend_object **object_ptr, zend_string *name, const zval *key)
