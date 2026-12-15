@@ -455,10 +455,10 @@ PHP_FUNCTION(mysqli_stmt_execute)
 		RETVAL_FALSE;
 	} else {
 		RETVAL_TRUE;
-	}
 
-	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		}
 	}
 }
 /* }}} */
@@ -577,22 +577,18 @@ PHP_FUNCTION(mysqli_execute_query)
 	if (mysql_stmt_execute(stmt->stmt)) {
 		MYSQLI_REPORT_STMT_ERROR(stmt->stmt);
 
-		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
-		}
-
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_FALSE;
 	}
 
 	if (!mysql_stmt_field_count(stmt->stmt)) {
 		/* no result set - not a SELECT */
+		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		}
+
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_TRUE;
-	}
-
-	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
 	}
 
 	/* get result */
@@ -601,6 +597,10 @@ PHP_FUNCTION(mysqli_execute_query)
 
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_FALSE;
+	}
+
+	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
 	}
 
 	mysqli_resource = (MYSQLI_RESOURCE *)ecalloc (1, sizeof(MYSQLI_RESOURCE));
