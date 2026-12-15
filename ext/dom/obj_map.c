@@ -271,7 +271,7 @@ static void dom_map_get_nodes_item(dom_nnodemap_object *map, zend_long index, zv
 		for (; start_point.index > 0 && itemnode; itemnode = itemnode->next, start_point.index--);
 	}
 	dom_ret_node_to_zobj(map, itemnode, return_value);
-	if (itemnode) {
+	if (Z_TYPE_P(return_value) == IS_OBJECT) {
 		dom_map_cache_obj(map, itemnode, index, return_value);
 	}
 }

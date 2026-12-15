@@ -27,6 +27,8 @@ PHP                                                                        NEWS
   . Fixed exponential backtracking in querySelector() and querySelectorAll()
     with descendant combinators, ported from lexbor/lexbor@4c44b8c.
     (alexandre-daubois)
+  . Fixed crash when reading a DTD attribute declaration through a doctype's
+    childNodes. (Ilia Alshanetsky)
 
 - Embed:
   . Don't link phpembed.lib with /GL anymore, so LLVM-toolchain embedders
