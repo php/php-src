@@ -320,6 +320,10 @@ PHP 8.7 UPGRADE NOTES
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
 
+- FTP:
+  . Improved performance of downloads in FTP_ASCII mode by writing each
+    received buffer at once.
+
 - Intl:
   . Normalizer::normalize() and Normalizer::isNormalized() return directly for
     ASCII input, in every form but Normalizer::NFKC_CF.
