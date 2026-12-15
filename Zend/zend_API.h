@@ -257,7 +257,8 @@ typedef struct _zend_fcall_info_cache {
 #endif
 
 /* Fields between ZEND_BEGIN_MODULE_REQUEST_GLOBALS() and ZEND_END_MODULE_REQUEST_GLOBALS()
- * and declared with ZEND_MODULE_GLOBALS_EX() are request-scoped. They are zeroed between requests. */
+ * and declared with ZEND_MODULE_GLOBALS_EX() are request-scoped. They are zeroed between requests.
+ * Can only be used once in a struct, and must be last. */
 #define ZEND_BEGIN_MODULE_REQUEST_GLOBALS() \
 	union {                                 \
 		void *___begin_request_globals;     \
