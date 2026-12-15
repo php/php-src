@@ -88,6 +88,9 @@ PHP                                                                        NEWS
     after mb_get_info(). (Gina Peter Banyard, Ilia Alshanetsky)
   . Fixed bug GH-26217 (UTF7-IMAP decoder assertion failure with a full
     output buffer). (Leizhen Zhang)
+  . Fixed mb_parse_str() and the mbstring GPC handler allocating tables sized
+    on the number of separators before enforcing max_input_vars.
+    (alexandre-daubois)
 
 - MySQLnd:
   . Fixed crash when a server sends a truncated or missing metadata EOF packet
