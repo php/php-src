@@ -118,10 +118,12 @@ struct _php_period_obj {
 
 ZEND_BEGIN_MODULE_GLOBALS(date)
 	char                    *default_timezone;
-	char                    *timezone;
-	HashTable               *tzcache;
-	timelib_error_container *last_errors;
-	zend_object             *duration_cache;
+	ZEND_BEGIN_MODULE_REQUEST_GLOBALS() {
+		char                    *timezone;
+		HashTable               *tzcache;
+		timelib_error_container *last_errors;
+		zend_object             *duration_cache;
+	} ZEND_END_MODULE_REQUEST_GLOBALS();
 ZEND_END_MODULE_GLOBALS(date)
 
 PHPAPI ZEND_EXTERN_MODULE_GLOBALS(date)
