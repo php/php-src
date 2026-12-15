@@ -9,6 +9,8 @@ opcache.enable=1
 opcache.enable_cli=1
 opcache.jit=tracing
 opcache.jit_buffer_size=64M
+opcache.jit_hot_loop=64
+opcache.jit_hot_func=127
 --FILE--
 <?php
 declare(strict_types=1);
