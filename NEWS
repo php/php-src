@@ -50,6 +50,9 @@ PHP                                                                        NEWS
   . Fixed IntlDateFormatter::formatObject() crash with an invalid locale.
     (ChrisAbner)
   . Fixed transliterator_transliterate() leak on error paths. (David Carlier)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    losing the sign of negative time zone offsets of less than one hour.
+    (Xuyang Zhang)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
