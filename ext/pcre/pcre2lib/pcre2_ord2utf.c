@@ -43,11 +43,8 @@ POSSIBILITY OF SUCH DAMAGE.
 into a UTF string. The behaviour is different for each code unit width. */
 
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "pcre2_internal.h"
+
 
 
 /* If SUPPORT_UNICODE is not defined, this function will never be called.
@@ -58,11 +55,11 @@ modules. */
 unsigned int
 PRIV(ord2utf)(uint32_t cvalue, PCRE2_UCHAR *buffer)
 {
-(void)(cvalue);
-(void)(buffer);
-return 0;
+  (void)(cvalue);
+  (void)(buffer);
+  return 0;
 }
-#else  /* SUPPORT_UNICODE */
+#else /* SUPPORT_UNICODE */
 
 
 /*************************************************
@@ -71,8 +68,9 @@ return 0;
 
 /*
 Arguments:
-  cvalue     the character value
-  buffer     pointer to buffer for result
+  cvalue     a Unicode code point, no greater than 0x10ffff
+  buffer     pointer to buffer for result (at least 4, 2, or 1 code units
+             for UTF-8, UTF-16, or UTF-32 respectively)
 
 Returns:     number of code units placed in the buffer
 */
@@ -80,41 +78,49 @@ Returns:     number of code units placed in the buffer
 unsigned int
 PRIV(ord2utf)(uint32_t cvalue, PCRE2_UCHAR *buffer)
 {
-/* Convert to UTF-8 */
+  /* Convert to UTF-8 */
 
 #if PCRE2_CODE_UNIT_WIDTH == 8
-int i, j;
-for (i = 0; i < PRIV(utf8_table1_size); i++)
-  if ((int)cvalue <= PRIV(utf8_table1)[i]) break;
-buffer += i;
-for (j = i; j > 0; j--)
- {
- *buffer-- = 0x80 | (cvalue & 0x3f);
- cvalue >>= 6;
- }
-*buffer = PRIV(utf8_table2)[i] | cvalue;
-return i + 1;
+  PCRE2_ASSERT(cvalue <= MAX_UTF_CODE_POINT);
 
-/* Convert to UTF-16 */
+  unsigned int i;
+
+  for (i = 0; i < 3; i++)
+    if (cvalue <= (uint32_t)PRIV(utf8_table1)[i])
+      break;
+  buffer += i;
+  for (unsigned int j = i; j != 0; j--)
+  {
+    *buffer-- = 0x80 | (cvalue & 0x3f);
+    cvalue >>= 6;
+  }
+
+  *buffer = (PCRE2_UCHAR)(PRIV(utf8_table2)[i] | (int)cvalue);
+  return i + 1;
+
+  /* Convert to UTF-16 */
 
 #elif PCRE2_CODE_UNIT_WIDTH == 16
-if (cvalue <= 0xffff)
-  {
-  *buffer = (PCRE2_UCHAR)cvalue;
-  return 1;
-  }
-cvalue -= 0x10000;
-*buffer++ = 0xd800 | (cvalue >> 10);
-*buffer = 0xdc00 | (cvalue & 0x3ff);
-return 2;
+  PCRE2_ASSERT(cvalue <= MAX_UTF_CODE_POINT && !(cvalue >= 0xd800 && cvalue <= 0xdfff));
 
-/* Convert to UTF-32 */
+  if (cvalue <= 0xffff)
+  {
+    *buffer = (PCRE2_UCHAR)cvalue;
+    return 1;
+  }
+
+  cvalue -= 0x10000;
+  *buffer++ = 0xd800 | (cvalue >> 10);
+  *buffer = 0xdc00 | (cvalue & 0x3ff);
+  return 2;
+
+  /* Convert to UTF-32 */
 
 #else
-*buffer = (PCRE2_UCHAR)cvalue;
-return 1;
+  *buffer = (PCRE2_UCHAR)cvalue;
+  return 1;
 #endif
 }
-#endif  /* SUPPORT_UNICODE */
+#endif /* SUPPORT_UNICODE */
 
-/* End of pcre_ord2utf.c */
+/* End of pcre2_ord2utf.c */
