@@ -63,6 +63,9 @@ PHP                                                                        NEWS
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
     returns a string with a wrong length). (lazerg, joemax-o360)
 
+- MySQLi:
+  . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
+
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
     dropped). (merrillh, Ilia Alshanetsky)
@@ -2009,7 +2012,7 @@ PHP                                                                        NEWS
 - Date:
   . Update timelib to 2022.16. (Derick)
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
-    support for 64bit integers or 32bit environments). (marc-mabe) 
+    support for 64bit integers or 32bit environments). (marc-mabe)
 
 - DOM:
   . Fixed GH-21041 (Dom\HTMLDocument corrupts closing tags within scripts).
