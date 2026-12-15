@@ -65,6 +65,8 @@ PHP                                                                        NEWS
 
 - MySQLi:
   . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
+  . Fixed mysqli_execute_query() not reporting a missing index for statements
+    without a result set. (Kamil Tekiela)
 
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
