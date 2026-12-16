@@ -3234,6 +3234,25 @@ ZEND_API bool zend_alloc_in_memory_limit_error_reporting(void)
 #endif
 }
 
+ZEND_API ZEND_COLD size_t zend_mm_oom_headroom(void)
+{
+#if ZEND_MM_LIMIT && ZEND_MM_STAT
+	zend_mm_heap *heap = AG(mm_heap);
+	size_t available = heap->hard_limit - heap->real_size;
+	zend_mm_chunk *chunk = heap->main_chunk;
+	if (chunk) {
+		available -= available % ZEND_MM_CHUNK_SIZE;
+		do {
+			available += (size_t) chunk->free_pages * ZEND_MM_PAGE_SIZE;
+			chunk = chunk->next;
+		} while (chunk != heap->main_chunk);
+	}
+	return available;
+#else
+	return 0;
+#endif
+}
+
 ZEND_API size_t zend_memory_usage(bool real_usage)
 {
 #if ZEND_MM_STAT

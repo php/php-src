@@ -274,6 +274,7 @@ ZEND_API bool is_zend_mm(void);
 ZEND_API bool is_zend_ptr(const void *ptr);
 
 ZEND_API size_t zend_memory_usage(bool real_usage);
+ZEND_API ZEND_COLD size_t zend_mm_oom_headroom(void);
 ZEND_API size_t zend_memory_peak_usage(bool real_usage);
 ZEND_API void zend_memory_reset_peak_usage(void);
 

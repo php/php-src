@@ -1950,6 +1950,12 @@ ZEND_API void zend_fetch_debug_backtrace(zval *return_value, int skip_last, int 
 	zend_string *include_filename = NULL;
 	zval tmp;
 	HashTable *stack_frame, *prev_stack_frame = NULL;
+	size_t oom_limit = 0;
+
+	if (UNEXPECTED(EG(delayed_oom).state == ZEND_OOM_STATE_HANDLING)) {
+		/* Leave room for formatting the trace and copying it to the error log and output. */
+		oom_limit = zend_memory_usage(false) + zend_mm_oom_headroom() / 4;
+	}
 
 	array_init(return_value);
 
@@ -2246,7 +2252,8 @@ not_frameless_call:
 		prev_stack_frame = stack_frame;
 
 skip_frame:
-		if (ZEND_HAS_OOM() && EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING) {
+		if (ZEND_HAS_OOM() && (EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING
+				|| zend_memory_usage(false) >= oom_limit)) {
 			return;
 		}
 
