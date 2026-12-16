@@ -31,6 +31,9 @@ var_dump($source->getPath() !== $converted->getPath());
 $converted['a.txt'] = 'content';
 var_dump(isset($target['a.txt']));
 var_dump(isset($source['a.txt']));
+
+$reopened = new PharData($base . '.2.tar');
+var_dump(isset($reopened['a.txt']));
 ?>
 --CLEAN--
 <?php
@@ -49,4 +52,5 @@ string(7) "content"
 bool(true)
 bool(true)
 bool(true)
+bool(false)
 bool(false)
