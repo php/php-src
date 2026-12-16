@@ -1541,7 +1541,7 @@ static void dbh_free(pdo_dbh_t *dbh, bool free_persistent)
 {
 	int i;
 
-	if (dbh->query_stmt) {
+	if (dbh->query_stmt && (!dbh->is_persistent || dbh->refcount <= 2)) {
 		OBJ_RELEASE(dbh->query_stmt_obj);
 		dbh->query_stmt_obj = NULL;
 		dbh->query_stmt = NULL;
