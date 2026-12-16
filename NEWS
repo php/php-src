@@ -104,6 +104,8 @@ PHP                                                                        NEWS
     out-of-range attributes that truncate to a valid one. (David Carlier)
   . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
     milliseconds from DateTime objects and date strings. (Xuyang Zhang)
+  . IntlException::getCode() now returns the ICU error code instead of 0.
+    (Chris Abner Herrera Navarro)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
