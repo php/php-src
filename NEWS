@@ -101,6 +101,9 @@ PHP                                                                        NEWS
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
     failed TLS setup. (adapik)
 
+- PCRE:
+  . Upgraded bundled PCRE2 to 10.50. (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
