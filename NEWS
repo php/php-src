@@ -122,6 +122,8 @@ PHP                                                                        NEWS
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
+  . Fixed bug GH-26305 (Use-after-free when a re-executed statement omits a
+    bound parameter). (Yun Dou)
 
 - Phar:
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.

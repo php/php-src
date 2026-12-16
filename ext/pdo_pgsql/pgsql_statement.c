@@ -346,6 +346,11 @@ static int pgsql_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *
 	if (stmt->supports_placeholders == PDO_PLACEHOLDER_NAMED && param->is_param) {
 		switch (event_type) {
 			case PDO_PARAM_EVT_FREE:
+				if (S->param_values && param->paramno >= 0
+						&& param->paramno < zend_hash_num_elements(stmt->bound_param_map)) {
+					S->param_values[param->paramno] = NULL;
+					S->param_lengths[param->paramno] = 0;
+				}
 				if (param->driver_data) {
 					efree(param->driver_data);
 				}
