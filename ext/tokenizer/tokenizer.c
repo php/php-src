@@ -255,7 +255,6 @@ PHP_MINIT_FUNCTION(tokenizer)
 }
 /* }}} */
 
-/* {{{ PHP_RINIT_FUNCTION */
 PHP_RINIT_FUNCTION(tokenizer)
 {
 #if defined(ZTS) && defined(COMPILE_DL_TOKENIZER)
@@ -264,7 +263,6 @@ PHP_RINIT_FUNCTION(tokenizer)
 
 	return SUCCESS;
 }
-/* }}} */
 
 /* {{{ PHP_MINFO_FUNCTION */
 PHP_MINFO_FUNCTION(tokenizer)
