@@ -53,6 +53,8 @@ PHP                                                                        NEWS
     unconstructed object. (hohphu8)
   . Fixed MessageFormatter ignoring PHP's default time zone for dates nested
     inside choice, plural, select and selectordinal arguments. (ChrisAbner)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    discarding seconds in fixed time zone offsets. (Weilin Du)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@c78ea52 of the master branch, fixing memory
