@@ -98,6 +98,8 @@ PHP                                                                        NEWS
     the UTF-8/UTF-16 conversions. (David Carlier)
   . Fixed NumberFormatter::getTextAttribute() and setTextAttribute() accepting
     out-of-range attributes that truncate to a valid one. (David Carlier)
+  . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
+    milliseconds from DateTime objects and date strings. (Xuyang Zhang)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

@@ -182,6 +182,11 @@ PHP 8.7 UPGRADE NOTES
 5. Changed Functions
 ========================================
 
+- Intl:
+  . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
+    milliseconds from DateTime objects and date strings. Previously, they
+    discarded fractional seconds.
+
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that
     socket_last_error($socket) and socket_clear_error($socket) see it.
