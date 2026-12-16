@@ -9,6 +9,8 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed bug GH-26008 (per-thread zend_strtod caches leaked on thread exit).
     (David Carlier)
+  . Fixed uninitialized read of CG(in_compilation) when an INI handler raises
+    an error at ZTS thread startup. (Kévin Dunglas)
 
 - Curl:
   . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
