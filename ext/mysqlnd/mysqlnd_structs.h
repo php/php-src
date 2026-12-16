@@ -306,6 +306,10 @@ struct st_mysqlnd_stats
 {
 	size_t					count;
 #ifdef ZTS
+# if defined(__i386__) && defined(__GNUC__)
+	/* Make GCC's alignment explicit to avoid ABI break in GCC 11.1. */
+	alignas(8)
+# endif
 	atomic_uint_least64_t values[] ZEND_ELEMENT_COUNT(count);
 #else
 	uint64_t values[] ZEND_ELEMENT_COUNT(count);
