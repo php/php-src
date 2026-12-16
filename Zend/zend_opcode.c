@@ -496,7 +496,13 @@ ZEND_API void destroy_zend_class(zval *zv)
 						if (Z_TYPE(c->value) == IS_CONSTANT_AST) {
 							/* We marked this as IMMUTABLE, but do need to free it when the
 							 * class is destroyed. */
-							ZEND_ASSERT(Z_ASTVAL(c->value)->kind == ZEND_AST_CONST_ENUM_INIT);
+							zend_ast *ast = Z_ASTVAL(c->value);
+							ZEND_ASSERT(ast->kind == ZEND_AST_CONST_ENUM_INIT);
+							zval_internal_ptr_dtor(zend_ast_get_zval(ast->child[0]));
+							zval_internal_ptr_dtor(zend_ast_get_zval(ast->child[1]));
+							if (ast->child[2]) {
+								zval_internal_ptr_dtor(zend_ast_get_zval(ast->child[2]));
+							}
 							free(Z_AST(c->value));
 						} else {
 							zval_internal_ptr_dtor(&c->value);
