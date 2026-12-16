@@ -105,6 +105,10 @@ PHP                                                                        NEWS
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
     failed TLS setup. (adapik)
 
+- PDO:
+  . Fixed destroying a persistent PDO instance clearing the error information
+    of another instance sharing the connection. (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
