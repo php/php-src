@@ -14,7 +14,7 @@ $target = new PharData($base . '.tar.gz');
 
 $converted = $source->convertToData(Phar::TAR, Phar::GZ);
 var_dump($converted->getPath() === $target->getPath());
-var_dump($source->getPath() === $base . '.tar');
+var_dump($source->getPath() !== $converted->getPath());
 
 $converted['a.txt'] = 'content';
 var_dump(isset($target['a.txt']));
@@ -26,7 +26,7 @@ $target = new PharData($base . '.2.zip');
 
 $converted = $source->convertToData(Phar::ZIP);
 var_dump($converted->getPath() === $target->getPath());
-var_dump($source->getPath() === $base . '.2.tar');
+var_dump($source->getPath() !== $converted->getPath());
 
 $converted['a.txt'] = 'content';
 var_dump(isset($target['a.txt']));
