@@ -1771,7 +1771,7 @@ static bool debug_backtrace_get_args(zend_execute_data *call, zval *arg_array) /
 							object_init_ex(&redacted_arg, zend_ce_sensitive_parameter_value);
 							zend_sensitive_parameter_value_init(Z_OBJ(redacted_arg), &original_arg);
 							ZEND_HASH_FILL_SET(&redacted_arg);
-							if (ZEND_HAS_OOM()) {
+							if (ZEND_HAS_OOM() && EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING) {
 								zval_ptr_dtor(&redacted_arg);
 								ZEND_HASH_FILL_FINISH();
 								goto oom;
@@ -1808,7 +1808,7 @@ static bool debug_backtrace_get_args(zend_execute_data *call, zval *arg_array) /
 							object_init_ex(&redacted_arg, zend_ce_sensitive_parameter_value);
 							zend_sensitive_parameter_value_init(Z_OBJ(redacted_arg), &original_arg);
 							ZEND_HASH_FILL_SET(&redacted_arg);
-							if (ZEND_HAS_OOM()) {
+							if (ZEND_HAS_OOM() && EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING) {
 								zval_ptr_dtor(&redacted_arg);
 								ZEND_HASH_FILL_FINISH();
 								goto oom;
@@ -1853,7 +1853,7 @@ static bool debug_backtrace_get_args(zend_execute_data *call, zval *arg_array) /
 					object_init_ex(&redacted_arg, zend_ce_sensitive_parameter_value);
 					zend_sensitive_parameter_value_init(Z_OBJ(redacted_arg), &original_arg);
 					ZEND_HASH_FILL_SET(&redacted_arg);
-					if (ZEND_HAS_OOM()) {
+					if (ZEND_HAS_OOM() && EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING) {
 						zval_ptr_dtor(&redacted_arg);
 						ZEND_HASH_FILL_FINISH();
 						goto oom;
@@ -2246,7 +2246,7 @@ not_frameless_call:
 		prev_stack_frame = stack_frame;
 
 skip_frame:
-		if (ZEND_HAS_OOM()) {
+		if (ZEND_HAS_OOM() && EG(delayed_oom).state != ZEND_OOM_STATE_HANDLING) {
 			return;
 		}
 
