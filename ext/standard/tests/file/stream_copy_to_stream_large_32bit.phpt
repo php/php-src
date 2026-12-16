@@ -5,6 +5,12 @@ stream_copy_to_stream() with a file larger than 2 GiB on 32-bit platforms
 if (getenv("SKIP_SLOW_TESTS")) die("skip slow test");
 if (PHP_INT_SIZE !== 4) die("skip this test is for 32bit platforms only");
 if (PHP_OS_FAMILY === "Windows") die("skip not for Windows");
+/* Platforms without LFS (e.g. x32) cannot open files above 2 GiB at all. */
+exec("truncate -s 4294967296 " . escapeshellarg(__DIR__ . "/s32open_b_probe.bin"), $o, $st);
+if ($st !== 0) die("skip truncate not supported");
+$h = @fopen(__DIR__ . "/s32open_b_probe.bin", "rb");
+@unlink(__DIR__ . "/s32open_b_probe.bin");
+if ($h === false) die("skip fopen() of files above 2 GiB fails on this platform (EOVERFLOW)");
 if (disk_free_space(__DIR__) < 6.5 * 1024 * 1024 * 1024) die("skip insufficient disk space");
 exec("fallocate -l 4096 " . escapeshellarg(__DIR__ . "/sc2g32_probe.bin"), $o, $st);
 @unlink(__DIR__ . "/sc2g32_probe.bin");
