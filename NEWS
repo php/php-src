@@ -61,6 +61,8 @@ PHP                                                                        NEWS
     with numeric collation enabled (GH-26077). (ChrisAbner)
   . Fixed Locale::isRightToLeft() and locale_is_right_to_left() retaining a
     stale global intl error after a successful call. (ChrisAbner)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    discarding seconds in fixed time zone offsets. (Weilin Du)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@c78ea52 of the master branch, fixing memory
