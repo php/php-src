@@ -2157,6 +2157,113 @@ ZEND_METHOD(ReflectionFunctionAbstract, getNumberOfRequiredParameters)
 }
 /* }}} */
 
+/* Resolves a parameter name or 0-based position to an offset into arg_info. Returns -1 if there is
+ * no such parameter, with an exception set if the argument itself is invalid. */
+static zend_long find_parameter_offset(const zend_function *fptr, const zend_string *arg_name, zend_long position)
+{
+	uint32_t num_args = fptr->common.num_args;
+	if (fptr->common.fn_flags & ZEND_ACC_VARIADIC) {
+		num_args++;
+	}
+
+	if (arg_name == NULL) {
+		if (position < 0) {
+			zend_argument_value_error(1, "must be greater than or equal to 0");
+			return -1;
+		}
+		return position < num_args ? position : -1;
+	}
+
+	if (ZSTR_LEN(arg_name) == 0) {
+		zend_argument_must_not_be_empty_error(1);
+		return -1;
+	}
+	if (zend_str_has_nul_byte(arg_name)) {
+		zend_argument_value_error(1, "must not contain any null bytes");
+		return -1;
+	}
+
+	for (uint32_t i = 0; i < num_args; i++) {
+		if (zend_string_equals(arg_name, fptr->common.arg_info[i].name)) {
+			return i;
+		}
+	}
+	return -1;
+}
+
+/* {{{ Returns whether a parameter exists, by name or 0-based position */
+ZEND_METHOD(ReflectionFunctionAbstract, hasParameter)
+{
+	reflection_object *intern;
+	zend_function *fptr;
+	zend_string *arg_name = NULL;
+	zend_long position = 0;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR_OR_LONG(arg_name, position)
+	ZEND_PARSE_PARAMETERS_END();
+
+	GET_REFLECTION_OBJECT_PTR(fptr);
+
+	zend_long offset = find_parameter_offset(fptr, arg_name, position);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+	RETURN_BOOL(offset >= 0);
+}
+/* }}} */
+
+/* {{{ Returns a parameter by name or 0-based position */
+ZEND_METHOD(ReflectionFunctionAbstract, getParameter)
+{
+	reflection_object *intern;
+	zend_function *fptr;
+	zend_string *arg_name = NULL;
+	zend_long position = 0;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR_OR_LONG(arg_name, position)
+	ZEND_PARSE_PARAMETERS_END();
+
+	GET_REFLECTION_OBJECT_PTR(fptr);
+
+	zend_long offset = find_parameter_offset(fptr, arg_name, position);
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+
+	if (offset < 0) {
+		/* Closures declared in a class have a scope, but are not methods */
+		bool is_method = fptr->common.scope
+			&& (fptr->common.fn_flags & (ZEND_ACC_CLOSURE|ZEND_ACC_FAKE_CLOSURE)) != ZEND_ACC_CLOSURE;
+		const char *kind = is_method ? "Method" : "Function";
+		zend_string *func_name = is_method
+			? get_function_or_method_name(fptr) : zend_string_copy(fptr->common.function_name);
+		if (fptr->common.num_args == 0 && !(fptr->common.fn_flags & ZEND_ACC_VARIADIC)) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0,
+				"%s %pS() has no parameters", kind, func_name);
+		} else if (arg_name) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0,
+				"%s %pS() has no parameter $%pS", kind, func_name, arg_name);
+		} else {
+			zend_throw_exception_ex(reflection_exception_ptr, 0,
+				"%s %pS() has no parameter at offset " ZEND_LONG_FMT, kind, func_name, position);
+		}
+		zend_string_release(func_name);
+		RETURN_THROWS();
+	}
+
+	reflection_parameter_factory(
+		_copy_function(fptr),
+		Z_ISUNDEF(intern->obj) ? NULL : Z_OBJ(intern->obj),
+		&fptr->common.arg_info[offset],
+		(uint32_t) offset,
+		offset < fptr->common.required_num_args,
+		return_value
+	);
+}
+/* }}} */
+
 /* {{{ Returns an array of parameter objects for this function */
 ZEND_METHOD(ReflectionFunctionAbstract, getParameters)
 {

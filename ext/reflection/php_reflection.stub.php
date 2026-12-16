@@ -89,6 +89,10 @@ abstract class ReflectionFunctionAbstract implements Reflector
     /** @tentative-return-type */
     public function getNumberOfRequiredParameters(): int {}
 
+    public function hasParameter(int|string $param): bool {}
+
+    public function getParameter(int|string $param): ReflectionParameter {}
+
     /** @tentative-return-type */
     public function getParameters(): array {}
 
