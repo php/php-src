@@ -98,6 +98,9 @@ PHP                                                                        NEWS
   . Fixed destroying a persistent PDO instance discarding SQLite functions,
     collations and error information still in use by another instance.
     (Ilia Alshanetsky)
+  . Fixed crash when the garbage collector freed SQLite user functions,
+    aggregates, or collations of a persistent connection shared by several
+    PDO objects. (Ilia Alshanetsky)
 
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
