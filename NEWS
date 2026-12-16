@@ -130,6 +130,8 @@ PHP                                                                        NEWS
 - Phar:
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
     (Ho Hoang Phu)
+  . Fixed heap buffer over-read in phar_rename_archive() when converting to
+    the name of an already open archive. (David Carlier)
 
 - Random:
   . Fixed bug GH-25450 (php8-fpm is crashing with CommonCrypto on 10.11
