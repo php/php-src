@@ -376,6 +376,10 @@ PHP 8.7 UPGRADE NOTES
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
 
+- SPL:
+  . Improved performance of iterator_to_array() for generators, including an
+    IteratorAggregate whose getIterator() returns a generator.
+
 - Standard:
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
