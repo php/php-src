@@ -89,6 +89,24 @@ enum php_openssl_key_type {
 	OPENSSL_KEYTYPE_ED25519,
 	OPENSSL_KEYTYPE_X448,
 	OPENSSL_KEYTYPE_ED448,
+	OPENSSL_KEYTYPE_ML_DSA_44,
+	OPENSSL_KEYTYPE_ML_DSA_65,
+	OPENSSL_KEYTYPE_ML_DSA_87,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_128S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_128F,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_192S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_192F,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_256S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHA2_256F,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_128F,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_192F,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256S,
+	OPENSSL_KEYTYPE_SLH_DSA_SHAKE_256F,
+	OPENSSL_KEYTYPE_ML_KEM_512,
+	OPENSSL_KEYTYPE_ML_KEM_768,
+	OPENSSL_KEYTYPE_ML_KEM_1024,
 
 	OPENSSL_KEYTYPE_DEFAULT = OPENSSL_KEYTYPE_RSA,
 };
@@ -140,6 +158,18 @@ enum php_openssl_encoding {
 #endif
 
 #define DEBUG_SMIME	0
+
+#if PHP_OPENSSL_API_VERSION >= 0x30500
+#ifndef OPENSSL_NO_ML_DSA
+#define HAVE_EVP_PKEY_ML_DSA 1
+#endif
+#ifndef OPENSSL_NO_SLH_DSA
+#define HAVE_EVP_PKEY_SLH_DSA 1
+#endif
+#ifndef OPENSSL_NO_ML_KEM
+#define HAVE_EVP_PKEY_ML_KEM 1
+#endif
+#endif
 
 #if !defined(OPENSSL_NO_EC) && defined(EVP_PKEY_EC)
 #define HAVE_EVP_PKEY_EC 1
@@ -338,7 +368,9 @@ EVP_PKEY *php_openssl_pkey_init_dh(zval *data, bool *is_private);
 EVP_PKEY *php_openssl_pkey_init_ec(zval *data, bool *is_private);
 #if PHP_OPENSSL_API_VERSION >= 0x30000
 void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *name, zval *data);
+bool php_openssl_pkey_object_alg(zval *return_value, zval *args);
 #endif
+const char *php_openssl_pkey_get_alg_name(int key_type);
 zend_long php_openssl_pkey_get_details(zval *return_value, EVP_PKEY *pkey);
 
 zend_string *php_openssl_dh_compute_key(EVP_PKEY *pkey, char *pub_str, size_t pub_len);
