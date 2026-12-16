@@ -181,6 +181,8 @@ PHP                                                                        NEWS
     when binding its array argument fails. (Ilia Alshanetsky, Kamil Tekiela)
   . Fixed bug GH-25650 (PDO::query() reports the wrong argument numbers for
     FETCH_CLASS constructor arguments). (Tomasz Kowalczyk)
+  . Fixed PDOStatement::fetchColumn(), bindColumn(), setFetchMode() and
+    fetchAll() wrapping column numbers above the int range. (Kamil Tekiela)
 
 - PDO_PGSQL:
   . Improved performance of the SQL parser that handles placeholders.

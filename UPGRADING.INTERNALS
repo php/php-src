@@ -164,6 +164,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The MYSQLND_STATS_LOCK() and MYSQLND_STATS_UNLOCK() macros were removed.
     MYSQLND_STATS_UPDATE_VALUE() is now an expression instead of a block.
 
+- PDO:
+  . The fetch.column member of pdo_stmt_t is now a zend_long instead of an int.
+
 - Session:
   . The module_number member of php_ps_globals was removed.
 
