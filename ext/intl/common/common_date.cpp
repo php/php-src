@@ -37,7 +37,7 @@ TimeZone *timezone_convert_datetimezone(
 	intl_error *outside_error)
 {
 	char		*id = NULL,
-				offset_id[] = "GMT+00:00";
+				offset_id[] = "GMT+00:00:00";
 	int32_t		id_len = 0;
 	char		*message;
 	TimeZone	*timeZone;
@@ -50,19 +50,23 @@ TimeZone *timezone_convert_datetimezone(
 			id_len = strlen(id);
 			break;
 		case TIMELIB_ZONETYPE_OFFSET: {
-			int offset_mins = is_datetime
-				? ((php_date_obj*)object)->time->z / 60
-				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60;
+			timelib_sll offset = is_datetime
+				? ((php_date_obj*)object)->time->z
+				: ((php_timezone_obj*)object)->tzi.utc_offset;
 
-			if (UNEXPECTED(offset_mins <= -24 * 60 || offset_mins >= 24 * 60)) {
+			if (UNEXPECTED(offset <= -24 * 3600 || offset >= 24 * 3600)) {
 				intl_errors_set(outside_error, U_ILLEGAL_ARGUMENT_ERROR,
 					"object has a time zone offset that is too large");
 				return NULL;
 			}
 
+			int seconds = abs((int)offset);
 			id = offset_id;
 			id_len = slprintf(id, sizeof(offset_id), "GMT%c%02d:%02d",
-				offset_mins < 0 ? '-' : '+', abs(offset_mins / 60), abs(offset_mins % 60));
+				offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
+			if (seconds % 60 != 0) {
+				id_len += slprintf(id + id_len, sizeof(offset_id) - id_len, ":%02d", seconds % 60);
+			}
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
