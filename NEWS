@@ -63,6 +63,8 @@ PHP                                                                        NEWS
   . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
     losing the sign of negative time zone offsets of less than one hour.
     (Xuyang Zhang)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    discarding seconds in fixed time zone offsets. (Weilin Du)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
