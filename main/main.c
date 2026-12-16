@@ -1336,6 +1336,19 @@ static void clear_last_error(void) {
 	}
 }
 
+#ifdef ZTS
+static tsrm_thread_end_func_t prev_new_thread_end_handler;
+
+static void php_new_thread_end_handler(THREAD_T thread_id)
+{
+	prev_new_thread_end_handler(thread_id);
+
+	/* Don't leak errors from the INI refresh into the thread's first request,
+	 * or past the thread's end if it serves none. */
+	clear_last_error();
+}
+#endif
+
 #if ZEND_DEBUG
 /* {{{ report_zend_debug_error_notify_cb */
 static void report_zend_debug_error_notify_cb(int type, zend_string *error_filename, uint32_t error_lineno, zend_string *message)
@@ -2286,6 +2299,9 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	zuf.random_bytes_function = php_random_bytes_ex;
 	zuf.random_bytes_insecure_function = php_random_bytes_insecure_for_zend;
 	zend_startup(&zuf);
+#ifdef ZTS
+	prev_new_thread_end_handler = (tsrm_thread_end_func_t) tsrm_set_new_thread_end_handler(php_new_thread_end_handler);
+#endif
 	zend_reset_lc_ctype_locale();
 	zend_update_current_locale();
 
