@@ -26,10 +26,8 @@ PHP                                                                        NEWS
   . Fixed exponential backtracking in querySelector() and querySelectorAll()
     with descendant combinators, ported from lexbor/lexbor@4c44b8c.
     (alexandre-daubois)
-  . Fixed DOMElement::setAttributeNode() replacing an attribute of another
-    namespace instead of the one in the attribute's own namespace, and
-    setAttributeNS() with an empty namespace clearing an attribute of another
-    namespace. (Ilia Alshanetsky)
+  . Fixed DOMElement::setAttributeNS() with an empty namespace clearing an
+    attribute of another namespace. (Ilia Alshanetsky)
   . Fixed Dom\HTMLDocument::createFromFile() corrupting a multibyte UTF-8
     character split across three or more reads. (hohphu8)
 
