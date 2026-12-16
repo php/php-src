@@ -19,6 +19,7 @@
 #include "php.h"
 #include "zend_exceptions.h"
 #include "zend_interfaces.h"
+#include "zend_generators.h"
 #include "ext/pcre/php_pcre.h"
 
 #include "spl_iterators.h"
@@ -2949,13 +2950,9 @@ PHP_METHOD(AppendIterator, getArrayIterator)
 	RETURN_COPY_DEREF(value);
 } /* }}} */
 
-PHPAPI zend_result spl_iterator_apply(zval *obj, spl_iterator_apply_func_t apply_func, void *puser)
+/* Takes ownership of iter, which is NULL when get_iterator threw. */
+static zend_result spl_iterator_apply_iter(zend_object_iterator *iter, spl_iterator_apply_func_t apply_func, void *puser)
 {
-	zend_object_iterator   *iter;
-	zend_class_entry       *ce = Z_OBJCE_P(obj);
-
-	iter = ce->get_iterator(ce, obj, 0);
-
 	if (EG(exception)) {
 		goto done;
 	}
@@ -2989,6 +2986,13 @@ done:
 	return EG(exception) ? FAILURE : SUCCESS;
 }
 /* }}} */
+
+PHPAPI zend_result spl_iterator_apply(zval *obj, spl_iterator_apply_func_t apply_func, void *puser)
+{
+	zend_class_entry *ce = Z_OBJCE_P(obj);
+
+	return spl_iterator_apply_iter(ce->get_iterator(ce, obj, 0), apply_func, puser);
+}
 
 static int spl_iterator_to_array_apply(zend_object_iterator *iter, void *puser) /* {{{ */
 {
@@ -3034,6 +3038,22 @@ static int spl_iterator_to_values_apply(zend_object_iterator *iter, void *puser)
 }
 /* }}} */
 
+static int spl_generator_to_array_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	array_set_zval_key(Z_ARRVAL_P((zval *) puser), key, value);
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
+static int spl_generator_to_values_apply(zval *value, zval *key, void *puser) /* {{{ */
+{
+	ZEND_IGNORE_VALUE(key);
+	Z_TRY_ADDREF_P(value);
+	add_next_index_zval((zval *) puser, value);
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
 /* {{{ Copy the iterator into an array */
 PHP_FUNCTION(iterator_to_array)
 {
@@ -3055,7 +3075,23 @@ PHP_FUNCTION(iterator_to_array)
 	}
 
 	array_init(return_value);
-	spl_iterator_apply(obj, use_keys ? spl_iterator_to_array_apply : spl_iterator_to_values_apply, (void*)return_value);
+
+	zend_class_entry *ce = Z_OBJCE_P(obj);
+	zend_object_iterator *iter = ce->get_iterator(ce, obj, 0);
+	zend_generator *generator = iter && !EG(exception) ? zend_generator_from_iterator(iter) : NULL;
+
+	if (generator) {
+		/* Also reached for an IteratorAggregate whose getIterator() returns a
+		 * Generator. The entries are read without the indirect calls of the
+		 * zend_object_iterator. */
+		iter->funcs->rewind(iter);
+		if (!EG(exception)) {
+			zend_generator_apply(generator, use_keys ? spl_generator_to_array_apply : spl_generator_to_values_apply, return_value, use_keys);
+		}
+		zend_iterator_dtor(iter);
+		return;
+	}
+	spl_iterator_apply_iter(iter, use_keys ? spl_iterator_to_array_apply : spl_iterator_to_values_apply, (void*)return_value);
 } /* }}} */
 
 static int spl_iterator_count_apply(zend_object_iterator *iter, void *puser) /* {{{ */
