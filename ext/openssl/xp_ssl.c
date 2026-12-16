@@ -2964,6 +2964,8 @@ static int php_openssl_do_handshake(php_stream *stream, php_openssl_netstream_da
 
 typedef int (*php_openssl_ssl_op)(php_stream *stream, php_openssl_netstream_data_t *sslsock, void *arg);
 
+static int php_openssl_op_write(php_stream *stream, php_openssl_netstream_data_t *sslsock, void *arg);
+
 static void php_openssl_transport_error(php_stream *stream, const char *what)
 {
 	char *estr = php_socket_strerror(errno, NULL, 0);
@@ -3000,12 +3002,20 @@ static int php_openssl_pump_loop(php_stream *stream, php_openssl_netstream_data_
 			errno = 0;
 			return -1;
 		}
+		if (n > 0 && (flushed > 0 || op != php_openssl_op_write || conn->dgram)) {
+			if (op == php_openssl_op_write && !conn->dgram) {
+				conn->tx_pending -= (size_t) n;
+			}
+			return n;
+		}
 		if (flushed == 0 && errno == ETIMEDOUT) {
 			*timed_out = true;
 			return -1;
 		}
 		if (n > 0) {
-			return n;
+			sslsock->last_status = STREAM_CRYPTO_STATUS_WANT_WRITE;
+			errno = EAGAIN;
+			return 0;
 		}
 
 		if (err == SSL_ERROR_WANT_WRITE) {
@@ -3083,7 +3093,18 @@ static int php_openssl_op_read(php_stream *stream, php_openssl_netstream_data_t 
 static int php_openssl_op_write(php_stream *stream, php_openssl_netstream_data_t *sslsock, void *arg)
 {
 	php_openssl_io_arg *io = arg;
-	return SSL_write(sslsock->ssl_handle, io->buf, (int) io->count);
+	php_openssl_conn *conn = sslsock->conn;
+	int n;
+
+	if (conn->tx_pending > 0) {
+		/* A retry: the data is already in the queue */
+		return (int) MIN(conn->tx_pending, io->count);
+	}
+	n = SSL_write(sslsock->ssl_handle, io->buf, (int) io->count);
+	if (n > 0 && !conn->dgram) {
+		conn->tx_pending = (size_t) n;
+	}
+	return n;
 }
 
 static int php_openssl_op_peek(php_stream *stream, php_openssl_netstream_data_t *sslsock, void *arg)

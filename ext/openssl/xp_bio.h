@@ -119,6 +119,8 @@ struct _php_openssl_conn {
 	bool rx_eof;
 	/* The queue is as full as a non-blocking transport lets it be: the BIO reports a retry */
 	bool tx_full;
+	/* Bytes of a write still in the queue, reported as not written until it is sent */
+	size_t tx_pending;
 	/* The peer of a datagram connection; empty on a connected socket */
 	php_sockaddr_storage peer;
 	socklen_t peerlen;
