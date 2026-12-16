@@ -16,9 +16,9 @@ if (getenv('REDIR_TEST_DIR') === false) putenv('REDIR_TEST_DIR='.__DIR__ . '/../
 require_once getenv('REDIR_TEST_DIR') . 'pdo_test.inc';
 $db = PDOTest::factory();
 
-$db->exec('CREATE TABLE pdo_column_number_out_of_int_range(a int, b int)');
-$db->exec('INSERT INTO pdo_column_number_out_of_int_range VALUES(10, 20)');
-$sql = 'SELECT a, b FROM pdo_column_number_out_of_int_range';
+$db->exec('CREATE TABLE pdo_col_out_of_range(a int, b int)');
+$db->exec('INSERT INTO pdo_col_out_of_range VALUES(10, 20)');
+$sql = 'SELECT a, b FROM pdo_col_out_of_range';
 
 try {
     var_dump($db->query($sql)->fetchColumn(4294967296));
@@ -38,7 +38,7 @@ try {
 <?php
 require_once getenv('REDIR_TEST_DIR') . 'pdo_test.inc';
 $db = PDOTest::factory();
-PDOTest::dropTableIfExists($db, "pdo_column_number_out_of_int_range");
+PDOTest::dropTableIfExists($db, "pdo_col_out_of_range");
 ?>
 --EXPECT--
 Invalid column index
