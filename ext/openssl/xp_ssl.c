@@ -1079,7 +1079,8 @@ static int php_openssl_get_crypto_method_ctx_flags(int method_flags) /* {{{ */
 static inline int php_openssl_get_min_proto_version_flag(int flags) /* {{{ */
 {
 	int ver;
-	for (ver = PHP_OPENSSL_MIN_PROTO_VERSION; ver <= PHP_OPENSSL_MAX_PROTO_VERSION; ver <<= 1) {
+	/* TLS 1.3 can be asked for on a build that does not have it */
+	for (ver = PHP_OPENSSL_MIN_PROTO_VERSION; ver <= STREAM_CRYPTO_METHOD_TLSv1_3; ver <<= 1) {
 		if (flags & ver) {
 			return ver;
 		}
@@ -1161,6 +1162,17 @@ static int php_openssl_get_proto_version_flags(int flags, int min, int max) /* {
 	return flags;
 }
 /* }}} */
+
+#ifndef HAVE_TLS13
+static bool php_openssl_is_tls13_required(int flags, int min)
+{
+	if (!min) {
+		min = php_openssl_get_min_proto_version_flag(flags);
+	}
+
+	return min > PHP_OPENSSL_MAX_PROTO_VERSION;
+}
+#endif
 
 static void php_openssl_limit_handshake_reneg(const SSL *ssl) /* {{{ */
 {
@@ -1742,6 +1754,16 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 	sslsock->is_client = cparam->inputs.method & STREAM_CRYPTO_IS_CLIENT;
 	method_flags = cparam->inputs.method & ~STREAM_CRYPTO_IS_CLIENT;
 
+	GET_VER_OPT_LONG("min_proto_version", min_version);
+	GET_VER_OPT_LONG("max_proto_version", max_version);
+#ifndef HAVE_TLS13
+	if (php_openssl_is_tls13_required(method_flags, min_version)) {
+		php_error_docref(NULL, E_WARNING,
+			"TLSv1.3 support is not compiled into the OpenSSL library against which PHP is linked");
+		return FAILURE;
+	}
+#endif
+
 	method = sslsock->is_client ? SSLv23_client_method() : SSLv23_server_method();
 	sslsock->ctx = SSL_CTX_new(method);
 
@@ -1750,8 +1772,6 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 		return FAILURE;
 	}
 
-	GET_VER_OPT_LONG("min_proto_version", min_version);
-	GET_VER_OPT_LONG("max_proto_version", max_version);
 	method_flags = php_openssl_get_proto_version_flags(method_flags, min_version, max_version);
 #if PHP_OPENSSL_API_VERSION < 0x10100
 	ssl_ctx_options = php_openssl_get_crypto_method_ctx_flags(method_flags);
