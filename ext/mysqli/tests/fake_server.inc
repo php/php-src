@@ -1398,6 +1398,70 @@ function my_mysqli_test_stmt_response_field_len_premature(my_mysqli_fake_server_
 	$conn->read(65536);
 }
 
+/* A packet with a header for the payload. Used for packets that are too big to log. */
+function my_mysqli_raw_packet(string $payload, int $packet_number): string
+{
+    return substr(pack('V', strlen($payload)), 0, 3) . chr($packet_number) . $payload;
+}
+
+function my_mysqli_test_greet_scramble_over_read(my_mysqli_fake_server_conn $conn): void
+{
+    // 2048 bytes (the greeting buffer size): only 1 byte is left for the 12 bytes of the second scramble part
+    $payload = "\x0a" . str_repeat('x', 2014) . "\0"
+        . "\x03\x00\x00\x00" . "ABCDEFGH" . "\x00" . "\x00\x82" . "\x08" . "\x02\x00" . str_repeat("\0", 13)
+        . "Z";
+    fprintf(STDERR, "[*] Sending - Malicious Greeting [scramble past the packet]: %d bytes\n", strlen($payload));
+    $conn->send(my_mysqli_raw_packet($payload, 0));
+    $conn->read();
+}
+
+function my_mysqli_test_rset_field_fixed_block_over_read(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the fixed-length block after org_name is 1 byte short
+    $name = str_repeat('n', 4069);
+    $field = "\x03def" . "\x01d" . "\x01t" . "\x01t" . "\xfc" . pack('v', strlen($name)) . $name . "\x01n"
+        . "\x0c" . "\x3f\x00" . "\x0b\x00\x00\x00" . "\x03" . "\x03\x50" . "\x00" . "\x00";
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - Malicious Tabular Response [field metadata past the packet]: %d bytes\n", strlen($field));
+    $conn->send(my_mysqli_raw_packet("\x01", 1) . my_mysqli_raw_packet($field, 2)
+        . my_mysqli_raw_packet("\xfe\x00\x00\x22\x00", 3));
+    $conn->read();
+}
+
+function my_mysqli_test_rset_field_no_fixed_block(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the six strings fill the packet, there is nothing left for the length byte
+    $catalog = str_repeat('c', 4088);
+    $field = "\xfc" . pack('v', strlen($catalog)) . $catalog . "\x00\x00\x00\x00\x00";
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - Malicious Tabular Response [field length byte past the packet]: %d bytes\n", strlen($field));
+    $conn->send(my_mysqli_raw_packet("\x01", 1) . my_mysqli_raw_packet($field, 2)
+        . my_mysqli_raw_packet("\xfe\x00\x00\x22\x00", 3));
+    $conn->read();
+}
+
+function my_mysqli_test_ok_message_at_packet_end(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the message ends at the last byte of the packet, without a NUL byte
+    $payload = "\x00\x00\x00\x02\x00\x00\x00" . "\xfc" . pack('v', 4086) . str_repeat('i', 4086);
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - OK [message at the packet end]: %d bytes\n", strlen($payload));
+    $conn->send(my_mysqli_raw_packet($payload, 1));
+    $conn->read();
+}
+
 function run_fake_server(string $test_function, int|string $port = 0): void
 {
     $host = '127.0.0.1';

@@ -23,6 +23,8 @@ runs:
           make \
           curl \
           unzip \
+          apache2 \
+          apache2-dev \
           bison \
           re2c \
           locales \

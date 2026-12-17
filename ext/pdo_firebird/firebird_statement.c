@@ -369,13 +369,16 @@ static int firebird_fetch_blob(pdo_stmt_t *stmt, int colno, zval *result, ISC_QU
 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, ZSTR_VAL(str) + cur_len);
 		}
 
-		ZSTR_VAL(str)[len] = '\0';
-		ZVAL_STR(result, str);
-
 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
+			zend_string_efree(str);
 			H->last_app_error = "Error reading from BLOB";
 			goto fetch_blob_end;
 		}
+
+		/* the server may send fewer bytes than the total length it announced */
+		ZSTR_LEN(str) = cur_len;
+		ZSTR_VAL(str)[cur_len] = '\0';
+		ZVAL_STR(result, str);
 	}
 	retval = 1;
 
