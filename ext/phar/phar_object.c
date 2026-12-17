@@ -164,14 +164,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 	const char *cwd;
 	zend_syntax_highlighter_ini syntax_highlighter_ini;
 	sapi_header_line ctr = {0};
-	size_t got;
+	ssize_t got;
 	zval dummy;
 	size_t name_len;
 	zend_file_handle file_handle;
 	zend_op_array *new_op_array;
 	zval result;
 	php_stream *fp;
-	zend_off_t position;
+	uint32_t position;
 
 	switch (code) {
 		case PHAR_MIME_PHPS:
@@ -217,16 +217,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 			position = 0;
 			phar_seek_efp(info, 0, SEEK_SET, 0, true);
 
-			do {
+			while (position < info->uncompressed_filesize) {
 				got = php_stream_read(fp, buf, MIN(8192, info->uncompressed_filesize - position));
-				if (got > 0) {
-					PHPWRITE(buf, got);
-					position += got;
-					if (position == (zend_off_t) info->uncompressed_filesize) {
-						break;
-					}
+				if (got <= 0) {
+					break;
 				}
-			} while (1);
+				PHPWRITE(buf, (size_t) got);
+				position += (uint32_t) got;
+			}
 
 			return PHAR_ACT_DO_EXIT;
 		case PHAR_MIME_PHP:
@@ -2107,7 +2105,7 @@ static zend_object *phar_rename_archive(phar_archive_data **sphar, char *ext) /*
 				phar = pphar;
 				/* NOTE: this phar is now reused, so the refcount must be increased. */
 				phar->refcount++;
-				newpath = old_path;
+				newpath = phar->fname;
 				goto its_ok;
 			}
 		}
@@ -4464,7 +4462,7 @@ PHP_METHOD(PharFileInfo, __construct)
 
 	if (phar_open_from_filename(ZSTR_VAL(arch), ZSTR_LEN(arch), NULL, REPORT_ERRORS, &phar_data, &error) == FAILURE) {
 		zend_string_release_ex(arch, false);
-		efree(entry);
+		zend_string_release_ex(entry, false);
 		if (error) {
 			zend_throw_exception_ex(spl_ce_RuntimeException, 0,
 				"Cannot open phar file '%s': %s", fname, error);

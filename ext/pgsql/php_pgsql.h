@@ -152,6 +152,7 @@ typedef struct pgLofp {
 typedef struct _php_pgsql_result_handle {
 	PGconn *conn;
 	PGresult *result;
+	zend_string **field_names;
 	int row;
 	zend_object std;
 } pgsql_result_handle;

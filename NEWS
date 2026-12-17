@@ -18,6 +18,9 @@ PHP                                                                        NEWS
     performance. (Alexander Danilov)
   . Added capitalization hints to "Unknown named parameter" errors.
     (Weilin Du)
+  . Fixed AST export treating 0x7f as a valid name character. (Jorg Sowa)
+  . With zend.multibyte disabled, declare(encoding=...) no longer emits a
+    warning for UTF-8, UTF8, ASCII, and US-ASCII (GH-21538). (Weilin Du)
 
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
@@ -43,8 +46,19 @@ PHP                                                                        NEWS
   . Use recommended TYPE, HELP order for OpenMetrics metadata.
     (Marcel Hernandez)
 
+- FTP:
+  . Improved performance of downloads in FTP_ASCII mode by writing each
+    received buffer at once. (Alexander Danilov)
+  . Fixed ftp_get() and ftp_nb_get() to report write failures in FTP_ASCII
+    mode, and to keep the connection usable after a write failure.
+    (Alexander Danilov)
+
 - GD:
   . Fixed imagecolormatch() and imagejpeg() ValueError messages. (lacatoire)
+  . Fixed imagettftext(), imagefttext(), imagettfbbox() and imageftbbox()
+    accepting a non-finite angle. (lacatoire)
+  . Fixed imagelayereffect() accepting a value that is not an IMG_EFFECT_*
+    constant. (lacatoire)
 
 - Hash:
   . Fixed mhash_keygen_s2k() truncating a $length above INT_MAX instead of
@@ -53,7 +67,11 @@ PHP                                                                        NEWS
     during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
 - Intl:
+  . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
+  . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
+  . Added IntlCalendar::getTemporalMonthCode(). (Weilin Du)
   . Added IntlNumberFormatter::toSkeleton(). (Weilin Du)
+  . Added Spoofchecker::getAllowedChars(). (Weilin Du)
   . Added Spoofchecker::getChecks(). (Weilin Du)
   . Added Spoofchecker::getAllowedLocales(). (Weilin Du)
   . Added Spoofchecker::getRestrictionLevel(). (Weilin Du)
@@ -76,6 +94,14 @@ PHP                                                                        NEWS
   . Added grapheme_str_pad(). (Chris Abner Herrera Navarro)
   . Added Locale::COMPOSE_ADD_KEYWORDS flag to Locale::composeLocale() and
     locale_compose() (GH-20393). (Chris Abner Herrera Navarro)
+  . Improved performance of Normalizer::normalize() and
+    Normalizer::isNormalized() for ASCII input, of Collator::sort() and
+    Collator::asort() for non-numeric strings, of the Locale getters and of
+    the UTF-8/UTF-16 conversions. (David Carlier)
+  . Fixed NumberFormatter::getTextAttribute() and setTextAttribute() accepting
+    out-of-range attributes that truncate to a valid one. (David Carlier)
+  . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
+    milliseconds from DateTime objects and date strings. (Xuyang Zhang)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
@@ -157,6 +183,8 @@ PHP                                                                        NEWS
     when binding its array argument fails. (Ilia Alshanetsky, Kamil Tekiela)
   . Fixed bug GH-25650 (PDO::query() reports the wrong argument numbers for
     FETCH_CLASS constructor arguments). (Tomasz Kowalczyk)
+  . Fixed PDOStatement::fetchColumn(), bindColumn(), setFetchMode() and
+    fetchAll() wrapping column numbers above the int range. (Kamil Tekiela)
 
 - PDO_PGSQL:
   . Improved performance of the SQL parser that handles placeholders.
@@ -170,6 +198,9 @@ PHP                                                                        NEWS
 
 - PGSQL:
   . Fixed pg_lo_write() rejecting data containing null bytes. (Ilia Alshanetsky)
+  . Improved performance of pg_fetch_assoc(), pg_fetch_array(),
+    pg_fetch_object() and pg_fetch_all() by creating the field names once per
+    result. (David Carlier)
 
 - phpdbg:
   . Fixed bug GH-13230 (use-after-free at phpdbg shutdown).
@@ -236,9 +267,13 @@ PHP                                                                        NEWS
   . Made extension names in ini_get_all() case-insensitive. (Weilin Du)
   . Fixed bug GH-25387 (Uploaded files leak in request_parse_body()).
     (Kévin Dunglas)
+  . Fixed pack() accepting values that cannot be converted to int or float for
+    integer and floating-point format codes. (Weilin Du)
   . Fixed quoted_printable_decode() truncating input at NUL bytes. (Weilin Du)
   . Fixed version_compare() silently truncating version strings at NUL bytes.
     (Weilin Du)
+  . Fixed parse_ini_file() and parse_ini_string() mishandling values of 2 GiB
+    or more. (Ilia Alshanetsky)
   . Fixed bug #60110 (fclose(), file_put_contents(), copy() do not return false
     properly). (Jakub Zelenka, Ilija Tovilo)
   . Fixed three Windows-only proc_open() defects: an uninitialized
@@ -259,6 +294,8 @@ PHP                                                                        NEWS
     elements. (mehmetcansahin)
   . Enforce max_filter_count: limit the number of filters that can be chained
     in a php://filter URL. (Sjoerd Langkemper)
+  . Made bcrypt hash identification in password_get_info() and
+    password_needs_rehash() stricter. (Andrey Andreev)
   . Improved performance of array_chunk() when not preserving keys.
     (mehmetcansahin)
   . Improved performance of resolving the charset of HTML functions,
@@ -276,6 +313,9 @@ PHP                                                                        NEWS
     component descriptors). (kid-lxy)
   . Improved performance of the string.toupper and string.tolower stream
     filters. (Alexander Danilov)
+  . Improved performance of array_key_last(). (Weilin Du)
+  . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
+    (Lazizbek Ergashev)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

@@ -439,6 +439,12 @@ static zend_result php_session_initialize(void)
 		return FAILURE;
 	}
 
+	if (!PS(serializer)) {
+		PS(session_status) = php_session_disabled;
+		php_error_docref(NULL, E_WARNING, "No session serializer chosen - failed to initialize session");
+		return FAILURE;
+	}
+
 	/* Open session handler first */
 	const zend_result open_status = PS(mod)->s_open(&PS(mod_data), PS(save_path), PS(session_name));
 	/* NOTE: PS(mod_data) might be null if the session is a custom userland session handler */
@@ -3441,16 +3447,14 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 		case MULTIPART_EVENT_END: {
 			const multipart_event_end *data = event_data;
 
-			if (Z_TYPE(progress->sid) && progress->key.s) {
+			if (Z_TYPE(progress->sid) && progress->key.s && !Z_ISUNDEF(progress->data)) {
 				if (PS(rfc1867_cleanup)) {
 					php_session_rfc1867_cleanup(progress);
 				} else {
-					if (!Z_ISUNDEF(progress->data)) {
-						SEPARATE_ARRAY(&progress->data);
-						add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
-						Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
-						php_session_rfc1867_update(progress, true);
-					}
+					SEPARATE_ARRAY(&progress->data);
+					add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
+					Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
+					php_session_rfc1867_update(progress, true);
 				}
 				php_rshutdown_session_globals();
 			}
@@ -3493,7 +3497,7 @@ zend_module_entry session_module_entry = {
 	PHP_RINIT(session), PHP_RSHUTDOWN(session),
 	PHP_MINFO(session),
 	PHP_SESSION_VERSION,
-	PHP_MODULE_GLOBALS(ps),
+	PHP_MODULE_GLOBALS_EX(ps),
 	PHP_GINIT(ps),
 	NULL,
 	NULL,

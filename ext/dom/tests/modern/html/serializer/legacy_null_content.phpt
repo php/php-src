@@ -16,5 +16,5 @@ echo $dom->saveHTML(), "\n";
 echo $dom->documentElement->innerHTML, "\n";
 ?>
 --EXPECT--
-<html><!----><?target ></html>
-<!----><?target >
+<html><!----><?target ?></html>
+<!----><?target ?>

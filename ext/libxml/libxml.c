@@ -193,6 +193,45 @@ static void php_libxml_unlink_entity_decl(xmlEntityPtr entity)
 	}
 }
 
+static void php_libxml_sync_entity_reference(xmlDocPtr doc, xmlNodePtr reference)
+{
+	xmlEntityPtr entity = xmlGetDocEntity(doc, reference->name);
+	reference->children = (xmlNodePtr) entity;
+	reference->last = (xmlNodePtr) entity;
+	reference->content = entity ? entity->content : NULL;
+}
+
+static void php_libxml_sync_entity_references(xmlDocPtr doc)
+{
+	xmlNodePtr node = doc->children;
+
+	while (node != NULL) {
+		if (node->type == XML_ENTITY_REF_NODE) {
+			php_libxml_sync_entity_reference(doc, node);
+		} else if (node->type == XML_ELEMENT_NODE) {
+			for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next) {
+				for (xmlNodePtr child = attr->children; child != NULL; child = child->next) {
+					if (child->type == XML_ENTITY_REF_NODE) {
+						php_libxml_sync_entity_reference(doc, child);
+					}
+				}
+			}
+			if (node->children != NULL) {
+				node = node->children;
+				continue;
+			}
+		}
+
+		while (node->next == NULL) {
+			node = node->parent;
+			if (node == NULL || node == (xmlNodePtr) doc) {
+				return;
+			}
+		}
+		node = node->next;
+	}
+}
+
 static void php_libxml_node_free(xmlNodePtr node)
 {
 	if (node->_private != NULL) {
@@ -266,6 +305,10 @@ static void php_libxml_node_free(xmlNodePtr node)
 			break;
 		case XML_DTD_NODE: {
 			xmlDtdPtr dtd = (xmlDtdPtr) node;
+			ZEND_ASSERT(dtd->doc == NULL || (dtd->doc->intSubset != dtd && dtd->doc->extSubset != dtd));
+			if (dtd->doc != NULL) {
+				php_libxml_sync_entity_references(dtd->doc);
+			}
 			if (dtd->_private == NULL) {
 				/* There's no userland reference to the dtd,
 				 * but there might be entities referenced from userland. Unlink those. */

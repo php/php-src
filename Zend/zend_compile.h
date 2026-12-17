@@ -1145,7 +1145,7 @@ static zend_always_inline bool zend_check_arg_send_type(const zend_function *zf,
 	arg_num--;
 	if (UNEXPECTED(arg_num >= zf->common.num_args)) {
 		if (EXPECTED((zf->common.fn_flags & ZEND_ACC_VARIADIC) == 0)) {
-			return 0;
+			return false;
 		}
 		arg_num = zf->common.num_args;
 	}

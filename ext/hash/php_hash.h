@@ -174,6 +174,10 @@ static inline void *php_hash_alloc_context(const php_hash_ops *ops) {
 }
 
 static inline void php_hash_free_context(const php_hash_ops *ops, void *ctx) {
+	/* A context that was not finalized may still hold key material */
+	if (ops->is_crypto) {
+		ZEND_SECURE_ZERO(ctx, ops->context_size);
+	}
 	if (ops->context_align > 0) {
 		unsigned char offset = ((unsigned char *)ctx)[-1];
 		efree((char *)ctx - offset);

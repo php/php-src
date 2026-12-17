@@ -1,5 +1,5 @@
 /* This is a generated file, edit mbstring.stub.php instead.
- * Stub hash: db95469ee39648ca5f0e67354126f1cb1fdcb21b */
+ * Stub hash: 5ffdfe73b4d4bdb1af9e783d1ca4709e464f217b */
 
 #if defined(HAVE_MBREGEX)
 #include "zend_attributes.h"

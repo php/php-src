@@ -25,6 +25,10 @@ lexbor_array_obj_init(lexbor_array_obj_t *array,
         return LXB_STATUS_ERROR_TOO_SMALL_SIZE;
     }
 
+    if (size > SIZE_MAX / struct_size) {
+        return LXB_STATUS_ERROR_OVERFLOW;
+    }
+
     array->length = 0;
     array->size = size;
     array->struct_size = struct_size;
@@ -75,6 +79,10 @@ lexbor_array_obj_expand(lexbor_array_obj_t *array, size_t up_to)
     }
 
     new_size = array->length + up_to;
+
+    if (new_size > SIZE_MAX / array->struct_size) {
+        return NULL;
+    }
 
     list = lexbor_realloc(array->list, new_size * array->struct_size);
     if (list == NULL) {

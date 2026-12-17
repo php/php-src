@@ -21,6 +21,8 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
+#include <unicode/locid.h>
 
 #include "php_intl.h"
 #include "collator_class.h"
@@ -52,7 +54,7 @@ static int collator_ctor(INTERNAL_FUNCTION_PARAMETERS)
 	}
 
 	/* Open ICU collator. */
-	co->ucoll = ucol_open( locale, COLLATOR_ERROR_CODE_P( co ) );
+	co->ucoll = Collator::createInstance( icu::Locale(locale), COLLATOR_ERROR_CODE( co ) );
 	INTL_CTOR_CHECK_STATUS(co, "unable to open ICU collator");
 	return SUCCESS;
 }

@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: 6b12eb8bf5e5d4ee711710902632c4091eaa7d5b */
+ * Stub hash: b2962e6f9bff67f939966a8374a99702adee25b4 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -25,6 +25,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get, 0, 2, MAY_BE_LONG|M
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
 	ZEND_ARG_TYPE_INFO(0, field, IS_LONG, 0)
 ZEND_END_ARG_INFO()
+
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_temporal_month_code, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
+ZEND_END_ARG_INFO()
+#endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_time, 0, 1, MAY_BE_DOUBLE|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
@@ -548,6 +554,16 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_locale_get_region arginfo_locale_get_primary_language
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_locale_get_iso3_language, 0, 1, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_locale_get_iso3_country arginfo_locale_get_iso3_language
+
+#define arginfo_locale_get_iso_languages arginfo_intlcal_get_available_locales
+
+#define arginfo_locale_get_iso_countries arginfo_intlcal_get_available_locales
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_get_keywords, 0, 1, MAY_BE_ARRAY|MAY_BE_FALSE|MAY_BE_NULL)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -849,6 +865,9 @@ ZEND_FUNCTION(intlcal_get_keyword_values_for_locale);
 ZEND_FUNCTION(intlcal_get_now);
 ZEND_FUNCTION(intlcal_get_available_locales);
 ZEND_FUNCTION(intlcal_get);
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_FUNCTION(intlcal_get_temporal_month_code);
+#endif
 ZEND_FUNCTION(intlcal_get_time);
 ZEND_FUNCTION(intlcal_set_time);
 ZEND_FUNCTION(intlcal_add);
@@ -967,6 +986,10 @@ ZEND_FUNCTION(locale_set_default);
 ZEND_FUNCTION(locale_get_primary_language);
 ZEND_FUNCTION(locale_get_script);
 ZEND_FUNCTION(locale_get_region);
+ZEND_FUNCTION(locale_get_iso3_language);
+ZEND_FUNCTION(locale_get_iso3_country);
+ZEND_FUNCTION(locale_get_iso_languages);
+ZEND_FUNCTION(locale_get_iso_countries);
 ZEND_FUNCTION(locale_get_keywords);
 ZEND_FUNCTION(locale_get_display_script);
 ZEND_FUNCTION(locale_get_display_region);
@@ -1046,6 +1069,9 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(intlcal_get_now, arginfo_intlcal_get_now)
 	ZEND_FE(intlcal_get_available_locales, arginfo_intlcal_get_available_locales)
 	ZEND_FE(intlcal_get, arginfo_intlcal_get)
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+	ZEND_FE(intlcal_get_temporal_month_code, arginfo_intlcal_get_temporal_month_code)
+#endif
 	ZEND_FE(intlcal_get_time, arginfo_intlcal_get_time)
 	ZEND_FE(intlcal_set_time, arginfo_intlcal_set_time)
 	ZEND_FE(intlcal_add, arginfo_intlcal_add)
@@ -1164,6 +1190,10 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(locale_get_primary_language, arginfo_locale_get_primary_language)
 	ZEND_FE(locale_get_script, arginfo_locale_get_script)
 	ZEND_FE(locale_get_region, arginfo_locale_get_region)
+	ZEND_FE(locale_get_iso3_language, arginfo_locale_get_iso3_language)
+	ZEND_FE(locale_get_iso3_country, arginfo_locale_get_iso3_country)
+	ZEND_FE(locale_get_iso_languages, arginfo_locale_get_iso_languages)
+	ZEND_FE(locale_get_iso_countries, arginfo_locale_get_iso_countries)
 	ZEND_FE(locale_get_keywords, arginfo_locale_get_keywords)
 	ZEND_FE(locale_get_display_script, arginfo_locale_get_display_script)
 	ZEND_FE(locale_get_display_region, arginfo_locale_get_display_region)

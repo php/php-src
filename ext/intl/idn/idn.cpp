@@ -18,14 +18,26 @@
 #include <config.h>
 #endif
 
-#include "../php_intl.h"
-#include <unicode/uidna.h>
+#include "../intl_cppshims.h"
+
+#include <unicode/idna.h>
+#include <unicode/bytestream.h>
+#include <unicode/stringpiece.h>
 #include <unicode/ustring.h>
+
+#include <memory>
+
+#include "../php_intl.h"
 
 #include "idn.h"
 
 #include "intl_error.h"
 /* }}} */
+
+using icu::CheckedArrayByteSink;
+using icu::IDNA;
+using icu::IDNAInfo;
+using icu::StringPiece;
 
 enum {
 	INTL_IDN_TO_ASCII = 0,
@@ -48,30 +60,28 @@ static void php_intl_idn_to_46(INTERNAL_FUNCTION_PARAMETERS,
 		const zend_string *domain, uint32_t option, int mode, zval *idna_info)
 {
 	UErrorCode	  status = U_ZERO_ERROR;
-	UIDNA		  *uts46;
 	int32_t		  len;
 	int32_t       buffer_capac;
 	zend_string	  *buffer;
-	UIDNAInfo	  info = UIDNA_INFO_INITIALIZER;
+	IDNAInfo	  info;
 
-	uts46 = uidna_openUTS46(option, &status);
+	std::unique_ptr<IDNA> uts46(IDNA::createUTS46Instance(option, status));
 	if (UNEXPECTED(php_intl_idn_check_status(status, "failed to open UIDNA instance") == FAILURE)) {
 		RETURN_FALSE;
 	}
 
+	StringPiece name(ZSTR_VAL(domain), static_cast<int32_t>(ZSTR_LEN(domain)));
+
+	buffer_capac = mode == INTL_IDN_TO_ASCII ? 255 : 252*4;
+	buffer = zend_string_alloc(buffer_capac, 0);
+	CheckedArrayByteSink sink(ZSTR_VAL(buffer), buffer_capac);
 	if (mode == INTL_IDN_TO_ASCII) {
-		buffer_capac = 255;
-		buffer = zend_string_alloc(buffer_capac, 0);
-		len = uidna_nameToASCII_UTF8(uts46, ZSTR_VAL(domain), ZSTR_LEN(domain),
-				ZSTR_VAL(buffer), buffer_capac, &info, &status);
+		uts46->nameToASCII_UTF8(name, sink, info, status);
 	} else {
-		buffer_capac = 252*4;
-		buffer = zend_string_alloc(buffer_capac, 0);
-		len = uidna_nameToUnicodeUTF8(uts46, ZSTR_VAL(domain), ZSTR_LEN(domain),
-				ZSTR_VAL(buffer), buffer_capac, &info, &status);
+		uts46->nameToUnicodeUTF8(name, sink, info, status);
 	}
+	len = sink.NumberOfBytesAppended();
 	if (UNEXPECTED(len >= buffer_capac || php_intl_idn_check_status(status, "failed to convert name") == FAILURE)) {
-		uidna_close(uts46);
 		zend_string_efree(buffer);
 		RETURN_FALSE;
 	}
@@ -82,18 +92,16 @@ static void php_intl_idn_to_46(INTERNAL_FUNCTION_PARAMETERS,
 	if (idna_info) {
 		add_assoc_str_ex(idna_info, "result", sizeof("result")-1, zend_string_copy(buffer));
 		add_assoc_bool_ex(idna_info, "isTransitionalDifferent",
-				sizeof("isTransitionalDifferent")-1, info.isTransitionalDifferent);
-		add_assoc_long_ex(idna_info, "errors", sizeof("errors")-1, (zend_long)info.errors);
+				sizeof("isTransitionalDifferent")-1, info.isTransitionalDifferent());
+		add_assoc_long_ex(idna_info, "errors", sizeof("errors")-1, (zend_long)info.getErrors());
 	}
 
-	if (info.errors == 0) {
+	if (info.getErrors() == 0) {
 		RETVAL_STR(buffer);
 	} else {
 		zend_string_release_ex(buffer, false);
 		RETVAL_FALSE;
 	}
-
-	uidna_close(uts46);
 }
 
 static void php_intl_idn_handoff(INTERNAL_FUNCTION_PARAMETERS, int mode)

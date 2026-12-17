@@ -50,6 +50,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . The flock_compat.h header has been moved from the ext/standard/ folder to
     the main/ folder. The motivation for this change is to remove cyclic
     dependencies from PHP.
+  . New zend_module_entry fields: request_globals_offset, request_globals_size.
+    Extensions using positional initializers for fields below globals_id_ptr or
+    globals_ptr must add initializers for these new fields or switch to
+    designated initializers.
 
 - Removed:
   . The ZEND_LOG_XOR() macro was removed.
@@ -86,6 +90,8 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . EG(max_execution_timer_timer) and EG(pid) are now private to Zend.
     Extensions should use zend_set_timeout() to start or replace a deadline and
     zend_unset_timeout() to cancel it.
+  . The REGISTER_INI_DISPLAYER() and REGISTER_INI_BOOLEAN() macros, which were
+    unused, have been removed.
 
 - Changed:
   . The signature of zend_is_callable() has been changed to
@@ -110,6 +116,13 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . php_post_entries is now exposed as a symbol. Anything replacing POST
     handlers should use this when switching back to PHP's defaults, rather
     than having a copy of it.
+  . ZEND_BEGIN_MODULE_REQUEST_GLOBALS(), ZEND_END_MODULE_REQUEST_GLOBALS(),
+    ZEND_MODULE_GLOBALS_EX() were added. Extensions with globals are encouraged
+    to enclose request-scoped fields between
+    ZEND_BEGIN_MODULE_REQUEST_GLOBALS() and ZEND_END_MODULE_REQUEST_GLOBALS(),
+    and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
+    ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
+    requests.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
@@ -153,6 +166,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     MYSQLND_DEC_STATISTIC() macros update them with relaxed atomic additions.
   . The MYSQLND_STATS_LOCK() and MYSQLND_STATS_UNLOCK() macros were removed.
     MYSQLND_STATS_UPDATE_VALUE() is now an expression instead of a block.
+
+- PDO:
+  . The fetch.column member of pdo_stmt_t is now a zend_long instead of an int.
 
 - Session:
   . The module_number member of php_ps_globals was removed.

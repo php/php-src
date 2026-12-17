@@ -2214,7 +2214,7 @@ static int php_sqlite3_authorizer(void *autharg, int action, const char *arg1, c
 			if (!arg1) {
 				return SQLITE_DENY;
 			}
-			if (memcmp(arg1, ":memory:", sizeof(":memory:")) && *arg1) {
+			if (strcmp(arg1, ":memory:") != 0 && *arg1) {
 				if (strncmp(arg1, "file:", 5) == 0) {
 					/* starts with "file:" */
 					return SQLITE_DENY;

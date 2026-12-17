@@ -21,6 +21,7 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
 #include "php_intl.h"
 #include "intl_convert.h"
@@ -58,10 +59,28 @@ static void collator_report_sort_error(Collator_object *co, const intl_error *so
 	}
 }
 
+static zend_always_inline bool collator_utf16_cannot_be_numeric(const zend_string *str)
+{
+	if (ZSTR_LEN(str) < sizeof(UChar)) {
+		return true;
+	}
+	UChar c = *(const UChar *) ZSTR_VAL(str);
+	return (c >= 0x3A && c <= 0x7E) || (c >= 0xA1 && c < 0x1680);
+}
+
 /* {{{ collator_regular_compare_function */
 static int collator_regular_compare_function(zval *result, zval *op1, zval *op2)
 {
 	int rc = SUCCESS;
+
+	if (Z_TYPE_P(op1) == IS_STRING && Z_TYPE_P(op2) == IS_STRING
+	 && (collator_utf16_cannot_be_numeric(Z_STR_P(op1)) || collator_utf16_cannot_be_numeric(Z_STR_P(op2)))) {
+		UErrorCode status = U_ZERO_ERROR;
+		ZVAL_LONG(result, INTL_G(current_collator)->compare(
+					INTL_ZSTR_VAL(Z_STR_P(op1)), INTL_ZSTR_LEN(Z_STR_P(op1)),
+					INTL_ZSTR_VAL(Z_STR_P(op2)), INTL_ZSTR_LEN(Z_STR_P(op2)), status ));
+		return SUCCESS;
+	}
 	zval str1, str2;
 	zval tmp1, tmp2;
 	zval *num1_p = nullptr, *num2_p = nullptr;
@@ -89,10 +108,10 @@ static int collator_regular_compare_function(zval *result, zval *op1, zval *op2)
 	{
 		/* Compare the strings using ICU. */
 		ZEND_ASSERT(INTL_G(current_collator) != nullptr);
-		ZVAL_LONG(result, ucol_strcoll(
-					INTL_G(current_collator),
+		UErrorCode status = U_ZERO_ERROR;
+		ZVAL_LONG(result, INTL_G(current_collator)->compare(
 					INTL_ZSTR_VAL(Z_STR_P(str1_p)), INTL_ZSTR_LEN(Z_STR_P(str1_p)),
-					INTL_ZSTR_VAL(Z_STR_P(str2_p)), INTL_ZSTR_LEN(Z_STR_P(str2_p)) ));
+					INTL_ZSTR_VAL(Z_STR_P(str2_p)), INTL_ZSTR_LEN(Z_STR_P(str2_p)), status ));
 	}
 	else
 	{
@@ -200,10 +219,10 @@ static int collator_icu_compare_function(zval *result, zval *op1, zval *op2)
 
 	/* Compare the strings using ICU. */
 	ZEND_ASSERT(INTL_G(current_collator) != nullptr);
-	ZVAL_LONG(result, ucol_strcoll(
-				INTL_G(current_collator),
+	UErrorCode status = U_ZERO_ERROR;
+	ZVAL_LONG(result, INTL_G(current_collator)->compare(
 				INTL_ZSTR_VAL(str1), INTL_ZSTR_LEN(str1),
-				INTL_ZSTR_VAL(str2), INTL_ZSTR_LEN(str2) ));
+				INTL_ZSTR_VAL(str2), INTL_ZSTR_LEN(str2), status ));
 
 	zend_string_release(str1);
 	zend_string_release(str2);
@@ -288,7 +307,7 @@ static collator_compare_func_t collator_get_compare_function( const zend_long so
 /* {{{ Common code shared by collator_sort() and collator_asort() API functions. */
 static void collator_sort_internal( int renumber, INTERNAL_FUNCTION_PARAMETERS )
 {
-	UCollator*     saved_collator;
+	Collator*      saved_collator;
 	intl_error*    saved_collator_error;
 	intl_error     sort_error;
 	collator_compare_func_t saved_compare_func;
@@ -497,7 +516,7 @@ U_CFUNC PHP_FUNCTION( collator_sort_with_sort_keys )
 		/* Get sort key, reallocating the buffer if needed. */
 		bufLeft = sortKeyBufSize - sortKeyBufOffset;
 
-		sortKeyLen = ucol_getSortKey( co->ucoll,
+		sortKeyLen = co->ucoll->getSortKey(
 									  utf16_buf,
 									  utf16_len,
 									  (uint8_t*)sortKeyBuf + sortKeyBufOffset,
@@ -521,7 +540,7 @@ U_CFUNC PHP_FUNCTION( collator_sort_with_sort_keys )
 
 			sortKeyBuf = reinterpret_cast<char *>(erealloc( sortKeyBuf, sortKeyBufSize ));
 
-			sortKeyLen = ucol_getSortKey( co->ucoll, utf16_buf, utf16_len, (uint8_t*)sortKeyBuf + sortKeyBufOffset, bufLeft );
+			sortKeyLen = co->ucoll->getSortKey( utf16_buf, utf16_len, (uint8_t*)sortKeyBuf + sortKeyBufOffset, bufLeft );
 		}
 
 		sortKeyIndxBuf[sortKeyCount].key = (char*)sortKeyBufOffset;    /* remember just offset, cause address */
@@ -616,13 +635,13 @@ U_CFUNC PHP_FUNCTION( collator_get_sort_key )
 
 	/* ucol_getSortKey is exception in that the key length includes the
 	 * NUL terminator*/
-	key_len = ucol_getSortKey(co->ucoll, ustr, ustr_len, nullptr, 0);
+	key_len = co->ucoll->getSortKey(ustr, ustr_len, nullptr, 0);
 	if(!key_len) {
 		efree( ustr );
 		RETURN_FALSE;
 	}
 	key_str = zend_string_alloc(key_len, 0);
-	key_len = ucol_getSortKey(co->ucoll, ustr, ustr_len, (uint8_t*)ZSTR_VAL(key_str), key_len);
+	key_len = co->ucoll->getSortKey(ustr, ustr_len, (uint8_t*)ZSTR_VAL(key_str), key_len);
 	efree( ustr );
 	if(!key_len) {
 		zend_string_efree(key_str);

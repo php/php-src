@@ -406,6 +406,8 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_panic(const char *message)
 }
 
 ZEND_NORETURN static ZEND_COLD void zend_out_of_memory(void);
+static void zend_mm_chunk_free(zend_mm_heap *heap, void *addr, size_t size);
+static zend_always_inline zend_mm_chunk *zend_mm_get_next_cached_chunk(const zend_mm_heap *heap, const zend_mm_chunk *chunk);
 
 static ZEND_COLD void zend_mm_delayed_verror(const char *format, va_list args)
 {
@@ -543,6 +545,15 @@ static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, si
 			if (did_gc) {
 				*did_gc = true;
 			}
+		}
+		/* Cached chunks are free memory but are counted in real_size */
+		while (gc && heap->cached_chunks &&
+		       (heap->limit < heap->real_size || add_size > heap->limit - heap->real_size)) {
+			zend_mm_chunk *p = heap->cached_chunks;
+			heap->cached_chunks = zend_mm_get_next_cached_chunk(heap, p);
+			zend_mm_chunk_free(heap, p, ZEND_MM_CHUNK_SIZE);
+			heap->cached_chunks_count--;
+			heap->real_size -= ZEND_MM_CHUNK_SIZE;
 		}
 		ZEND_ASSERT(heap->hard_limit >= heap->limit && heap->hard_limit >= heap->real_size);
 		if (!heap->fallible && add_size > heap->hard_limit - heap->real_size) {
@@ -2931,10 +2942,10 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 			zend_ulong h = ((uintptr_t) ptr) >> ZEND_MM_ALIGNMENT_LOG2;
 			zval *size_zv = zend_hash_index_find(AG(mm_heap)->tracked_allocs, h);
 			if  (size_zv) {
-				return 1;
+				return true;
 			}
 		}
-		return 0;
+		return false;
 	}
 #endif
 
@@ -2944,7 +2955,7 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 		do {
 			if (ptr >= (void*)chunk
 			 && ptr < (void*)((char*)chunk + ZEND_MM_CHUNK_SIZE)) {
-				return 1;
+				return true;
 			}
 			chunk = chunk->next;
 		} while (chunk != AG(mm_heap)->main_chunk);
@@ -2954,12 +2965,12 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 	while (block) {
 		if (ptr >= block->ptr
 				&& ptr < (void*)((char*)block->ptr + block->size)) {
-			return 1;
+			return true;
 		}
 		block = block->next;
 	}
 
-	return 0;
+	return false;
 }
 
 #if !ZEND_DEBUG && defined(HAVE_BUILTIN_CONSTANT_P)
@@ -3863,7 +3874,7 @@ ZEND_API bool zend_mm_is_custom_heap(zend_mm_heap *new_heap)
 #if ZEND_MM_CUSTOM
 	return AG(mm_heap)->use_custom_heap;
 #else
-	return 0;
+	return false;
 #endif
 }
 

@@ -36,7 +36,7 @@
 /* }}} */
 
 /* {{{ Get number of graphemes in a string */
-U_CFUNC PHP_FUNCTION(grapheme_strlen)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strlen)
 {
 	char* string;
 	size_t string_len;
@@ -85,7 +85,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strlen)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strpos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -114,7 +114,10 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	if (offset >= 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
+	/* The ASCII shortcuts compare bytes in place of the root collation used without a locale.
+	 * A locale can tailor ASCII (Turkish i, Danish aa, collation strength), so with one
+	 * we always go through the collator. */
+	if (offset >= 0 && locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
 		/* quick check to see if the string might be there
 		 * I realize that 'offset' is 'grapheme count offset' but will work in spite of that
 		*/
@@ -141,7 +144,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another, ignoring case differences */
-U_CFUNC PHP_FUNCTION(grapheme_stripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -169,7 +172,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = ( grapheme_ascii_check((unsigned char*)haystack, haystack_len) >= 0 );
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *haystack_dup, *needle_dup;
@@ -207,7 +210,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strrpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strrpos)
 {
 	char *haystack, *needle;
 	char *locale = "";
@@ -235,7 +238,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 
@@ -267,7 +270,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another, ignoring case */
-U_CFUNC PHP_FUNCTION(grapheme_strripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -294,7 +297,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *needle_dup, *haystack_dup;
@@ -335,7 +338,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 /* }}} */
 
 /* {{{ Returns part of a string */
-U_CFUNC PHP_FUNCTION(grapheme_substr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_substr)
 {
 	char *str, *locale = "";
 	zend_string *u8_sub_str;
@@ -565,6 +568,7 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 	ZEND_PARSE_PARAMETERS_END();
 
 	if ( !f_ignore_case
+			&& locale_len == 0
 			&& grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0
 			&& grapheme_ascii_check((unsigned char *)needle, needle_len) >= 0 ) {
 
@@ -608,14 +612,14 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strstr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strstr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 0 /* f_ignore_case */);
 }
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_stristr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stristr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 1 /* f_ignore_case */);
 }
@@ -718,7 +722,7 @@ static const grapheme_extract_iter grapheme_extract_iters[] = {
 /* }}} */
 
 /* {{{ Function to extract a sequence of default grapheme clusters */
-U_CFUNC PHP_FUNCTION(grapheme_extract)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_extract)
 {
 	char *str, *pstr;
 	UText ut = UTEXT_INITIALIZER;
@@ -847,7 +851,7 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 	RETURN_STRINGL(((char *)pstr), ret_pos);
 }
 
-U_CFUNC PHP_FUNCTION(grapheme_str_split)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_str_split)
 {
 	char *pstr, *end;
 	zend_string *str;

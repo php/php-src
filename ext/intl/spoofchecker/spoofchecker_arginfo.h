@@ -1,5 +1,5 @@
 /* This is a generated file, edit spoofchecker.stub.php instead.
- * Stub hash: 02a441d6c5c3345e96fba475ce39e30cbc21343f */
+ * Stub hash: 1c6f5077458c235e0bca7bcec58443500dea3ad2 */
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_class_Spoofchecker___construct, 0, 0, 0)
 ZEND_END_ARG_INFO()
@@ -40,6 +40,8 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_Spoofchecker_setAllowedCha
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, patternOptions, IS_LONG, 0, "0")
 ZEND_END_ARG_INFO()
 
+#define arginfo_class_Spoofchecker_getAllowedChars arginfo_class_Spoofchecker_getAllowedLocales
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_class_Spoofchecker_getSkeleton, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, string, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -68,6 +70,7 @@ ZEND_METHOD(Spoofchecker, getChecks);
 ZEND_METHOD(Spoofchecker, setRestrictionLevel);
 ZEND_METHOD(Spoofchecker, getRestrictionLevel);
 ZEND_METHOD(Spoofchecker, setAllowedChars);
+ZEND_METHOD(Spoofchecker, getAllowedChars);
 ZEND_METHOD(Spoofchecker, getSkeleton);
 #if U_ICU_VERSION_MAJOR_NUM >= 74
 ZEND_METHOD(Spoofchecker, getBidiSkeleton);
@@ -85,6 +88,7 @@ static const zend_function_entry class_Spoofchecker_methods[] = {
 	ZEND_ME(Spoofchecker, setRestrictionLevel, arginfo_class_Spoofchecker_setRestrictionLevel, ZEND_ACC_PUBLIC)
 	ZEND_ME(Spoofchecker, getRestrictionLevel, arginfo_class_Spoofchecker_getRestrictionLevel, ZEND_ACC_PUBLIC)
 	ZEND_ME(Spoofchecker, setAllowedChars, arginfo_class_Spoofchecker_setAllowedChars, ZEND_ACC_PUBLIC)
+	ZEND_ME(Spoofchecker, getAllowedChars, arginfo_class_Spoofchecker_getAllowedChars, ZEND_ACC_PUBLIC)
 	ZEND_ME(Spoofchecker, getSkeleton, arginfo_class_Spoofchecker_getSkeleton, ZEND_ACC_PUBLIC)
 #if U_ICU_VERSION_MAJOR_NUM >= 74
 	ZEND_ME(Spoofchecker, getBidiSkeleton, arginfo_class_Spoofchecker_getBidiSkeleton, ZEND_ACC_PUBLIC)

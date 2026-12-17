@@ -87,6 +87,8 @@ class Spoofchecker
 
     public function setAllowedChars(string $pattern, int $patternOptions = 0): void {}
 
+    public function getAllowedChars(): string {}
+
     public function getSkeleton(string $string): string|false {}
 
 #if U_ICU_VERSION_MAJOR_NUM >= 74

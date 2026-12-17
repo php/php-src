@@ -765,6 +765,13 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 		xmlUnlinkNode((xmlNodePtr) attrp);
 	}
 
+	if (!use_ns && nsp != NULL) {
+		xmlAttrPtr dupattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
+		if (dupattrp != NULL && dupattrp->type != XML_ATTRIBUTE_DECL) {
+			dom_remove_attribute(nodep, (xmlNodePtr) dupattrp, intern->document);
+		}
+	}
+
 	if (attrp->doc == NULL && nodep->doc != NULL && intern->document != NULL) {
 		dom_set_document_ref_pointers_attr(attrp, intern->document);
 	}
@@ -1056,7 +1063,7 @@ static void dom_set_attribute_ns_legacy(dom_object *intern, xmlNodePtr elemp, ch
 				errorcode = INVALID_CHARACTER_ERR;
 				stricterror = true;
 			} else {
-				attr = xmlHasProp(elemp, BAD_CAST localname);
+				attr = xmlHasNsProp(elemp, BAD_CAST localname, NULL);
 				if (attr != NULL && attr->type != XML_ATTRIBUTE_DECL) {
 					node_list_unlink(attr->children);
 				}
@@ -1666,6 +1673,19 @@ PHP_METHOD(DOMElement, replaceChildren)
 #define INSERT_ADJACENT_RES_SYNTAX_FAILED INSERT_ADJACENT_RES_ADOPT_FAILED
 #define INSERT_ADJACENT_RES_PRE_INSERT_FAILED ((void*) -2)
 
+static bool dom_insert_adjacent_adopt(xmlNodePtr otherp, dom_object *this_intern, xmlNodePtr thisp, xmlNodePtr parent, xmlNodePtr insertion_point)
+{
+	if (otherp->doc == thisp->doc) {
+		/* php_dom_pre_insert() unlinks the node, but only after validating. */
+		php_libxml_invalidate_node_list_cache_from_doc(otherp->doc);
+		return true;
+	}
+	if (!php_dom_pre_insert_is_valid_before_adopt(this_intern->document, otherp, parent, insertion_point)) {
+		return false;
+	}
+	return php_dom_adopt_node(otherp, this_intern, thisp->doc);
+}
+
 static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlNodePtr thisp, dom_object *this_intern, xmlNodePtr otherp)
 {
 	switch (where) {
@@ -1673,7 +1693,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp)) {
@@ -1681,7 +1701,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		}
 		break;
 	case ZEND_ENUM_Dom_AdjacentPosition_AfterBegin:
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, thisp->children)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, thisp->children)) {
@@ -1689,7 +1709,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		}
 		break;
 	case ZEND_ENUM_Dom_AdjacentPosition_BeforeEnd:
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, NULL)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, NULL)) {
@@ -1700,7 +1720,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp->next)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp->next))  {
