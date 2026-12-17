@@ -112,14 +112,11 @@ int fpm_status_export_to_zval(zval *status)
 		if (!proc_p->used) {
 			continue;
 		}
-		/* prevent NaN */
-		if (proc_p->cpu_duration.tv_sec == 0 && proc_p->cpu_duration.tv_usec == 0) {
-			cpu = 0.;
-		} else {
-			cpu = (proc_p->last_request_cpu.tms_utime + proc_p->last_request_cpu.tms_stime + proc_p->last_request_cpu.tms_cutime +
-					proc_p->last_request_cpu.tms_cstime) / fpm_scoreboard_get_tick() /
-					(proc_p->cpu_duration.tv_sec + proc_p->cpu_duration.tv_usec / 1000000.) * 100.;
-		}
+#ifdef HAVE_GETRUSAGE
+		cpu = fpm_scoreboard_proc_cpu_usage(proc_p, FPM_SCOREBOARD_CPU_TOTAL);
+#else
+		cpu = 0.;
+#endif
 
 		array_init(&fpm_proc_stat);
 		add_assoc_long(&fpm_proc_stat, "pid", proc_p->pid);
@@ -588,12 +585,11 @@ int fpm_status_handle_request(void) /* {{{ */
 				auth_user_string = fpm_status_escape(proc->auth_user, encode_html, encode_json, &tmp_auth_user_string);
 				script_filename_string = fpm_status_escape(proc->script_filename, encode_html, encode_json, &tmp_script_filename_string);
 
-				/* prevent NaN */
-				if (proc->cpu_duration.tv_sec == 0 && proc->cpu_duration.tv_usec == 0) {
-					cpu = 0.;
-				} else {
-					cpu = (proc->last_request_cpu.tms_utime + proc->last_request_cpu.tms_stime + proc->last_request_cpu.tms_cutime + proc->last_request_cpu.tms_cstime) / fpm_scoreboard_get_tick() / (proc->cpu_duration.tv_sec + proc->cpu_duration.tv_usec / 1000000.) * 100.;
-				}
+#ifdef HAVE_GETRUSAGE
+				cpu = fpm_scoreboard_proc_cpu_usage(proc, FPM_SCOREBOARD_CPU_TOTAL);
+#else
+				cpu = 0.;
+#endif
 
 				if (proc->request_stage == FPM_REQUEST_ACCEPTING) {
 					duration = proc->duration;
