@@ -34,7 +34,7 @@ static zend_object_handlers zend_generator_handlers;
 
 static zend_object *zend_generator_create(zend_class_entry *class_type);
 
-typedef struct _zend_native_generator_state {
+typedef struct zend_native_generator_state {
 	const zend_native_generator_funcs *funcs;
 	void *data;
 } zend_native_generator_state;
