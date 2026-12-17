@@ -1414,6 +1414,20 @@ function my_mysqli_test_stmt_response_row_over_read_status(my_mysqli_fake_server
     $conn->read(65536);
 }
 
+function my_mysqli_test_stmt_reprepare_after_failed_prepare(my_mysqli_fake_server_conn $conn): void
+{
+	$conn->send_server_greetings();
+	$conn->read();
+	$conn->send_server_ok();
+	$conn->read();
+	$faulty = $conn->packet_generator->server_stmt_prepare_items_response();
+	$faulty[1]->orig_name_len = '0c';
+	$valid = $conn->packet_generator->server_stmt_prepare_items_response();
+	$valid[0]->statement_id = '02000000';
+	$conn->send($conn->packets_to_bytes([$faulty[0], $faulty[1], ...$valid]), "Stmt prepare items with faulty field, then valid stmt prepare items");
+	$conn->read_packets(3);
+}
+
 function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_conn $conn): void
 {
 	$conn->send_server_greetings();

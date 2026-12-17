@@ -381,7 +381,7 @@ MYSQLND_METHOD(mysqlnd_stmt, prepare)(MYSQLND_STMT * const s, const char * const
 	SET_EMPTY_ERROR(stmt->error_info);
 	SET_EMPTY_ERROR(conn->error_info);
 
-	if (stmt->state > MYSQLND_STMT_INITTED) {
+	if (stmt->state > MYSQLND_STMT_INITTED || stmt->stmt_id) {
 		/*
 		  Create a new prepared statement and destroy the previous one.
 		*/
