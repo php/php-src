@@ -89,7 +89,11 @@ zend_module_entry filter_module_entry = {
 	PHP_RSHUTDOWN(filter),
 	PHP_MINFO(filter),
 	PHP_FILTER_VERSION,
-	STANDARD_MODULE_PROPERTIES
+	PHP_MODULE_GLOBALS_EX(filter),
+	PHP_GINIT(filter),
+	NULL,
+	NULL,
+	STANDARD_MODULE_PROPERTIES_EX
 };
 /* }}} */
 
@@ -136,7 +140,7 @@ PHP_INI_BEGIN()
 PHP_INI_END()
 /* }}} */
 
-static void php_filter_init_globals(zend_filter_globals *filter_globals) /* {{{ */
+PHP_GINIT_FUNCTION(filter)
 {
 #if defined(COMPILE_DL_FILTER) && defined(ZTS)
 ZEND_TSRMLS_CACHE_UPDATE();
@@ -148,13 +152,10 @@ ZEND_TSRMLS_CACHE_UPDATE();
 	ZVAL_UNDEF(&filter_globals->server_array);
 	filter_globals->default_filter = FILTER_DEFAULT;
 }
-/* }}} */
 
 /* {{{ PHP_MINIT_FUNCTION */
 PHP_MINIT_FUNCTION(filter)
 {
-	ZEND_INIT_MODULE_GLOBALS(filter, php_filter_init_globals, NULL);
-
 	REGISTER_INI_ENTRIES();
 
 	register_filter_symbols(module_number);

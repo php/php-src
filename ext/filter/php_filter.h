@@ -28,21 +28,24 @@ extern zend_module_entry filter_module_entry;
 
 #define PHP_FILTER_VERSION PHP_VERSION
 
+ZEND_BEGIN_MODULE_GLOBALS(filter)
+	zend_long default_filter;
+	zend_long default_filter_flags;
+	ZEND_BEGIN_MODULE_REQUEST_GLOBALS() {
+		zval post_array;
+		zval get_array;
+		zval cookie_array;
+		zval env_array;
+		zval server_array;
+	} ZEND_END_MODULE_REQUEST_GLOBALS();
+ZEND_END_MODULE_GLOBALS(filter)
+
 PHP_MINIT_FUNCTION(filter);
 PHP_MSHUTDOWN_FUNCTION(filter);
 PHP_RINIT_FUNCTION(filter);
 PHP_RSHUTDOWN_FUNCTION(filter);
 PHP_MINFO_FUNCTION(filter);
-
-ZEND_BEGIN_MODULE_GLOBALS(filter)
-	zval post_array;
-	zval get_array;
-	zval cookie_array;
-	zval env_array;
-	zval server_array;
-	zend_long default_filter;
-	zend_long default_filter_flags;
-ZEND_END_MODULE_GLOBALS(filter)
+PHP_GINIT_FUNCTION(filter);
 
 #if defined(COMPILE_DL_FILTER) && defined(ZTS)
 ZEND_TSRMLS_CACHE_EXTERN()
