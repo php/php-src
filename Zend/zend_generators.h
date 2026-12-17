@@ -39,7 +39,7 @@ typedef struct _zend_generator zend_generator;
  * When a Generator referenced by a node of the tree is added to `yield from`, that node now gets a list of children (we need to walk the descendants of that node and nodes of the tree of the other Generator down to the first multi-children node and copy all the leaf node pointers from there). In case there was no multi-children node (linear tree), we just add a pair (pointer to leaf node, pointer to child node), with the child node being in a direct path from leaf to this node.
  */
 
-typedef struct _zend_native_generator_funcs {
+typedef struct zend_native_generator_funcs {
 	/* Write the next element to generator->value and optionally
 	 * generator->key, and return true. Return false when finished or on
 	 * exception; generator->retval may be set first. */
