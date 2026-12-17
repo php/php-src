@@ -100,6 +100,7 @@ PHP                                                                        NEWS
     do not accept arrays. (Jorg Sowa)
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
+  . Fixed state left by killed processes. (dunglas)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
@@ -2075,7 +2076,7 @@ PHP                                                                        NEWS
 - Date:
   . Update timelib to 2022.16. (Derick)
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
-    support for 64bit integers or 32bit environments). (marc-mabe) 
+    support for 64bit integers or 32bit environments). (marc-mabe)
 
 - DOM:
   . Fixed GH-21041 (Dom\HTMLDocument corrupts closing tags within scripts).
