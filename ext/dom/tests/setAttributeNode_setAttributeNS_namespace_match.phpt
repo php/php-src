@@ -1,11 +1,11 @@
 --TEST--
-DOMElement::setAttributeNode() and setAttributeNS() match the existing attribute by namespace
+DOMElement::setAttributeNode() and setAttributeNS() with attributes sharing a local name across namespaces
 --EXTENSIONS--
 dom
 --FILE--
 <?php
 
-echo "--- setAttributeNode() replaces the attribute of the same namespace ---\n";
+echo "--- setAttributeNode() replaces the first attribute of the same local name ---\n";
 $doc = new DOMDocument;
 $doc->loadXML('<r xmlns:a="urn:a" xmlns:b="urn:b"><e a:foo="A" b:foo="B"/></r>');
 $e = $doc->documentElement->firstChild;
@@ -14,9 +14,9 @@ $oldB = $e->getAttributeNodeNS('urn:b', 'foo');
 $new = $doc->createAttributeNS('urn:b', 'b:foo');
 $new->value = 'NEW';
 $ret = $e->setAttributeNode($new);
-var_dump($ret === $oldB);
+var_dump($ret === $oldA);
+var_dump($oldA->nodeName, $oldA->value, $oldA->ownerElement);
 var_dump($oldB->nodeName, $oldB->value, $oldB->ownerElement);
-var_dump($oldA->ownerElement === $e);
 var_dump($e->getAttributeNS('urn:a', 'foo'), $e->getAttributeNS('urn:b', 'foo'));
 echo $doc->saveXML($e), "\n";
 
@@ -59,18 +59,20 @@ echo $doc->saveXML($e), "\n";
 
 ?>
 --EXPECT--
---- setAttributeNode() replaces the attribute of the same namespace ---
+--- setAttributeNode() replaces the first attribute of the same local name ---
 bool(true)
+string(5) "a:foo"
+string(1) "A"
+NULL
 string(5) "b:foo"
 string(1) "B"
 NULL
-bool(true)
-string(1) "A"
+string(0) ""
 string(3) "NEW"
-<e a:foo="A" b:foo="NEW"/>
+<e b:foo="NEW"/>
 --- setAttributeNode() with the attribute already set ---
 NULL
-<e a:foo="A" b:foo="NEW"/>
+<e b:foo="NEW"/>
 --- setAttributeNode() without an attribute of the same namespace ---
 bool(true)
 string(5) "a:foo"

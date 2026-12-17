@@ -745,10 +745,7 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 	} else if (nsp == NULL) {
 		existattrp = xmlHasNsProp(nodep, attrp->name, NULL);
 	} else {
-		existattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
-		if (existattrp == NULL || existattrp->type == XML_ATTRIBUTE_DECL) {
-			existattrp = xmlHasProp(nodep, attrp->name);
-		}
+		existattrp = xmlHasProp(nodep, attrp->name);
 	}
 
 	if (existattrp != NULL && existattrp->type == XML_ATTRIBUTE_DECL) {
@@ -766,6 +763,13 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 
 	if (attrp->parent != NULL) {
 		xmlUnlinkNode((xmlNodePtr) attrp);
+	}
+
+	if (!use_ns && nsp != NULL) {
+		xmlAttrPtr dupattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
+		if (dupattrp != NULL && dupattrp->type != XML_ATTRIBUTE_DECL) {
+			dom_remove_attribute(nodep, (xmlNodePtr) dupattrp, intern->document);
+		}
 	}
 
 	if (attrp->doc == NULL && nodep->doc != NULL && intern->document != NULL) {
