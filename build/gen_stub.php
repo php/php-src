@@ -1359,6 +1359,7 @@ class FuncInfo {
         private readonly bool $isDeprecated,
         private bool $supportsCompileTimeEval,
         private bool $forbidDynamicCalls,
+        private readonly bool $isGenerator,
         public readonly bool $verify,
         public /* readonly */ array $args,
         public /* readonly */ ReturnInfo $return,
@@ -1671,6 +1672,10 @@ class FuncInfo {
 
         if ($this->forbidDynamicCalls) {
             $flags->addForVersionsAbove("ZEND_ACC2_FORBID_DYN_CALLS", PHP_86_VERSION_ID);
+        }
+
+        if ($this->isGenerator) {
+            $flags->addForVersionsAbove("ZEND_ACC_GENERATOR", PHP_86_VERSION_ID);
         }
 
         return $flags;
@@ -4951,6 +4956,7 @@ function parseFunctionLike(
         $isDeprecated = false;
         $supportsCompileTimeEval = false;
         $forbidDynamicCalls = false;
+        $isGenerator = false;
         $verify = true;
         $docReturnType = null;
         $tentativeReturnType = false;
@@ -4967,6 +4973,7 @@ function parseFunctionLike(
             $tentativeReturnType = array_key_exists('tentative-return-type', $tagMap);
             $supportsCompileTimeEval = array_key_exists('compile-time-eval', $tagMap);
             $forbidDynamicCalls = array_key_exists('forbid-dynamic-calls', $tagMap);
+            $isGenerator = array_key_exists('generator', $tagMap);
             $isUndocumentable = $isUndocumentable || array_key_exists('undocumentable', $tagMap);
 
             foreach ($tags as $tag) {
@@ -5100,6 +5107,7 @@ function parseFunctionLike(
             $isDeprecated,
             $supportsCompileTimeEval,
             $forbidDynamicCalls,
+            $isGenerator,
             $verify,
             $args,
             $return,

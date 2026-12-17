@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 6afc9cb5957742a565c3a23bf6806de950fac77e
+ * Stub hash: b8fab5dcf16bf91832e68c255321a5d20c2f44c9
  * Has decl header: yes */
 
 #include "zend_constants.h"
@@ -279,6 +279,17 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_is_pcre_bundled arginfo_zend_trigger_bailout
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_native_generator_map, 0, 0, 2)
+	ZEND_ARG_INFO(0, iterable)
+	ZEND_ARG_INFO(0, callback)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_native_generator_range, 0, 0, 1)
+	ZEND_ARG_INFO(0, count)
+	ZEND_ARG_INFO(0, return)
+	ZEND_ARG_INFO(0, firstKey)
+ZEND_END_ARG_INFO()
+
 #if defined(PHP_WIN32)
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_set_fmode, 0, 0, 1)
 	ZEND_ARG_INFO(0, binary)
@@ -355,6 +366,8 @@ ZEND_END_ARG_INFO()
 #define arginfo_class__ZendTestClass___toString arginfo_zend_trigger_bailout
 
 #define arginfo_class__ZendTestClass_returnsStatic arginfo_zend_trigger_bailout
+
+#define arginfo_class__ZendTestClass_nativeGeneratorMap arginfo_zend_test_native_generator_map
 
 #define arginfo_class__ZendTestClass_returnsThrowable arginfo_zend_trigger_bailout
 
@@ -507,6 +520,8 @@ static ZEND_FUNCTION(get_open_basedir);
 static ZEND_FUNCTION(zend_test_override_libxml_global_state);
 #endif
 static ZEND_FUNCTION(zend_test_is_pcre_bundled);
+static ZEND_FUNCTION(zend_test_native_generator_map);
+static ZEND_FUNCTION(zend_test_native_generator_range);
 #if defined(PHP_WIN32)
 static ZEND_FUNCTION(zend_test_set_fmode);
 #endif
@@ -533,6 +548,7 @@ static ZEND_METHOD(_ZendTestTraitForInternalClass2, traitMethod2);
 static ZEND_METHOD(_ZendTestClass, is_object);
 static ZEND_METHOD(_ZendTestClass, __toString);
 static ZEND_METHOD(_ZendTestClass, returnsStatic);
+static ZEND_METHOD(_ZendTestClass, nativeGeneratorMap);
 static ZEND_METHOD(_ZendTestClass, returnsThrowable);
 static ZEND_METHOD(_ZendTestClass, variadicTest);
 static ZEND_METHOD(_ZendTestClass, takesUnionType);
@@ -671,6 +687,24 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_override_libxml_global_state, arginfo_zend_test_override_libxml_global_state)
 #endif
 	ZEND_FE(zend_test_is_pcre_bundled, arginfo_zend_test_is_pcre_bundled)
+#if (PHP_VERSION_ID >= 80400)
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, ZEND_ACC_GENERATOR, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, 0, NULL, NULL)
+#endif
+#else
+	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, ZEND_ACC_GENERATOR, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0, NULL, NULL)
+#endif
+#else
+	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0)
+#endif
 #if defined(PHP_WIN32)
 	ZEND_FE(zend_test_set_fmode, arginfo_zend_test_set_fmode)
 #endif
@@ -745,6 +779,11 @@ static const zend_function_entry class__ZendTestClass_methods[] = {
 	ZEND_ME(_ZendTestClass, is_object, arginfo_class__ZendTestClass_is_object, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(_ZendTestClass, __toString, arginfo_class__ZendTestClass___toString, ZEND_ACC_PUBLIC|ZEND_ACC_DEPRECATED)
 	ZEND_ME(_ZendTestClass, returnsStatic, arginfo_class__ZendTestClass_returnsStatic, ZEND_ACC_PUBLIC)
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_ME(_ZendTestClass, nativeGeneratorMap, arginfo_class__ZendTestClass_nativeGeneratorMap, ZEND_ACC_PUBLIC|ZEND_ACC_GENERATOR)
+#elif (PHP_VERSION_ID >= 70000)
+	ZEND_ME(_ZendTestClass, nativeGeneratorMap, arginfo_class__ZendTestClass_nativeGeneratorMap, ZEND_ACC_PUBLIC)
+#endif
 	ZEND_ME(_ZendTestClass, returnsThrowable, arginfo_class__ZendTestClass_returnsThrowable, ZEND_ACC_PUBLIC)
 	ZEND_ME(_ZendTestClass, variadicTest, arginfo_class__ZendTestClass_variadicTest, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(_ZendTestClass, takesUnionType, arginfo_class__ZendTestClass_takesUnionType, ZEND_ACC_PUBLIC)
