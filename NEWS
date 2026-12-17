@@ -188,6 +188,10 @@ PHP                                                                        NEWS
   . Fixed PDOStatement::fetchColumn(), bindColumn(), setFetchMode() and
     fetchAll() wrapping column numbers above the int range. (Kamil Tekiela)
 
+- PDO_DBLIB:
+  . Fixed placeholders being detected inside square-bracket identifiers.
+    (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Improved performance of the SQL parser that handles placeholders.
     (brainexe)

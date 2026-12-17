@@ -123,6 +123,11 @@ $MAKE RE2C="$RE2C" RE2C_FLAGS="$RE2C_FLAGS" srcdir=ext/pdo builddir=ext/pdo top_
   -f ext/pdo/Makefile.frag \
   ext/pdo/pdo_sql_parser.c
 
+echo "genfiles: Generating PDO_dblib lexer file"
+$MAKE RE2C="$RE2C" RE2C_FLAGS="$RE2C_FLAGS" srcdir=ext/pdo_dblib builddir=ext/pdo_dblib top_srcdir=. \
+  -f ext/pdo_dblib/Makefile.frag \
+  ext/pdo_dblib/dblib_sql_parser.c
+
 echo "genfiles: Generating PDO_mysql lexer file"
 $MAKE RE2C="$RE2C" RE2C_FLAGS="$RE2C_FLAGS" srcdir=ext/pdo_mysql builddir=ext/pdo_mysql top_srcdir=. \
   -f ext/pdo_mysql/Makefile.frag \
