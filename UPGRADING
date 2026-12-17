@@ -124,6 +124,10 @@ PHP 8.7 UPGRADE NOTES
     outside the bcrypt alphabet or has non-zero padding bits. Such strings
     could never be verified by password_verify().
 
+- Zlib:
+  . inflate_add() with ZLIB_FINISH now emits an E_WARNING and returns false
+    when the stream is truncated, instead of returning the data decoded so far.
+
 ========================================
 2. New Features
 ========================================
