@@ -49,6 +49,32 @@
 	) \
 )
 
+/* Read a newline-terminated line of up to maxlen - 1 bytes into buf.
+ * Returns 1 if a line was read, 0 on clean EOF, -1 on read error. */
+static int flatfile_gets(php_stream *fp, char *buf, size_t maxlen) {
+	size_t len = 0;
+
+	while (len + 1 < maxlen) {
+		char c;
+		ssize_t ret = php_stream_read(fp, &c, 1);
+		if (ret < 0) {
+			return -1;
+		}
+		if (ret == 0) {
+			break;
+		}
+		buf[len++] = c;
+		if (c == '\n') {
+			break;
+		}
+	}
+	if (len == 0) {
+		return 0;
+	}
+	buf[len] = '\0';
+	return 1;
+}
+
 /*
  * ret = -1 means that database was opened for read-only
  * ret = 0  success
@@ -100,7 +126,7 @@ datum flatfile_fetch(flatfile *dba, datum key_datum) {
 	char buf[16];
 
 	if (flatfile_findkey(dba, key_datum) == 1) {
-		if (php_stream_gets(dba->fp, buf, sizeof(buf))) {
+		if (flatfile_gets(dba->fp, buf, sizeof(buf)) == 1) {
 			value_datum.dsize = atoi(buf);
 			value_datum.dptr = safe_emalloc(value_datum.dsize, 1, 1);
 			ssize_t read = php_stream_read(dba->fp, value_datum.dptr, value_datum.dsize);
@@ -133,8 +159,10 @@ int flatfile_delete(flatfile *dba, datum key_datum) {
 	php_stream_rewind(dba->fp);
 	while(!php_stream_eof(dba->fp)) {
 		/* read in the length of the key name */
-		if (!php_stream_gets(dba->fp, buf, 15)) {
-			break;
+		int res = flatfile_gets(dba->fp, buf, 15);
+		if (res <= 0) {
+			efree(buf);
+			return res < 0 ? -1 : 0;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
 			efree(buf);
@@ -160,8 +188,10 @@ int flatfile_delete(flatfile *dba, datum key_datum) {
 		}
 
 		/* read in the length of the value */
-		if (!php_stream_gets(dba->fp, buf, 15)) {
-			break;
+		res = flatfile_gets(dba->fp, buf, 15);
+		if (res <= 0) {
+			efree(buf);
+			return res < 0 ? -1 : 0;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
 			efree(buf);
@@ -190,7 +220,11 @@ int flatfile_findkey(flatfile *dba, datum key_datum) {
 
 	php_stream_rewind(dba->fp);
 	while (!php_stream_eof(dba->fp)) {
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		int res = flatfile_gets(dba->fp, buf, 15);
+		if (res <= 0) {
+			if (res < 0) {
+				ret = -1;
+			}
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
@@ -210,7 +244,11 @@ int flatfile_findkey(flatfile *dba, datum key_datum) {
 				break;
 			}
 		}
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		res = flatfile_gets(dba->fp, buf, 15);
+		if (res <= 0) {
+			if (res < 0) {
+				ret = -1;
+			}
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
@@ -236,7 +274,7 @@ datum flatfile_firstkey(flatfile *dba) {
 
 	php_stream_rewind(dba->fp);
 	while(!php_stream_eof(dba->fp)) {
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		if (flatfile_gets(dba->fp, buf, 15) != 1) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
@@ -254,7 +292,7 @@ datum flatfile_firstkey(flatfile *dba) {
 			res.dsize = num;
 			return res;
 		}
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		if (flatfile_gets(dba->fp, buf, 15) != 1) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
@@ -280,7 +318,7 @@ datum flatfile_nextkey(flatfile *dba) {
 
 	php_stream_seek(dba->fp, dba->CurrentFlatFilePos, SEEK_SET);
 	while(!php_stream_eof(dba->fp)) {
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		if (flatfile_gets(dba->fp, buf, 15) != 1) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
@@ -290,7 +328,7 @@ datum flatfile_nextkey(flatfile *dba) {
 			break;
 		}
 
-		if (!php_stream_gets(dba->fp, buf, 15)) {
+		if (flatfile_gets(dba->fp, buf, 15) != 1) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {

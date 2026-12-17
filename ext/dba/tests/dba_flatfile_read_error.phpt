@@ -108,6 +108,22 @@ var_dump(dba_replace('k', 'v', $db));
 var_dump(FailingFlatfileStream::$writes);
 dba_close($db);
 
+// 7. Failing read on the length line during insert must abort
+FailingFlatfileStream::$chunks = ["1\n", "a", "1\n", "x", false];
+FailingFlatfileStream::$writes = 0;
+$db = dba_open('failflat://test7', 'w-', 'flatfile');
+var_dump(dba_insert('k', 'v', $db));
+var_dump(FailingFlatfileStream::$writes);
+dba_close($db);
+
+// 8. Failing read on the length line during replace must abort
+FailingFlatfileStream::$chunks = ["1\n", "a", "1\n", "x", false];
+FailingFlatfileStream::$writes = 0;
+$db = dba_open('failflat://test8', 'w-', 'flatfile');
+var_dump(dba_replace('k', 'v', $db));
+var_dump(FailingFlatfileStream::$writes);
+dba_close($db);
+
 echo "Done\n";
 ?>
 --EXPECTF--
@@ -116,6 +132,14 @@ string(1) "a"
 bool(false)
 bool(false)
 bool(false)
+
+Warning: dba_insert(): Operation not possible in %s on line %d
+bool(false)
+int(0)
+
+Warning: dba_replace(): Operation not possible in %s on line %d
+bool(false)
+int(0)
 
 Warning: dba_insert(): Operation not possible in %s on line %d
 bool(false)
