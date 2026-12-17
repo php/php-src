@@ -548,6 +548,7 @@ static void php_hash_do_hash_hmac(
 		php_stream_close(stream);
 		if (n < 0) {
 			php_hash_free_context(ops, context);
+			ZEND_SECURE_ZERO(K, ops->block_size);
 			efree(K);
 			zend_string_release(digest);
 			RETURN_FALSE;

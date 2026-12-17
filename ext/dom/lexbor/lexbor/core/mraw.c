@@ -11,6 +11,10 @@
     #include <sanitizer/asan_interface.h>
 #endif
 
+#ifndef LEXBOR_MRAW_CACHE_SIZE
+    #define LEXBOR_MRAW_CACHE_SIZE 64
+#endif
+
 
 #define lexbor_mraw_meta_set(data, size)                                       \
     do {                                                                       \
@@ -62,7 +66,7 @@ lexbor_mraw_init(lexbor_mraw_t *mraw, size_t chunk_size)
     /* Cache */
     mraw->cache = lexbor_bst_create();
 
-    status = lexbor_bst_init(mraw->cache, 512);
+    status = lexbor_bst_init(mraw->cache, LEXBOR_MRAW_CACHE_SIZE);
     if (status) {
         return status;
     }
@@ -119,7 +123,10 @@ lexbor_mraw_mem_alloc(lexbor_mraw_t *mraw, size_t length)
 
         if (chunk->length == 0) {
             lexbor_mem_chunk_destroy(mem, chunk, false);
-            lexbor_mem_chunk_init(mem, chunk, length);
+
+            if (lexbor_mem_chunk_init(mem, chunk, length) == NULL) {
+                return NULL;
+            }
 
             chunk->length = length;
 
@@ -251,6 +258,12 @@ lexbor_mraw_realloc_tail(lexbor_mraw_t *mraw, void *data, void *begin,
         *is_valid = true;
 
         if (new_size == 0) {
+            mraw->ref_count--;
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+            ASAN_POISON_MEMORY_REGION(begin, size + lexbor_mraw_meta_size());
+#endif
+
             chunk->length = begin_len - lexbor_mraw_meta_size();
             return NULL;
         }
@@ -352,8 +365,8 @@ lexbor_mraw_realloc(lexbor_mraw_t *mraw, void *data, size_t new_size)
         if (diff > lexbor_mraw_meta_size()) {
             memcpy(begin, &new_size, sizeof(size_t));
 
+            begin = &((uint8_t *) data)[new_size];
             new_size = diff - lexbor_mraw_meta_size();
-            begin = &((uint8_t *) data)[diff];
 
             lexbor_mraw_meta_set(begin, &new_size);
 
@@ -394,6 +407,30 @@ lexbor_mraw_free(lexbor_mraw_t *mraw, void *data)
     lexbor_bst_insert(mraw->cache, lexbor_bst_root_ref(mraw->cache),
                       size, data);
 
+    mraw->ref_count--;
+
+    return NULL;
+}
+
+void *
+lexbor_mraw_free_last(lexbor_mraw_t *mraw, void *data)
+{
+    size_t size;
+    lexbor_mem_chunk_t *chunk;
+
+    size = lexbor_mraw_data_size(data);
+    chunk = mraw->mem->chunk;
+
+    if (chunk->length < size || &chunk->data[chunk->length - size] != data) {
+        return lexbor_mraw_free(mraw, data);
+    }
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    ASAN_POISON_MEMORY_REGION(((uint8_t *) data) - lexbor_mraw_meta_size(),
+                              size + lexbor_mraw_meta_size());
+#endif
+
+    chunk->length -= size + lexbor_mraw_meta_size();
     mraw->ref_count--;
 
     return NULL;

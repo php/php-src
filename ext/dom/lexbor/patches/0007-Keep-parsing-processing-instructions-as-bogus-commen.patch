@@ -1,0 +1,64 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alexandre Daubois <alex.daubois@gmail.com>
+Date: Mon, 14 Dec 2026 11:48:36 +0100
+Subject: [PATCH] Keep parsing processing instructions as bogus comments
+
+Processing instruction nodes change what PHP's stable branches return for "<?" markup, so keep the bogus comment of the previous HTML Standard there.
+---
+ source/lexbor/html/tokenizer/state.c | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/source/lexbor/html/tokenizer/state.c b/source/lexbor/html/tokenizer/state.c
+index 20b6da7..7d09af3 100644
+--- a/source/lexbor/html/tokenizer/state.c
++++ b/source/lexbor/html/tokenizer/state.c
+@@ -138,6 +138,7 @@ lxb_html_tokenizer_state_cdata_section_end(lxb_html_tokenizer_t *tkz,
+                                            const lxb_char_t *data,
+                                            const lxb_char_t *end);
+ 
++#if 0
+ static const lxb_char_t *
+ lxb_html_tokenizer_state_processing_instruction_open(lxb_html_tokenizer_t *tkz,
+                                                      const lxb_char_t *data,
+@@ -169,6 +170,7 @@ lxb_html_tokenizer_state_processing_instruction_to_comment(lxb_html_tokenizer_t
+ static const lxb_char_t *
+ lxb_html_tokenizer_state_crlf(lxb_html_tokenizer_t *tkz, const lxb_char_t *data,
+                               const lxb_char_t *end);
++#endif
+ 
+ static const lxb_char_t *
+ lxb_html_tokenizer_state_char_ref_attr(lxb_html_tokenizer_t *tkz,
+@@ -465,12 +467,15 @@ lxb_html_tokenizer_state_tag_open(lxb_html_tokenizer_t *tkz,
+ 
+     /* U+003F QUESTION MARK (?) */
+     else if (*data == 0x3F) {
+-        tkz->state = lxb_html_tokenizer_state_processing_instruction_open;
++        tkz->state = lxb_html_tokenizer_state_bogus_comment_before;
+ 
+         lxb_html_tokenizer_state_token_emit_text_not_empty_m(tkz, end);
+         lxb_html_tokenizer_state_token_set_begin(tkz, data);
+ 
+-        return (data + 1);
++        lxb_html_tokenizer_error_add(tkz->parse_errors, data,
++                                     LXB_HTML_TOKENIZER_ERROR_UNQUMAINOFTANA);
++
++        return data;
+     }
+ 
+     /* EOF */
+@@ -1773,6 +1778,7 @@ lxb_html_tokenizer_state_cdata_section_end(lxb_html_tokenizer_t *tkz,
+     return data;
+ }
+ 
++#if 0
+ /*
+  * 13.2.5.72 Processing instruction open state
+  */
+@@ -2099,6 +2105,7 @@ lxb_html_tokenizer_state_crlf(lxb_html_tokenizer_t *tkz, const lxb_char_t *data,
+ 
+     return data;
+ }
++#endif
+ 
+ /*
+  * 12.2.5.72 Character reference state

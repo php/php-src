@@ -273,7 +273,7 @@ static void mb_wchar_to_uuencode(uint32_t *in, size_t len, mb_convert_buf *buf, 
 		/* Corner case: under EXTREMELY rare circumstances, it's possible that the
 		 * final call to this conversion function will happen with an empty input
 		 * buffer, leaving an unwanted trailing len byte in the output buffer. */
-		buf->out--;
+		MB_CONVERT_BUF_STORE(buf, out - 1, limit);
 		return;
 	} else {
 		/* UUEncode starts each line with a byte which indicates how many bytes

@@ -43,7 +43,6 @@
 /ext/pdo_pgsql @devnexen @SakiTakamachi
 /ext/pdo_sqlite @SakiTakamachi
 /ext/pgsql @devnexen
-/ext/phar @LamentXU123
 /ext/random @TimWolla @zeriyoshi
 /ext/readline @LamentXU123
 /ext/reflection @DanielEScherzer

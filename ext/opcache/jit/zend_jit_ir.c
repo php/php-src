@@ -2078,6 +2078,7 @@ static int zend_jit_interrupt_handler_stub(zend_jit_ctx *jit)
 	ir_ref if_delayed_oom = ir_IF(ir_LOAD_U8(ir_ADD_OFFSET(jit_EG(delayed_oom), offsetof(zend_oom_info, state))));
 	ir_IF_TRUE(if_delayed_oom);
 	ir_CALL(IR_VOID, ir_CONST_FC_FUNC(zend_handle_delayed_oom));
+	ir_STORE(jit_EG(opline_before_exception), IR_NULL);
 	// LOAD_OPLINE()
 	jit_STORE_IP(jit, ir_LOAD_A(jit_EX(opline)));
 	ir_ref if_delayed_oom_end = ir_END();
@@ -13723,7 +13724,7 @@ static int zend_jit_assign_dim_op(zend_jit_ctx   *jit,
 	return 1;
 }
 
-static int zend_jit_fe_reset(zend_jit_ctx *jit, const zend_op *opline, uint32_t op1_info)
+static int zend_jit_fe_reset(zend_jit_ctx *jit, const zend_op *opline, uint32_t op1_info, zend_jit_trace_rec *trace)
 {
 	zend_jit_addr res_addr = ZEND_ADDR_MEM_ZVAL(ZREG_FP, opline->result.var);
 
@@ -13740,6 +13741,13 @@ static int zend_jit_fe_reset(zend_jit_ctx *jit, const zend_op *opline, uint32_t 
 
 	// JIT: Z_FE_POS_P(res) = 0;
 	ir_STORE(ir_ADD_OFFSET(jit_FP(jit), opline->result.var + offsetof(zval, u2.fe_pos)), ir_CONST_U32(0));
+
+	if (trace && trace->op == ZEND_JIT_TRACE_END  && trace->stop == ZEND_JIT_TRACE_STOP_INTERPRETER) {
+		/* This is reachable only when FE_FETCH_R[W] ended the trace, so we know we branched to opline+1. */
+		if (!zend_jit_set_ip(jit, opline + 1)) {
+			return 0;
+		}
+	}
 
 	return 1;
 }
@@ -14511,7 +14519,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 					if (!prop_type_ref) {
 						prop_type_ref = jit_Z_TYPE_INFO(jit, prop_addr);
 					}
-					ir_ref if_null_or_flase = ir_IF(ir_LE(prop_type_ref, ir_CONST_U32(IR_FALSE)));
+					ir_ref if_null_or_flase = ir_IF(ir_LE(prop_type_ref, ir_CONST_U32(IS_FALSE)));
 					ir_IF_TRUE_cold(if_null_or_flase);
 					jit_SET_EX_OPLINE(jit, opline);
 					ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_check_array_promotion),

@@ -54,8 +54,12 @@
 #endif
 
 #ifdef HAVE_COMMONCRYPTO_COMMONRANDOM_H
-# include <CommonCrypto/CommonCryptoError.h>
-# include <CommonCrypto/CommonRandom.h>
+# include <Availability.h>
+# if !defined(__MAC_OS_X_VERSION_MIN_REQUIRED) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
+#  define PHP_USE_CCRANDOMGENERATEBYTES 1
+#  include <CommonCrypto/CommonCryptoError.h>
+#  include <CommonCrypto/CommonRandom.h>
+# endif
 #endif
 
 #if __has_feature(memory_sanitizer)
@@ -74,7 +78,7 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 		snprintf(errstr, errstr_size, "Failed to retrieve randomness from the operating system (BCryptGenRandom)");
 		return FAILURE;
 	}
-#elif defined(HAVE_COMMONCRYPTO_COMMONRANDOM_H)
+#elif defined(PHP_USE_CCRANDOMGENERATEBYTES)
 	/*
 	 * Purposely prioritized upon arc4random_buf for modern macOs releases
 	 * arc4random api on this platform uses `ccrng_generate` which returns
@@ -85,16 +89,13 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 		snprintf(errstr, errstr_size, "Failed to retrieve randomness from the operating system (CCRandomGenerateBytes)");
 		return FAILURE;
 	}
-#elif defined(HAVE_ARC4RANDOM_BUF) && ((defined(__OpenBSD__) && OpenBSD >= 201405) || (defined(__NetBSD__) && __NetBSD_Version__ >= 700000001 && __NetBSD_Version__ < 1000000000) || \
-  defined(__APPLE__))
+#elif defined(HAVE_ARC4RANDOM_BUF) && ((defined(__OpenBSD__) && OpenBSD >= 201405) || (defined(__NetBSD__) && __NetBSD_Version__ >= 700000001 && __NetBSD_Version__ < 1000000000))
 	/*
 	 * OpenBSD until there is a valid equivalent
 	 * or NetBSD before the 10.x release
 	 * falls back to arc4random_buf
 	 * giving a decent output, the main benefit
 	 * is being (relatively) failsafe.
-	 * Older macOs releases fall also into this
-	 * category for reasons explained above.
 	 */
 	arc4random_buf(bytes, size);
 #else

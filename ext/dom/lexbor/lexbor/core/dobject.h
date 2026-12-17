@@ -36,6 +36,9 @@ lexbor_dobject_init(lexbor_dobject_t *dobject,
 LXB_API void
 lexbor_dobject_clean(lexbor_dobject_t *dobject);
 
+LXB_API void
+lexbor_dobject_rewind(lexbor_dobject_t *dobject);
+
 LXB_API lexbor_dobject_t *
 lexbor_dobject_destroy(lexbor_dobject_t *dobject, bool destroy_self);
 
@@ -48,6 +51,9 @@ lexbor_dobject_calloc(lexbor_dobject_t *dobject);
 
 LXB_API void *
 lexbor_dobject_free(lexbor_dobject_t *dobject, void *data);
+
+LXB_API void *
+lexbor_dobject_rewind_alloc(lexbor_dobject_t *dobject);
 
 
 LXB_API void *

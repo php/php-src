@@ -37,7 +37,7 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(int type,
 												const char *func)
 {
 	char		*id = NULL,
-				offset_id[] = "GMT+00:00";
+				offset_id[] = "GMT+00:00:00";
 	int32_t		id_len = 0;
 	char		*message;
 	TimeZone	*timeZone;
@@ -50,14 +50,11 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(int type,
 			id_len = strlen(id);
 			break;
 		case TIMELIB_ZONETYPE_OFFSET: {
-			int offset_mins = is_datetime
-				? ((php_date_obj*)object)->time->z / 60
-				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60,
-				hours = offset_mins / 60,
-				minutes = offset_mins - hours * 60;
-			minutes *= minutes > 0 ? 1 : -1;
+			timelib_sll offset = is_datetime
+				? ((php_date_obj*)object)->time->z
+				: ((php_timezone_obj*)object)->tzi.utc_offset;
 
-			if (offset_mins <= -24 * 60 || offset_mins >= 24 * 60) {
+			if (offset <= -24 * 3600 || offset >= 24 * 3600) {
 				spprintf(&message, 0, "%s: object has an time zone offset "
 					"that's too large", func);
 				intl_errors_set(outside_error, U_ILLEGAL_ARGUMENT_ERROR,
@@ -66,9 +63,13 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(int type,
 				return NULL;
 			}
 
+			int seconds = abs((int)offset);
 			id = offset_id;
-			id_len = slprintf(id, sizeof(offset_id), "GMT%+03d:%02d",
-				hours, minutes);
+			id_len = slprintf(id, sizeof(offset_id), "GMT%c%02d:%02d",
+				offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
+			if (seconds % 60 != 0) {
+				id_len += slprintf(id + id_len, sizeof(offset_id) - id_len, ":%02d", seconds % 60);
+			}
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
@@ -128,9 +129,17 @@ U_CFUNC int intl_datetime_decompose(zval *z, double *millis, TimeZone **tz,
 			return FAILURE;
 		}
 
-		datetime = Z_PHPDATE_P(z);
-		*millis = U_MILLIS_PER_SECOND * (double)Z_LVAL(retval) + (datetime->time->us / 1000);
 		zval_ptr_dtor(&zfuncname);
+		datetime = Z_PHPDATE_P(z);
+		if (!datetime->time) {
+			spprintf(&message, 0, "%s: the %s object is not properly "
+					"initialized", func, ZSTR_VAL(Z_OBJCE_P(z)->name));
+			intl_errors_set(err, U_ILLEGAL_ARGUMENT_ERROR,
+				message, 1);
+			efree(message);
+			return FAILURE;
+		}
+		*millis = U_MILLIS_PER_SECOND * (double)Z_LVAL(retval) + (datetime->time->us / 1000);
 	}
 
 	if (tz) {

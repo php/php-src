@@ -1,10 +1,203 @@
 PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-?? ??? ????, PHP 8.4.29
+?? ??? ????, PHP 8.4.30
+
+- Core:
+  . Fixed crash on memory limit error before a function saved its current
+    opline. (Jorg Sowa)
+  . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
+    (lazerg)
+  . Fixed bug GH-26008 (per-thread zend_strtod caches leaked on thread exit).
+    (David Carlier)
+
+- DOM:
+  . Fixed crash when reading a DTD attribute declaration through a doctype's
+    childNodes. (Ilia Alshanetsky)
+  . Fixed bug GH-26109 (Setting innerHTML on an element of a cloned
+    Dom\HTMLDocument creates attributes without a name). (lazerg)
+  . Fixed bug GH-26111 (Dom\Document::adoptNode() of a DocumentFragment leaves
+    its children on the old document's namespaces). (lazerg, joemax-o360)
+  . Fixed bug GH-26108 (insertAdjacentElement() with the element itself as
+    argument segfaults (beforebegin / afterend)). (lazerg)
+  . Fixed crash when replaceChild() replaces the doctype with a node that is
+    not a doctype. (Ilia Alshanetsky)
+  . Fixed use-after-free reading entity references after the doctype was
+    removed. (Ilia Alshanetsky)
+  . Fixed exponential backtracking in querySelector() and querySelectorAll()
+    with descendant combinators, ported from lexbor/lexbor@4c44b8c.
+    (alexandre-daubois)
+  . Fixed DOMElement::setAttributeNS() with an empty namespace clearing an
+    attribute of another namespace. (Ilia Alshanetsky)
+  . Fixed Dom\HTMLDocument::createFromFile() corrupting a multibyte UTF-8
+    character split across three or more reads. (hohphu8)
+
+- Enchant:
+  . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
+    returning null with libenchant 2. Both now return false. (lacatoire)
+
+- Filter:
+  . Fixed bug GH-26058 (Creating a reference to a filter_var_array option
+    breaks the filtering). (Harp404)
+  . Fixed FILTER_VALIDATE_URL rejecting a user or password with a
+    percent-encoded byte from 0xA0 to 0xFF. (trestoncuzzort)
+
+- FPM:
+  . Fixed bug GH-26069 (getenv() does not find FastCGI params with
+    3-character names). (Harp404)
+  . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
+    %{...} placeholder is unterminated). (Woody)
+
+- Intl:
+  . Fixed stale global intl error code and message in grapheme and Locale
+    functions (GH-26146). (ChrisAbner)
+  . Fixed stale or missing global error code and message in MessageFormatter
+    and IntlDateFormatter::formatObject(). (ChrisAbner)
+  . Fixed grapheme searches with an offset inside a contraction. (ChrisAbner)
+  . Fixed bug GH-26082 (IntlDatePatternGenerator crash with an invalid locale
+    on ICU 70). (br1p4v3s1)
+  . Fixed IntlDateFormatter::formatObject() crash with an invalid locale.
+    (ChrisAbner)
+  . Fixed transliterator_transliterate() leak on error paths. (David Carlier)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    losing the sign of negative time zone offsets of less than one hour.
+    (Xuyang Zhang)
+  . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
+    discarding seconds in fixed time zone offsets. (Weilin Du)
+
+- Lexbor:
+  . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
+    safety issues in the HTML parser, the CSS selectors parser, the encoders
+    and the memory pools. (alexandre-daubois)
+  . Updated Lexbor to lexbor/lexbor@c78ea52, fixing HTML parsing of <image> in
+    tables, of truncated markup declarations, and of DOCTYPE and CDATA keywords
+    split across input chunks. (alexandre-daubois)
+
+- MBString:
+  . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE
+    returns a string with a wrong length). (lazerg, joemax-o360)
+  . Fixed use-after-free of the mbstring.http_output_conv_mimetypes INI value
+    after mb_get_info(). (Gina Peter Banyard, Ilia Alshanetsky)
+
+- MySQLnd:
+  . Fixed crash when a server sends a truncated or missing metadata EOF packet
+    for a prepared statement. (Ilia Alshanetsky)
+
+- ODBC:
+  . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
+    dropped). (merrillh, Ilia Alshanetsky)
+
+- Opcache:
+  . Fixed bug GH-25926 (Cross-request UAF read in opcache_get_configuration()
+    via dangling JIT_G(options) after runtime ini_set('opcache.jit')).
+    (David Carlier)
+  . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
+    branches. (ilutov, Arnaud)
+  . Fixed missing "Undefined variable" warning for a dead array literal
+    element removed by DCE. (fQwQf)
+  . Fixed $i++ < $n being optimized to ++$i <= $n for non-integer operands or
+    on integer overflow. (ChrisAbner)
+  . Fixed JIT allowing array auto-initialization inside typed properties that
+    do not accept arrays. (Jorg Sowa)
+  . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
+    (Jorg Sowa)
+
+- OpenSSL:
+  . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
+    failed TLS setup. (adapik)
+
+- PCRE:
+  . Fixed bug GH-26100 (Cross-request use-after-free of the cached subpatterns
+    table). (David Carlier)
+
+- PDO:
+  . Fixed destroying a persistent PDO instance discarding SQLite functions,
+    collations and error information still in use by another instance.
+    (Ilia Alshanetsky)
+  . Fixed crash when the garbage collector freed SQLite user functions,
+    aggregates, or collations of a persistent connection shared by several
+    PDO objects. (Ilia Alshanetsky)
+
+- PDO_ODBC:
+  . Fixed bug GH-26180 (SQLGetCursorName() length is not clamped before
+    ZVAL_STRINGL() (out-of-bounds stack read)) (Calvin Buckley)
+
+- PDO_PGSQL:
+  . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
+    their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
+  . Fixed bug GH-26305 (Use-after-free when a re-executed statement omits a
+    bound parameter). (Yun Dou)
+
+- Phar:
+  . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
+    (Ho Hoang Phu)
+  . Fixed heap buffer over-read in phar_rename_archive() when converting to
+    the name of an already open archive. (David Carlier)
+
+- Random:
+  . Fixed bug GH-25450 (php8-fpm is crashing with CommonCrypto on 10.11
+    El Capitan). (David Carlier, quwax)
+
+- Reflection:
+  . Fixed bug GH-24729 (Use-after-free in
+    ReflectionClass::setStaticPropertyValue() when the old value's destructor
+    unbinds the property). (Lazizbek Ergashev)
+
+- Session:
+  . Fixed upload progress cleanup creating a session and sending a session
+    cookie when no file was uploaded. (Ho Hoang Phu)
+  . Fixed bug GH-26085 (NULL dereference in upload progress when
+    session.serialize_handler is invalid). (br1p4v3s1, lazerg)
+
+- SQLite3:
+  . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH
+    names with open_basedir). (lazerg, br1p4v3s1)
+
+- Standard:
+  . Fixed URL rewriting dropping an explicit port 0. (Ilia Alshanetsky)
+  . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
+    (Artem Ukrainskiy)
+  . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
+    comparison callback. (lacatoire)
+  . Fixed exec() and system() truncating a long final line without a newline
+    after an earlier long line (GH-26148). (lacatoire)
+  . Fixed soundex() depending on the LC_CTYPE locale. (lacatoire)
+
+- Streams:
+  . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
+    offset). (David Carlier)
+
+- Sysvmsg:
+  . Fixed msg_receive() reading past the end of the received message when
+    unserializing it. (Sebastian Bergmann)
+
+- Tokenizer:
+  . Fixed bug GH-25936 (Wrong line number for T_INLINE_HTML after
+    __halt_compiler() followed by a closing tag and newline). (lazerg)
+
+- XML:
+  . Fixed leak of tag names when xml_parse_into_struct() reuses a parser.
+    (lacatoire)
+  . Fixed xml_parse_into_struct() out-of-bounds access on unbalanced end tags.
+    (David Carlier)
+
+- Date:
+  . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
+    results on 32-bit platforms, which are then garbled). (Derick)
+
+
+17 Dec 2026, PHP 8.4.29
+
+- Apache:
+  . Fixed GHSA-6mvj-rw88-vq2q (PHP Apache module use-after-free during internal
+    redirects). (CVE-2026-151113) (Jakub Zelenka)
+  . Fixed GHSA-q3c8-9r63-7m6r (PHP Apache module memory corruption after an
+    included script is aborted). (CVE-2026-150630) (Jakub Zelenka)
 
 - BZ2:
   . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
     (Schwarzemann)
+  . Fixed bug GH-25903 (bzip2.decompress write filter writes past its input
+    buffer after a data error). (Artem Ukrainskiy)
 
 - CLI:
   . Fixed built-in server rejecting long request paths, or paths received in
@@ -43,6 +236,16 @@ PHP                                                                        NEWS
   . Fix OSS-Fuzz #588264417. (ndossche)
   . Fixed bug GH-24701 (Use-after-free on typed trait constants during
     opcache preload). (sanklamm, lazerg)
+  . Fixed NULL dereference at startup when the ini file found in the search
+    path has an absolute path exceeding MAXPATHLEN. (Jorg Sowa)
+  . Fixed bug GH-25304 (JIT: SEGV in exception handler stub after OOM inside
+    an output-buffer callback). (David Carlier)
+  . Fixed leak when exception is thrown from a destructor during GC.
+    (realFlowControl)
+  . Fixed GHSA-626f-5vcj-8h2p (Temporary files left behind by aborted requests
+    can fill the disk). (CVE-2024-8928) (Alexandre Daubois, Jakub Zelenka)
+  . Fixed zend_mm_alloc_pages() not retrying the allocation after zend_mm_gc()
+    freed pages. (Arnaud Le Blanc)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
@@ -50,6 +253,8 @@ PHP                                                                        NEWS
 - Date:
   . Fixed truncated timezone name for UTC offsets of 100 hours or more
     created by DateTime::createFromFormat(). (Jorg Sowa)
+  . Fixed GHSA-2cjx-4p9f-p5vq (Unbounded loop in DateTimeZone::getTransitions()
+    can lead to denial of service). (CVE-2026-150739) (Derick Rethans)
 
 - DBA:
   . Fixed dba_close() not closing a database opened with dba_popen().
@@ -79,12 +284,14 @@ PHP                                                                        NEWS
     crash at document teardown). (Ian Mattas)
   . Fixed crash in Dom\Node::lookupPrefix() on a text node inside a DTD entity
     declaration. (Ian Mattas)
+  . Fixed bug GH-25998 (Dom\Element::setIdAttributeNS() rejects null for
+    $namespace). (Tomasz Kowalczyk)
 
 - FFI:
   . Fixed bug GH-25558 (struct with an enum field passed by value is described
     to libffi with a void element). (Davide Peressoni)
-  . Fixed FFI::string() reading out of bounds for a negative size.
-    (Marc Bennewitz)
+  . Fixed FFI::string(), FFI::memcpy(), FFI::memcmp() and FFI::memset()
+    reading or writing out of bounds for a negative size. (Marc Bennewitz)
 
 - Filter:
   . Fixed stack overflow in filter_var() and filter_var_array() with deeply
@@ -93,6 +300,8 @@ PHP                                                                        NEWS
 - FPM:
   . Fixed stack buffer overflow when logging an error with errno text and
     log_limit above 2048. (Jorg Sowa)
+  . Fixed GHSA-q8fm-p8fx-h6r6 (PHP-FPM sample status page XSS via status values
+    inserted as HTML). (CVE-2026-150387) (Jakub Zelenka)
 
 - GD:
   . Fixed use-after-free when drawing with a brush or tile image that was
@@ -120,6 +329,17 @@ PHP                                                                        NEWS
   . Fixed IntlCalendar::setTime() accepting non-finite timestamps. (Weilin Du)
   . Fixed MessageFormatter::setPattern() losing the previous pattern when
     the new pattern is invalid. (Weilin Du, David Carlier)
+  . Fixed a crash when Intl formatters receive an uninitialized DateTime
+    subclass (GH-25878). (Ho Hoang Phu)
+  . Fixed NULL pointer dereference in Locale::parseLocale() and
+    Locale::getAllVariants() with delimiter-only private or variant subtags.
+    (Ho Hoang Phu)
+  . Fixed use-after-free in MessageFormatter::format() when the __toString()
+    of an argument calls MessageFormatter::setPattern(). (Ho Hoang Phu,
+    David Carlier)
+  . Fixed use-after-free in UConverter::convert() when toUCallback() or
+    fromUCallback() changes the encodings or calls the constructor again.
+    (Ho Hoang Phu)
 
 - JSON:
   . Fixed json_decode() and json_validate() error messages. (lacatoire)
@@ -129,11 +349,23 @@ PHP                                                                        NEWS
     deeply nested arrays. (Eyüp Can Akman)
   . Fixed the JIT freeing the string returned by mb_encode_mimeheader() or
     mb_output_handler() while it is still in use. (Ilia Alshanetsky)
+  . Fixed ISO-2022-JP-2004 output omitting the plane designation when switching
+    between JIS X 0213 plane 1 and plane 2. (Jorg Sowa)
+  . Fixed ISO-2022-JP-2004 output dropping a trailing combining base character
+    after switching to JIS X 0213 plane 1. (Jorg Sowa)
+  . Fixed integer overflow in the string count of mb_convert_variables()
+    leading to a heap out-of-bounds write. (Jorg Sowa)
 
 - MySQLi:
   . Fixed bug GH-25779 (mysqli_fetch_object() crashes with JIT when the
     constructor keeps a reference and the result is discarded).
     (Tomasz Kowalczyk)
+
+- MySQLnd:
+  . Fixed GHSA-2pc2-jj6q-5rph (MySQL string escaping bypass with the gb18030
+    charset can lead to SQL injection). (CVE-2026-151070) (KentarouTakeda)
+  . Fixed GHSA-588p-2r25-9crr (Mysqlnd over-reads in greeting and column
+    definition packets). (CVE-2026-151083) (Kamil Tekiela)
 
 - Opcache:
   . Fixed bug GH-24801 (JIT: SIGFPE in ir_fold MUL_OV constant folding).
@@ -167,6 +399,12 @@ PHP                                                                        NEWS
   . Fix JIT register allocation for ASSIGN to traced reference. (ndossche)
   . Fixed a double free when a destructor throws while freeing a temporary
     whose result the optimizer discarded. (Ilia Alshanetsky)
+  . Fixed GHSA-846w-7xwm-8x7c (OPcache shared cache type confusion can crash PHP
+    workers). (CVE-2026-150690) (Levi Morrison)
+  . Fixed GHSA-72xx-jh52-448m (JIT memory corruption after a process is
+    terminated during a compilation). (CVE-2026-150691) (dunglas)
+  . Fixed bug GH-25744 (Optimizer folds $float + 0.0 to a copy, giving wrong
+    result for -0.0). (ChrisAbner)
 
 - PDO_DBLIB:
   . Fixed a crash on persistent connections after an error raised through
@@ -175,6 +413,8 @@ PHP                                                                        NEWS
 - PDO_Firebird:
   . Fixed stack buffer overflow with long connection user names, passwords,
     charsets, or roles. (Ilia Alshanetsky)
+  . Fixed GHSA-jh9v-8282-q3w8 (PDO Firebird BLOB fetch can return uninitialized
+    memory). (CVE-2026-151112) (Alexandre Daubois)
 
 - PCNTL:
   . Fixed pcntl_signal() raising a fatal error for SIGKILL and SIGSTOP.
@@ -187,6 +427,10 @@ PHP                                                                        NEWS
 - PDO_MYSQL:
   . Fixed a crash when executing a prepared statement again after a failed
     execute() with libmysqlclient. (Ilia Alshanetsky)
+
+- PDO_ODBC:
+  . Fixed parameter binding with ODBC drivers that return SQL_UNKNOWN_TYPE
+    from SQLDescribeParam(), such as FreeTDS. (Joe Nahmias)
 
 - PDO_SQLite:
   . Fixed bug GH-25588 (Use-after-free of a string parameter omitted on a later
@@ -207,6 +451,8 @@ PHP                                                                        NEWS
     freed private key). (Artem Ukrainskiy)
   . Fixed use-after-free when unsetting an entry with an open handle.
     (David Carlier)
+  . Fixed bug GH-25722 (phar_archive_delref() double free on shared archive at
+    shutdown). (David Carlier)
 
 - POSIX:
   . Fixed bug GH-25530 (posix_get_last_error() returns an error from a
@@ -236,14 +482,29 @@ PHP                                                                        NEWS
     (lazerg)
   . Fixed bug GH-25094 (NULL dereference in get_doc_function() with missing
     parts). (lazerg)
+  . Fixed SOAP error handler dropping a custom HTTP status line on a non-fatal
+    error. (lacatoire)
+  . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
+    (Jakub Zelenka, ndossche)
+  . Fixed GHSA-m3cq-rxj5-32q9 (SOAP WSDL schema attribute that refers to itself
+    can crash PHP). (CVE-2026-151055) (Alexandre Daubois)
+  . Fixed GHSA-2j6r-mvv5-p6pf (SOAP WSDL schema group references resolved
+    without a depth limit can crash PHP). (CVE-2026-151056) (Alexandre Daubois)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
     from a previous request). (Artem Ukrainskiy)
+  . Fixed host names being truncated at NUL bytes in socket_addrinfo_lookup(),
+    socket_bind(), socket_connect(), socket_sendto() and socket_sendmsg().
+    (Jorg Sowa)
+  . Fixed socket_close() leaking the stream resource of a Socket created by
+    socket_import_stream() or socket_export_stream(). (lacatoire)
 
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed GHSA-8mvj-9vcm-2r68 (Session files handler leaks path existence in
+    strict mode). (CVE-2026-150728) (Alexandre Daubois)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
@@ -251,10 +512,16 @@ PHP                                                                        NEWS
     property defaults use constants. A class with an undefined constant now
     throws an Error instead of returning an object with unresolved values.
     (Ilia Alshanetsky)
+  . Fixed a memory leak when a SimpleXMLElement forms a reference cycle
+    through a missing element. (lacatoire, ndossche)
 
 - Sodium:
   . Fixed sodium_add() and sodium_increment() retaining stale string hashes
     and UTF-8 validity flags. (lacatoire)
+
+- SQLite:
+  . Fixed bug GH-25809 (SQLite3::backup() returns true when the backup fails).
+    (Tomasz Kowalczyk)
 
 - Standard:
   . Fixed bug GH-25474 (version_compare() treats large numeric parts as equal
@@ -274,6 +541,20 @@ PHP                                                                        NEWS
     Lazizbek Ergashev)
   . Fixed getimagesize() reporting wrapped dimensions for XBM images with
     out-of-range width or height. (Ilia Alshanetsky)
+  . Fixed bug GH-25281 (Use-after-free when proc_open() pipe is closed from
+    its user filter). (Jakub Zelenka)
+  . Fixed bug GH-25954 (dns_get_mx() parses MX exchange past the record
+    RDATA). (lazerg)
+  . Fixed bug GH-25989 (Unix socket peer name of an unnamed client is read from
+    uninitialized memory). (Matyapiro31)
+  . Fixed bug GH-25693 (Use-after-free of the last response headers in a
+    stream wrapper closed at shutdown). (lazerg)
+  . Fixed bug GH-25968 (dns_get_record() reads A record bytes past a short
+    RDATA). (lazerg)
+  . Fixed GHSA-8w5p-3fr7-83xp (Shell escaping bypass with legacy charsets can
+    lead to command injection). (CVE-2026-128988) (Jakub Zelenka)
+  . Fixed GHSA-m3cg-vcm6-v2vc (Stale multibyte state in shell escaping can hang
+    requests on ZTS builds). (CVE-2026-150185) (Jakub Zelenka)
 
 - Streams:
   . Fixed bug GH-22063 (Stream filter chain UAF on self-removal during
@@ -286,6 +567,30 @@ PHP                                                                        NEWS
     type on 32-bit platforms). (Kamil Tekiela)
   . Fixed bug GH-25464 (Segfault reading from php://memory after
     stream_filter_remove() on a read filter). (David Carlier)
+  . Fixed stream_context_create() and stream_context_set_params() rejecting
+    an options array passed by reference in the context parameters. (lacatoire)
+  . Fixed bug GH-25862 (Heap buffer overflow in _php_stream_fill_read_buffer()
+    when a read filter increases the stream chunk size). (matyapiro31, lazerg)
+
+- Sysvmsg:
+  . Fixed msg_receive() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu, Ilia Alshanetsky)
+
+- Sysvshm:
+  . Fixed shm_get_var() not unwrapping top-level references from unserialized
+    values. (Ho Hoang Phu)
+  . Fixed shm_remove() failure warning printing the object pointer instead of
+    the shared memory id. (Ho Hoang Phu)
+
+- XML:
+  . Fixed xml_error_string() returning the wrong message for libxml error
+    codes 1 to 4. (lacatoire)
+  . Fixed xml_set_element_handler() blaming the wrong argument for an invalid
+    end handler and emitting a false null deprecation. (lacatoire)
+
+- XMLWriter:
+  . Report the right argument number for an invalid name in method calls.
+    (lacatoire)
 
 - XSL:
   . Fixed a crash in XSLTProcessor::transformToDoc() when the return class
@@ -294,6 +599,8 @@ PHP                                                                        NEWS
 - Zlib:
   . Fixed gzwrite() and fwrite() on a compress.zlib:// stream reporting a
     failed write as a successful write of 0 bytes. (lacatoire)
+  . Fixed a file descriptor leak when opening a compress.zlib:// stream
+    fails. (lacatoire)
 
 19 Nov 2026, PHP 8.4.28
 
@@ -1767,6 +2074,8 @@ PHP                                                                        NEWS
 
 - Date:
   . Update timelib to 2022.16. (Derick)
+  . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
+    support for 64bit integers or 32bit environments). (marc-mabe) 
 
 - DOM:
   . Fixed GH-21041 (Dom\HTMLDocument corrupts closing tags within scripts).

@@ -100,6 +100,8 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API void (*zend_random_bytes_insecure)(zend_random_b
 
 /* This callback must be signal handler safe! */
 void (*zend_on_timeout)(int seconds);
+/* Called right before _exit() on a hard timeout or a hard memory limit, so it must be signal handler safe too */
+ZEND_API void (*zend_on_hard_exit)(void) = NULL;
 
 static void (*zend_message_dispatcher_p)(zend_long message, const void *data);
 static zval *(*zend_get_configuration_directive_p)(zend_string *name);
@@ -869,6 +871,8 @@ static void executor_globals_dtor(zend_executor_globals *executor_globals) /* {{
 		zend_hash_destroy(executor_globals->zend_constants);
 		free(executor_globals->zend_constants);
 	}
+
+	zend_strtod_state_dtor(&executor_globals->strtod_state);
 }
 /* }}} */
 

@@ -287,6 +287,9 @@ typedef struct _zend_accel_shared_globals {
 	/* uninitialized HashTable Support */
 	uint32_t uninitialized_bucket[-HT_MIN_MASK];
 
+	/* JIT */
+	void *jit_dirty_func_infos;
+
 	/* Tracing JIT */
 	void *jit_traces;
 	const void **jit_exit_groups;

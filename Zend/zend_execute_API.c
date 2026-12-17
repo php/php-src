@@ -684,6 +684,18 @@ ZEND_API zend_string *zend_get_executed_filename_ex(void) /* {{{ */
 }
 /* }}} */
 
+static bool zend_is_frame_opline(const zend_op_array *op_array, const zend_op *opline)
+{
+	/* Trampolines and dummy frames (e.g. for attributes) point outside their opcodes */
+	if (op_array->fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+		return opline != NULL;
+	}
+	if (opline >= op_array->opcodes && opline < op_array->opcodes + op_array->last) {
+		return true;
+	}
+	return opline >= EG(exception_op) && opline < EG(exception_op) + sizeof(EG(exception_op)) / sizeof(zend_op);
+}
+
 ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 {
 	zend_long lineno_override = EG(lineno_override);
@@ -697,7 +709,7 @@ ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 		ex = ex->prev_execute_data;
 	}
 	if (ex) {
-		if (!ex->opline) {
+		if (!zend_is_frame_opline(&ex->func->op_array, ex->opline)) {
 			/* Missing SAVE_OPLINE()? Falling back to first line of function */
 			return ex->func->op_array.opcodes[0].lineno;
 		}
@@ -1532,6 +1544,9 @@ static void zend_timeout_handler(int dummy) /* {{{ */
 		output_len = snprintf(log_buffer, sizeof(log_buffer), "\nFatal error: Maximum execution time of " ZEND_LONG_FMT "+" ZEND_LONG_FMT " seconds exceeded (terminated) in %s on line %d\n", EG(timeout_seconds), EG(hard_timeout), error_filename, error_lineno);
 		if (output_len > 0) {
 			zend_quiet_write(2, log_buffer, MIN(output_len, sizeof(log_buffer)));
+		}
+		if (zend_on_hard_exit) {
+			zend_on_hard_exit();
 		}
 		_exit(124);
 	}
