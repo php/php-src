@@ -1731,7 +1731,7 @@ static PHP_INI_MH(OnUpdateZendTestWarnOnStartup)
 	return result;
 }
 
-typedef struct {
+typedef struct zend_test_native_map {
 	zval source; /* array or Traversable */
 	zend_object_iterator *iter;
 	uint32_t pos;
@@ -1850,7 +1850,7 @@ static void zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAMETERS)
 		Z_PARAM_FUNC(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_test_native_map *map = ecalloc(1, sizeof(zend_test_native_map));
+	zend_test_native_map *map = ecalloc(1, sizeof(*map));
 	ZVAL_COPY(&map->source, iterable);
 	zend_fcc_dup(&map->fcc, &fcc);
 
@@ -1867,7 +1867,7 @@ static ZEND_METHOD(_ZendTestClass, nativeGeneratorMap)
 	zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
-typedef struct {
+typedef struct zend_test_native_range {
 	zend_long pos;
 	zend_long count;
 	zend_long first_key;
@@ -1924,7 +1924,7 @@ static ZEND_FUNCTION(zend_test_native_generator_range)
 		Z_PARAM_LONG_OR_NULL(first_key, first_key_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	zend_test_native_range *range = ecalloc(1, sizeof(zend_test_native_range));
+	zend_test_native_range *range = ecalloc(1, sizeof(*range));
 	range->count = count;
 	range->first_key = first_key;
 	range->has_first_key = !first_key_is_null;
