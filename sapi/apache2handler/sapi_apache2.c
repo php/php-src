@@ -58,6 +58,14 @@
 #define PHP_SOURCE_MAGIC_TYPE "application/x-httpd-php-source"
 #define PHP_SCRIPT "php-script"
 
+static ap_filter_rec_t *php_request_error_filter_handle;
+static ap_filter_rec_t *php_response_filter_handle;
+static ap_filter_rec_t *php_deferred_request_filter_handle;
+/* SG(server_context) does not track the full request lifetime. */
+ZEND_TLS php_struct *php_apache_active_request;
+
+enum { PHP_APACHE_STARTING, PHP_APACHE_RUNNING };
+
 /* A way to specify the location of the php.ini dir in an apache directive */
 char *apache2_php_ini_path_override = NULL;
 #if defined(PHP_WIN32) && defined(ZTS)
@@ -69,11 +77,17 @@ php_apache_sapi_ub_write(const char *str, size_t str_length)
 {
 	request_rec *r;
 	php_struct *ctx;
+	int status;
 
 	ctx = SG(server_context);
 	r = ctx->r;
 
-	if (ap_rwrite(str, str_length, r) < 0) {
+	if (php_apache_request_interrupted(ctx)) {
+		return str_length;
+	}
+	status = ap_rwrite(str, str_length, r);
+	php_apache_resume_bailout(ctx);
+	if (status < 0) {
 		php_handle_aborted_connection();
 	}
 
@@ -87,6 +101,10 @@ php_apache_sapi_header_handler(sapi_header_struct *sapi_header, sapi_header_op_e
 	char *val, *ptr;
 
 	ctx = SG(server_context);
+
+	if (php_apache_request_interrupted(ctx)) {
+		return 0;
+	}
 
 	switch (op) {
 		case SAPI_HEADER_DELETE:
@@ -148,6 +166,14 @@ php_apache_sapi_send_headers(sapi_headers_struct *sapi_headers)
 	php_struct *ctx = SG(server_context);
 	const char *sline = SG(sapi_headers).http_status_line;
 
+	if (php_apache_request_interrupted(ctx)) {
+		if (ctx->content_type) {
+			efree(ctx->content_type);
+			ctx->content_type = NULL;
+		}
+		return SAPI_HEADER_SENT_SUCCESSFULLY;
+	}
+
 	ctx->r->status = SG(sapi_headers).http_response_code;
 
 	/* httpd requires that r->status_line is set to the first digit of
@@ -201,12 +227,59 @@ php_apache_sapi_read_post(char *buf, size_t count_bytes)
 		buf += len;
 		len = count_bytes - tlen;
 	}
+	php_apache_resume_bailout(ctx);
 
 	if (status != APR_SUCCESS) {
 		return 0;
 	}
 
 	return tlen;
+}
+
+static apr_status_t php_apache_request_error_filter(ap_filter_t *f, apr_bucket_brigade *brigade)
+{
+	php_struct *ctx = f->ctx;
+	apr_bucket *bucket;
+
+	if (!ctx) {
+		ap_remove_output_filter(f);
+		return ap_pass_brigade(f->next, brigade);
+	}
+	if (php_apache_request_interrupted(ctx)) {
+		/* Discard output from the failed request. */
+		apr_brigade_cleanup(brigade);
+		return APR_SUCCESS;
+	}
+
+	for (bucket = APR_BRIGADE_FIRST(brigade);
+			bucket != APR_BRIGADE_SENTINEL(brigade);
+			bucket = APR_BUCKET_NEXT(bucket)) {
+		if (AP_BUCKET_IS_ERROR(bucket) && !ctx->response_started) {
+			/* Defer Apache error handling. */
+			ctx->request_error = ((ap_bucket_error *) bucket->data)->status;
+			apr_brigade_cleanup(brigade);
+			return AP_FILTER_ERROR;
+		}
+		if (APR_BUCKET_IS_EOS(bucket) && !f->r->main) {
+			/* Apache ended the response of the main request, discard later output. */
+			ctx->response_finished = true;
+			break;
+		}
+	}
+
+	return ap_pass_brigade(f->next, brigade);
+}
+
+static apr_status_t php_apache_response_filter(ap_filter_t *f, apr_bucket_brigade *brigade)
+{
+	php_struct *ctx = f->ctx;
+
+	if (!ctx) {
+		ap_remove_output_filter(f);
+	} else if (!APR_BRIGADE_EMPTY(brigade)) {
+		ctx->response_started = true;
+	}
+	return ap_pass_brigade(f->next, brigade);
 }
 
 static zend_stat_t*
@@ -286,12 +359,11 @@ php_apache_sapi_flush(void *server_context)
 {
 	php_struct *ctx;
 	request_rec *r;
+	int status;
 
 	ctx = server_context;
 
-	/* If we haven't registered a server_context yet,
-	 * then don't bother flushing. */
-	if (!server_context) {
+	if (!ctx || php_apache_request_interrupted(ctx)) {
 		return;
 	}
 
@@ -302,7 +374,9 @@ php_apache_sapi_flush(void *server_context)
 	r->status = SG(sapi_headers).http_response_code;
 	SG(headers_sent) = 1;
 
-	if (ap_rflush(r) < 0 || r->connection->aborted) {
+	status = ap_rflush(r);
+	php_apache_resume_bailout(ctx);
+	if (status < 0 || r->connection->aborted) {
 		php_handle_aborted_connection();
 	}
 }
@@ -578,6 +652,74 @@ typedef struct {
 	}
 }
 
+static apr_status_t php_deferred_request_filter(ap_filter_t *f, apr_bucket_brigade *brigade)
+{
+	php_struct *ctx = f->ctx;
+	apr_bucket *bucket;
+
+	if (!ctx) {
+		ap_remove_output_filter(f);
+		return ap_pass_brigade(f->next, brigade);
+	}
+	for (bucket = APR_BRIGADE_FIRST(brigade);
+			bucket != APR_BRIGADE_SENTINEL(brigade);
+			bucket = APR_BUCKET_NEXT(bucket)) {
+		if (AP_BUCKET_IS_ERROR(bucket)) {
+			/* A failed body read must keep the connection closed. */
+			ctx->deferred_keepalive = AP_CONN_CLOSE;
+			break;
+		}
+	}
+	apr_brigade_cleanup(brigade);
+	return APR_SUCCESS;
+}
+
+static bool php_apache_is_php_handler(request_rec *r)
+{
+	return r->handler && (!strcmp(r->handler, PHP_MAGIC_TYPE)
+		|| !strcmp(r->handler, PHP_SOURCE_MAGIC_TYPE) || !strcmp(r->handler, PHP_SCRIPT));
+}
+
+/* Subrequests of the active request are includes, even through SSI or internal redirects. */
+static bool php_apache_is_include(request_rec *r, php_struct *ctx)
+{
+	request_rec *main;
+
+	if (strcmp(r->protocol, "INCLUDED")) {
+		return false;
+	}
+	for (main = r->main; main; main = main->main) {
+		if (main == ctx->r || main == ctx->request) {
+			return true;
+		}
+	}
+	return false;
+}
+
+static int php_apache_defer_request(request_rec *r, php_struct *ctx)
+{
+	ap_filter_t *filter;
+
+	if (r->pool != ctx->request->pool || !r->prev) {
+		ap_log_rerror(APLOG_MARK, APLOG_ERR, 0, r,
+			"Nested PHP request cannot run inside the active PHP request");
+		return HTTP_INTERNAL_SERVER_ERROR;
+	}
+	/* Input errors follow the latest internal redirect. */
+	filter = ap_add_output_filter_handle(
+		php_deferred_request_filter_handle, ctx, r, r->connection);
+	if (!ctx->deferred_request) {
+		ctx->deferred_request = r;
+		ctx->deferred_handler = r->handler;
+		ctx->deferred_filter = filter;
+		ctx->deferred_keepalive = r->connection->keepalive;
+	}
+	/* Apache must not finalize this response or discard the request body yet. */
+	r->connection->keepalive = AP_CONN_CLOSE;
+	r->eos_sent = 1;
+	return DONE;
+}
+
 static int php_handler(request_rec *r)
 {
 	php_struct * volatile ctx;
@@ -586,6 +728,9 @@ static int php_handler(request_rec *r)
 	apr_bucket *bucket;
 	apr_status_t rv;
 	request_rec * volatile parent_req = NULL;
+	zval *vm_stack_top;
+	zend_execute_data *current_execute_data;
+	bool record_errors;
 #ifdef ZTS
 	/* initial resource fetch */
 	(void)ts_resource(0);
@@ -598,10 +743,22 @@ static int php_handler(request_rec *r)
 
 	conf = ap_get_module_config(r->per_dir_config, &php_module);
 
-	/* apply_config() needs r in some cases, so allocate server_context early */
-	ctx = SG(server_context);
-	if (ctx == NULL || (ctx && ctx->request_processed && !strcmp(r->protocol, "INCLUDED"))) {
-normal:
+	ctx = php_apache_active_request;
+	if (ctx) {
+		if (!php_apache_is_php_handler(r)
+				&& (!r->handler || strcmp(r->handler, "text/html")
+					|| !(r->finfo.protection & APR_UEXECUTE))) {
+			return DECLINED;
+		}
+		if (php_apache_request_interrupted(ctx) || ctx->bailout
+				|| ctx->state == PHP_APACHE_STARTING || !EG(active)
+				|| !php_apache_is_include(r, ctx)) {
+			return php_apache_defer_request(r, ctx);
+		}
+	}
+
+	/* apply_config() needs r in some cases. */
+	if (ctx == NULL) {
 		ctx = SG(server_context) = apr_pcalloc(r->pool, sizeof(*ctx));
 		/* register a cleanup so we clear out the SG(server_context)
 		 * after each request. Note: We pass in the pointer to the
@@ -609,6 +766,7 @@ normal:
 		 */
 		apr_pool_cleanup_register(r->pool, (void *)&SG(server_context), php_server_context_cleanup, apr_pool_cleanup_null);
 		ctx->r = r;
+		ctx->request = r;
 		ctx = NULL; /* May look weird to null it here, but it is to catch the right case in the first_try later on */
 	} else {
 		parent_req = ctx->r;
@@ -616,9 +774,9 @@ normal:
 	}
 	apply_config(conf);
 
-	if (strcmp(r->handler, PHP_MAGIC_TYPE) && strcmp(r->handler, PHP_SOURCE_MAGIC_TYPE) && strcmp(r->handler, PHP_SCRIPT)) {
+	if (!php_apache_is_php_handler(r)) {
 		/* Check for xbithack in this case. */
-		if (!AP2(xbithack) || strcmp(r->handler, "text/html") || !(r->finfo.protection & APR_UEXECUTE)) {
+		if (!AP2(xbithack) || !r->handler || strcmp(r->handler, "text/html") || !(r->finfo.protection & APR_UEXECUTE)) {
 			PHPAP_INI_OFF;
 			return DECLINED;
 		}
@@ -659,39 +817,36 @@ normal:
 		ap_add_cgi_vars(r);
 	}
 
-zend_first_try {
+if (ctx == NULL) {
+	EG(bailout) = NULL;
+}
+vm_stack_top = EG(vm_stack_top);
+current_execute_data = EG(current_execute_data);
+record_errors = EG(record_errors);
+zend_try {
 
 	if (ctx == NULL) {
+		request_rec *response = r;
+
+		while (response->main) {
+			response = response->main;
+		}
 		brigade = apr_brigade_create(r->pool, r->connection->bucket_alloc);
 		ctx = SG(server_context);
 		ctx->brigade = brigade;
+		ctx->response_started = response->sent_bodyct || response->eos_sent;
+		ctx->response_filter = ap_add_output_filter_handle(
+			php_response_filter_handle, ctx, response, response->connection);
+		ctx->request_error_filter = ap_add_output_filter_handle(
+			php_request_error_filter_handle, ctx, r, r->connection);
 
-		if (php_apache_request_ctor(r, ctx)!=SUCCESS) {
+		php_apache_active_request = ctx;
+		if (php_apache_request_ctor(r, ctx) != SUCCESS
+				|| php_apache_request_interrupted(ctx)) {
 			zend_bailout();
 		}
+		ctx->state = PHP_APACHE_RUNNING;
 	} else {
-		if (!parent_req) {
-			parent_req = ctx->r;
-		}
-		if (parent_req && parent_req->handler &&
-				strcmp(parent_req->handler, PHP_MAGIC_TYPE) &&
-				strcmp(parent_req->handler, PHP_SOURCE_MAGIC_TYPE) &&
-				strcmp(parent_req->handler, PHP_SCRIPT)) {
-			if (php_apache_request_ctor(r, ctx)!=SUCCESS) {
-				zend_bailout();
-			}
-		}
-
-		/*
-		 * check if coming due to ErrorDocument
-		 * We make a special exception of 413 (Invalid POST request) as the invalidity of the request occurs
-		 * during processing of the request by PHP during POST processing. Therefore we need to re-use the exiting
-		 * PHP instance to handle the request rather then creating a new one.
-		*/
-		if (parent_req && parent_req->status != HTTP_OK && parent_req->status != 413 && strcmp(r->protocol, "INCLUDED")) {
-			parent_req = NULL;
-			goto normal;
-		}
 		ctx->r = r;
 		brigade = ctx->brigade;
 	}
@@ -722,12 +877,59 @@ zend_first_try {
 			apr_psprintf(ctx->r->pool, "%" APR_SIZE_T_FMT, zend_memory_peak_usage(1)));
 	}
 
+} zend_catch {
+	if (parent_req && EG(vm_stack_top) != vm_stack_top) {
+		/* The request cannot continue after a bailout in a running include. */
+		ctx->bailout = true;
+	} else if (parent_req) {
+		/* The including script continues, so restore what the bailout has reset. */
+		EG(current_execute_data) = current_execute_data;
+		if (!record_errors && EG(record_errors)) {
+			EG(record_errors) = false;
+			zend_free_recorded_errors();
+		}
+	}
 } zend_end_try();
 
 	if (!parent_req) {
 		php_apache_request_dtor(r);
-		ctx->request_processed = 1;
+		php_apache_active_request = NULL;
+		ap_remove_output_filter(ctx->request_error_filter);
+		ap_remove_output_filter(ctx->response_filter);
 		apr_brigade_cleanup(brigade);
+		if (ctx->deferred_request) {
+			request_rec *deferred = ctx->deferred_request;
+			request_rec *prev;
+			const char *handler = deferred->handler;
+			int status;
+
+			ap_remove_output_filter(ctx->deferred_filter);
+			deferred->connection->keepalive = ctx->deferred_keepalive;
+			for (prev = deferred; prev; prev = prev->prev) {
+				prev->eos_sent = 0;
+			}
+			apr_pool_cleanup_run(r->pool, (void *)&SG(server_context), php_server_context_cleanup);
+			/* Its filters were already inserted and initialized. */
+			deferred->handler = ctx->deferred_handler;
+			status = ap_run_handler(deferred);
+			deferred->handler = handler;
+			/* ap_die() finalizes the request for OK only since Apache 2.4.16. */
+			if (status == OK || status == DONE) {
+				ap_finalize_request_protocol(deferred);
+			} else {
+				ap_die(status == DECLINED ? HTTP_INTERNAL_SERVER_ERROR : status, deferred);
+			}
+			return DONE;
+		}
+		if (ctx->request_error) {
+			/* Run Apache error handling after PHP shutdown. */
+			apr_pool_cleanup_run(r->pool, (void *)&SG(server_context), php_server_context_cleanup);
+			return ctx->request_error;
+		}
+		if (ctx->response_finished) {
+			apr_pool_cleanup_run(r->pool, (void *)&SG(server_context), php_server_context_cleanup);
+			return OK;
+		}
 		bucket = apr_bucket_eos_create(r->connection->bucket_alloc);
 		APR_BRIGADE_INSERT_TAIL(brigade, bucket);
 
@@ -761,6 +963,12 @@ static void php_apache_signal_init(apr_pool_t *pchild, server_rec *s)
 
 void php_ap2_register_hook(apr_pool_t *p)
 {
+	php_response_filter_handle = ap_register_output_filter(
+		"PHP_RESPONSE", php_apache_response_filter, NULL, AP_FTYPE_PROTOCOL + 1);
+	php_deferred_request_filter_handle = ap_register_output_filter(
+		"PHP_DEFERRED_REQUEST", php_deferred_request_filter, NULL, AP_FTYPE_RESOURCE - 1);
+	php_request_error_filter_handle = ap_register_output_filter(
+		"PHP_REQUEST_ERROR", php_apache_request_error_filter, NULL, AP_FTYPE_RESOURCE - 1);
 	ap_hook_pre_config(php_pre_config, NULL, NULL, APR_HOOK_MIDDLE);
 	ap_hook_post_config(php_apache_server_startup, NULL, NULL, APR_HOOK_MIDDLE);
 	ap_hook_handler(php_handler, NULL, NULL, APR_HOOK_MIDDLE);
