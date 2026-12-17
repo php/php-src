@@ -320,7 +320,11 @@ static inline int LSAPI_ReqBodyGetChar(void)
 {   return LSAPI_ReqBodyGetChar_r( &g_req );        }
 
 static inline int LSAPI_ReqBodyGetLine( char * pBuf, int len, int *getLF )
-{   return LSAPI_ReqBodyGetLine_r( &g_req, pBuf, len, getLF );        }
+{
+    if (len <= 0)
+        return -1;
+    return LSAPI_ReqBodyGetLine_r( &g_req, pBuf, (size_t)len, getLF );
+}
 
 
 
@@ -328,7 +332,11 @@ static inline int LSAPI_FinalizeRespHeaders(void)
 {   return LSAPI_FinalizeRespHeaders_r( &g_req );           }
 
 static inline ssize_t LSAPI_Write( const char * pBuf, ssize_t len )
-{   return LSAPI_Write_r( &g_req, pBuf, len );              }
+{
+    if (len < 0)
+        return -1;
+    return LSAPI_Write_r( &g_req, pBuf, (size_t)len );
+}
 
 static inline ssize_t LSAPI_sendfile( int fdIn, off_t* off, size_t size )
 {
@@ -336,7 +344,11 @@ static inline ssize_t LSAPI_sendfile( int fdIn, off_t* off, size_t size )
 }
 
 static inline ssize_t LSAPI_Write_Stderr( const char * pBuf, ssize_t len )
-{   return LSAPI_Write_Stderr_r( &g_req, pBuf, len );       }
+{
+    if (len < 0)
+        return -1;
+    return LSAPI_Write_Stderr_r( &g_req, pBuf, (size_t)len );
+}
 
 static inline int LSAPI_Flush(void)
 {   return LSAPI_Flush_r( &g_req );                         }
