@@ -3646,7 +3646,10 @@ ZEND_API zend_result zend_register_class_alias_ex(const char *name, size_t name_
 		zend_str_tolower_copy(ZSTR_VAL(lcname), name, name_len);
 	}
 
-	zend_assert_valid_class_name(lcname, "a class alias");
+	if (zend_assert_valid_class_name(lcname, "a class alias") == FAILURE) {
+		zend_string_release_ex(lcname, persistent);
+		return FAILURE;
+	}
 
 	lcname = zend_new_interned_string(lcname);
 

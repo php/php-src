@@ -132,6 +132,12 @@ static void zend_check_stack_limit(void)
 }
 #endif /* ZEND_CHECK_STACK_LIMIT */
 
+typedef enum {
+	ZEND_TRY_SUCCESS,
+	ZEND_TRY_DECLINED,
+	ZEND_TRY_FAILURE,
+} zend_try_compile_result;
+
 /* Transitional helper for callers that do not propagate compile errors yet */
 ZEND_NORETURN static zend_never_inline ZEND_COLD void zend_compile_error_bailout(void)
 {
@@ -261,11 +267,12 @@ static bool zend_is_reserved_class_name(const zend_string *name) /* {{{ */
 }
 /* }}} */
 
-void zend_assert_valid_class_name(const zend_string *name, const char *type) /* {{{ */
+zend_result zend_assert_valid_class_name(const zend_string *name, const char *type) /* {{{ */
 {
 	if (zend_is_reserved_class_name(name)) {
-		zend_error_noreturn(E_COMPILE_ERROR,
+		zend_error_unwind(E_COMPILE_ERROR,
 			"Cannot use \"%pS\" as %s as it is reserved", name, type);
+		return FAILURE;
 	}
 	if (zend_string_equals_literal(name, "_") || zend_string_ends_with_literal(name, "\\_")) {
 		zend_error(E_DEPRECATED, "Using \"_\" as %s is deprecated since 8.4", type);
@@ -274,6 +281,8 @@ void zend_assert_valid_class_name(const zend_string *name, const char *type) /* 
 	} else if (zend_string_equals_literal_ci(name, "is") || zend_string_ends_with_literal(name, "\\is")) {
 		zend_error(E_DEPRECATED, "Using \"is\" as %s is deprecated since 8.6", type);
 	}
+
+	return SUCCESS;
 }
 /* }}} */
 
@@ -1162,18 +1171,21 @@ static zend_string *zend_resolve_const_name(zend_string *name, uint32_t type, bo
 		name, type, is_fully_qualified, true, FC(imports_const));
 }
 
+/* Returns NULL on failure */
 static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /* {{{ */
 {
 	const char *compound;
 
 	if (ZEND_FETCH_CLASS_DEFAULT != zend_get_class_fetch_type(name)) {
 		if (type == ZEND_NAME_FQ) {
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"'\\%pS' is an invalid class name", name);
+			return NULL;
 		}
 		if (type == ZEND_NAME_RELATIVE) {
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"'namespace\\%pS' is an invalid class name", name);
+			return NULL;
 		}
 		ZEND_ASSERT(type == ZEND_NAME_NOT_FQ);
 		return zend_string_copy(name);
@@ -1188,8 +1200,9 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 			/* Remove \ prefix (only relevant if this is a string rather than a label) */
 			name = zend_string_init(ZSTR_VAL(name) + 1, ZSTR_LEN(name) - 1, 0);
 			if (ZEND_FETCH_CLASS_DEFAULT != zend_get_class_fetch_type(name)) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"'\\%pS' is an invalid class name", name);
+				return NULL;
 			}
 			return name;
 		}
@@ -1225,11 +1238,13 @@ static zend_string *zend_resolve_class_name(zend_string *name, uint32_t type) /*
 }
 /* }}} */
 
+/* Returns NULL on failure */
 static zend_string *zend_resolve_class_name_ast(zend_ast *ast) /* {{{ */
 {
 	const zval *class_name = zend_ast_get_zval(ast);
 	if (Z_TYPE_P(class_name) != IS_STRING) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Illegal class name");
+		zend_error_unwind(E_COMPILE_ERROR, "Illegal class name");
+		return NULL;
 	}
 	return zend_resolve_class_name(Z_STR_P(class_name), ast->attr);
 }
@@ -1773,70 +1788,85 @@ static uint32_t zend_get_class_fetch_type_ast(zend_ast *name_ast) /* {{{ */
 }
 /* }}} */
 
+/* Returns NULL on failure */
 static zend_string *zend_resolve_const_class_name_reference(zend_ast *ast, const char *type)
 {
 	zend_string *class_name = zend_ast_get_str(ast);
 	if (ZEND_FETCH_CLASS_DEFAULT != zend_get_class_fetch_type_ast(ast)) {
-		zend_error_noreturn(E_COMPILE_ERROR,
+		zend_error_unwind(E_COMPILE_ERROR,
 			"Cannot use \"%pS\" as %s, as it is reserved",
 			class_name, type);
+		return NULL;
 	}
 	return zend_resolve_class_name(class_name, ast->attr);
 }
 
-static void zend_ensure_valid_class_fetch_type(uint32_t fetch_type) /* {{{ */
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_ensure_valid_class_fetch_type(uint32_t fetch_type) /* {{{ */
 {
 	if (fetch_type != ZEND_FETCH_CLASS_DEFAULT && zend_is_scope_known()) {
 		zend_class_entry *ce = CG(active_class_entry);
 		if (!ce) {
-			zend_error_noreturn(E_COMPILE_ERROR, "Cannot use \"%s\" when no class scope is active",
+			zend_error_unwind(E_COMPILE_ERROR, "Cannot use \"%s\" when no class scope is active",
 				fetch_type == ZEND_FETCH_CLASS_SELF ? "self" :
 				fetch_type == ZEND_FETCH_CLASS_PARENT ? "parent" : "static");
+			return FAILURE;
 		} else if (fetch_type == ZEND_FETCH_CLASS_PARENT && !ce->parent_name) {
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"Cannot use \"parent\" when current class scope has no parent");
+			return FAILURE;
 		}
 	}
+
+	return SUCCESS;
 }
 /* }}} */
 
-static bool zend_try_compile_const_expr_resolve_class_name(zval *zv, zend_ast *class_ast) /* {{{ */
+ZEND_ATTRIBUTE_NODISCARD static zend_try_compile_result zend_try_compile_const_expr_resolve_class_name(zval *zv, zend_ast *class_ast) /* {{{ */
 {
 	uint32_t fetch_type;
 	const zval *class_name;
 
 	if (class_ast->kind != ZEND_AST_ZVAL) {
-		return false;
+		return ZEND_TRY_DECLINED;
 	}
 
 	class_name = zend_ast_get_zval(class_ast);
 
 	if (Z_TYPE_P(class_name) != IS_STRING) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Illegal class name");
+		zend_error_unwind(E_COMPILE_ERROR, "Illegal class name");
+		return ZEND_TRY_FAILURE;
 	}
 
 	fetch_type = zend_get_class_fetch_type(Z_STR_P(class_name));
-	zend_ensure_valid_class_fetch_type(fetch_type);
+	if (zend_ensure_valid_class_fetch_type(fetch_type) == FAILURE) {
+		return ZEND_TRY_FAILURE;
+	}
 
 	switch (fetch_type) {
 		case ZEND_FETCH_CLASS_SELF:
 			if (CG(active_class_entry) && zend_is_scope_known()) {
 				ZVAL_STR_COPY(zv, CG(active_class_entry)->name);
-				return true;
+				return ZEND_TRY_SUCCESS;
 			}
-			return false;
+			return ZEND_TRY_DECLINED;
 		case ZEND_FETCH_CLASS_PARENT:
 			if (CG(active_class_entry) && CG(active_class_entry)->parent_name
 					&& zend_is_scope_known()) {
 				ZVAL_STR_COPY(zv, CG(active_class_entry)->parent_name);
-				return true;
+				return ZEND_TRY_SUCCESS;
 			}
-			return false;
+			return ZEND_TRY_DECLINED;
 		case ZEND_FETCH_CLASS_STATIC:
-			return false;
+			return ZEND_TRY_DECLINED;
 		case ZEND_FETCH_CLASS_DEFAULT:
-			ZVAL_STR(zv, zend_resolve_class_name_ast(class_ast));
-			return true;
+		{
+			zend_string *resolved_name = zend_resolve_class_name_ast(class_ast);
+			if (!resolved_name) {
+				return ZEND_TRY_FAILURE;
+			}
+			ZVAL_STR(zv, resolved_name);
+			return ZEND_TRY_SUCCESS;
+		}
 		default: ZEND_UNREACHABLE();
 	}
 }
@@ -2879,7 +2909,7 @@ static inline void zend_set_class_name_op1(zend_op *opline, znode *class_node) /
 }
 /* }}} */
 
-static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t fetch_flags) /* {{{ */
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t fetch_flags) /* {{{ */
 {
 	uint32_t fetch_type;
 
@@ -2892,17 +2922,24 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 			zend_string *name;
 
 			if (Z_TYPE(name_node.u.constant) != IS_STRING) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Illegal class name");
+				zend_error_unwind(E_COMPILE_ERROR, "Illegal class name");
+				return FAILURE;
 			}
 
 			name = Z_STR(name_node.u.constant);
 			fetch_type = zend_get_class_fetch_type(name);
 
 			if (fetch_type == ZEND_FETCH_CLASS_DEFAULT) {
+				zend_string *resolved_name = zend_resolve_class_name(name, ZEND_NAME_FQ);
+				if (!resolved_name) {
+					return FAILURE;
+				}
 				result->op_type = IS_CONST;
-				ZVAL_STR(&result->u.constant, zend_resolve_class_name(name, ZEND_NAME_FQ));
+				ZVAL_STR(&result->u.constant, resolved_name);
 			} else {
-				zend_ensure_valid_class_fetch_type(fetch_type);
+				if (zend_ensure_valid_class_fetch_type(fetch_type) == FAILURE) {
+					return FAILURE;
+				}
 				result->op_type = IS_UNUSED;
 				result->u.op.num = fetch_type | fetch_flags;
 			}
@@ -2912,25 +2949,37 @@ static void zend_compile_class_ref(znode *result, zend_ast *name_ast, uint32_t f
 			zend_op *opline = zend_emit_op(result, ZEND_FETCH_CLASS, NULL, &name_node);
 			opline->op1.num = ZEND_FETCH_CLASS_DEFAULT | fetch_flags;
 		}
-		return;
+		return SUCCESS;
 	}
 
 	/* Fully qualified names are always default refs */
 	if (name_ast->attr == ZEND_NAME_FQ) {
+		zend_string *resolved_name = zend_resolve_class_name_ast(name_ast);
+		if (!resolved_name) {
+			return FAILURE;
+		}
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
-		return;
+		ZVAL_STR(&result->u.constant, resolved_name);
+		return SUCCESS;
 	}
 
 	fetch_type = zend_get_class_fetch_type(zend_ast_get_str(name_ast));
 	if (ZEND_FETCH_CLASS_DEFAULT == fetch_type) {
+		zend_string *resolved_name = zend_resolve_class_name_ast(name_ast);
+		if (!resolved_name) {
+			return FAILURE;
+		}
 		result->op_type = IS_CONST;
-		ZVAL_STR(&result->u.constant, zend_resolve_class_name_ast(name_ast));
+		ZVAL_STR(&result->u.constant, resolved_name);
 	} else {
-		zend_ensure_valid_class_fetch_type(fetch_type);
+		if (zend_ensure_valid_class_fetch_type(fetch_type) == FAILURE) {
+			return FAILURE;
+		}
 		result->op_type = IS_UNUSED;
 		result->u.op.num = fetch_type | fetch_flags;
 	}
+
+	return SUCCESS;
 }
 /* }}} */
 
@@ -3282,7 +3331,9 @@ static zend_op *zend_compile_static_prop(znode *result, zend_ast *ast, uint32_t 
 	zend_op *opline;
 
 	zend_short_circuiting_mark_inner(class_ast);
-	zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION);
+	if (zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 
 	zend_compile_expr(&prop_node, prop_ast);
 
@@ -5473,8 +5524,12 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 	 && zend_get_class_fetch_type(zend_ast_get_str(callback->child[0])) == ZEND_FETCH_CLASS_DEFAULT) {
 		/* Resolve the name against the namespace and imports, as compiling it
 		 * as an expression would yield the unresolved string. */
+		zend_string *class_name = zend_resolve_class_name_ast(callback->child[0]);
+		if (!class_name) {
+			zend_compile_error_bailout();
+		}
 		class_node.op_type = IS_CONST;
-		ZVAL_STR(&class_node.u.constant, zend_resolve_class_name_ast(callback->child[0]));
+		ZVAL_STR(&class_node.u.constant, class_name);
 	} else if (callback->kind == ZEND_AST_STATIC_CALL) {
 		znode result;
 		zend_compile_expr(&result, callback->child[0]);
@@ -5959,7 +6014,9 @@ static void zend_compile_static_call(znode *result, zend_ast *ast, uint32_t type
 	}
 
 	zend_short_circuiting_mark_inner(class_ast);
-	zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION);
+	if (zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 
 	zend_compile_expr(&method_node, method_ast);
 
@@ -6034,7 +6091,9 @@ static void zend_compile_new(znode *result, zend_ast *ast) /* {{{ */
 		/* anon class declaration */
 		zend_compile_class_decl(&class_node, class_ast, false);
 	} else {
-		zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION);
+		if (zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION) == FAILURE) {
+			zend_compile_error_bailout();
+		}
 	}
 
 	opline = zend_emit_op_tmp(result, ZEND_NEW, NULL, NULL);
@@ -7563,6 +7622,11 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 				zend_error_noreturn(E_COMPILE_ERROR, "Bad class name in the catch statement");
 			}
 
+			zend_string *class_name = zend_resolve_class_name_ast(class_ast);
+			if (!class_name) {
+				zend_compile_error_bailout();
+			}
+
 			opnum_catch = get_next_op_number();
 			if (i == 0 && j == 0) {
 				CG(active_op_array)->try_catch_array[try_catch_offset].catch_op = opnum_catch;
@@ -7571,8 +7635,7 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 			opline = get_next_op();
 			opline->opcode = ZEND_CATCH;
 			opline->op1_type = IS_CONST;
-			opline->op1.constant = zend_add_class_name_literal(
-					zend_resolve_class_name_ast(class_ast));
+			opline->op1.constant = zend_add_class_name_literal(class_name);
 			opline->extended_value = zend_alloc_cache_slot();
 
 			if (var_name && zend_string_equals(var_name, ZSTR_KNOWN(ZEND_STR_THIS))) {
@@ -7902,11 +7965,16 @@ ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_single_typename(zend_ty
 
 			if (fetch_type == ZEND_FETCH_CLASS_DEFAULT) {
 				class_name = zend_resolve_class_name_ast(ast);
-				zend_assert_valid_class_name(class_name, "a type name");
+				if (!class_name
+				 || zend_assert_valid_class_name(class_name, "a type name") == FAILURE) {
+					return FAILURE;
+				}
 			} else {
 				ZEND_ASSERT(fetch_type == ZEND_FETCH_CLASS_SELF || fetch_type == ZEND_FETCH_CLASS_PARENT);
 
-				zend_ensure_valid_class_fetch_type(fetch_type);
+				if (zend_ensure_valid_class_fetch_type(fetch_type) == FAILURE) {
+					return FAILURE;
+				}
 
 				bool substitute_self_parent = zend_is_scope_known()
 					&& !(CG(active_class_entry)->ce_flags & ZEND_ACC_ANON_CLASS);
@@ -8358,6 +8426,9 @@ static void zend_compile_attributes(
 			}
 
 			zend_string *name = zend_resolve_class_name_ast(el->child[0]);
+			if (!name) {
+				zend_compile_error_bailout();
+			}
 			zend_string *lcname = zend_string_tolower_ex(name, false);
 			zend_ast_list *args = el->child[1] ? zend_ast_get_list(el->child[1]) : NULL;
 
@@ -9961,6 +10032,9 @@ static void zend_compile_method_ref(const zend_ast *ast, zend_trait_method_refer
 
 	if (class_ast) {
 		method_ref->class_name = zend_resolve_const_class_name_reference(class_ast, "trait name");
+		if (!method_ref->class_name) {
+			zend_compile_error_bailout();
+		}
 	} else {
 		method_ref->class_name = NULL;
 	}
@@ -9982,6 +10056,9 @@ static void zend_compile_trait_precedence(const zend_ast *ast) /* {{{ */
 		zend_ast *name_ast = insteadof_list->child[i];
 		precedence->exclude_class_names[i] =
 			zend_resolve_const_class_name_reference(name_ast, "trait name");
+		if (!precedence->exclude_class_names[i]) {
+			zend_compile_error_bailout();
+		}
 	}
 
 	zend_add_to_list(&CG(active_class_entry)->trait_precedences, precedence);
@@ -10032,6 +10109,9 @@ static void zend_compile_use_trait(const zend_ast *ast) /* {{{ */
 
 		ce->trait_names[ce->num_traits].name =
 			zend_resolve_const_class_name_reference(trait_ast, "trait name");
+		if (!ce->trait_names[ce->num_traits].name) {
+			zend_compile_error_bailout();
+		}
 		ce->trait_names[ce->num_traits].lc_name = zend_string_tolower(ce->trait_names[ce->num_traits].name);
 		ce->num_traits++;
 	}
@@ -10068,6 +10148,9 @@ static void zend_compile_implements(zend_ast *ast) /* {{{ */
 		zend_ast *class_ast = list->child[i];
 		interface_names[i].name =
 			zend_resolve_const_class_name_reference(class_ast, "interface name");
+		if (!interface_names[i].name) {
+			zend_compile_error_bailout();
+		}
 		interface_names[i].lc_name = zend_string_tolower(interface_names[i].name);
 	}
 
@@ -10076,6 +10159,7 @@ static void zend_compile_implements(zend_ast *ast) /* {{{ */
 }
 /* }}} */
 
+/* Returns NULL on failure */
 static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 {
 	zend_string *filename = CG(active_op_array)->filename;
@@ -10088,6 +10172,9 @@ static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 	} else if (decl->child[1]) {
 		const zend_ast_list *list = zend_ast_get_list(decl->child[1]);
 		prefix = zend_resolve_const_class_name_reference(list->child[0], "interface name");
+	}
+	if (!prefix) {
+		return NULL;
 	}
 
 	zend_string *result = zend_strpprintf(0, "%pS@anonymous%c%pS:%" PRIu32 "$%" PRIx32,
@@ -10147,7 +10234,9 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 		} else if (decl->flags & ZEND_ACC_TRAIT) {
 			type = "a trait name";
 		}
-		zend_assert_valid_class_name(unqualified_name, type);
+		if (zend_assert_valid_class_name(unqualified_name, type) == FAILURE) {
+			zend_compile_error_bailout();
+		}
 		name = zend_prefix_with_ns(unqualified_name);
 		name = zend_new_interned_string(name);
 		lcname = zend_string_tolower(name);
@@ -10170,6 +10259,9 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 			zend_tmp_string_release(name);
 			zend_tmp_string_release(lcname);
 			name = zend_generate_anon_class_name(decl);
+			if (!name) {
+				zend_compile_error_bailout();
+			}
 			lcname = zend_string_tolower(name);
 		} while (zend_hash_exists(CG(class_table), lcname));
 	}
@@ -10205,6 +10297,9 @@ static void zend_compile_class_decl(znode *result, const zend_ast *ast, bool top
 	if (extends_ast) {
 		ce->parent_name =
 			zend_resolve_const_class_name_reference(extends_ast, "class name");
+		if (!ce->parent_name) {
+			zend_compile_error_bailout();
+		}
 	}
 
 	CG(active_class_entry) = ce;
@@ -11701,8 +11796,10 @@ static void zend_compile_instanceof(znode *result, zend_ast *ast) /* {{{ */
 		return;
 	}
 
-	zend_compile_class_ref(&class_node, class_ast,
-		ZEND_FETCH_CLASS_NO_AUTOLOAD | ZEND_FETCH_CLASS_EXCEPTION | ZEND_FETCH_CLASS_SILENT);
+	if (zend_compile_class_ref(&class_node, class_ast,
+			ZEND_FETCH_CLASS_NO_AUTOLOAD | ZEND_FETCH_CLASS_EXCEPTION | ZEND_FETCH_CLASS_SILENT) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 
 	opline = zend_emit_op_tmp(result, ZEND_INSTANCEOF, &obj_node, NULL);
 
@@ -12014,6 +12111,9 @@ static void zend_compile_class_const(znode *result, zend_ast *ast, uint8_t type)
 		if (Z_TYPE_P(const_zv) == IS_STRING) {
 			zend_string *const_str = Z_STR_P(const_zv);
 			zend_string *resolved_name = zend_resolve_class_name_ast(class_ast);
+			if (!resolved_name) {
+				zend_compile_error_bailout();
+			}
 			if (zend_try_ct_eval_class_const(&result->u.constant, resolved_name, const_str)) {
 				result->op_type = IS_CONST;
 				zend_string_release_ex(resolved_name, 0);
@@ -12023,7 +12123,9 @@ static void zend_compile_class_const(znode *result, zend_ast *ast, uint8_t type)
 		}
 	}
 
-	zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION);
+	if (zend_compile_class_ref(&class_node, class_ast, ZEND_FETCH_CLASS_EXCEPTION) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 
 	zend_compile_expr(&const_node, const_ast);
 
@@ -12045,9 +12147,14 @@ static void zend_compile_class_name(znode *result, const zend_ast *ast) /* {{{ *
 {
 	zend_ast *class_ast = ast->child[0];
 
-	if (zend_try_compile_const_expr_resolve_class_name(&result->u.constant, class_ast)) {
-		result->op_type = IS_CONST;
-		return;
+	switch (zend_try_compile_const_expr_resolve_class_name(&result->u.constant, class_ast)) {
+		case ZEND_TRY_SUCCESS:
+			result->op_type = IS_CONST;
+			return;
+		case ZEND_TRY_DECLINED:
+			break;
+		case ZEND_TRY_FAILURE:
+			zend_compile_error_bailout();
 	}
 
 	if (class_ast->kind == ZEND_AST_ZVAL) {
@@ -12303,6 +12410,9 @@ static void zend_compile_const_expr_class_const(zend_ast **ast_ptr) /* {{{ */
 
 	if (ZEND_FETCH_CLASS_DEFAULT == fetch_type) {
 		zend_string *tmp = zend_resolve_class_name_ast(class_ast);
+		if (!tmp) {
+			zend_compile_error_bailout();
+		}
 
 		zend_string_release_ex(class_name, 0);
 		if (tmp != class_name) {
@@ -12394,6 +12504,9 @@ static void zend_compile_const_expr_class_reference(zend_ast *class_ast)
 	}
 
 	zend_string *class_name = zend_resolve_class_name_ast(class_ast);
+	if (!class_name) {
+		zend_compile_error_bailout();
+	}
 	int fetch_type = zend_get_class_fetch_type(class_name);
 	if (ZEND_FETCH_CLASS_STATIC == fetch_type) {
 		zend_error_noreturn(E_COMPILE_ERROR,
@@ -13336,6 +13449,9 @@ static void zend_eval_const_expr(zend_ast **ast_ptr) /* {{{ */
 			}
 
 			resolved_name = zend_resolve_class_name_ast(class_ast);
+			if (!resolved_name) {
+				zend_compile_error_bailout();
+			}
 			if (!zend_try_ct_eval_class_const(&result, resolved_name, zend_ast_get_str(name_ast))) {
 				zend_string_release_ex(resolved_name, 0);
 				return;
@@ -13347,8 +13463,13 @@ static void zend_eval_const_expr(zend_ast **ast_ptr) /* {{{ */
 		case ZEND_AST_CLASS_NAME:
 		{
 			zend_ast *class_ast = ast->child[0];
-			if (!zend_try_compile_const_expr_resolve_class_name(&result, class_ast)) {
-				return;
+			switch (zend_try_compile_const_expr_resolve_class_name(&result, class_ast)) {
+				case ZEND_TRY_SUCCESS:
+					break;
+				case ZEND_TRY_DECLINED:
+					return;
+				case ZEND_TRY_FAILURE:
+					zend_compile_error_bailout();
 			}
 			break;
 		}
