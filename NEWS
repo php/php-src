@@ -1,6 +1,9 @@
 PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-?? ??? ????, PHP 8.2.37
+?? ??? ????, PHP 8.2.38
+
+
+17 Dec 2026, PHP 8.2.37
 
 - Apache:
   . Fixed GHSA-6mvj-rw88-vq2q (PHP Apache module use-after-free during internal
