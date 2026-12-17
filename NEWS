@@ -92,6 +92,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
   . Fixed state left by killed processes. (dunglas)
+  . Fixed bug GH-25910 (Concurrent Opcache file cache writes could crash
+    on ZTS builds). (lazerg, deba12)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
