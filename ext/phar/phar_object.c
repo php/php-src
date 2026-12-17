@@ -1667,11 +1667,8 @@ after_open_fp:
 			efree(error);
 		}
 		/* convert to PHAR_UFP */
-		if (data->internal_file->fp_type == PHAR_MOD) {
-			php_stream_close(data->internal_file->fp);
-		}
-
 		data->internal_file->fp = NULL;
+		phar_entry_data_release_fp(data);
 		data->internal_file->fp_type = PHAR_UFP;
 		data->internal_file->offset_abs = data->internal_file->offset = php_stream_tell(p_obj->fp);
 		data->fp = NULL;
