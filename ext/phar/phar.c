@@ -2796,6 +2796,7 @@ int phar_flush_ex(phar_archive_data *phar, zend_string *user_stub, bool is_defau
 		}
 		newcrc32 = php_crc32_bulk_init();
 		if (php_crc32_stream_bulk_update(&newcrc32, file, entry->uncompressed_filesize) == FAILURE) {
+			smart_str_free(&main_metadata_str);
 			if (must_close_old_file) {
 				php_stream_close(oldfile);
 			}
