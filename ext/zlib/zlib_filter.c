@@ -24,6 +24,8 @@ typedef struct _php_zlib_filter_data {
 	size_t inbuf_len;
 	unsigned char *outbuf;
 	size_t outbuf_len;
+	size_t max_output;
+	size_t total_output;
 	int windowBits;
 	bool persistent;
 	bool finished; /* for zlib.deflate: signals that no flush is pending */
@@ -109,6 +111,12 @@ static php_stream_filter_status_t php_zlib_inflate_filter(
 			if (data->strm.avail_out < data->outbuf_len) {
 				php_stream_bucket *out_bucket;
 				size_t bucketlen = data->outbuf_len - data->strm.avail_out;
+				data->total_output += bucketlen;
+				if (data->max_output && data->total_output > data->max_output) {
+					php_stream_bucket_delref(bucket);
+					php_error_docref(NULL, E_NOTICE, "zlib.inflate: decompressed output exceeded max_output");
+					return PSFS_ERR_FATAL;
+				}
 				out_bucket = php_stream_bucket_new(
 					stream, estrndup((char *) data->outbuf, bucketlen), bucketlen, 1, 0);
 				php_stream_bucket_append(buckets_out, out_bucket);
@@ -130,6 +138,11 @@ static php_stream_filter_status_t php_zlib_inflate_filter(
 			if (data->strm.avail_out < data->outbuf_len) {
 				size_t bucketlen = data->outbuf_len - data->strm.avail_out;
 
+				data->total_output += bucketlen;
+				if (data->max_output && data->total_output > data->max_output) {
+					php_error_docref(NULL, E_NOTICE, "zlib.inflate: decompressed output exceeded max_output");
+					return PSFS_ERR_FATAL;
+				}
 				bucket = php_stream_bucket_new(
 					stream, estrndup((char *) data->outbuf, bucketlen), bucketlen, 1, 0);
 				php_stream_bucket_append(buckets_out, bucket);
@@ -184,6 +197,7 @@ static zend_result php_zlib_inflate_seek(
 	data->strm.next_out = data->outbuf;
 	data->strm.avail_out = data->outbuf_len;
 	data->finished = false;
+	data->total_output = 0;
 
 	return SUCCESS;
 }
@@ -524,6 +538,7 @@ static php_stream_filter *php_zlib_inflate_filter_create(zval *filter_params, bo
 {
 	php_stream_filter_seekable_t write_seekable = PSFS_SEEKABLE_ALWAYS;
 	int windowBits = -MAX_WBITS;
+	size_t max_output = 0;
 
 	if (filter_params) {
 		if (UNEXPECTED(Z_TYPE_P(filter_params) != IS_ARRAY && Z_TYPE_P(filter_params) != IS_OBJECT)) {
@@ -561,6 +576,21 @@ static php_stream_filter *php_zlib_inflate_filter_create(zval *filter_params, bo
 				windowBits = (int) window;
 			}
 		}
+
+		const zval *max_output_zv = zend_hash_str_find_ind(filter_params_ht, ZEND_STRL("max_output"));
+		if (max_output_zv) {
+			bool failed = false;
+			const zend_long max_output_long = zval_try_get_long(max_output_zv, &failed);
+			if (UNEXPECTED(failed)) {
+				php_error_docref(NULL, E_WARNING, "Max output must be of type int, %s given", zend_zval_type_name(max_output_zv));
+				return NULL;
+			} else if (max_output_long <= 0) {
+				php_error_docref(NULL, E_WARNING, "Max output must be greater than 0, " ZEND_LONG_FMT " given", max_output_long);
+				return NULL;
+			} else {
+				max_output = (size_t) max_output_long;
+			}
+		}
 	}
 
 	php_zlib_filter_data *data = php_zlib_filter_data_new(persistent);
@@ -569,6 +599,7 @@ static php_stream_filter *php_zlib_inflate_filter_create(zval *filter_params, bo
 	}
 	/* Save configuration for reset */
 	data->windowBits = windowBits;
+	data->max_output = max_output;
 
 	const int status = inflateInit2(&(data->strm), windowBits);
 	if (UNEXPECTED(status != Z_OK)) {
