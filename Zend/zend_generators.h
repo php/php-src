@@ -39,6 +39,17 @@ typedef struct _zend_generator zend_generator;
  * When a Generator referenced by a node of the tree is added to `yield from`, that node now gets a list of children (we need to walk the descendants of that node and nodes of the tree of the other Generator down to the first multi-children node and copy all the leaf node pointers from there). In case there was no multi-children node (linear tree), we just add a pair (pointer to leaf node, pointer to child node), with the child node being in a direct path from leaf to this node.
  */
 
+typedef struct _zend_native_generator_funcs {
+	/* Write the next element to generator->value and optionally
+	 * generator->key, and return true. Return false when finished or on
+	 * exception; generator->retval may be set first. */
+	bool (*resume)(zend_generator *generator, void *data);
+	/* Optional. Called once, when the generator is closed. */
+	void (*free)(void *data);
+	/* Optional. */
+	void (*get_gc)(void *data, zend_get_gc_buffer *gc_buffer);
+} zend_native_generator_funcs;
+
 struct _zend_generator_node {
 	zend_generator *parent; /* NULL for root */
 	uint32_t children;
@@ -100,10 +111,17 @@ static const uint8_t ZEND_GENERATOR_FORCED_CLOSE      = 0x2;
 static const uint8_t ZEND_GENERATOR_AT_FIRST_YIELD    = 0x4;
 static const uint8_t ZEND_GENERATOR_DO_INIT           = 0x8;
 static const uint8_t ZEND_GENERATOR_IN_FIBER          = 0x10;
+/* Implemented in native code: execute_data is a frame of an internal function. */
+static const uint8_t ZEND_GENERATOR_NATIVE            = 0x20;
 
 void zend_register_generator_ce(void);
 ZEND_API void zend_generator_close(zend_generator *generator, bool finished_execution);
 ZEND_API void zend_generator_resume(zend_generator *generator);
+
+/* "call" is the frame of the internal function that returns the generator.
+ * The function must be declared with @generator in its stub. */
+ZEND_API void zend_generator_init_native(zval *return_value, zend_execute_data *call,
+		const zend_native_generator_funcs *funcs, void *data);
 
 ZEND_API void zend_generator_restore_call_stack(zend_generator *generator);
 ZEND_API zend_execute_data* zend_generator_freeze_call_stack(zend_execute_data *execute_data);
