@@ -14,6 +14,8 @@ if ($curl_version['version_number'] < 0x080100) {
 --FILE--
 <?php
 
+include __DIR__ . "/caddy.inc";
+
 class TrampolineTest {
     public function __call(string $name, array $arguments) {
         echo 'Trampoline for ', $name, PHP_EOL;
@@ -29,7 +31,7 @@ curl_multi_setopt($mh, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX);
 curl_multi_setopt($mh, CURLMOPT_PUSHFUNCTION, $callback);
 
 $ch = curl_init();
-curl_setopt($ch, CURLOPT_URL, "https://localhost/serverpush");
+curl_setopt($ch, CURLOPT_URL, caddy_url("/serverpush"));
 curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2_0);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
 

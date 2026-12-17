@@ -16,6 +16,8 @@ if ($curl_version['version_number'] < 0x080100) {
 ?>
 --FILE--
 <?php
+
+include __DIR__ . "/caddy.inc";
 $callback = function($parent_ch, $pushed_ch, array $headers) {
 	return CURL_PUSH_OK;
 };
@@ -26,7 +28,7 @@ curl_multi_setopt($mh, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX);
 curl_multi_setopt($mh, CURLMOPT_PUSHFUNCTION, $callback);
 
 $ch = curl_init();
-curl_setopt($ch, CURLOPT_URL, "https://localhost/serverpush");
+curl_setopt($ch, CURLOPT_URL, caddy_url("/serverpush"));
 curl_setopt($ch, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2_0);
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
 
