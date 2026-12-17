@@ -118,8 +118,8 @@ function select_jobs($repository, $trigger, $nightly, $labels, $php_version, $re
                 ['name' => '_ASAN', 'asan' => true, 'debug' => true, 'repeat' => false, 'variation' => false, 'zts' => true],
             ]];
         $jobs['LINUX_X64']['config']['variation_enable_zend_max_execution_timers'] = version_compare($php_version, '8.3', '>=');
-        // PHP 8.5 shares constant attributes between threads, which fails with ZEND_RC_DEBUG
-        $jobs['LINUX_X64']['config']['variation_apache_prefork'] = version_compare($php_version, '8.5', '>=');
+        // Starting a thread fails with ZEND_RC_DEBUG on PHP 8.2 (internal function copies) and 8.5+ (constant attributes)
+        $jobs['LINUX_X64']['config']['variation_apache_prefork'] = version_compare($php_version, '8.3', '<') || version_compare($php_version, '8.5', '>=');
     }
     if ($all_jobs || !$no_jobs || $test_linux_x32) {
         $jobs['LINUX_X32']['matrix'] = $all_variations

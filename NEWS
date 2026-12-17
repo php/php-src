@@ -159,6 +159,12 @@ PHP                                                                        NEWS
 
 17 Dec 2026, PHP 8.5.14
 
+- Apache:
+  . Fixed GHSA-6mvj-rw88-vq2q (PHP Apache module use-after-free during internal
+    redirects). (CVE-2026-151113) (Jakub Zelenka)
+  . Fixed GHSA-q3c8-9r63-7m6r (PHP Apache module memory corruption after an
+    included script is aborted). (CVE-2026-150630) (Jakub Zelenka)
+
 - BZ2:
   . Fixed a crash when opening a compress.bzip2:// stream for writing fails.
     (Schwarzemann)
@@ -208,6 +214,10 @@ PHP                                                                        NEWS
     returns NULL. (David Carlier)
   . Fixed leak when exception is thrown from a destructor during GC.
     (realFlowControl)
+  . Fixed GHSA-626f-5vcj-8h2p (Temporary files left behind by aborted requests
+    can fill the disk). (CVE-2024-8928) (Alexandre Daubois, Jakub Zelenka)
+  . Fixed zend_mm_alloc_pages() not retrying the allocation after zend_mm_gc()
+    freed pages. (Arnaud Le Blanc)
 
 - Curl:
   . Fixed curl_reset() retaining CURLOPT_PRIVATE after reset. (lacatoire)
@@ -215,6 +225,8 @@ PHP                                                                        NEWS
 - Date:
   . Fixed truncated timezone name for UTC offsets of 100 hours or more
     created by DateTime::createFromFormat(). (Jorg Sowa)
+  . Fixed GHSA-2cjx-4p9f-p5vq (Unbounded loop in DateTimeZone::getTransitions()
+    can lead to denial of service). (CVE-2026-150739) (Derick Rethans)
 
 - DBA:
   . Fixed dba_close() not closing a database opened with dba_popen().
@@ -250,6 +262,8 @@ PHP                                                                        NEWS
 - FPM:
   . Fixed stack buffer overflow when logging an error with errno text and
     log_limit above 2048. (Jorg Sowa)
+  . Fixed GHSA-q8fm-p8fx-h6r6 (PHP-FPM sample status page XSS via status values
+    inserted as HTML). (CVE-2026-150387) (Jakub Zelenka)
 
 - GD:
   . Fixed imagecreatefromstring() continuing to decode after throwing for a
@@ -296,6 +310,12 @@ PHP                                                                        NEWS
     constructor keeps a reference and the result is discarded).
     (Tomasz Kowalczyk)
 
+- MySQLnd:
+  . Fixed GHSA-2pc2-jj6q-5rph (MySQL string escaping bypass with the gb18030
+    charset can lead to SQL injection). (CVE-2026-151070) (KentarouTakeda)
+  . Fixed GHSA-588p-2r25-9crr (Mysqlnd over-reads in greeting and column
+    definition packets). (CVE-2026-151083) (Kamil Tekiela)
+
 - Opcache:
   . Fixed bug GH-25165 (Tracing JIT loops forever once opcache.jit_buffer_size
     is exhausted while compiling side traces). (Ilia Alshanetsky)
@@ -334,9 +354,10 @@ PHP                                                                        NEWS
   . Fix JIT register allocation for ASSIGN to traced reference. (ndossche)
   . Fixed a double free when a destructor throws while freeing a temporary
     whose result the optimizer discarded. (Ilia Alshanetsky)
-  . Fixed bug GH-24319 (zend_accel_hash_update() links new entries without a
-    release barrier). (Levi Morrison)
-  . Fixed JIT leaving state after killed processes. (dunglas)
+  . Fixed GHSA-846w-7xwm-8x7c (OPcache shared cache type confusion can crash PHP
+    workers). (CVE-2026-150690) (Levi Morrison)
+  . Fixed GHSA-72xx-jh52-448m (JIT memory corruption after a process is
+    terminated during a compilation). (CVE-2026-150691) (dunglas)
   . Fixed bug GH-25744 (Optimizer folds $float + 0.0 to a copy, giving wrong
     result for -0.0). (ChrisAbner)
 
@@ -355,6 +376,8 @@ PHP                                                                        NEWS
 - PDO_Firebird:
   . Fixed stack buffer overflow with long connection user names, passwords,
     charsets, or roles. (Ilia Alshanetsky)
+  . Fixed GHSA-jh9v-8282-q3w8 (PDO Firebird BLOB fetch can return uninitialized
+    memory). (CVE-2026-151112) (Alexandre Daubois)
 
 - PCRE:
   . Fixed \C being allowed in patterns enabling UTF mode with (*UTF) instead
@@ -421,6 +444,10 @@ PHP                                                                        NEWS
     SOAPAction matching an RPC operation. (Jorg Sowa)
   . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
     (Jakub Zelenka, ndossche)
+  . Fixed GHSA-m3cq-rxj5-32q9 (SOAP WSDL schema attribute that refers to itself
+    can crash PHP). (CVE-2026-151055) (Alexandre Daubois)
+  . Fixed GHSA-2j6r-mvv5-p6pf (SOAP WSDL schema group references resolved
+    without a depth limit can crash PHP). (CVE-2026-151056) (Alexandre Daubois)
 
 - Sockets:
   . Fixed bug GH-25530 (socket_last_error() without a socket returns an error
@@ -434,6 +461,8 @@ PHP                                                                        NEWS
 - Session:
   . Fixed session upload progress to respect session.use_only_cookies.
     (jorgsowa)
+  . Fixed GHSA-8mvj-9vcm-2r68 (Session files handler leaks path existence in
+    strict mode). (CVE-2026-150728) (Alexandre Daubois)
 
 - SimpleXML:
   . Fixed a crash with opcache when simplexml_load_string(),
@@ -475,6 +504,10 @@ PHP                                                                        NEWS
     its user filter). (Jakub Zelenka)
   . Fixed bug GH-25693 (Use-after-free of the last response headers in a
     stream wrapper closed at shutdown). (lazerg)
+  . Fixed GHSA-8w5p-3fr7-83xp (Shell escaping bypass with legacy charsets can
+    lead to command injection). (CVE-2026-128988) (Jakub Zelenka)
+  . Fixed GHSA-m3cg-vcm6-v2vc (Stale multibyte state in shell escaping can hang
+    requests on ZTS builds). (CVE-2026-150185) (Jakub Zelenka)
 
 - Streams:
   . Fixed in-place URL decoding of interned strings in the HTTP and FTP

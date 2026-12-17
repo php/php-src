@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:tns="urn:cycle" targetNamespace="urn:cycle">
+ <types>
+  <xsd:schema targetNamespace="urn:cycle">
+   <xsd:attribute ref="tns:A"/>
+  </xsd:schema>
+ </types>
+</definitions>
