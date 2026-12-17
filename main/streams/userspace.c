@@ -1332,8 +1332,6 @@ static ssize_t php_userstreamop_readdir(php_stream *stream, char *buf, size_t co
 	uint32_t orig_no_closedir = stream->flags & PHP_STREAM_FLAG_NO_CLOSEDIR;
 	stream->flags |= PHP_STREAM_FLAG_NO_CLOSEDIR;
 	call_result = call_method_if_exists(&us->object, &func_name, &retval, 0, NULL);
-	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
-	stream->flags |= orig_no_closedir;
 
 	if (call_result == SUCCESS && Z_TYPE(retval) != IS_FALSE && Z_TYPE(retval) != IS_TRUE) {
 		convert_to_string(&retval);
@@ -1348,6 +1346,10 @@ static ssize_t php_userstreamop_readdir(php_stream *stream, char *buf, size_t co
 
 	zval_ptr_dtor(&retval);
 	zval_ptr_dtor(&func_name);
+
+	/* Converting or destroying the return value and the warning can run user code too */
+	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= orig_no_closedir;
 
 	return didread;
 }
@@ -1385,11 +1387,13 @@ static int php_userstreamop_rewinddir(php_stream *stream, zend_off_t offset, int
 	uint32_t orig_no_closedir = stream->flags & PHP_STREAM_FLAG_NO_CLOSEDIR;
 	stream->flags |= PHP_STREAM_FLAG_NO_CLOSEDIR;
 	call_method_if_exists(&us->object, &func_name, &retval, 0, NULL);
-	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
-	stream->flags |= orig_no_closedir;
 
 	zval_ptr_dtor(&retval);
 	zval_ptr_dtor(&func_name);
+
+	/* Destroying the return value can run user code too */
+	stream->flags &= ~PHP_STREAM_FLAG_NO_CLOSEDIR;
+	stream->flags |= orig_no_closedir;
 
 	return 0;
 
