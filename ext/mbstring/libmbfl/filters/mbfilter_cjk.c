@@ -8764,10 +8764,10 @@ static zend_string* mb_cut_gb18030(unsigned char *str, size_t from, size_t len, 
 {
 	ZEND_ASSERT(str + from <= end);
 	unsigned char *start = step_through_gb18030_str(str, str + from);
-	if (str + from + len > end) {
+	if (len > (size_t)(end - str) - from) {
 		len = (end - str) - from;
 	}
-	if (start + len >= end) {
+	if (len >= (size_t)(end - start)) {
 		return zend_string_init_fast((const char*)start, end - start);
 	} else {
 		unsigned char *_end = step_through_gb18030_str(start, start + len);

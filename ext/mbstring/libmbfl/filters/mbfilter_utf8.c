@@ -341,10 +341,10 @@ static zend_string* mb_cut_utf8(unsigned char *str, size_t from, size_t len, uns
 	while (start > str && ((signed char)*start) < -64) {
 		start--;
 	}
-	unsigned char *_end = start + len;
-	if (_end >= end) {
+	if (len >= (size_t)(end - start)) {
 		return zend_string_init_fast((char*)start, end - start);
 	}
+	unsigned char *_end = start + len;
 	while (_end > start && ((signed char)*_end) < -64) {
 		_end--;
 	}
