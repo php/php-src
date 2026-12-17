@@ -78,9 +78,9 @@ static int  ignore_php_ini   = 0;
 static char * argv0 = NULL;
 static int  engine = 1;
 static int  parse_user_ini   = 0;
-static int  enable_admin_override = 1;
 static size_t argv0_suffix_capacity = 0;
-static int  max_cmd_script_path_len = 45;
+
+#define LSAPI_CMD_SCRIPT_PATH_LEN 45
 
 #ifdef ZTS
 zend_compiler_globals    *compiler_globals;
@@ -721,7 +721,7 @@ static int lsapi_execute_script(void)
 
     script_path = SG(request_info).path_translated;
     if (argv0 && argv0_suffix_capacity > 1) {
-        title_len = (size_t)max_cmd_script_path_len;
+        title_len = LSAPI_CMD_SCRIPT_PATH_LEN;
         if (title_len >= argv0_suffix_capacity)
             title_len = argv0_suffix_capacity - 1;
 
@@ -944,8 +944,6 @@ static int alter_ini( const char * pKey, int keyLen, const char * pValue, int va
     if (pKey && pValue && keyLen >= 3 && valLen >= 0 && '\001' == *pKey) {
         ++pKey;
         if ( *pKey == 4 ) {
-            if (!enable_admin_override)
-                return 1;
             type = ZEND_INI_SYSTEM;
             /*
               Use ACTIVATE stage in legacy mode only.
@@ -1280,8 +1278,8 @@ static int processReq(void)
 
         script_path = LSAPI_GetScriptFileName();
         is_wrapper = lsapi_is_stream_wrapper_path(script_path);
-        if (is_wrapper || VCWD_STAT(script_path, &st) != 0
-            || !S_ISREG(st.st_mode)) {
+        if (is_wrapper || (VCWD_STAT(script_path, &st) == 0
+                           && !S_ISREG(st.st_mode))) {
             LSAPI_SetRespStatus(403);
             LSAPI_AppendRespHeader("status: 403", 11);
             fprintf(stderr, "Not a regular file: %s\n", script_path);
@@ -1852,19 +1850,6 @@ static PHP_MINIT_FUNCTION(litespeed)
             do_clean_shutdown = 1;
         else if (*p == '0' || 0 == strcasecmp(p, "off"))
             do_clean_shutdown = 0;
-    }
-    p = getenv("LSAPI_ENABLE_ADMIN_OVERRIDE");
-    if (p) {
-        if (*p == '1' || 0 == strcasecmp(p, "on"))
-            enable_admin_override = 1;
-        else if (*p == '0' || 0 == strcasecmp(p, "off"))
-            enable_admin_override = 0;
-    }
-    p = getenv("LSAPI_MAX_CMD_SCRIPT_PATH_LEN");
-    if (p) {
-        int len = atoi(p);
-        if (len > 0 && len < 256)
-            max_cmd_script_path_len = len;
     }
     /*
      * mod_lsapi always sets this env var,
