@@ -244,7 +244,7 @@ static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &statu
 #define isIDPrefix(s) (isPrefixLetter(s[0])&&isIDSeparator(s[1]))
 #define isKeywordPrefix(s) ( isKeywordSeparator(s[0]) )
 
-/* Dot terminates it because of POSIX form  where dot precedes the codepage
+/* Dot terminates it because of POSIX form where dot precedes the codepage
  * except for variant */
 #define isTerminator(a)  ((a==0)||(a=='.')||(a=='@'))
 
@@ -406,7 +406,7 @@ static zend_string* get_icu_value_internal( const char* loc_name , const char* t
 	}
 
 	if( strcmp(tag_name, LOC_CANONICALIZE_TAG) != 0 ){
-		/* Handle  grandfathered languages */
+		/* Handle grandfathered languages */
 		zend_off_t grOffset =  findOffset( LOC_GRANDFATHERED , loc_name );
 		if( grOffset >= 0 ){
 			if( strcmp(tag_name , LOC_LANG_TAG)==0 ){
@@ -607,7 +607,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_countries)
 }
 
 /* {{{
- * common code shared by display_xyz functions to  get the value from ICU
+ * common code shared by display_xyz functions to get the value from ICU
  }}} */
 static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_PARAMETERS)
 {
@@ -1367,7 +1367,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 
 
 /*{{{
-* Parses the locale and returns private subtags  if existing
+* Parses the locale and returns private subtags if existing
 * else returns nullptr
 * e.g. for locale='en_US-x-prv1-prv2-prv3'
 * returns a pointer to the string 'prv1-prv2-prv3'
@@ -1385,7 +1385,7 @@ static zend_string* get_private_subtags(const char* loc_name)
 			if( (*(mod_loc_name+singletonPos)=='x') || (*(mod_loc_name+singletonPos)=='X') ){
 				/* private subtag start found */
 				if( singletonPos + 2 ==  len){
-					/* loc_name ends with '-x-' ; return  nullptr */
+					/* loc_name ends with '-x-' ; return nullptr */
 				}
 				else{
 					/* result = mod_loc_name + singletonPos +2; */
@@ -1441,7 +1441,7 @@ static int add_array_entry(const char* loc_name, zval* hash_arr, const char* key
 				char *p_cur_key_name = cur_key_name.get();
 				snprintf( p_cur_key_name, cur_key_name_size , "%s%d", key_name , cnt++);
 				add_assoc_string( hash_arr, p_cur_key_name , token);
-				/* tokenize on the "_" or "-" and stop  at singleton if any */
+				/* tokenize on the "_" or "-" and stop at singleton if any */
 				while( (token = php_strtok_r(nullptr , DELIMITER , &last_ptr)) && (strlen(token)>1) ){
 					snprintf( p_cur_key_name , cur_key_name_size, "%s%d", key_name , cnt++);
 					add_assoc_string( hash_arr, p_cur_key_name , token);
@@ -1538,7 +1538,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_all_variants)
 			token = php_strtok_r( ZSTR_VAL(variant) , DELIMITER , &saved_ptr);
 			if (token) {
 				add_next_index_stringl( return_value, token , strlen(token));
-				/* tokenize on the "_" or "-" and stop  at singleton if any	*/
+				/* tokenize on the "_" or "-" and stop at singleton if any	*/
 				while( (token = php_strtok_r(nullptr , DELIMITER, &saved_ptr)) && (strlen(token)>1) ){
 					add_next_index_stringl( return_value, token , strlen(token));
 				}

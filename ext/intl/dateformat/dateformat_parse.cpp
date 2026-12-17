@@ -28,8 +28,8 @@
 /* {{{
  * Internal function which calls the udat_parse
  * param int store_error acts like a boolean
- *	if set to 1 - store any error encountered  in the parameter parse_error
- *	if set to 0 - no need to store any error encountered  in the parameter parse_error
+ *	if set to 1 - store any error encountered in the parameter parse_error
+ *	if set to 0 - no need to store any error encountered in the parameter parse_error
 */
 static void internal_parse_to_timestamp(IntlDateFormatter_object *dfo, const char* text_to_parse, size_t text_len, int32_t *parse_pos, bool update_calendar, zval *return_value)
 {
@@ -70,7 +70,7 @@ static void internal_parse_to_timestamp(IntlDateFormatter_object *dfo, const cha
 	}
 
 	INTL_METHOD_CHECK_STATUS( dfo, "Date parsing failed" );
-	/* Since return is in  sec. */
+	/* Since return is in sec. */
 	result = (double)timestamp / U_MILLIS_PER_SECOND;
 	if (result > (double)LONG_MAX || result < (double)LONG_MIN) {
 		ZVAL_DOUBLE(return_value, result<0?ceil(result):floor(result));
@@ -128,7 +128,7 @@ static void internal_parse_to_localtime(IntlDateFormatter_object *dfo, const cha
 
 
 	array_init_size( return_value, 9 );
-	/* Add  entries from various fields of the obtained parsed_calendar */
+	/* Add entries from various fields of the obtained parsed_calendar */
 	add_to_localtime_arr( dfo, return_value, parsed_calendar, UCAL_SECOND, CALENDAR_SEC);
 	add_to_localtime_arr( dfo, return_value, parsed_calendar, UCAL_MINUTE, CALENDAR_MIN);
 	add_to_localtime_arr( dfo, return_value, parsed_calendar, UCAL_HOUR_OF_DAY, CALENDAR_HOUR);

@@ -82,7 +82,7 @@
 
 /*
  * locale_get_default has a conflict since ICU also has
- * a function with the same  name
+ * a function with the same name
  * in fact ICU appends the version no. to it also
  * Hence the following undef for ICU version
  * Same true for the locale_set_default function

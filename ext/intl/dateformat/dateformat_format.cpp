@@ -89,7 +89,7 @@ static int32_t internal_get_arr_ele(IntlDateFormatter_object *dfo,
 }
 /* }}} */
 
-/* {{{ Internal function which sets UCalendar  from the passed array and retrieves timestamp */
+/* {{{ Internal function which sets UCalendar from the passed array and retrieves timestamp */
 static UDate internal_get_timestamp(IntlDateFormatter_object *dfo,
 		HashTable *hash_arr)
 {
@@ -106,14 +106,14 @@ static UDate internal_get_timestamp(IntlDateFormatter_object *dfo,
 #define INTL_GET_ELEM(elem) \
 	internal_get_arr_ele(dfo, hash_arr, (elem), err)
 
-	/* Fetch  values from the incoming array */
+	/* Fetch values from the incoming array */
 	year	= INTL_GET_ELEM(CALENDAR_YEAR) + 1900; /* tm_year is years since 1900 */
 	/* Month in ICU and PHP starts from January =0 */
 	month	= INTL_GET_ELEM(CALENDAR_MON);
 	hour	= INTL_GET_ELEM(CALENDAR_HOUR);
 	minute	= INTL_GET_ELEM(CALENDAR_MIN);
 	second	= INTL_GET_ELEM(CALENDAR_SEC);
-	/* For the ucal_setDateTime() function, this is the 'date'  value */
+	/* For the ucal_setDateTime() function, this is the 'date' value */
 	mday	= INTL_GET_ELEM(CALENDAR_MDAY);
 
 #undef INTL_GET_ELEM
