@@ -478,11 +478,16 @@ static struct gfxinfo *php_handle_jpeg (php_stream * stream, zval *info)
 					/* handle SOFn block */
 					result = (struct gfxinfo *) ecalloc(1, sizeof(struct gfxinfo));
 					length = php_read2(stream);
-					result->bits     = php_stream_getc(stream);
-					result->height   = php_read2(stream);
-					result->width    = php_read2(stream);
-					result->channels = php_stream_getc(stream);
-					if (!info || length < 8) { /* if we don't want an extanded info -> return */
+					unsigned char sof[6];
+					if (length < 8 || php_read_stream_all_chunks(stream, (char *) sof, sizeof(sof)) != sizeof(sof)) {
+						efree(result);
+						return NULL;
+					}
+					result->bits     = sof[0];
+					result->height   = ((unsigned short) sof[1] << 8) | sof[2];
+					result->width    = ((unsigned short) sof[3] << 8) | sof[4];
+					result->channels = sof[5];
+					if (!info) { /* if we don't want extended info -> return */
 						return result;
 					}
 					if (php_stream_seek(stream, length - 8, SEEK_CUR)) { /* file error after info */
