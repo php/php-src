@@ -39,6 +39,7 @@
 #include "tmp_methods_arginfo.h"
 #include "zend_call_stack.h"
 #include "zend_exceptions.h"
+#include "zend_generators.h"
 #include "zend_system_id.h"
 #include "zend_mm_custom_handlers.h"
 #include "ext/uri/php_uri.h"
@@ -1728,6 +1729,212 @@ static PHP_INI_MH(OnUpdateZendTestWarnOnStartup)
 		}
 	}
 	return result;
+}
+
+typedef struct {
+	zval source; /* array or Traversable */
+	zend_object_iterator *iter;
+	uint32_t pos;
+	bool started;
+	zend_fcall_info_cache fcc;
+} zend_test_native_map;
+
+static bool zend_test_native_map_resume(zend_generator *generator, void *data)
+{
+	zend_test_native_map *map = data;
+	zval args[2], *value;
+
+	if (Z_TYPE(map->source) == IS_ARRAY) {
+		HashTable *ht = Z_ARRVAL(map->source);
+		do {
+			if (map->pos >= ht->nNumUsed) {
+				return false;
+			}
+			if (HT_IS_PACKED(ht)) {
+				value = &ht->arPacked[map->pos];
+				ZVAL_LONG(&args[1], map->pos);
+			} else {
+				Bucket *p = &ht->arData[map->pos];
+				value = &p->val;
+				if (p->key) {
+					ZVAL_STR_COPY(&args[1], p->key);
+				} else {
+					ZVAL_LONG(&args[1], p->h);
+				}
+			}
+			map->pos++;
+		} while (Z_ISUNDEF_P(value));
+		ZVAL_COPY_DEREF(&args[0], value);
+	} else {
+		if (!map->started) {
+			map->started = true;
+			zend_class_entry *ce = Z_OBJCE(map->source);
+			map->iter = ce->get_iterator(ce, &map->source, 0);
+			if (!map->iter || EG(exception)) {
+				if (!EG(exception)) {
+					zend_throw_error(NULL, "Object of type %s did not create an Iterator", ZSTR_VAL(ce->name));
+				}
+				return false;
+			}
+			if (map->iter->funcs->rewind) {
+				map->iter->funcs->rewind(map->iter);
+			}
+		} else {
+			map->iter->index++;
+			map->iter->funcs->move_forward(map->iter);
+		}
+		if (EG(exception) || map->iter->funcs->valid(map->iter) != SUCCESS) {
+			return false;
+		}
+		value = map->iter->funcs->get_current_data(map->iter);
+		if (EG(exception) || !value) {
+			return false;
+		}
+		ZVAL_COPY_DEREF(&args[0], value);
+		if (map->iter->funcs->get_current_key) {
+			map->iter->funcs->get_current_key(map->iter, &args[1]);
+			if (EG(exception)) {
+				zval_ptr_dtor(&args[0]);
+				return false;
+			}
+		} else {
+			ZVAL_LONG(&args[1], map->iter->index);
+		}
+	}
+
+	zend_call_known_fcc(&map->fcc, &generator->value, 2, args, NULL);
+	zval_ptr_dtor(&args[0]);
+	if (EG(exception)) {
+		zval_ptr_dtor(&args[1]);
+		return false;
+	}
+	ZVAL_COPY_VALUE(&generator->key, &args[1]);
+	return true;
+}
+
+static void zend_test_native_map_free(void *data)
+{
+	zend_test_native_map *map = data;
+	if (map->iter) {
+		zend_iterator_dtor(map->iter);
+	}
+	zval_ptr_dtor(&map->source);
+	zend_fcc_dtor(&map->fcc);
+	efree(map);
+}
+
+static void zend_test_native_map_get_gc(void *data, zend_get_gc_buffer *gc_buffer)
+{
+	zend_test_native_map *map = data;
+	zend_get_gc_buffer_add_zval(gc_buffer, &map->source);
+	if (map->iter) {
+		zend_get_gc_buffer_add_obj(gc_buffer, &map->iter->std);
+	}
+	zend_get_gc_buffer_add_fcc(gc_buffer, &map->fcc);
+}
+
+static const zend_native_generator_funcs zend_test_native_map_funcs = {
+	zend_test_native_map_resume,
+	zend_test_native_map_free,
+	zend_test_native_map_get_gc,
+};
+
+static void zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAMETERS)
+{
+	zval *iterable;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_ITERABLE(iterable)
+		Z_PARAM_FUNC(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_test_native_map *map = ecalloc(1, sizeof(zend_test_native_map));
+	ZVAL_COPY(&map->source, iterable);
+	zend_fcc_dup(&map->fcc, &fcc);
+
+	zend_generator_init_native(return_value, execute_data, &zend_test_native_map_funcs, map);
+}
+
+static ZEND_FUNCTION(zend_test_native_generator_map)
+{
+	zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+static ZEND_METHOD(_ZendTestClass, nativeGeneratorMap)
+{
+	zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+typedef struct {
+	zend_long pos;
+	zend_long count;
+	zend_long first_key;
+	bool has_first_key;
+	zval retval;
+} zend_test_native_range;
+
+static bool zend_test_native_range_resume(zend_generator *generator, void *data)
+{
+	zend_test_native_range *range = data;
+
+	if (range->pos < range->count) {
+		if (range->pos == 0 && range->has_first_key) {
+			ZVAL_LONG(&generator->key, range->first_key);
+		}
+		ZVAL_LONG(&generator->value, range->pos++);
+		return true;
+	}
+
+	ZVAL_COPY(&generator->retval, &range->retval);
+	return false;
+}
+
+static void zend_test_native_range_free(void *data)
+{
+	zend_test_native_range *range = data;
+	zval_ptr_dtor(&range->retval);
+	efree(range);
+}
+
+static void zend_test_native_range_get_gc(void *data, zend_get_gc_buffer *gc_buffer)
+{
+	zend_test_native_range *range = data;
+	zend_get_gc_buffer_add_zval(gc_buffer, &range->retval);
+}
+
+static const zend_native_generator_funcs zend_test_native_range_funcs = {
+	zend_test_native_range_resume,
+	zend_test_native_range_free,
+	zend_test_native_range_get_gc,
+};
+
+static ZEND_FUNCTION(zend_test_native_generator_range)
+{
+	zend_long count;
+	zval *retval = NULL;
+	zend_long first_key = 0;
+	bool first_key_is_null = true;
+
+	ZEND_PARSE_PARAMETERS_START(1, 3)
+		Z_PARAM_LONG(count)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL(retval)
+		Z_PARAM_LONG_OR_NULL(first_key, first_key_is_null)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_test_native_range *range = ecalloc(1, sizeof(zend_test_native_range));
+	range->count = count;
+	range->first_key = first_key;
+	range->has_first_key = !first_key_is_null;
+	if (retval) {
+		ZVAL_COPY(&range->retval, retval);
+	} else {
+		ZVAL_NULL(&range->retval);
+	}
+
+	zend_generator_init_native(return_value, execute_data, &zend_test_native_range_funcs, range);
 }
 
 static ZEND_FUNCTION(zend_test_is_pcre_bundled)

@@ -103,6 +103,9 @@ namespace {
 
         public function returnsStatic(): static {}
 
+        /** @generator */
+        public function nativeGeneratorMap(iterable $iterable, callable $callback): Generator {}
+
         public function returnsThrowable(): Throwable {}
 
         static public function variadicTest(string|Iterator ...$elements) : static {}
@@ -454,6 +457,12 @@ function zend_test_override_libxml_global_state(): void {}
 #endif
 
     function zend_test_is_pcre_bundled(): bool {}
+
+    /** @generator */
+    function zend_test_native_generator_map(iterable $iterable, callable $callback): Generator {}
+
+    /** @generator */
+    function zend_test_native_generator_range(int $count, mixed $return = null, ?int $firstKey = null): Generator {}
 
 #if defined(PHP_WIN32)
     function zend_test_set_fmode(bool $binary): void {}
