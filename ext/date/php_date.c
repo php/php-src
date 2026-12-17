@@ -371,7 +371,7 @@ zend_module_entry date_module_entry = {
 	PHP_RSHUTDOWN(date),        /* request shutdown */
 	PHP_MINFO(date),            /* extension info */
 	PHP_DATE_VERSION,                /* extension version */
-	PHP_MODULE_GLOBALS(date),   /* globals descriptor */
+	PHP_MODULE_GLOBALS_EX(date),/* globals descriptor */
 	PHP_GINIT(date),            /* globals ctor */
 	NULL,                       /* globals dtor */
 	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(date), /* post deactivate */
