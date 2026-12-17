@@ -105,6 +105,8 @@ PHP                                                                        NEWS
     do not accept arrays. (Jorg Sowa)
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
+  . Fixed JIT "Call to undefined function" error being truncated at a NUL byte
+    in the function name. (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
