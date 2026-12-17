@@ -1472,22 +1472,20 @@ int single_send(ftpbuf_t *ftp, php_socket_t s, void *buf, size_t size) {
 				break;
 
 			case SSL_ERROR_ZERO_RETURN:
-				retry = 0;
 				SSL_shutdown(handle);
-				break;
+				return -1;
 
 			case SSL_ERROR_WANT_READ:
+			case SSL_ERROR_WANT_WRITE:
 			case SSL_ERROR_WANT_CONNECT: {
-					php_pollfd p;
-					int i;
+					int events = (err == SSL_ERROR_WANT_READ) ? (POLLIN|POLLPRI) : POLLOUT;
+					int i = php_pollfd_for_ms(fd, events, 300);
 
-					p.fd = fd;
-					p.events = POLLOUT;
-					p.revents = 0;
-
-					i = php_poll2(&p, 1, 300);
-
-					retry = i > 0;
+					if (i <= 0) {
+						php_error_docref(NULL, E_WARNING, "SSL write failed");
+						return -1;
+					}
+					retry = 1;
 				}
 				break;
 
@@ -1553,7 +1551,7 @@ my_send(ftpbuf_t *ftp, php_socket_t s, void *buf, size_t len)
 		}
 
 		sent = single_send(ftp, s, buf, size);
-		if (sent == -1) {
+		if (sent <= 0) {
 			return -1;
 		}
 
