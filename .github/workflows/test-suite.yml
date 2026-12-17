@@ -133,6 +133,8 @@ jobs:
     name: "LINUX_X64${{ matrix.name }}_${{ matrix.debug && 'DEBUG' || 'RELEASE' }}_${{ matrix.zts && 'ZTS' || 'NTS' }}"
     runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ matrix.asan && fromJson(inputs.branch).config.sanitizer_runner_suffix || '' }}
     timeout-minutes: 180
+    env:
+      TEST_APACHE_MPM: ${{ (matrix.variation && fromJson(inputs.branch).jobs.LINUX_X64.config.variation_apache_prefork) && 'prefork' || '' }}
     steps:
       - name: git checkout
         uses: actions/checkout@v7
@@ -171,6 +173,7 @@ jobs:
             --${{ matrix.debug && 'enable' || 'disable' }}-debug
             ${{ (matrix.variation || matrix.debug) && format('CXXFLAGS="{0} {1}"', matrix.variation && '-DZEND_VERIFY_TYPE_INFERENCE' || '', matrix.debug && '-D_GLIBCXX_ASSERTIONS' || '') || '' }}
             --${{ matrix.zts && 'enable' || 'disable' }}-zts
+            --with-apxs2
           asan: ${{ matrix.asan && 'true' || 'false' }}
           skipSlow: ${{ (matrix.asan && !inputs.all_variations) && 'true' || 'false' }}
       - name: make
