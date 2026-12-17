@@ -10033,6 +10033,14 @@ static int zend_jit_do_fcall(zend_jit_ctx *jit, const zend_op *opline, const zen
 		  || !JIT_G(current_frame)->call->func)) {
 			call_info = NULL; func = NULL; /* megamorphic call from trait */
 		}
+		if (func
+		 && trace
+		 && JIT_G(current_frame)
+		 && JIT_G(current_frame)->call
+		 && !JIT_G(current_frame)->call->func
+		 && zend_jit_may_be_modified(func, op_array)) {
+			call_info = NULL; func = NULL;
+		}
 	}
 	if (!func) {
 		/* resolve function at run time */
