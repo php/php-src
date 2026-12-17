@@ -2024,7 +2024,7 @@ void gdImageFill(gdImagePtr im, int x, int y, int nc)
 
 	wx2=im->sx;wy2=im->sy;
 	oc = gdImageGetPixel(im, x, y);
-	if (oc==nc || x<0 || x>wx2 || y<0 || y>wy2) {
+	if (oc==nc || x<0 || x>=wx2 || y<0 || y>=wy2) {
 		im->alphaBlendingFlag = alphablending_bak;
 		return;
 	}
@@ -2071,7 +2071,7 @@ void gdImageFill(gdImagePtr im, int x, int y, int nc)
 		}
 		x = x1+1;
 		do {
-			for (; x<=wx2 && gdImageGetPixel(im,x, y)==oc; x++) {
+			for (; x<wx2 && gdImageGetPixel(im,x, y)==oc; x++) {
 				gdImageSetPixel(im, x, y, nc);
 			}
 			FILL_PUSH(y, l, x-1, dy);
