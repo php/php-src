@@ -174,6 +174,7 @@ LSAPI_Request g_req =
 { .m_fdListen = -1, .m_fd = -1 };
 
 static char         s_secret[24];
+static int          s_secret_loaded = 0;
 
 static LSAPI_On_Timer_pf s_proc_group_timer_cb = NULL;
 
@@ -953,13 +954,14 @@ static int readSecret( const char * pSecretFile )
         }
     }
     close( fd );
+    s_secret_loaded = 1;
     return 0;
 }
 
 
 int LSAPI_is_suEXEC_Daemon(void)
 {
-    if (( !s_uid )&&( s_secret[0] ))
+    if (( !s_uid )&&( s_secret_loaded ))
         return 1;
     else
         return 0;
@@ -1159,7 +1161,7 @@ static int lsapi_suexec_auth(char *pAuth, int len, char *pUgid, int ugidLen)
     unsigned char achMD5[16];
     unsigned char diff = 0;
     int i;
-    if (len != 32 || ugidLen != 8)
+    if (!s_secret_loaded || len != 32 || ugidLen != 8)
         return -1;
     memmove( achMD5, pAuth + 16, 16 );
     memmove( pAuth + 16, s_secret, 16 );
@@ -1188,39 +1190,44 @@ static int lsapi_special_env_is(const struct LSAPI_key_value_pair *pEnv,
 }
 
 
-static void lsapi_process_suexec_auth(LSAPI_Request *pReq,
-                                      uid_t *uid, gid_t *gid)
+static int lsapi_process_suexec_auth(LSAPI_Request *pReq,
+                                     uid_t *uid, gid_t *gid)
 {
     struct LSAPI_key_value_pair *pAuth;
     struct LSAPI_key_value_pair *pUgid;
     uint32_t ugid[2];
     int count;
+    int ret = -1;
 
     if (!pReq || !pReq->m_pHeader || !uid || !gid)
-        return;
+        return -1;
     count = pReq->m_pHeader->m_cntSpecialEnv;
     if (count < 1 || !pReq->m_pSpecialEnvList)
-        return;
+    {
+        lsapi_log("LSAPI: missing SUEXEC_AUTH env, request rejected!\n");
+        return -1;
+    }
 
     pAuth = pReq->m_pSpecialEnvList + count - 1;
     if (!lsapi_special_env_is(pAuth, "SUEXEC_AUTH"))
-        return;
+    {
+        lsapi_log("LSAPI: missing SUEXEC_AUTH env, request rejected!\n");
+        return -1;
+    }
 
     /* Never expose the authentication record to the application, including
      * malformed requests where the matching SUEXEC_UGID record is absent. */
     --pReq->m_pHeader->m_cntSpecialEnv;
     if (count < 2)
     {
-        lsapi_log("LSAPI: missing SUEXEC_UGID env, use default user!\n");
-        *uid = 0;
+        lsapi_log("LSAPI: missing SUEXEC_UGID env, request rejected!\n");
         goto clear_auth;
     }
 
     pUgid = pAuth - 1;
     if (!lsapi_special_env_is(pUgid, "SUEXEC_UGID"))
     {
-        lsapi_log("LSAPI: missing SUEXEC_UGID env, use default user!\n");
-        *uid = 0;
+        lsapi_log("LSAPI: missing SUEXEC_UGID env, request rejected!\n");
         goto clear_auth;
     }
 
@@ -1231,16 +1238,15 @@ static void lsapi_process_suexec_auth(LSAPI_Request *pReq,
         memcpy(ugid, pUgid->pValue, sizeof(ugid));
         *uid = ugid[0];
         *gid = ugid[1];
+        ret = 0;
     }
     else
-    {
-        lsapi_log("LSAPI: SUEXEC_AUTH authentication failed, use default user!\n");
-        *uid = 0;
-    }
+        lsapi_log("LSAPI: SUEXEC_AUTH authentication failed, request rejected!\n");
 
 clear_auth:
     if (pAuth->pValue && pAuth->valLen > 0)
         memset(pAuth->pValue, 0, (size_t)pAuth->valLen);
+    return ret;
 }
 
 
@@ -1257,8 +1263,8 @@ static int lsapi_changeUGid( LSAPI_Request * pReq )
     //first one should be MD5( nonce + lscgid secret )
     //remember to clear the secret after verification
     //it should be set at the end of special env
-    lsapi_process_suexec_auth(pReq, &uid, &gid);
-
+    if (lsapi_process_suexec_auth(pReq, &uid, &gid) == -1)
+        return -1;
 
     if (!uid || !gid)
     {
@@ -1577,6 +1583,7 @@ static int readReq( LSAPI_Request * pReq )
         if ( lsapi_changeUGid( pReq ) )
             return -1;
         memset(s_secret, 0, sizeof(s_secret));
+        s_secret_loaded = 0;
     }
     pReq->m_bufProcessed = packetLen;
 
@@ -1597,6 +1604,7 @@ int LSAPI_Init(void)
     {
         s_uid = geteuid();
         s_secret[0] = 0;
+        s_secret_loaded = 0;
         lsapi_signal(SIGPIPE, lsapi_sigpipe);
         lsapi_signal(SIGUSR1, lsapi_siguser1);
 
