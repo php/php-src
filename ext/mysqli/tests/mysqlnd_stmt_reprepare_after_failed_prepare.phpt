@@ -10,8 +10,7 @@ $process = run_fake_server_in_background('stmt_reprepare_after_failed_prepare');
 $process->wait();
 
 $conn = new mysqli('127.0.0.1', 'root', '', '', $process->getPort());
-$stmt = $conn->stmt_init();
-var_dump($stmt->prepare('SELECT item FROM items'));
+$stmt = new mysqli_stmt($conn, 'SELECT item FROM items');
 var_dump($stmt->prepare('SELECT item FROM items'));
 unset($stmt);
 $conn->close();
@@ -29,12 +28,11 @@ print "done!";
 [*] Received: 170000001653454c454354206974656d2046524f4d206974656d73
 [*] Sending - Stmt prepare items with faulty field, then valid stmt prepare items: 0c0000010001000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656d0c6974656d0ce000c8000000fd01100000000c0000010002000000010000000000003000000203646566087068705f74657374056974656d73056974656d73046974656d046974656d0ce000c8000000fd011000000005000003fe00000200
 
-Warning: mysqli_stmt::prepare(): Protocol error. Server sent false length. Expected 12 in %s on line %d
+Warning: mysqli_stmt::__construct(): Protocol error. Server sent false length. Expected 12 in %s on line %d
 
-Warning: mysqli_stmt::prepare(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
+Warning: mysqli_stmt::__construct(): Premature end of data (mysqlnd_wireprotocol.c:%d) in %s on line %d
 
-Warning: mysqli_stmt::prepare(): Result set field packet shorter than expected in %s on line %d
-bool(false)
+Warning: mysqli_stmt::__construct(): Result set field packet shorter than expected in %s on line %d
 bool(true)
 [*] Received: 050000001901000000170000001653454c454354206974656d2046524f4d206974656d73050000001902000000
 [*] Server finished
