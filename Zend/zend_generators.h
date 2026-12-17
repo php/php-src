@@ -48,6 +48,11 @@ typedef struct zend_native_generator_funcs {
 	void (*free)(void *data);
 	/* Optional. */
 	void (*get_gc)(void *data, zend_get_gc_buffer *gc_buffer);
+	/* Optional. Called instead of resume when an exception is thrown into
+	 * the generator, with the same return value. The exception is no longer
+	 * pending: throw it again to propagate it. Without this handler the
+	 * exception terminates the generator. */
+	bool (*handle_exception)(zend_generator *generator, void *data, zend_object *exception);
 } zend_native_generator_funcs;
 
 struct _zend_generator_node {

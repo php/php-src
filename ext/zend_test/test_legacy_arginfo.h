@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: b8fab5dcf16bf91832e68c255321a5d20c2f44c9
+ * Stub hash: ff816358d891b5758c63f0883efb6b8b01ac86e5
  * Has decl header: yes */
 
 #include "zend_constants.h"
@@ -290,6 +290,10 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_native_generator_range, 0, 0, 1)
 	ZEND_ARG_INFO(0, firstKey)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_native_generator_context, 0, 0, 1)
+	ZEND_ARG_INFO(0, exit)
+ZEND_END_ARG_INFO()
+
 #if defined(PHP_WIN32)
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_set_fmode, 0, 0, 1)
 	ZEND_ARG_INFO(0, binary)
@@ -522,6 +526,7 @@ static ZEND_FUNCTION(zend_test_override_libxml_global_state);
 static ZEND_FUNCTION(zend_test_is_pcre_bundled);
 static ZEND_FUNCTION(zend_test_native_generator_map);
 static ZEND_FUNCTION(zend_test_native_generator_range);
+static ZEND_FUNCTION(zend_test_native_generator_context);
 #if defined(PHP_WIN32)
 static ZEND_FUNCTION(zend_test_set_fmode);
 #endif
@@ -704,6 +709,15 @@ static const zend_function_entry ext_functions[] = {
 #endif
 #else
 	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, ZEND_ACC_GENERATOR, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, 0, NULL, NULL)
+#endif
+#else
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, 0)
 #endif
 #if defined(PHP_WIN32)
 	ZEND_FE(zend_test_set_fmode, arginfo_zend_test_set_fmode)

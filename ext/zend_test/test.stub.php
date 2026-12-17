@@ -464,6 +464,9 @@ function zend_test_override_libxml_global_state(): void {}
     /** @generator */
     function zend_test_native_generator_range(int $count, mixed $return = null, ?int $firstKey = null): Generator {}
 
+    /** @generator */
+    function zend_test_native_generator_context(callable $exit): Generator {}
+
 #if defined(PHP_WIN32)
     function zend_test_set_fmode(bool $binary): void {}
 #endif
