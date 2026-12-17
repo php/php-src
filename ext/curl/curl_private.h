@@ -135,9 +135,11 @@ typedef struct _php_curlsh {
 php_curl *init_curl_handle_into_zval(zval *curl);
 void init_curl_handle(php_curl *ch);
 void _php_curl_cleanup_handle(php_curl *);
+void _php_curl_reinit_handle(php_curl *ch);
 void _php_curl_multi_cleanup_list(void *data);
 void _php_curl_verify_handlers(php_curl *ch, bool reporterror);
 void _php_setup_easy_copy_handlers(php_curl *ch, php_curl *source);
+void _php_curl_clear_easy_handlers(CURL *cp);
 
 /* Consumes `zv` */
 zend_long php_curl_get_long(zval *zv);
