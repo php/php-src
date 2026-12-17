@@ -306,6 +306,10 @@ PHP                                                                        NEWS
   . Fixed GHSA-q8fm-p8fx-h6r6 (PHP-FPM sample status page XSS via status values
     inserted as HTML). (CVE-2026-150387) (Jakub Zelenka)
 
+- FFI:
+  . Fixed calling conventions inside a nested declarator, such as
+    "void (__stdcall *f)(void)", being ignored or rejected. (Nicolas Grekas)
+
 - GD:
   . Fixed use-after-free when drawing with a brush or tile image that was
     released after imagesetbrush() or imagesettile(). (lacatoire)
