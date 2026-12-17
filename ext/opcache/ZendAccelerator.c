@@ -3198,7 +3198,7 @@ ZEND_RINIT_FUNCTION(zend_accelerator)
 	/* Let readers drain for a pending restart, even one a killed process left enabled */
 	ZCG(accelerator_enabled) = ZCSG(accelerator_enabled) && !ZCSG(restart_pending);
 	/* Pairs with the release before clearing restart_pending, so last_restart_time is current */
-	ZEND_ATOMIC_FENCE_ACQUIRE();
+	atomic_thread_fence(memory_order_acquire);
 
 #ifndef ZEND_WIN32
 	/* This is the only place where a request starts to use SHM */
