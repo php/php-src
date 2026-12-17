@@ -116170,6 +116170,8 @@ ZEND_API void zend_execute(zend_op_array *op_array, zval *return_value)
 }
 
 
+static void init_opcode_serialiser(void);
+
 void zend_vm_init(void)
 {
 	static zend_vm_opcode_handler_func_t const funcs[] = {
@@ -123424,6 +123426,9 @@ void zend_vm_init(void)
 	zend_spec_handlers = specs;
 #endif
 	VM_TRACE_START();
+#ifdef ZTS
+	init_opcode_serialiser();
+#endif
 }
 
 static HashTable *zend_handlers_table = NULL;

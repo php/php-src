@@ -87,6 +87,8 @@ PHP                                                                        NEWS
   . Fixed segfault when array_map() is called with a first-class callable and
     an array that becomes constant only after optimization. (Pawel Wankiewicz)
   . Fixed state left by killed processes. (dunglas)
+  . Fixed bug GH-25910 (Concurrent Opcache file cache writes could crash
+    on ZTS builds). (lazerg, deba12)
 
 - Opcache:
   . Fixed type inference of JIT trace after FE_FETCH_R[W] with identical
