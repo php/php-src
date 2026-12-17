@@ -2338,13 +2338,14 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
 			{
 				if (Z_TYPE_P(zvalue) == IS_OBJECT && Z_OBJCE_P(zvalue) == curl_share_ce) {
 					php_curlsh *sh = Z_CURL_SHARE_P(zvalue);
-					curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
-
-					if (ch->share) {
-						OBJ_RELEASE(&ch->share->std);
+					error = curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
+					if (error == CURLE_OK) {
+						if (ch->share) {
+							OBJ_RELEASE(&ch->share->std);
+						}
+						GC_ADDREF(&sh->std);
+						ch->share = sh;
 					}
-					GC_ADDREF(&sh->std);
-					ch->share = sh;
 				}
 			}
 			break;
