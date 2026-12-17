@@ -13,6 +13,8 @@ if ($curl_version['version_number'] < 0x080100) {
 ?>
 --FILE--
 <?php
+
+include __DIR__ . "/caddy.inc";
 class MyHttpClient
 {
     private $mh;
@@ -32,7 +34,7 @@ class MyHttpClient
         curl_setopt($this->curl, CURLOPT_HEADER, false);
         curl_setopt($this->curl, CURLOPT_RETURNTRANSFER, false);
         curl_setopt($this->curl, CURLOPT_FAILONERROR, false);
-        curl_setopt($this->curl, CURLOPT_URL, 'https://localhost/serverpush');
+        curl_setopt($this->curl, CURLOPT_URL, caddy_url("/serverpush"));
         curl_setopt($this->curl, CURLOPT_HTTP_VERSION, CURL_HTTP_VERSION_2_0);
         curl_setopt($this->curl, CURLOPT_HEADERFUNCTION, function ($ch, $data) {
             return \strlen($data);

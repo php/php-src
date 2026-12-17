@@ -12,10 +12,12 @@ include 'skipif-nocaddy.inc';
 curl
 --FILE--
 <?php
+
+include __DIR__ . "/caddy.inc";
 $size = 2 ** 31 + 100; // a little bit more than a signed 32-bit int
 $data = str_repeat('a', $size);
 
-$ch = curl_init("https://localhost/show_upload_size");
+$ch = curl_init(caddy_url("/show_upload_size"));
 curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,
     CURLOPT_POST => true,
