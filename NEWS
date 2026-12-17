@@ -69,6 +69,10 @@ PHP                                                                        NEWS
   . Fixed use-after-free of the mbstring.http_output_conv_mimetypes INI value
     after mb_get_info(). (Gina Peter Banyard, Ilia Alshanetsky)
 
+- MySQLnd:
+  . Fixed crash when a server sends a truncated or missing metadata EOF packet
+    for a prepared statement. (Ilia Alshanetsky)
+
 - ODBC:
   . Fixed bug GH-26053 (Odbc\Result not freed when its last reference is
     dropped). (merrillh, Ilia Alshanetsky)
