@@ -10,6 +10,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26008 (per-thread zend_strtod caches leaked on thread exit).
     (David Carlier)
 
+- Curl:
+  . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
+    the previous CurlShareHandle). (Yun Dou)
+
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
     childNodes. (Ilia Alshanetsky)
