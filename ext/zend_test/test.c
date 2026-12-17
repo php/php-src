@@ -1837,6 +1837,7 @@ static const zend_native_generator_funcs zend_test_native_map_funcs = {
 	zend_test_native_map_resume,
 	zend_test_native_map_free,
 	zend_test_native_map_get_gc,
+	NULL,
 };
 
 static void zend_test_native_generator_map_create(INTERNAL_FUNCTION_PARAMETERS)
@@ -1908,7 +1909,99 @@ static const zend_native_generator_funcs zend_test_native_range_funcs = {
 	zend_test_native_range_resume,
 	zend_test_native_range_free,
 	zend_test_native_range_get_gc,
+	NULL,
 };
+
+typedef struct zend_test_native_context {
+	int state;
+	zend_fcall_info_cache fcc;
+} zend_test_native_context;
+
+static bool zend_test_native_context_resume(zend_generator *generator, void *data)
+{
+	zend_test_native_context *context = data;
+
+	switch (context->state++) {
+		case 0:
+			ZVAL_STRING(&generator->value, "ctx");
+			return true;
+		case 1: {
+			zval arg;
+			ZVAL_NULL(&arg);
+			zend_call_known_fcc(&context->fcc, NULL, 1, &arg, NULL);
+			if (!EG(exception)) {
+				ZVAL_STRING(&generator->retval, "done");
+			}
+			return false;
+		}
+		default:
+			ZVAL_STRING(&generator->retval, "continued");
+			return false;
+	}
+}
+
+static bool zend_test_native_context_handle_exception(
+		zend_generator *generator, void *data, zend_object *exception)
+{
+	zend_test_native_context *context = data;
+
+	if (context->state++ == 1) {
+		zval arg, result;
+		ZVAL_OBJ(&arg, exception);
+		zend_call_known_fcc(&context->fcc, &result, 1, &arg, NULL);
+		if (EG(exception)) {
+			return false;
+		}
+		if (Z_TYPE(result) == IS_TRUE) {
+			ZVAL_STRING(&generator->retval, "suppressed");
+			return false;
+		}
+		if (Z_TYPE(result) == IS_LONG) {
+			ZVAL_COPY_VALUE(&generator->value, &result);
+			return true;
+		}
+		zval_ptr_dtor(&result);
+	}
+
+	GC_ADDREF(exception);
+	zend_throw_exception_internal(exception);
+	return false;
+}
+
+static void zend_test_native_context_free(void *data)
+{
+	zend_test_native_context *context = data;
+	zend_fcc_dtor(&context->fcc);
+	efree(context);
+}
+
+static void zend_test_native_context_get_gc(void *data, zend_get_gc_buffer *gc_buffer)
+{
+	zend_test_native_context *context = data;
+	zend_get_gc_buffer_add_fcc(gc_buffer, &context->fcc);
+}
+
+static const zend_native_generator_funcs zend_test_native_context_funcs = {
+	zend_test_native_context_resume,
+	zend_test_native_context_free,
+	zend_test_native_context_get_gc,
+	zend_test_native_context_handle_exception,
+};
+
+static ZEND_FUNCTION(zend_test_native_generator_context)
+{
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_FUNC(fci, fcc)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_test_native_context *context = ecalloc(1, sizeof(*context));
+	zend_fcc_dup(&context->fcc, &fcc);
+
+	zend_generator_init_native(return_value, execute_data, &zend_test_native_context_funcs, context);
+}
 
 static ZEND_FUNCTION(zend_test_native_generator_range)
 {

@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: b8fab5dcf16bf91832e68c255321a5d20c2f44c9
+ * Stub hash: ff816358d891b5758c63f0883efb6b8b01ac86e5
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -351,6 +351,10 @@ ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_zend_test_native_generator_range,
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, firstKey, IS_LONG, 1, "null")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_zend_test_native_generator_context, 0, 1, Generator, 0)
+	ZEND_ARG_TYPE_INFO(0, exit, IS_CALLABLE, 0)
+ZEND_END_ARG_INFO()
+
 #if defined(PHP_WIN32)
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_set_fmode, 0, 1, IS_VOID, 0)
 	ZEND_ARG_TYPE_INFO(0, binary, _IS_BOOL, 0)
@@ -609,6 +613,7 @@ static ZEND_FUNCTION(zend_test_override_libxml_global_state);
 static ZEND_FUNCTION(zend_test_is_pcre_bundled);
 static ZEND_FUNCTION(zend_test_native_generator_map);
 static ZEND_FUNCTION(zend_test_native_generator_range);
+static ZEND_FUNCTION(zend_test_native_generator_context);
 #if defined(PHP_WIN32)
 static ZEND_FUNCTION(zend_test_set_fmode);
 #endif
@@ -819,6 +824,15 @@ static const zend_function_entry ext_functions[] = {
 #endif
 #else
 	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
+#if (PHP_VERSION_ID >= 80600)
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, ZEND_ACC_GENERATOR, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, 0, NULL, NULL)
+#endif
+#else
+	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, 0)
 #endif
 #if defined(PHP_WIN32)
 	ZEND_FE(zend_test_set_fmode, arginfo_zend_test_set_fmode)

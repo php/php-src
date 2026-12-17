@@ -816,14 +816,19 @@ static void zend_generator_resume_native(zend_generator *generator)
 		zend_observer_generator_resume(execute_data);
 	}
 
+	bool run = !EG(exception) || state->funcs->handle_exception;
+
 #ifdef ZEND_CHECK_STACK_LIMIT
 	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
 		zend_call_stack_size_error();
+		run = false;
 	}
 #endif
 
-	/* An exception thrown into the generator terminates it. */
-	if (EXPECTED(!EG(exception))) {
+	if (EXPECTED(run)) {
+		zend_object *exception = EG(exception);
+		EG(exception) = NULL;
+
 		/* A finished generator keeps its last value: delegating generators
 		 * read it in zend_generator_update_current(). */
 		zval old_value, old_key;
@@ -832,8 +837,13 @@ static void zend_generator_resume_native(zend_generator *generator)
 		ZVAL_UNDEF(&generator->value);
 		ZVAL_UNDEF(&generator->key);
 
-		yielded = state->funcs->resume(generator, state->data)
-			&& EXPECTED(!EG(exception)) && EXPECTED(!Z_ISUNDEF(generator->value));
+		if (UNEXPECTED(exception)) {
+			yielded = state->funcs->handle_exception(generator, state->data, exception);
+			OBJ_RELEASE(exception);
+		} else {
+			yielded = state->funcs->resume(generator, state->data);
+		}
+		yielded = yielded && EXPECTED(!EG(exception)) && EXPECTED(!Z_ISUNDEF(generator->value));
 
 		if (yielded) {
 			if (Z_ISUNDEF(generator->key)) {
