@@ -2496,6 +2496,51 @@ ssize_t LSAPI_Write_Stderr_r( LSAPI_Request * pReq, const char * pBuf, size_t le
 }
 
 
+/* Build the CGI name (HTTP_ + upper case, '-' as '_') of a header that is
+ * not in the fixed header table.  Only names made of letters, digits and '-'
+ * have a CGI name, so that two different header names never map to the same
+ * variable; returns the name length, or -1 for any other name. */
+static int lsapi_unknown_header_cgi_name(char *pBuf, int bufLen,
+                                         const char *pKey, int keyLen)
+{
+    char *p;
+    int i;
+
+    if (keyLen <= 0 || keyLen > bufLen - 6)
+        return -1;
+    memcpy(pBuf, "HTTP_", 5);
+    p = pBuf + 5;
+    for (i = 0; i < keyLen; ++i)
+    {
+        unsigned char ch = (unsigned char)pKey[i];
+        if (ch == '-')
+            *p++ = '_';
+        else if (isalnum(ch))
+            *p++ = (char)toupper(ch);
+        else
+            return -1;
+    }
+    *p = 0;
+    return keyLen + 5;
+}
+
+
+/* An unknown header whose CGI name is that of a header present in the fixed
+ * table does not replace the fixed table value. */
+static int lsapi_is_indexed_cgi_name(LSAPI_Request *pReq, const char *name)
+{
+    int i;
+
+    for (i = 0; i < H_TRANSFER_ENCODING; ++i)
+    {
+        if (pReq->m_pHeaderIndex->m_headerOff[i]
+            && strcmp(name, CGI_HEADERS[i]) == 0)
+            return 1;
+    }
+    return 0;
+}
+
+
 static char * GetHeaderVar( LSAPI_Request * pReq, const char * name )
 {
     int i;
@@ -2518,28 +2563,17 @@ static char * GetHeaderVar( LSAPI_Request * pReq, const char * name )
     }
     if ( pReq->m_pHeader->m_cntUnknownHeaders > 0 )
     {
-        const char *p;
-        char *pKey;
-        char *pKeyEnd;
-        int  keyLen;
+        char achHeaderName[256];
         struct lsapi_header_offset * pCur, *pEnd;
         pCur = pReq->m_pUnknownHeader;
         pEnd = pCur + pReq->m_pHeader->m_cntUnknownHeaders;
         while( pCur < pEnd )
         {
-            pKey = pReq->m_pHttpHeader + pCur->nameOff;
-            keyLen = pCur->nameLen;
-            pKeyEnd = pKey + keyLen;
-            p = &name[5];
-
-            while(( pKey < pKeyEnd )&&( *p ))
-            {
-                char ch = toupper((unsigned char)*pKey);
-                if ((ch != *p )||(( *p == '_' )&&( ch != '-')))
-                    break;
-                ++p; ++pKey;
-            }
-            if (( pKey == pKeyEnd )&& (!*p ))
+            if (lsapi_unknown_header_cgi_name(achHeaderName,
+                    sizeof(achHeaderName),
+                    pReq->m_pHttpHeader + pCur->nameOff,
+                    pCur->nameLen) != -1
+                && strcmp(achHeaderName, name) == 0)
             {
                 pValue = pReq->m_pHttpHeader + pCur->valueOff;
 
@@ -2705,44 +2739,29 @@ int LSAPI_ForeachHeader_r( LSAPI_Request * pReq,
     if ( pReq->m_pHeader->m_cntUnknownHeaders > 0 )
     {
         char achHeaderName[256];
-        char *p;
-        char *pKey;
-        char *pKeyEnd ;
         int  keyLen;
         struct lsapi_header_offset * pCur, *pEnd;
         pCur = pReq->m_pUnknownHeader;
         pEnd = pCur + pReq->m_pHeader->m_cntUnknownHeaders;
-        while( pCur < pEnd )
+        for( ; pCur < pEnd; ++pCur )
         {
-            pKey = pReq->m_pHttpHeader + pCur->nameOff;
-            keyLen = pCur->nameLen;
-            if ( keyLen > 250 )
-                keyLen = 250;
-            pKeyEnd = pKey + keyLen;
-            memcpy( achHeaderName, "HTTP_", 5 );
-            p = &achHeaderName[5];
-
-            while( pKey < pKeyEnd )
-            {
-                char ch = *pKey++;
-                if ( ch == '-' )
-                    *p++ = '_';
-                else
-                    *p++ = toupper((unsigned char)ch);
-            }
-            *p = 0;
-            keyLen += 5;
+            keyLen = lsapi_unknown_header_cgi_name(achHeaderName,
+                        sizeof(achHeaderName),
+                        pReq->m_pHttpHeader + pCur->nameOff,
+                        pCur->nameLen);
+            if (keyLen == -1 || lsapi_is_indexed_cgi_name(pReq, achHeaderName))
+                continue;
 
             pValue = pReq->m_pHttpHeader + pCur->valueOff;
             *(pValue + pCur->valueLen ) = 0;
             ret = (*fn)( achHeaderName, keyLen,
                         pValue, pCur->valueLen, arg );
+            ++count;
             if ( ret <= 0 )
                 return ret;
-            ++pCur;
         }
     }
-    return count + pReq->m_pHeader->m_cntUnknownHeaders;
+    return count;
 }
 
 
