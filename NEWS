@@ -102,6 +102,8 @@ PHP                                                                        NEWS
     do not accept arrays. (Jorg Sowa)
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
+  . Fixed bug GH-26325 (Opcache early-binds a class to a parent that is still
+    being linked, causing a segfault). (Adrian)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
