@@ -186,6 +186,13 @@ PHP 8.7 UPGRADE NOTES
   . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
     milliseconds from DateTime objects and date strings. Previously, they
     discarded fractional seconds.
+  . When intl.default_locale isn't set, the default locale now always follows
+    setlocale() (LC_MESSAGES), except on Windows. Previously ICU only read that
+    locale once per process, when it first needed it.
+  . IntlGregorianCalendar::createFromDate(),
+    IntlGregorianCalendar::createFromDateTime() and the deprecated
+    IntlGregorianCalendar::__construct() with more than 2 arguments now use
+    intl.default_locale. Previously they ignored it.
 
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that

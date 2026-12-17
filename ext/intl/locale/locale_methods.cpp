@@ -375,7 +375,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_set_default)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (ZSTR_LEN(locale_name) == 0) {
-		default_locale = icu::Locale::getDefault().getName();
+		default_locale = intl_locale_get_system_default();
 		locale_name = zend_string_init(default_locale, strlen(default_locale), 0);
 	}
 

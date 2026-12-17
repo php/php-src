@@ -76,6 +76,7 @@
 #include <ext/standard/info.h>
 
 #include "php_ini.h"
+#include "zend_locale.h"
 
 
 #include "php_intl_arginfo.h"
@@ -95,9 +96,36 @@ ZEND_DECLARE_MODULE_GLOBALS( intl )
 const char *intl_locale_get_default( void )
 {
 	if( INTL_G(default_locale) == NULL ) {
-		return uloc_getDefault();
+		return intl_locale_get_system_default();
 	}
 	return INTL_G(default_locale);
+}
+
+/* The default locale without intl.default_locale. ICU takes it from the locale
+ * of the process, which setlocale() doesn't change during a request, and only
+ * reads it once. So take it from the locale of the current thread, and leave
+ * the C locale to ICU, which then checks the environment. */
+const char *intl_locale_get_system_default( void )
+{
+#ifndef PHP_WIN32 /* ICU uses the locale of the user there */
+	const char *name = zend_setlocale(LC_MESSAGES, NULL);
+
+	if (name && strcmp(name, "C") != 0 && strcmp(name, "POSIX") != 0) {
+		UErrorCode status = U_ZERO_ERROR;
+
+		/* Like ICU, which doesn't check the environment for C.UTF-8 */
+		if (strncmp(name, "C.", 2) == 0 || strncmp(name, "POSIX.", 6) == 0) {
+			return "en_US_POSIX";
+		}
+
+		/* Also removes the charset */
+		uloc_canonicalize(name, INTL_G(system_default_locale), ULOC_FULLNAME_CAPACITY, &status);
+		if (U_SUCCESS(status) && status != U_STRING_NOT_TERMINATED_WARNING) {
+			return INTL_G(system_default_locale);
+		}
+	}
+#endif
+	return uloc_getDefault();
 }
 
 char* canonicalize_locale_string(const char* locale) {
