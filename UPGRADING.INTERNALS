@@ -146,6 +146,19 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Added php_date_time_duration_create() to create Time\Duration objects
     without going through the userland API.
 
+- Intl:
+  . Collator_object.ucoll and INTL_G(current_collator) now point to
+    icu::Collator objects. msgformat_data.umsgf and Transliterator_object.utrans
+    now point to icu::MessageFormat and icu::Transliterator objects,
+    respectively. In C, all four pointers have type void *.
+  . Added the configuration_version member to NumberFormatter_object.
+    Increment it after successfully changing the formatter configuration
+    so that IntlRelativeDateTimeFormatter can detect the change.
+  . Several internal helpers now use C++ linkage. Include headers such as
+    intl_error.h and intl_convert.h directly in C++ code, without wrapping
+    them in extern "C" blocks.
+  . intl_stringFromChar() now returns zend_result instead of int.
+
 - libxml:
   . The signature of php_libxml_switch_context() changed from
     void php_libxml_switch_context(const zval *context, zval *oldcontext) to
