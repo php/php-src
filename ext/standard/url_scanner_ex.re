@@ -189,9 +189,10 @@ alphadash = ([a-zA-Z] | "-");
 static inline void append_modified_url(smart_str *url, smart_str *dest, smart_str *url_app, const zend_string *separator, int type)
 {
 	php_url *url_parts;
+	bool has_port;
 
 	smart_str_0(url); /* FIXME: Bug #70480 php_url_parse_ex() crashes by processing chars exceed len */
-	url_parts = php_url_parse_ex(ZSTR_VAL(url->s), ZSTR_LEN(url->s));
+	url_parts = php_url_parse_ex2(ZSTR_VAL(url->s), ZSTR_LEN(url->s), &has_port);
 
 	/* Ignore malformed URLs */
 	if (!url_parts) {
@@ -259,7 +260,7 @@ static inline void append_modified_url(smart_str *url, smart_str *dest, smart_st
 	if (url_parts->host) {
 		smart_str_append(dest, url_parts->host);
 	}
-	if (url_parts->port) {
+	if (has_port) {
 		smart_str_appendc(dest, ':');
 		smart_str_append_unsigned(dest, (long)url_parts->port);
 	}
@@ -920,8 +921,9 @@ static inline zend_result php_url_scanner_reset_var_impl(zend_string *name, int 
 		goto finish;
 	}
 	/* Check preceding separator */
+	ZEND_ASSERT(start >= ZSTR_VAL(url_state->url_app.s));
 	if (!sep_removed
-		&& (size_t)(start - ZSTR_VAL(PG(arg_separator).output)) >= separator_len
+		&& (size_t)(start - ZSTR_VAL(url_state->url_app.s)) >= separator_len
 		&& !memcmp(start - separator_len, ZSTR_VAL(PG(arg_separator).output), separator_len)) {
 		start -= separator_len;
 	}

@@ -262,9 +262,9 @@ ZEND_API void* zend_vm_stack_extend(size_t size)
 ZEND_API bool zend_gcc_global_regs(void)
 {
   #if defined(HAVE_GCC_GLOBAL_REGS)
-        return 1;
+        return true;
   #else
-        return 0;
+        return false;
   #endif
 }
 
@@ -835,7 +835,7 @@ ZEND_API bool zend_verify_scalar_type_hint(uint32_t type_mask, zval *arg, bool s
 	if (UNEXPECTED(strict)) {
 		/* SSTH Exception: IS_LONG may be accepted as IS_DOUBLE (converted) */
 		if (!(type_mask & MAY_BE_DOUBLE) || Z_TYPE_P(arg) != IS_LONG) {
-			return 0;
+			return false;
 		}
 	} else if (UNEXPECTED(Z_TYPE_P(arg) == IS_NULL)) {
 		/* NULL may be accepted only by nullable hints (this is already checked).
@@ -1056,12 +1056,12 @@ static zend_always_inline bool i_zend_check_property_type(const zend_property_in
 {
 	ZEND_ASSERT(!Z_ISREF_P(property));
 	if (EXPECTED(ZEND_TYPE_CONTAINS_CODE(info->type, Z_TYPE_P(property)))) {
-		return 1;
+		return true;
 	}
 
 	if (ZEND_TYPE_IS_COMPLEX(info->type) && Z_TYPE_P(property) == IS_OBJECT
 			&& zend_check_and_resolve_property_or_class_constant_class_type(info->ce, info->type, Z_OBJCE_P(property))) {
-		return 1;
+		return true;
 	}
 
 	uint32_t type_mask = ZEND_TYPE_FULL_MASK(info->type);
@@ -1072,11 +1072,11 @@ static zend_always_inline bool i_zend_check_property_type(const zend_property_in
 static zend_always_inline bool i_zend_verify_property_type(const zend_property_info *info, zval *property, bool strict)
 {
 	if (i_zend_check_property_type(info, property, strict)) {
-		return 1;
+		return true;
 	}
 
 	zend_verify_property_type_error(info, property);
-	return 0;
+	return false;
 }
 
 ZEND_API bool zend_never_inline zend_verify_property_type(const zend_property_info *info, zval *property, bool strict) {
@@ -1112,12 +1112,12 @@ static zend_never_inline zval* zend_assign_to_typed_prop(const zend_property_inf
 
 static zend_always_inline bool zend_value_instanceof_static(const zval *zv) {
 	if (Z_TYPE_P(zv) != IS_OBJECT) {
-		return 0;
+		return false;
 	}
 
 	zend_class_entry *called_scope = zend_get_called_scope(EG(current_execute_data));
 	if (!called_scope) {
-		return 0;
+		return false;
 	}
 	return instanceof_function(Z_OBJCE_P(zv), called_scope);
 }
@@ -1202,20 +1202,20 @@ static zend_always_inline bool zend_check_type_slow(
 	const uint32_t type_mask = ZEND_TYPE_FULL_MASK(*type);
 	if ((type_mask & MAY_BE_CALLABLE) &&
 		zend_is_callable_ex(arg, NULL, is_internal ? IS_CALLABLE_SUPPRESS_DEPRECATIONS : 0, NULL, NULL, NULL)) {
-		return 1;
+		return true;
 	}
 	if ((type_mask & MAY_BE_STATIC) && zend_value_instanceof_static(arg)) {
-		return 1;
+		return true;
 	}
 	if (ref && ZEND_REF_HAS_TYPE_SOURCES(ref)) {
 		/* We cannot have conversions for typed refs. */
-		return 0;
+		return false;
 	}
 	if (is_internal && current_frame) {
 		/* For internal returns, the type has to match exactly, because we're not
 		 * going to check it for non-debug builds, and there will be no chance to
 		 * apply coercions. */
-		return 0;
+		return false;
 	}
 
 	return zend_verify_scalar_type_hint(type_mask, arg,
@@ -1238,7 +1238,7 @@ static zend_always_inline bool zend_check_type(
 	}
 
 	if (EXPECTED(ZEND_TYPE_CONTAINS_CODE(*type, Z_TYPE_P(arg)))) {
-		return 1;
+		return true;
 	}
 
 	return zend_check_type_slow(type, arg, ref, current_frame, is_internal);
@@ -1268,10 +1268,10 @@ static zend_always_inline bool zend_verify_recv_arg_type(const zend_function *zf
 	if (ZEND_TYPE_IS_SET(cur_arg_info->type)
 			&& UNEXPECTED(!zend_check_type(&cur_arg_info->type, arg, false, false))) {
 		zend_verify_arg_error(zf, cur_arg_info, arg_num, arg);
-		return 0;
+		return false;
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_always_inline bool zend_verify_variadic_arg_type(
@@ -1280,10 +1280,10 @@ static zend_always_inline bool zend_verify_variadic_arg_type(
 	ZEND_ASSERT(ZEND_TYPE_IS_SET(arg_info->type));
 	if (UNEXPECTED(!zend_check_type(&arg_info->type, arg, false, false))) {
 		zend_verify_arg_error(zf, arg_info, arg_num, arg);
-		return 0;
+		return false;
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_never_inline ZEND_ATTRIBUTE_UNUSED bool zend_verify_internal_arg_types(const zend_function *fbc, zend_execute_data *call)
@@ -1304,11 +1304,11 @@ static zend_never_inline ZEND_ATTRIBUTE_UNUSED bool zend_verify_internal_arg_typ
 
 		if (ZEND_TYPE_IS_SET(cur_arg_info->type)
 				&& UNEXPECTED(!zend_check_type(&cur_arg_info->type, arg, false, /* is_internal */ true))) {
-			return 0;
+			return false;
 		}
 		arg++;
 	}
-	return 1;
+	return true;
 }
 
 #if ZEND_DEBUG
@@ -1319,28 +1319,28 @@ ZEND_API bool zend_internal_call_should_throw(const zend_function *fbc, zend_exe
 {
 	if (fbc->internal_function.handler == ZEND_FN(pass) || (fbc->internal_function.fn_flags & ZEND_ACC_FAKE_CLOSURE)) {
 		/* Be lenient about the special pass function and about fake closures. */
-		return 0;
+		return false;
 	}
 
 	if (fbc->common.required_num_args > ZEND_CALL_NUM_ARGS(call)) {
 		/* Required argument not passed. */
-		return 1;
+		return true;
 	}
 
 	if (fbc->common.num_args < ZEND_CALL_NUM_ARGS(call)
 			&& !(fbc->common.fn_flags & ZEND_ACC_VARIADIC)) {
 		/* Too many arguments passed. For internal functions (unlike userland functions),
 		 * this should always throw. */
-		return 1;
+		return true;
 	}
 
 	if ((fbc->common.fn_flags & ZEND_ACC_HAS_TYPE_HINTS) &&
 			!zend_verify_internal_arg_types(fbc, call)) {
 		zend_clear_exception();
-		return 1;
+		return true;
 	}
 
-	return 0;
+	return false;
 }
 
 ZEND_API zend_never_inline ZEND_COLD void zend_internal_call_arginfo_violation(const zend_function *fbc)
@@ -1496,17 +1496,17 @@ ZEND_API bool zend_verify_internal_return_type(const zend_function *zf, zval *re
 	if (ZEND_TYPE_FULL_MASK(ret_info->type) & MAY_BE_VOID) {
 		if (UNEXPECTED(Z_TYPE_P(ret) != IS_NULL)) {
 			zend_verify_void_return_error(zf, zend_zval_value_name(ret), "");
-			return 0;
+			return false;
 		}
-		return 1;
+		return true;
 	}
 
 	if (UNEXPECTED(!zend_check_type(&ret_info->type, ret, true, /* is_internal */ true))) {
 		zend_verify_internal_return_error(zf, ret);
-		return 0;
+		return false;
 	}
 
-	return 1;
+	return true;
 }
 #endif
 
@@ -1520,12 +1520,12 @@ static zend_always_inline bool zend_check_class_constant_type(const zend_class_c
 {
 	ZEND_ASSERT(!Z_ISREF_P(constant));
 	if (EXPECTED(ZEND_TYPE_CONTAINS_CODE(c->type, Z_TYPE_P(constant)))) {
-		return 1;
+		return true;
 	}
 
 	if (((ZEND_TYPE_PURE_MASK(c->type) & MAY_BE_STATIC) || ZEND_TYPE_IS_COMPLEX(c->type)) && Z_TYPE_P(constant) == IS_OBJECT
 		&& zend_check_and_resolve_property_or_class_constant_class_type(c->ce, c->type, Z_OBJCE_P(constant))) {
-		return 1;
+		return true;
 	}
 
 	uint32_t type_mask = ZEND_TYPE_FULL_MASK(c->type);
@@ -1537,10 +1537,10 @@ ZEND_API bool zend_never_inline zend_verify_class_constant_type(const zend_class
 {
 	if (!zend_check_class_constant_type(c, constant)) {
 		zend_verify_class_constant_type_error(c, name, constant);
-		return 0;
+		return false;
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_use_object_as_array(const zend_object *object)
@@ -3330,9 +3330,9 @@ str_offset:
 				lval += (zend_long)Z_STRLEN_P(container);
 			}
 			if (EXPECTED(lval >= 0) && (size_t)lval < Z_STRLEN_P(container)) {
-				return 1;
+				return true;
 			} else {
-				return 0;
+				return false;
 			}
 		} else {
 			/*if (OP2_TYPE & (IS_CV|IS_VAR)) {*/
@@ -3344,10 +3344,10 @@ str_offset:
 				lval = zval_get_long_ex(offset, /* is_strict */ true);
 				goto str_offset;
 			}
-			return 0;
+			return false;
 		}
 	} else {
-		return 0;
+		return false;
 	}
 }
 
@@ -3371,7 +3371,7 @@ str_offset:
 			if (EXPECTED(lval >= 0) && (size_t)lval < Z_STRLEN_P(container)) {
 				return (Z_STRVAL_P(container)[lval] == '0');
 			} else {
-				return 1;
+				return true;
 			}
 		} else {
 			/*if (OP2_TYPE & (IS_CV|IS_VAR)) {*/
@@ -3383,10 +3383,10 @@ str_offset:
 				lval = zval_get_long_ex(offset, /* is_strict */ true);
 				goto str_offset;
 			}
-			return 1;
+			return true;
 		}
 	} else {
-		return 1;
+		return true;
 	}
 }
 
@@ -3444,7 +3444,7 @@ num_key:
 		goto str_key;
 	} else {
 		zend_illegal_array_offset_access(key);
-		return 0;
+		return false;
 	}
 }
 
@@ -3470,7 +3470,7 @@ static zend_always_inline bool promotes_to_array(const zval *val) {
 
 static zend_always_inline bool check_type_array_assignable(zend_type type) {
 	if (!ZEND_TYPE_IS_SET(type)) {
-		return 1;
+		return true;
 	}
 	return (ZEND_TYPE_FULL_MASK(type) & MAY_BE_ARRAY) != 0;
 }
@@ -3482,10 +3482,10 @@ ZEND_API bool zend_verify_ref_array_assignable(zend_reference *ref) {
 	ZEND_REF_FOREACH_TYPE_SOURCES(ref, prop) {
 		if (!check_type_array_assignable(prop->type)) {
 			zend_throw_auto_init_in_ref_error(prop);
-			return 0;
+			return false;
 		}
 	} ZEND_REF_FOREACH_TYPE_SOURCES_END();
-	return 1;
+	return true;
 }
 
 static zend_never_inline bool zend_handle_fetch_obj_flags(
@@ -3500,7 +3500,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 				if (!check_type_array_assignable(prop_info->type)) {
 					zend_throw_auto_init_in_prop_error(prop_info);
 					if (result) ZVAL_ERROR(result);
-					return 0;
+					return false;
 				}
 			}
 			break;
@@ -3513,7 +3513,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 					if (!ZEND_TYPE_ALLOW_NULL(prop_info->type)) {
 						zend_throw_access_uninit_prop_by_ref_error(prop_info);
 						if (result) ZVAL_ERROR(result);
-						return 0;
+						return false;
 					}
 					ZVAL_NULL(ptr);
 				}
@@ -3524,7 +3524,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 			break;
 		default: ZEND_UNREACHABLE();
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline void zend_fetch_property_address(
@@ -4019,7 +4019,7 @@ ZEND_API bool ZEND_FASTCALL zend_verify_ref_assignable_zval(zend_reference *ref,
 type_error:
 			zend_throw_ref_type_error_zval(prop, zv);
 			zval_ptr_dtor(&coerced_value);
-			return 0;
+			return false;
 		}
 
 		if (result < 0) {
@@ -4056,7 +4056,7 @@ type_error:
 conflicting_coercion_error:
 				zend_throw_conflicting_coercion_error(first_prop, prop, zv);
 				zval_ptr_dtor(&coerced_value);
-				return 0;
+				return false;
 			}
 		}
 	} ZEND_REF_FOREACH_TYPE_SOURCES_END();
@@ -4066,7 +4066,7 @@ conflicting_coercion_error:
 		ZVAL_COPY_VALUE(zv, &coerced_value);
 	}
 
-	return 1;
+	return true;
 }
 
 static zend_always_inline void i_zval_ptr_dtor_noref(zval *zval_ptr) {
@@ -4130,7 +4130,7 @@ ZEND_API bool ZEND_FASTCALL zend_verify_prop_assignable_by_ref_ex(const zend_pro
 		val = Z_REFVAL_P(val);
 		result = i_zend_verify_type_assignable_zval(prop_info, val, strict);
 		if (result > 0) {
-			return 1;
+			return true;
 		}
 
 		if (result < 0) {
@@ -4142,14 +4142,14 @@ ZEND_API bool ZEND_FASTCALL zend_verify_prop_assignable_by_ref_ex(const zend_pro
 				const zend_property_info *ref_prop = ZEND_REF_FIRST_SOURCE(Z_REF_P(orig_val));
 				zend_throw_ref_type_error_type(ref_prop, prop_info, val);
 				zval_ptr_dtor(&tmp);
-				return 0;
+				return false;
 			}
 			zval_ptr_dtor(&tmp);
 		}
 	} else {
 		ZVAL_DEREF(val);
 		if (i_zend_check_property_type(prop_info, val, strict)) {
-			return 1;
+			return true;
 		}
 	}
 
@@ -4160,7 +4160,7 @@ ZEND_API bool ZEND_FASTCALL zend_verify_prop_assignable_by_ref_ex(const zend_pro
 		zend_magic_get_property_type_inconsistency_error(prop_info, val);
 	}
 
-	return 0;
+	return false;
 }
 
 ZEND_API bool ZEND_FASTCALL zend_verify_prop_assignable_by_ref(const zend_property_info *prop_info, zval *orig_val, bool strict) {
@@ -5433,7 +5433,7 @@ static zend_never_inline bool ZEND_FASTCALL zend_fe_reset_iterator(zval *array_p
 			zend_throw_exception_ex(NULL, 0, "Object of type %pS did not create an Iterator", ce->name);
 		}
 		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		return 1;
+		return true;
 	}
 
 	iter->index = 0;
@@ -5442,7 +5442,7 @@ static zend_never_inline bool ZEND_FASTCALL zend_fe_reset_iterator(zval *array_p
 		if (UNEXPECTED(EG(exception) != NULL)) {
 			OBJ_RELEASE(&iter->std);
 			ZVAL_UNDEF(EX_VAR(opline->result.var));
-			return 1;
+			return true;
 		}
 	}
 
@@ -5451,7 +5451,7 @@ static zend_never_inline bool ZEND_FASTCALL zend_fe_reset_iterator(zval *array_p
 	if (UNEXPECTED(EG(exception) != NULL)) {
 		OBJ_RELEASE(&iter->std);
 		ZVAL_UNDEF(EX_VAR(opline->result.var));
-		return 1;
+		return true;
 	}
 	iter->index = -1; /* will be set to 0 before using next handler */
 

@@ -59,10 +59,28 @@ static void collator_report_sort_error(Collator_object *co, const intl_error *so
 	}
 }
 
+static zend_always_inline bool collator_utf16_cannot_be_numeric(const zend_string *str)
+{
+	if (ZSTR_LEN(str) < sizeof(UChar)) {
+		return true;
+	}
+	UChar c = *(const UChar *) ZSTR_VAL(str);
+	return (c >= 0x3A && c <= 0x7E) || (c >= 0xA1 && c < 0x1680);
+}
+
 /* {{{ collator_regular_compare_function */
 static int collator_regular_compare_function(zval *result, zval *op1, zval *op2)
 {
 	int rc = SUCCESS;
+
+	if (Z_TYPE_P(op1) == IS_STRING && Z_TYPE_P(op2) == IS_STRING
+	 && (collator_utf16_cannot_be_numeric(Z_STR_P(op1)) || collator_utf16_cannot_be_numeric(Z_STR_P(op2)))) {
+		UErrorCode status = U_ZERO_ERROR;
+		ZVAL_LONG(result, INTL_G(current_collator)->compare(
+					INTL_ZSTR_VAL(Z_STR_P(op1)), INTL_ZSTR_LEN(Z_STR_P(op1)),
+					INTL_ZSTR_VAL(Z_STR_P(op2)), INTL_ZSTR_LEN(Z_STR_P(op2)), status ));
+		return SUCCESS;
+	}
 	zval str1, str2;
 	zval tmp1, tmp2;
 	zval *num1_p = nullptr, *num2_p = nullptr;

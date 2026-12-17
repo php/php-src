@@ -484,6 +484,8 @@ function zend_test_override_libxml_global_state(): void {}
 
     function zend_test_set_local_var(string $name, mixed $value): bool {}
 
+    function zend_test_set_request_value(int $value): int {}
+
     function zend_test_error_unwind(int $error_type, string $error_msg): void {}
 
     /**

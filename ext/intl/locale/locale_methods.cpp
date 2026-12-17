@@ -253,8 +253,9 @@ static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &statu
 static int16_t findOffset(const char* const* list, const char* key)
 {
 	const char* const* anchor = list;
+	const char first = key[0] | 0x20;
 	while (*list != nullptr) {
-		if (strcasecmp(key, *list) == 0) {
+		if (((*list)[0] | 0x20) == first && strcasecmp(key, *list) == 0) {
 			return (int16_t)(list - anchor);
 		}
 		list++;
@@ -561,6 +562,49 @@ U_CFUNC PHP_FUNCTION(locale_get_primary_language )
 }
 /* }}} */
 
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_language)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Language(ZSTR_VAL(locale)));
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_country)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Country(ZSTR_VAL(locale)));
+}
+
+static void locale_return_iso_codes(zval *return_value, const char *const *codes)
+{
+	array_init(return_value);
+	for (; *codes != nullptr; ++codes) {
+		add_next_index_string(return_value, *codes);
+	}
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_languages)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOLanguages());
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_countries)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOCountries());
+}
 
 /* {{{
  * common code shared by display_xyz functions to  get the value from ICU

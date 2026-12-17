@@ -21,7 +21,9 @@
 #include <unicode/unistr.h>
 #endif
 
-#include <unicode/uenum.h>
+#include <memory>
+
+#include <unicode/strenum.h>
 #include <unicode/translit.h>
 #include "../intl_convertcpp.h"
 
@@ -36,9 +38,8 @@
 static int create_transliterator( const char *str_id, size_t str_id_len, zend_long direction, zval *object )
 {
 	Transliterator_object *to;
-	UChar	              *ustr_id    = nullptr;
-	int32_t               ustr_id_len = 0;
-	UTransliterator       *utrans;
+	UnicodeString         ustr_id;
+	Transliterator        *utrans;
 	UParseError           parse_error;
 
 	intl_error_reset( nullptr );
@@ -53,7 +54,7 @@ static int create_transliterator( const char *str_id, size_t str_id_len, zend_lo
 	TRANSLITERATOR_METHOD_FETCH_OBJECT_NO_CHECK; /* fetch zend object from zval "object" into "to" */
 
 	/* Convert transliterator id to UTF-16 */
-	intl_convert_utf8_to_utf16( &ustr_id, &ustr_id_len, str_id, str_id_len, TRANSLITERATOR_ERROR_CODE_P( to ) );
+	intl_stringFromChar( ustr_id, const_cast<char *>( str_id ), str_id_len, TRANSLITERATOR_ERROR_CODE_P( to ) );
 	if( U_FAILURE( TRANSLITERATOR_ERROR_CODE( to ) ) )
 	{
 		intl_error_set_code( nullptr, TRANSLITERATOR_ERROR_CODE( to ) );
@@ -63,11 +64,8 @@ static int create_transliterator( const char *str_id, size_t str_id_len, zend_lo
 	}
 
 	/* Open ICU Transliterator. */
-	utrans = utrans_openU( ustr_id, ustr_id_len, (UTransDirection ) direction,
-		nullptr, -1, &parse_error, TRANSLITERATOR_ERROR_CODE_P( to ) );
-	if (ustr_id) {
-		efree( ustr_id );
-	}
+	utrans = Transliterator::createInstance( ustr_id, (UTransDirection ) direction,
+		parse_error, TRANSLITERATOR_ERROR_CODE( to ) );
 
 	if( U_FAILURE( TRANSLITERATOR_ERROR_CODE( to ) ) )
 	{
@@ -132,13 +130,10 @@ U_CFUNC PHP_FUNCTION( transliterator_create_from_rules )
 {
 	char		    *str_rules;
 	size_t          str_rules_len;
-	UChar		    *ustr_rules    = nullptr;
-	int32_t         ustr_rules_len = 0;
+	UnicodeString   ustr_rules;
 	zend_long       direction      = TRANSLITERATOR_FORWARD;
 	UParseError     parse_error;
-	UTransliterator *utrans;
-	UChar           id[] = {0x52, 0x75, 0x6C, 0x65, 0x73, 0x54, 0x72,
-					       0x61, 0x6E, 0x73, 0x50, 0x48, 0x50, 0}; /* RulesTransPHP */
+	Transliterator  *utrans;
 	TRANSLITERATOR_METHOD_INIT_VARS;
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
@@ -157,18 +152,14 @@ U_CFUNC PHP_FUNCTION( transliterator_create_from_rules )
 	object_init_ex( object, Transliterator_ce_ptr );
 	TRANSLITERATOR_METHOD_FETCH_OBJECT_NO_CHECK;
 
-	intl_convert_utf8_to_utf16( &ustr_rules, &ustr_rules_len,
-		str_rules, str_rules_len, TRANSLITERATOR_ERROR_CODE_P( to ) );
+	intl_stringFromChar( ustr_rules, str_rules, str_rules_len, TRANSLITERATOR_ERROR_CODE_P( to ) );
 	/* (I'm not a big fan of non-obvious flow control macros ).
 	 * This one checks the error value, destroys object and returns false */
 	INTL_METHOD_CHECK_STATUS_OR_NULL( to, "String conversion of rules to UTF-16 failed" );
 
 	/* Open ICU Transliterator. */
-	utrans = utrans_openU( id, ( sizeof( id ) - 1 ) / ( sizeof( *id ) ), (UTransDirection ) direction,
-		ustr_rules, ustr_rules_len, &parse_error, TRANSLITERATOR_ERROR_CODE_P( to ) );
-	if (ustr_rules) {
-		efree( ustr_rules );
-	}
+	utrans = Transliterator::createFromRules( UNICODE_STRING_SIMPLE( "RulesTransPHP" ), ustr_rules,
+		(UTransDirection ) direction, parse_error, TRANSLITERATOR_ERROR_CODE( to ) );
 
 	intl_error_set_code( nullptr, INTL_DATA_ERROR_CODE( to ) );
 	if( U_FAILURE( INTL_DATA_ERROR_CODE( to ) ) )
@@ -197,7 +188,7 @@ U_CFUNC PHP_FUNCTION( transliterator_create_from_rules )
 U_CFUNC PHP_FUNCTION( transliterator_create_inverse )
 {
 	Transliterator_object *to_orig;
-	UTransliterator       *utrans;
+	Transliterator        *utrans;
 	TRANSLITERATOR_METHOD_INIT_VARS;
 
 	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "O",
@@ -213,7 +204,7 @@ U_CFUNC PHP_FUNCTION( transliterator_create_inverse )
 	object_init_ex( object, Transliterator_ce_ptr );
 	TRANSLITERATOR_METHOD_FETCH_OBJECT_NO_CHECK; /* change "to" into new object (from "object" ) */
 
-	utrans = utrans_openInverse( to_orig->utrans, TRANSLITERATOR_ERROR_CODE_P( to ) );
+	utrans = to_orig->utrans->createInverse( TRANSLITERATOR_ERROR_CODE( to ) );
 	INTL_METHOD_CHECK_STATUS_OR_NULL( to, "could not create "
 		"inverse ICU transliterator" );
 	transliterator_object_construct( object, utrans, TRANSLITERATOR_ERROR_CODE_P( to ) );
@@ -236,7 +227,7 @@ U_CFUNC PHP_FUNCTION( transliterator_to_rules )
 	TRANSLITERATOR_METHOD_FETCH_OBJECT;
 
 	UnicodeString rules;
-	reinterpret_cast<const icu::Transliterator *>(to->utrans)->toRules(rules, escape_unprintable);
+	to->utrans->toRules(rules, escape_unprintable);
 
 	zend_string *u8str = intl_charFromString(rules, TRANSLITERATOR_ERROR_CODE_P(to));
 	if (!u8str) {
@@ -252,19 +243,17 @@ U_CFUNC PHP_FUNCTION( transliterator_to_rules )
 /* {{{ Return an array with the registered transliterator IDs. */
 PHP_INTL_FUNCTION_WITH_ERROR_RESET(transliterator_list_ids)
 {
-	UEnumeration  *en;
-	const UChar	  *elem;
-	int32_t		  elem_len;
-	int32_t		  count;
-	UErrorCode	  status = U_ZERO_ERROR;
+	const UnicodeString *elem;
+	int32_t		        count;
+	UErrorCode	        status = U_ZERO_ERROR;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	en = utrans_openIDs( &status );
+	std::unique_ptr<icu::StringEnumeration> en( Transliterator::getAvailableIDs( status ) );
 	INTL_CHECK_STATUS( status,
 		"Failed to obtain registered transliterators" );
 
-	count = uenum_count( en, &status );
+	count = en->count( status );
 	if( U_FAILURE( status ) )
 	{
 		count = 0;
@@ -272,9 +261,9 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(transliterator_list_ids)
 	}
 
 	array_init_size( return_value, count );
-	while( (elem = uenum_unext( en, &elem_len, &status )) )
+	while( (elem = en->snext( status )) )
 	{
-		zend_string *el = intl_convert_utf16_to_utf8(elem, elem_len, &status );
+		zend_string *el = intl_charFromString( *elem, &status );
 
 		if( !el )
 		{
@@ -285,7 +274,6 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(transliterator_list_ids)
 			add_next_index_str( return_value, el);
 		}
 	}
-	uenum_close( en );
 
 	intl_error_set_code( nullptr, status );
 	if( U_FAILURE( status ) )
@@ -302,15 +290,10 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(transliterator_list_ids)
 U_CFUNC PHP_FUNCTION( transliterator_transliterate )
 {
 	char	    *str;
-	UChar		*ustr		= nullptr,
-				*uresult	= nullptr;
 	size_t	    str_len;
-	int32_t		ustr_len	= 0,
-				capacity,
-				uresult_len;
+	zend_string *u8str		= nullptr;
 	zend_long	start		= 0,
 				limit		= -1;
-	int			success     = 0;
 	bool		is_method;
 	zval 		tmp_object;
 	TRANSLITERATOR_METHOD_INIT_VARS;
@@ -373,81 +356,53 @@ U_CFUNC PHP_FUNCTION( transliterator_transliterate )
 
 	/* end argument parsing/validation */
 
-	TRANSLITERATOR_METHOD_FETCH_OBJECT;
-
-	intl_convert_utf8_to_utf16(&ustr, &ustr_len, str, str_len, TRANSLITERATOR_ERROR_CODE_P(to));
-	INTL_METHOD_CHECK_STATUS_OR_GOTO(to, "String conversion of string to UTF-16 failed", cleanup_object);
-
-	/* we've started allocating resources, goto from now on */
-
-	if (UNEXPECTED((start > ustr_len) || ((limit != -1) && (limit > ustr_len))))
+	TRANSLITERATOR_METHOD_FETCH_OBJECT_NO_CHECK;
+	if( to->utrans == nullptr )
 	{
-		char *msg;
-		spprintf( &msg, 0,
-			"Neither \"start\" nor the \"end\" "
-			"arguments can exceed the number of UTF-16 code units "
-			"(in this case, %d)", (int) ustr_len );
-		if(msg != nullptr )
-		{
-			intl_errors_set(TRANSLITERATOR_ERROR_P(to), U_ILLEGAL_ARGUMENT_ERROR, msg);
-			efree( msg );
-		}
-		goto cleanup;
+		zend_throw_error( nullptr, "Found unconstructed transliterator" );
+		goto cleanup_object;
 	}
 
-	uresult = reinterpret_cast<UChar *>(safe_emalloc( ustr_len, sizeof( UChar ), 1 * sizeof( UChar ) ));
-	capacity = ustr_len + 1;
-
-	while( 1 )
 	{
-		int32_t temp_limit = ( limit == -1 ? ustr_len : (int32_t) limit );
-		memcpy( uresult, ustr, ustr_len * sizeof( UChar ) );
-		uresult_len = ustr_len;
+		UnicodeString ustr;
 
-		utrans_transUChars( to->utrans, uresult, &uresult_len, capacity, (int32_t) start,
-			&temp_limit, TRANSLITERATOR_ERROR_CODE_P( to ) );
-		if( TRANSLITERATOR_ERROR_CODE( to ) == U_BUFFER_OVERFLOW_ERROR )
+		intl_stringFromChar(ustr, str, str_len, TRANSLITERATOR_ERROR_CODE_P(to));
+		INTL_METHOD_CHECK_STATUS_OR_GOTO(to, "String conversion of string to UTF-16 failed", cleanup_object);
+
+		if (UNEXPECTED((start > ustr.length()) || ((limit != -1) && (limit > ustr.length()))))
 		{
-			efree( uresult );
-
-			uresult = reinterpret_cast<UChar *>(safe_emalloc( uresult_len, sizeof( UChar ), 1 * sizeof( UChar ) ));
-			capacity = uresult_len + 1;
-
-			intl_error_reset( TRANSLITERATOR_ERROR_P( to ) );
-		}
-		else if(TRANSLITERATOR_ERROR_CODE( to ) == U_STRING_NOT_TERMINATED_WARNING )
-		{
-			uresult = reinterpret_cast<UChar *>(safe_erealloc( uresult, uresult_len, sizeof( UChar ), 1 * sizeof( UChar ) ));
-
-			intl_error_reset( TRANSLITERATOR_ERROR_P( to ) );
-			break;
-		}
-		else if( U_FAILURE( TRANSLITERATOR_ERROR_CODE( to ) ) )
-		{
-			intl_error_set_code( nullptr, TRANSLITERATOR_ERROR_CODE( to ) );
-			intl_errors_set_custom_msg( TRANSLITERATOR_ERROR_P( to ), "transliteration failed");
+			char *msg;
+			spprintf( &msg, 0,
+				"Neither \"start\" nor the \"end\" "
+				"arguments can exceed the number of UTF-16 code units "
+				"(in this case, %d)", (int) ustr.length() );
+			if(msg != nullptr )
+			{
+				intl_errors_set(TRANSLITERATOR_ERROR_P(to), U_ILLEGAL_ARGUMENT_ERROR, msg);
+				efree( msg );
+			}
 			goto cleanup;
 		}
-		else
-			break;
+
+		to->utrans->transliterate( ustr, (int32_t) start,
+			limit == -1 ? ustr.length() : (int32_t) limit );
+
+		if( UNEXPECTED( ustr.isBogus() ) )
+		{
+			intl_errors_set(TRANSLITERATOR_ERROR_P(to), U_MEMORY_ALLOCATION_ERROR, "transliteration failed");
+			goto cleanup;
+		}
+
+		u8str = intl_convert_utf16_to_utf8( ustr.getBuffer(), ustr.length(), TRANSLITERATOR_ERROR_CODE_P( to ) );
+		INTL_METHOD_CHECK_STATUS_OR_GOTO(to, "Error converting value to UTF-8", cleanup_object);
 	}
 
-	uresult[uresult_len] = (UChar) 0;
-
-	success = 1;
-
 cleanup:
-	if( ustr )
-		efree( ustr );
-
-	if( success ) {
-		/* frees uresult even on error */
-		INTL_METHOD_RETVAL_UTF8( to, uresult, uresult_len, 1 );
+	if( u8str ) {
+		RETVAL_STR( u8str );
 	}
 	else
 	{
-		if( uresult )
-			efree( uresult );
 		RETVAL_FALSE;
 	}
 

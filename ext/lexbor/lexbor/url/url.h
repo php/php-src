@@ -300,6 +300,13 @@ lxb_url_parser_memory_destroy(lxb_url_parser_t *parser);
  * This functional an implementation of URL parsing according to the WHATWG
  * specification.
  *
+ * Validation errors are added to the log of the parser (parser->log) as
+ * lexbor_plog_entry_t: id is lxb_url_error_type_t, data is the position of
+ * the error in the input characters passed to the function. For an error in
+ * a host changed by domain to ASCII, data is the beginning of the host.
+ * The entries stay until lxb_url_parser_clean(), and data stays valid as long
+ * as the input characters.
+ *
  * @param[in] lxb_url_parser_t *.
  * @param[in] const lxb_url_t *. Base URL, can be NULL.
  * @param[in] Input characters. Not NULL.
@@ -318,6 +325,8 @@ lxb_url_parse(lxb_url_parser_t *parser, const lxb_url_t *base_url,
  * specification.
  *
  * Use the lxb_url_get() function to get the URL object.
+ *
+ * Validation errors are added to the log of the parser as for lxb_url_parse().
  *
  * @param[in] lxb_url_parser_t *.
  * @param[in] lxb_url_t *. Can be NULL.
@@ -348,6 +357,9 @@ lxb_url_parse_basic(lxb_url_parser_t *parser, lxb_url_t *url,
  *
  * The output buffer is zeroed by the function, there is no need to prepare it.
  * Use the lxb_url_serialize_host_ipv6() function to serialize the result.
+ *
+ * If the parser is passed, validation errors are added to its log as for
+ * lxb_url_parse().
  *
  * @param[in] lxb_url_parser_t *. Can be NULL.
  * @param[in] Pointer to the beginning of the data. Not NULL.
@@ -493,7 +505,9 @@ lxb_url_memory_destroy(lxb_url_t *url);
  * https://url.spec.whatwg.org/#api specification.
  *
  * It is not necessary to pass the lxb_url_parser_t object to API functions.
- * You need to pass the parser if you want to have logs of parsing.
+ * You need to pass the parser if you want to have logs of parsing. The
+ * validation errors are added to its log as for lxb_url_parse(), with
+ * positions in the data passed to the function.
  *
  * All API functions can be passed NULL as "const lxb_char_t *" data.
  */

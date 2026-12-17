@@ -414,13 +414,13 @@ typedef enum _ir_type {
 	_(BLOCK_BEGIN,  a1,   src, ___, ___) /* stacksave                   */ \
 	_(BLOCK_END,    s2,   src, def, ___) /* stackrestore                */ \
 	_(VLOAD,        l2,   src, var, ___) /* load value of local var     */ \
-	_(VLOAD_v,      l2,   src, var, ___) /* volatile variant of VLOAD   */ \
+	_(VLOAD_v,      x2,   src, var, ___) /* volatile variant of VLOAD   */ \
 	_(VSTORE,       s3,   src, var, def) /* store value to local var    */ \
 	_(VSTORE_v,     s3,   src, var, def) /* volatile variant of VSTORE  */ \
 	_(RLOAD,        l1X2, src, num, opt) /* load value from register    */ \
 	_(RSTORE,       s2X1, src, def, num) /* store value into register   */ \
 	_(LOAD,         l2,   src, ref, ___) /* load from memory            */ \
-	_(LOAD_v,       l2,   src, ref, ___) /* volatile variant of VLOAD   */ \
+	_(LOAD_v,       x2,   src, ref, ___) /* volatile variant of VLOAD   */ \
 	_(STORE,        s3,   src, ref, def) /* store to memory             */ \
 	_(STORE_v,      s3,   src, ref, def) /* volatile variant of VSTORE  */ \
 	_(TLS_ADDR,     l1X2, src, num, num) /* TLS_ADDR(_, module, offset) */ \
@@ -665,16 +665,9 @@ void ir_strtab_free(ir_strtab *strtab);
 #define IR_OPT_MEM2SSA         (1<<22)
 #define IR_OPT_CODEGEN         (1<<23)
 #define IR_OPT_TAILCALL        (1<<24)
+#define IR_NO_OPT              (1<<25)
 
-/* debug related */
-#ifdef IR_DEBUG
-# define IR_DEBUG_SCCP         (1<<26)
-# define IR_DEBUG_GCM          (1<<27)
-# define IR_DEBUG_GCM_SPLIT    (1<<28)
-# define IR_DEBUG_SCHEDULE     (1<<29)
-# define IR_DEBUG_RA           (1<<30)
-# define IR_DEBUG_BB_SCHEDULE  (1U<<31)
-#endif
+#define IR_ABORT_ON_ERROR      (1<<26) /* Abort on internal errors instead of reporting through ctx->status */
 
 /* Calling Conventions */
 #define IR_CC_DEFAULT          0x00
@@ -693,6 +686,15 @@ void ir_strtab_free(ir_strtab *strtab);
 /* Deprecated constants */
 #define IR_BUILTIN_FUNC        IR_CC_BUILTIN
 #define IR_FASTCALL_FUNC       IR_CC_FASTCALL
+
+/* Flags for ir_ctx.debug_flags (they work only in "debug" build) */
+#define IR_DEBUG_SCCP          (1<<0)
+#define IR_DEBUG_GCM           (1<<1)
+#define IR_DEBUG_GCM_SPLIT     (1<<2)
+#define IR_DEBUG_SCHEDULE      (1<<3)
+#define IR_DEBUG_RA            (1<<4)
+#define IR_DEBUG_BB_SCHEDULE   (1<<5)
+#define IR_DEBUG_DESSA         (1<<6)
 
 typedef struct _ir_ctx           ir_ctx;
 typedef struct _ir_use_list      ir_use_list;
@@ -738,6 +740,7 @@ struct _ir_ctx {
 	uint32_t           flags2;                  /* IR context private flags (see IR_* defines in ir_private.h) */
 	ir_type            ret_type;                /* Function return type */
 	uint32_t           mflags;                  /* CPU specific flags (see IR_X86_... macros below) */
+	uint32_t           debug_flags;             /* Debug flags (see IR_DEBUG_... macros, work only in DEBUG build) */
 	int32_t            status;                  /* non-zero error code (see IR_ERROR_... macros), app may use negative codes */
 	ir_ref             fold_cse_limit;          /* CSE finds identical insns backward from "insn_count" to "fold_cse_limit" */
 	ir_insn            fold_insn;               /* temporary storage for folding engine */
@@ -972,7 +975,8 @@ int ir_compute_live_ranges(ir_ctx *ctx);
 int ir_coalesce(ir_ctx *ctx);
 int ir_compute_dessa_moves(ir_ctx *ctx);
 int ir_reg_alloc(ir_ctx *ctx);
-int ir_reg_alloc_simple(ir_ctx *ctx);
+
+/* Fast Register Allocation (implementation in ir_ra_fast.c) */
 int ir_reg_alloc_fast(ir_ctx *ctx);
 
 #define ir_reg_alloc_O0(_ctx) ir_reg_alloc_fast(_ctx)
@@ -1087,12 +1091,22 @@ void ir_dump_codegen(const ir_ctx *ctx, FILE *f);
 /* IR to C conversion (implementation in ir_emit_c.c) */
 int ir_emit_c(ir_ctx *ctx, const char *name, FILE *f);
 void ir_emit_c_func_decl(const char *name, uint32_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f);
-void ir_emit_c_sym_decl(const char *name, uint32_t flags, FILE *f);
+void ir_emit_c_sym_decl(const char *name, uint32_t flags, size_t size, FILE *f);
+void ir_emit_c_sym_data_str(size_t pos, const char *str, size_t len, FILE *f);
+void ir_emit_c_sym_data(size_t pos, const void *data, size_t size, FILE *f);
+void ir_emit_c_sym_data_pad(size_t pos, size_t size, FILE *f);
+void ir_emit_c_sym_data_ref(size_t pos, ir_op op, const char *ref, uintptr_t offset, FILE *f);
+void ir_emit_c_sym_data_end(uint32_t flags, FILE *f);
 
 /* IR to LLVM conversion (implementation in ir_emit_llvm.c) */
 int ir_emit_llvm(ir_ctx *ctx, const char *name, FILE *f);
 void ir_emit_llvm_func_decl(const char *name, uint32_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f);
-void ir_emit_llvm_sym_decl(const char *name, uint32_t flags, FILE *f);
+void ir_emit_llvm_sym_decl(const char *name, uint32_t flags, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_str(size_t pos, const char *str, size_t len, FILE *f);
+void ir_emit_llvm_sym_data(size_t pos, const void *data, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_pad(size_t pos, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_ref(size_t pos, ir_op op, const char *ref, uintptr_t offset, FILE *f);
+void ir_emit_llvm_sym_data_end(uint32_t flags, FILE *f);
 
 /* IR verification API (implementation in ir_check.c) */
 bool ir_check(const ir_ctx *ctx);
@@ -1130,6 +1144,7 @@ IR_ALWAYS_INLINE void *ir_jit_compile(ir_ctx *ctx, int opt_level, size_t *size)
 			return NULL;
 		}
 		ctx->flags &= ~(IR_OPT_CFG | IR_OPT_CODEGEN | IR_OPT_TAILCALL);
+		ctx->flags |= IR_NO_OPT;
 
 		ir_build_def_use_lists(ctx);
 
@@ -1198,6 +1213,8 @@ IR_ALWAYS_INLINE void *ir_jit_compile(ir_ctx *ctx, int opt_level, size_t *size)
 #define IR_ERROR_LINK                            4
 #define IR_ERROR_ENCODE                          5
 #define IR_ERROR_TOO_LARGE                       6
+#define IR_ERROR_FUSION                          7
+#define IR_ERROR_LLVM_UNSUPPORTED                8
 
 /* IR Memmory Allocation */
 #ifndef ir_mem_malloc

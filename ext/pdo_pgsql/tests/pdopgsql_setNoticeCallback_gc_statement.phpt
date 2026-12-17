@@ -9,6 +9,7 @@ require __DIR__ . '/config.inc';
 require dirname(__DIR__, 2) . '/pdo/tests/pdo_test.inc';
 PDOTest::skip();
 $db = PDOTest::factory(Pdo\Pgsql::class);
+$db->setAttribute(PDO::ATTR_ERRMODE, PDO::ERRMODE_EXCEPTION);
 try {
     $db->exec("SET log_statement = 'all'");
 } catch (PDOException $e) {

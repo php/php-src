@@ -151,7 +151,7 @@ ZEND_API zend_ini_scanner_globals ini_scanner_globals;
 	return type;                                                   \
 }
 
-static void zend_ini_copy_typed_value(zval *retval, const int type, const char *str, int len)
+static void zend_ini_copy_typed_value(zval *retval, const int type, const char *str, size_t len)
 {
 	switch (type) {
 		case BOOL_FALSE:
@@ -241,6 +241,10 @@ zend_result zend_ini_open_file_for_scanning(zend_file_handle *fh, zend_ini_scann
 		return FAILURE;
 	}
 
+	if (!ZEND_IN_RANGE_OF(size, unsigned int)) {
+		return FAILURE;
+	}
+
 	init_ini_scanner(scanner_mode, fh);
 
 	yy_scan_buffer(buf, (unsigned int)size);
@@ -248,17 +252,23 @@ zend_result zend_ini_open_file_for_scanning(zend_file_handle *fh, zend_ini_scann
 	return SUCCESS;
 }
 
-void zend_ini_prepare_string_for_scanning(const char *str, zend_ini_scanner_mode scanner_mode)
+zend_result zend_ini_prepare_string_for_scanning(const char *str, zend_ini_scanner_mode scanner_mode)
 {
-	int len = (int)strlen(str);
+	size_t len = strlen(str);
+
+	if (!ZEND_IN_RANGE_OF(len, unsigned int)) {
+		return FAILURE;
+	}
 
 	init_ini_scanner(scanner_mode, NULL);
 
-	yy_scan_buffer(str, len);
+	yy_scan_buffer(str, (unsigned int)len);
+
+	return SUCCESS;
 }
 
 /* {{{ zend_ini_escape_string() */
-static void zend_ini_escape_string(zval *lval, const char *str, int len, char quote_type)
+static void zend_ini_escape_string(zval *lval, const char *str, size_t len, char quote_type)
 {
 	char *s, *t;
 	char *end;

@@ -2526,14 +2526,14 @@ ZEND_ATTRIBUTE_NONNULL static zend_always_inline bool zend_array_dup_value(const
 			data = Z_INDIRECT_P(data);
 		}
 		if (UNEXPECTED(Z_TYPE_INFO_P(data) == IS_UNDEF)) {
-			return 0;
+			return false;
 		}
 	} else if (!packed) {
 		/* INDIRECT element may point to UNDEF-ined slots */
 		if (Z_TYPE_INFO_P(data) == IS_INDIRECT) {
 			data = Z_INDIRECT_P(data);
 			if (UNEXPECTED(Z_TYPE_INFO_P(data) == IS_UNDEF)) {
-				return 0;
+				return false;
 			}
 		}
 	}
@@ -2553,13 +2553,13 @@ ZEND_ATTRIBUTE_NONNULL static zend_always_inline bool zend_array_dup_value(const
 	} while (0);
 	ZVAL_COPY_VALUE(dest, data);
 
-	return 1;
+	return true;
 }
 
 ZEND_ATTRIBUTE_NONNULL static zend_always_inline bool zend_array_dup_element(const HashTable *source, HashTable *target, uint32_t idx, Bucket *p, Bucket *q, bool packed, bool static_keys, bool with_holes)
 {
 	if (!zend_array_dup_value(source, &p->val, &q->val, packed, with_holes)) {
-		return 0;
+		return false;
 	}
 
 	if (!packed) {
@@ -2575,7 +2575,7 @@ ZEND_ATTRIBUTE_NONNULL static zend_always_inline bool zend_array_dup_element(con
 		Z_NEXT(q->val) = HT_HASH(target, nIndex);
 		HT_HASH(target, nIndex) = HT_IDX_TO_HASH(idx);
 	}
-	return 1;
+	return true;
 }
 
 // We need to duplicate iterators to be able to search through all copy-on-write copies to find the actually iterated HashTable and position back
@@ -3488,7 +3488,7 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API bool ZEND_FASTCALL _zend_handle_numeric_str_ex(c
 	 || (SIZEOF_ZEND_LONG == 4 &&
 	     end - tmp == MAX_LENGTH_OF_LONG - 1 &&
 	     *tmp > '2')) { /* overflow */
-		return 0;
+		return false;
 	}
 	zend_ulong val = *tmp - '0';
 	while (1) {
@@ -3496,19 +3496,19 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API bool ZEND_FASTCALL _zend_handle_numeric_str_ex(c
 		if (tmp == end) {
 			if (*key == '-') {
 				if (val-1 > ZEND_LONG_MAX) { /* overflow */
-					return 0;
+					return false;
 				}
 				val = 0 - val;
 			} else if (val > ZEND_LONG_MAX) { /* overflow */
-				return 0;
+				return false;
 			}
 			*idx = val;
-			return 1;
+			return true;
 		}
 		if (*tmp <= '9' && *tmp >= '0') {
 			val = (val * 10) + (*tmp - '0');
 		} else {
-			return 0;
+			return false;
 		}
 	}
 }

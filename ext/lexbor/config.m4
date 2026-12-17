@@ -70,6 +70,9 @@ PHP_NEW_EXTENSION([lexbor], m4_normalize([
     $LEXBOR_DIR/encoding/range.c
     $LEXBOR_DIR/encoding/res.c
     $LEXBOR_DIR/encoding/single.c
+    $LEXBOR_DIR/html/attribute_steps.c
+    $LEXBOR_DIR/html/common.c
+    $LEXBOR_DIR/html/element_steps.c
     $LEXBOR_DIR/html/encoding.c
     $LEXBOR_DIR/html/interface.c
     $LEXBOR_DIR/html/interfaces/anchor_element.c

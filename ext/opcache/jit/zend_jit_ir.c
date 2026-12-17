@@ -1306,7 +1306,7 @@ static bool zend_jit_spilling_may_cause_conflict(zend_jit_ctx *jit, int var, ir_
 //	 && jit->ctx.ir_base[jit->ctx.ir_base[jit->ctx.ir_base[val].op2].op2].val.addr == (uintptr_t)EX_NUM_TO_VAR(jit->ssa->vars[var].var)) {
 //		/* LOAD from the same location (the LOAD is pinned) */
 //		// TODO: should be anti-dependent with the following stores ???
-//		return 0;
+//		return false;
 //	}
 	if (jit->ssa->vars[var].var < jit->current_op_array->last_var) {
 		/* IS_CV */
@@ -2713,6 +2713,9 @@ static void zend_jit_init_ctx(zend_jit_ctx *jit, uint32_t flags)
 	flags |= IR_GEN_ENDBR;
 #endif
 	flags |= IR_OPT_FOLDING | IR_OPT_CFG | IR_OPT_CODEGEN;
+#if ZEND_DEBUG
+	flags |= IR_ABORT_ON_ERROR;
+#endif
 
 	ir_init(&jit->ctx, flags, 256, 1024);
 	jit->ctx.ret_type = -1;
@@ -8014,6 +8017,8 @@ static int zend_jit_defined(zend_jit_ctx *jit, const zend_op *opline, uint8_t sm
 	ref = ir_SHR_A(ref, ir_CONST_ADDR(1));
 	if (sizeof(void*) == 8) {
 		ref = ir_TRUNC_U32(ref);
+	} else {
+		ref = ir_BITCAST_U32(ref);
 	}
 	ref2 = ir_EQ(ref, ir_LOAD_U32(ir_ADD_OFFSET(ir_LOAD_A(ref2), offsetof(HashTable, nNumOfElements))));
 	ref2 = ir_IF(ref2);
@@ -11682,6 +11687,8 @@ static int zend_jit_bind_global(zend_jit_ctx *jit, const zend_op *opline, uint32
 		ir_CONST_U32(sizeof(Bucket)));
 	if (sizeof(void*) == 8) {
 		num_used_ref = ir_ZEXT_A(num_used_ref);
+	} else {
+		num_used_ref = ir_BITCAST_A(num_used_ref);
 	}
 	if_fit = ir_IF(ir_ULT(idx_ref, num_used_ref));
 	ir_IF_FALSE_cold(if_fit);
@@ -12262,7 +12269,7 @@ static int zend_jit_fetch_dimension_address_inner(zend_jit_ctx  *jit,
 					cond = ir_ULT(h, ir_ZEXT_L(ref));
 				}
 #else
-				cond = ir_ULT(h, ref);
+				cond = ir_ULT(ir_BITCAST_U32(h), ref);
 #endif
 				if (type == BP_JIT_IS) {
 					if (not_found_exit_addr) {
@@ -12594,7 +12601,7 @@ static int zend_jit_fetch_dimension_address_inner(zend_jit_ctx  *jit,
 					switch (type) {
 						case BP_VAR_R:
 							ir_IF_FALSE_cold(if_found);
-							// JIT: zend_error(E_WARNING, "Undefined array key \"%s\"", ZSTR_VAL(offset_key));
+							// JIT: zend_error(E_WARNING, "Undefined array key \"%pS\"", offset_key);
 							jit_SET_EX_OPLINE(jit, opline);
 							ir_CALL(IR_VOID, jit_STUB_FUNC_ADDR(jit, jit_stub_undefined_key, IR_FASTCALL_FUNC));
 							ir_END_list(*end_inputs);
@@ -14616,7 +14623,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 						jit_set_Z_TYPE_INFO(jit, res_addr, _IS_ERROR);
 					} else {
 						ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_invalid_property_read),
-							op1_ref, ir_CONST_ADDR(Z_STRVAL_P(member)));
+							op1_ref, ir_CONST_ADDR(Z_STR_P(member)));
 						jit_set_Z_TYPE_INFO(jit, res_addr, IS_NULL);
 					}
 				} else {
@@ -14869,7 +14876,7 @@ static int zend_jit_fetch_obj(zend_jit_ctx         *jit,
 					if (!prop_type_ref) {
 						prop_type_ref = jit_Z_TYPE_INFO(jit, prop_addr);
 					}
-					ir_ref if_null_or_false = ir_IF(ir_LE(prop_type_ref, ir_CONST_U32(IR_FALSE)));
+					ir_ref if_null_or_false = ir_IF(ir_LE(prop_type_ref, ir_CONST_U32(IS_FALSE)));
 					ir_IF_TRUE_cold(if_null_or_false);
 					jit_SET_EX_OPLINE(jit, opline);
 					ir_CALL_2(IR_VOID, ir_CONST_FC_FUNC(zend_jit_check_array_promotion),

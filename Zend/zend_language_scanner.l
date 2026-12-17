@@ -768,8 +768,7 @@ ZEND_API void zend_prepare_string_for_scanning(zval *str, zend_string *filename)
 
 	/* enforce ZEND_MMAP_AHEAD trailing NULLs for flex... */
 	old_len = Z_STRLEN_P(str);
-	Z_STR_P(str) = zend_string_extend(Z_STR_P(str), old_len + ZEND_MMAP_AHEAD, 0);
-	Z_TYPE_INFO_P(str) = IS_STRING_EX;
+	ZVAL_NEW_STR(str, zend_string_extend(Z_STR_P(str), old_len + ZEND_MMAP_AHEAD, 0));
 	memset(Z_STRVAL_P(str) + old_len, 0, ZEND_MMAP_AHEAD + 1);
 
 	SCNG(yy_in) = NULL;
@@ -1209,7 +1208,7 @@ static bool strip_multiline_string_indentation(
 	if (!newline_at_start) {
 		nl = next_newline(str, end, &newline_len);
 		if (!nl) {
-			return 1;
+			return true;
 		}
 
 		str = nl + newline_len;
@@ -1262,13 +1261,13 @@ static bool strip_multiline_string_indentation(
 
 	*copy = '\0';
 	Z_STRLEN_P(zendlval) = copy - Z_STRVAL_P(zendlval);
-	return 1;
+	return true;
 
 error:
 	zval_ptr_dtor_str(zendlval);
 	ZVAL_UNDEF(zendlval);
 
-	return 0;
+	return false;
 }
 
 static void copy_heredoc_label_stack(void *void_heredoc_label)

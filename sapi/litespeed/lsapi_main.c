@@ -935,7 +935,7 @@ static int lsapi_activate_user_ini_basic_checks(_lsapi_activate_user_ini_ctx *ct
     }
 
     ctx->doc_root = sapi_lsapi_getenv("DOCUMENT_ROOT", 0);
-    DEBUG_MESSAGE("doc_root: %s", ZSTR_VAL(ctx->doc_root));
+    DEBUG_MESSAGE("doc_root: %s", ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : "(none)");
 
     if (*fn_next) {
         rc = (*fn_next)(ctx, fn_next + 1);
@@ -1031,7 +1031,7 @@ static int lsapi_activate_user_ini_walk_down_the_path(_lsapi_activate_user_ini_c
                                                       void* next)
 {
     time_t request_time = sapi_get_request_time();
-    char *doc_root = ZSTR_VAL(ctx->doc_root);
+    char *doc_root = ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : NULL;
     uint32_t docroot_len;
     int rc = SUCCESS;
     fn_activate_user_ini_chain_t *fn_next = next;

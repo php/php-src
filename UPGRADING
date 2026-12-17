@@ -47,16 +47,29 @@ PHP 8.7 UPGRADE NOTES
     document with XSLTProcessor throws the same exception, unless the
     processor copies the document (cloneDocument set to true before
     importStylesheet() is called).
+  . Following the HTML Standard, Dom\HTMLDocument and innerHTML now parse
+    "<?" followed by a letter or "_" as a Dom\ProcessingInstruction instead of
+    a Dom\Comment, and the HTML serializer now ends a processing instruction
+    with "?>" instead of ">".
 
 - GD:
   . imagettftext(), imagefttext(), imagettfbbox() and imageftbbox() now throw
     a ValueError when $angle is not finite (NAN, INF or -INF). Previously, the
     value was passed to FreeType and the result was meaningless.
+  . imagelayereffect() now throws a ValueError when $effect is not one of the
+    IMG_EFFECT_* constants. Previously, any value was accepted without error.
 
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of
     the string used for substitution.
+  . MessageFormatter::parse(), MessageFormatter::parseMessage(),
+    msgfmt_parse() and msgfmt_parse_message() now use PHP's default time zone
+    for date and time arguments. Previously, they used ICU's default time zone
+    until the first format() call on the formatter. If format() has already
+    cached a time zone on the formatter, parse() and msgfmt_parse() reuse it.
+    Parsing a date or time throws an IntlException if the formatter needs
+    PHP's default time zone and ICU does not recognize it.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
@@ -94,9 +107,22 @@ PHP 8.7 UPGRADE NOTES
   . bindec(), octdec(), hexdec() and base_convert() now throw an Exception
     when the passed string contains characters that are invalid for the
     specified number base.
+  . pack() now throws a TypeError when a value for an integer or floating-point
+    format code cannot be converted to int or float, instead of silently
+    coercing it. Floating-point format codes use PHP numeric-string syntax, so
+    "INF" and "NAN" strings are no longer accepted; the corresponding float
+    values remain accepted. Integer format codes may emit E_DEPRECATED when
+    converting a float or float-string to int loses precision. Integer and
+    floating-point format codes emit E_WARNING for leading-numeric strings.
+    These diagnostics are propagated if an error handler converts them to
+    exceptions.
   . The number of filters that can be chained in a php://filter URL is limited
     to 16 by default. Set the stream context option max_filter_count to change
     this.
+  . password_get_info() and password_needs_rehash() no longer identify a
+    string as a bcrypt hash if its salt or hash part contains characters
+    outside the bcrypt alphabet or has non-zero padding bits. Such strings
+    could never be verified by password_verify().
 
 ========================================
 2. New Features
@@ -156,6 +182,11 @@ PHP 8.7 UPGRADE NOTES
 5. Changed Functions
 ========================================
 
+- Intl:
+  . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
+    milliseconds from DateTime objects and date strings. Previously, they
+    discarded fractional seconds.
+
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that
     socket_last_error($socket) and socket_clear_error($socket) see it.
@@ -176,6 +207,21 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
+    ICU's lists of language and country codes. The language list includes
+    two-letter codes and selected three-letter codes. The country list uses
+    two-letter codes.
+    The procedural aliases are locale_get_iso_languages() and
+    locale_get_iso_countries().
+  . Added Locale::getISO3Language() and Locale::getISO3Country() to retrieve
+    three-letter ISO language and country codes from a locale ID. Each returns
+    an empty string if ICU has no code for the requested component.
+    The procedural aliases are locale_get_iso3_language() and
+    locale_get_iso3_country().
+  . Added IntlCalendar::getTemporalMonthCode() and
+    intlcal_get_temporal_month_code() to retrieve the Temporal month code
+    for a calendar date, such as "M05L" for Adar I in the Hebrew calendar.
+    Requires ICU 73 or later. ICU 73 and 74 must expose the draft API.
   . Added Transliterator::toRules() and transliterator_to_rules() to export
     rules that can be used to recreate a transliterator. The optional
     $escapeUnprintable argument escapes unprintable characters when true.
@@ -253,6 +299,11 @@ PHP 8.7 UPGRADE NOTES
 13. Other Changes
 ========================================
 
+- Core:
+  . When zend.multibyte is disabled, declare(encoding=...) is silently
+    ignored for UTF-8, UTF8, ASCII, and US-ASCII, matched case-insensitively.
+    Other encoding names still emit a compile-time warning.
+
 ========================================
 14. Performance Improvements
 ========================================
@@ -278,6 +329,22 @@ PHP 8.7 UPGRADE NOTES
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
 
+- FTP:
+  . Improved performance of downloads in FTP_ASCII mode by writing each
+    received buffer at once.
+
+- Intl:
+  . Normalizer::normalize() and Normalizer::isNormalized() return directly for
+    ASCII input, in every form but Normalizer::NFKC_CF.
+  . Improved performance of Collator::sort() and Collator::asort() with
+    Collator::SORT_REGULAR when comparing non-numeric strings.
+  . Improved performance of the Locale getters (Locale::getPrimaryLanguage(),
+    Locale::getScript(), Locale::getRegion() and others).
+  . Improved performance of the conversions between UTF-8 and UTF-16 used
+    throughout the extension.
+  . Improved performance of IntlDateFormatter::format() and
+    IntlChar::charName().
+
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
 
@@ -285,6 +352,7 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
+  . Improved performance of array_key_last().
   . Improved performance of array_splice() when inserting without removing
     elements.
   . Improved performance of str_replace() when the search string is longer than

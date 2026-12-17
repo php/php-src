@@ -388,7 +388,7 @@ static PHP_INI_MH(OnChangeMaxMemoryLimit)
 
 	PG(memory_limit) = value;
 	PG(max_memory_limit) = value;
-	
+
 	return SUCCESS;
 }
 
@@ -1974,6 +1974,14 @@ zend_result php_request_startup(void)
 		PG(modules_activated)=1;
 	} zend_catch {
 		retval = FAILURE;
+		/* cgi, fpm and litespeed skip php_request_shutdown() when startup fails */
+		if (SG(rfc1867_uploaded_files)) {
+			destroy_uploaded_files_hash();
+		}
+		if (SG(request_info).request_body) {
+			php_stream_close(SG(request_info).request_body);
+			SG(request_info).request_body = NULL;
+		}
 	} zend_end_try();
 
 	SG(sapi_started) = 1;
@@ -2091,6 +2099,7 @@ void php_request_shutdown(void *dummy)
 	zend_try {
 		shutdown_memory_manager(CG(unclean_shutdown) || !report_memleaks, 0);
 	} zend_end_try();
+	zend_reset_request_globals();
 	EG(delayed_oom).state = ZEND_OOM_STATE_NONE;
 
 	/* Reset memory limit, as the reset during INI_STAGE_DEACTIVATE may have failed.
@@ -2293,6 +2302,7 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	zuf.random_bytes_function = php_random_bytes_ex;
 	zuf.random_bytes_insecure_function = php_random_bytes_insecure_for_zend;
 	zend_startup(&zuf);
+	php_startup_tracked_temporary_files();
 	zend_reset_lc_ctype_locale();
 	zend_update_current_locale();
 
@@ -2508,6 +2518,7 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	/* Don't leak errors from startup into the per-request phase. */
 	clear_last_error();
 	shutdown_memory_manager(1, 0);
+	zend_reset_request_globals();
 	virtual_cwd_activate();
 
 	zend_interned_strings_switch_storage(1);
@@ -2564,6 +2575,8 @@ void php_module_shutdown(void)
 
 	/* Destroys filter & transport registries too */
 	php_shutdown_stream_wrappers(module_number);
+
+	php_shutdown_tracked_temporary_files();
 
 	zend_unregister_ini_entries_ex(module_number, MODULE_PERSISTENT);
 

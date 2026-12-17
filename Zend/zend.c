@@ -105,6 +105,8 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API void (*zend_random_bytes_insecure)(zend_random_b
 
 /* This callback must be signal handler safe! */
 void (*zend_on_timeout)(int seconds);
+/* Called right before _exit() on a hard timeout or a hard memory limit, so it must be signal handler safe too */
+ZEND_API void (*zend_on_hard_exit)(void) = NULL;
 
 static void (*zend_message_dispatcher_p)(zend_long message, const void *data);
 static zval *(*zend_get_configuration_directive_p)(zend_string *name);
@@ -459,10 +461,10 @@ static void print_flat_hash(smart_str *buf, HashTable *ht) /* {{{ */
 ZEND_API bool zend_make_printable_zval(zval *expr, zval *expr_copy) /* {{{ */
 {
 	if (Z_TYPE_P(expr) == IS_STRING) {
-		return 0;
+		return false;
 	} else {
 		ZVAL_STR(expr_copy, zval_get_string_func(expr));
-		return 1;
+		return true;
 	}
 }
 /* }}} */

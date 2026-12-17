@@ -28,15 +28,13 @@ zend_class_entry *Transliterator_ce_ptr = nullptr;
 
 zend_object_handlers Transliterator_handlers;
 
-/* {{{ int transliterator_object_construct( zval *object, UTransliterator *utrans, UErrorCode *status )
+/* {{{ int transliterator_object_construct( zval *object, Transliterator *utrans, UErrorCode *status )
  * Initialize internals of Transliterator_object.
  */
 int transliterator_object_construct( zval *object,
-									 UTransliterator *utrans,
+									 Transliterator *utrans,
 									 UErrorCode *status )
 {
-	const UChar           *ustr_id;
-	int32_t               ustr_id_len;
 	zend_string           *u8str;
 	zval                  tmp;
 	Transliterator_object *to;
@@ -49,8 +47,8 @@ int transliterator_object_construct( zval *object,
 	 * to close the transliterator) */
 	to->utrans = utrans;
 
-	ustr_id = utrans_getUnicodeID( utrans, &ustr_id_len );
-	u8str = intl_convert_utf16_to_utf8(ustr_id, (int ) ustr_id_len, status );
+	const icu::UnicodeString &id = utrans->getID();
+	u8str = intl_convert_utf16_to_utf8( id.getBuffer(), id.length(), status );
 	if( !u8str )
 	{
 		return FAILURE;
@@ -90,7 +88,7 @@ static void transliterator_object_destroy( Transliterator_object* to )
 
 	if( to->utrans )
 	{
-		utrans_close( to->utrans );
+		delete to->utrans;
 		to->utrans = nullptr;
 	}
 
@@ -137,14 +135,9 @@ static zend_object *Transliterator_clone_obj( zend_object *object )
 
 	zend_objects_clone_members( &to_new->zo, &to_orig->zo );
 	if (to_orig->utrans != nullptr) {
-		/* guaranteed to return nullptr if it fails */
-		UErrorCode error = U_ZERO_ERROR;
-		UTransliterator *utrans = utrans_clone( to_orig->utrans, &error);
+		Transliterator *utrans = to_orig->utrans->clone();
 
-		if (U_FAILURE(error)) {
-			if (utrans != nullptr) {
-				transliterator_object_destroy(to_new);
-			}
+		if (utrans == nullptr) {
 			zend_throw_error(nullptr, "Failed to clone Transliterator");
 		} else {
 			to_new->utrans = utrans;

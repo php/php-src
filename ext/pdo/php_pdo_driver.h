@@ -597,7 +597,7 @@ struct _pdo_stmt_t {
 	enum pdo_fetch_type default_fetch_type;
 
 	union {
-		int column;
+		zend_long column;
 		struct {
 			HashTable *ctor_args;
 			zend_class_entry *ce;

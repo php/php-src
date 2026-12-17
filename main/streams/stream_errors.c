@@ -420,7 +420,7 @@ static void php_stream_report_errors(const php_stream_context *context, const ph
 		}
 
 		case PHP_STREAM_ERROR_MODE_EXCEPTION: {
-			if (is_terminating) {
+			if (is_terminating && !EG(exception)) {
 				php_stream_throw_exception_with_errors(first_error);
 			}
 			break;

@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 570f1d293e35bb7ea3a2de7467d15343587709f6
+ * Stub hash: 6afc9cb5957742a565c3a23bf6806de950fac77e
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -384,6 +384,10 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_set_local_var, 0, 2, _
 	ZEND_ARG_TYPE_INFO(0, value, IS_MIXED, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_set_request_value, 0, 1, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, value, IS_LONG, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_error_unwind, 0, 2, IS_VOID, 0)
 	ZEND_ARG_TYPE_INFO(0, error_type, IS_LONG, 0)
 	ZEND_ARG_TYPE_INFO(0, error_msg, IS_STRING, 0)
@@ -604,6 +608,7 @@ static ZEND_FUNCTION(zend_test_gh19792);
 static ZEND_FUNCTION(zend_test_handle_post_data);
 static ZEND_FUNCTION(zend_new_singleton_array);
 static ZEND_FUNCTION(zend_test_set_local_var);
+static ZEND_FUNCTION(zend_test_set_request_value);
 static ZEND_FUNCTION(zend_test_error_unwind);
 static ZEND_FUNCTION(zend_test_error_unwind_frameless);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_func);
@@ -803,6 +808,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_handle_post_data, arginfo_zend_test_handle_post_data)
 	ZEND_FE(zend_new_singleton_array, arginfo_zend_new_singleton_array)
 	ZEND_FE(zend_test_set_local_var, arginfo_zend_test_set_local_var)
+	ZEND_FE(zend_test_set_request_value, arginfo_zend_test_set_request_value)
 	ZEND_FE(zend_test_error_unwind, arginfo_zend_test_error_unwind)
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_error_unwind_frameless", zif_zend_test_error_unwind_frameless, arginfo_zend_test_error_unwind_frameless, 0, frameless_function_infos_zend_test_error_unwind_frameless, NULL)

@@ -3482,7 +3482,7 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 	return retval;
 }
 
-PHP_CINIT_FUNCTION(session)
+static PHP_CINIT_FUNCTION(session)
 {
 	/* Give each child a distinct, widely separated GC sequence without requesting new entropy. */
 	uint64_t advance = (uint64_t) getpid() << 32;
@@ -3497,7 +3497,7 @@ zend_module_entry session_module_entry = {
 	PHP_RINIT(session), PHP_RSHUTDOWN(session),
 	PHP_MINFO(session),
 	PHP_SESSION_VERSION,
-	PHP_MODULE_GLOBALS(ps),
+	PHP_MODULE_GLOBALS_EX(ps),
 	PHP_GINIT(ps),
 	NULL,
 	NULL,
