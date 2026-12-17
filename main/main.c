@@ -1533,8 +1533,20 @@ static ZEND_COLD void php_error_cb(int orig_type, zend_string *error_filename, c
 					ctr.line_len = sizeof("HTTP/1.0 500 Internal Server Error") - 1;
 					sapi_header_op(SAPI_HEADER_REPLACE, &ctr);
 				}
-				/* the parser would return 1 (failure), we can bail out nicely */
-				if (!(orig_type & E_DONT_BAIL)) {
+				if (orig_type & E_UNWIND) {
+					EG(exception) = zend_create_unwind_exit();
+					if (EG(current_execute_data)) {
+						EG(opline_before_exception) = EG(current_execute_data)->opline;
+						EG(current_execute_data)->opline = EG(exception_op);
+					}
+
+					zend_set_memory_limit(PG(memory_limit));
+					zend_objects_store_mark_destructed(&EG(objects_store));
+					gc_protect(1);
+					CG(unclean_shutdown) = 1;
+				} else if (!(orig_type & E_DONT_BAIL)) {
+					/* the parser would return 1 (failure), we can bail out nicely */
+
 					/* restore memory limit */
 					zend_set_memory_limit(PG(memory_limit));
 					zend_objects_store_mark_destructed(&EG(objects_store));
