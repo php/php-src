@@ -91,6 +91,7 @@ PHP                                                                        NEWS
     do not accept arrays. (Jorg Sowa)
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
+  . Fixed state left by killed processes. (dunglas)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
