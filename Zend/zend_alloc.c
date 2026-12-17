@@ -513,6 +513,10 @@ ZEND_NORETURN ZEND_API ZEND_COLD void zend_mm_unrecoverable_error(const char *fo
 	fprintf(stderr, "%s in %s on line %" PRIu32 "\n", buf, ZSTR_VAL(script_filename), script_lineno);
 	fflush(stderr);
 
+	if (zend_on_hard_exit) {
+		zend_on_hard_exit();
+	}
+
 	_exit(137);
 }
 
@@ -535,6 +539,11 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_hard_limit_error(zend_mm_heap *heap,
 /* Returns FAILURE if allocation should fail (in case the heap is fallible).
  * When the soft limit is to be exceeded, a delayed OOM error is queued.
  * When the hard limit is to be exceeded, the function does not return.
+ *
+ * If gc=true and the soft limit is exceeded, zend_mm_gc() is executed to try to
+ * collect free pages. If it did and did_gc is given, the function returns
+ * FAILURE after setting *did_gc to true. This lets the caller perform a new
+ * attempt before failing.
  */
 static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, size_t add_size, bool gc, bool *did_gc ZEND_FILE_LINE_DC)
 {
@@ -544,6 +553,7 @@ static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, si
 		if (gc && zend_mm_gc(heap)) {
 			if (did_gc) {
 				*did_gc = true;
+				return FAILURE;
 			}
 		}
 		/* Cached chunks are free memory but are counted in real_size */
@@ -1261,9 +1271,10 @@ get_chunk:
 			} else {
 				bool did_gc = false;
 				if (UNEXPECTED(zend_mm_check_limit(heap, ZEND_MM_CHUNK_SIZE, /* gc */ true, &did_gc ZEND_FILE_LINE_RELAY_CC) == FAILURE)) {
+					if (did_gc) {
+						goto get_chunk;
+					}
 					return NULL;
-				} else if (did_gc) {
-					goto get_chunk;
 				}
 
 				chunk = (zend_mm_chunk*)zend_mm_chunk_alloc(heap, ZEND_MM_CHUNK_SIZE, ZEND_MM_CHUNK_SIZE);
