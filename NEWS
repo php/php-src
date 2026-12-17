@@ -35,6 +35,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
 
+- DBA:
+  . Fixed bug GH-26003 (Use-after-free when a key element's __toString()
+    closes the DBA connection). (Tomasz Kowalczyk)
+
 - DOM:
   . Fixed use-after-free when a php:function() callback of DOMXPath or
     Dom\XPath modifies nodes that are still being evaluated; such
