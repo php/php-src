@@ -58,8 +58,9 @@
 /* {{{ flatfile_store */
 int flatfile_store(flatfile *dba, datum key_datum, datum value_datum, int mode) {
 	if (mode == FLATFILE_INSERT) {
-		if (flatfile_findkey(dba, key_datum)) {
-			return 1;
+		int found = flatfile_findkey(dba, key_datum);
+		if (found != 0) {
+			return found > 0 ? 1 : -1;
 		}
 		php_stream_seek(dba->fp, 0L, SEEK_END);
 		php_stream_printf(dba->fp, "%zu\n", key_datum.dsize);
@@ -73,7 +74,10 @@ int flatfile_store(flatfile *dba, datum key_datum, datum value_datum, int mode) 
 			return -1;
 		}
 	} else { /* FLATFILE_REPLACE */
-		flatfile_delete(dba, key_datum);
+		if (flatfile_delete(dba, key_datum) < 0) {
+			return -1;
+		}
+		php_stream_seek(dba->fp, 0L, SEEK_END);
 		php_stream_printf(dba->fp, "%zu\n", key_datum.dsize);
 		php_stream_flush(dba->fp);
 		if (php_stream_write(dba->fp, key_datum.dptr, key_datum.dsize) < key_datum.dsize) {
@@ -95,7 +99,7 @@ datum flatfile_fetch(flatfile *dba, datum key_datum) {
 	datum value_datum = {NULL, 0};
 	char buf[16];
 
-	if (flatfile_findkey(dba, key_datum)) {
+	if (flatfile_findkey(dba, key_datum) == 1) {
 		if (php_stream_gets(dba->fp, buf, sizeof(buf))) {
 			value_datum.dsize = atoi(buf);
 			value_datum.dptr = safe_emalloc(value_datum.dsize, 1, 1);
@@ -116,7 +120,8 @@ datum flatfile_fetch(flatfile *dba, datum key_datum) {
 }
 /* }}} */
 
-/* {{{ flatfile_delete */
+/* {{{ flatfile_delete
+ * Returns 1 if deleted, 0 if not found, -1 on read error. */
 int flatfile_delete(flatfile *dba, datum key_datum) {
 	char *key = key_datum.dptr;
 	size_t size = key_datum.dsize;
@@ -132,14 +137,16 @@ int flatfile_delete(flatfile *dba, datum key_datum) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
-			break;
+			efree(buf);
+			return -1;
 		}
 		pos = php_stream_tell(dba->fp);
 
 		/* read in the key name */
 		ssize_t read = php_stream_read(dba->fp, buf, num);
 		if (read < 0) {
-			break;
+			efree(buf);
+			return -1;
 		}
 		num = (size_t) read;
 
@@ -149,7 +156,7 @@ int flatfile_delete(flatfile *dba, datum key_datum) {
 			php_stream_flush(dba->fp);
 			php_stream_seek(dba->fp, 0L, SEEK_END);
 			efree(buf);
-			return SUCCESS;
+			return 1;
 		}
 
 		/* read in the length of the value */
@@ -157,19 +164,22 @@ int flatfile_delete(flatfile *dba, datum key_datum) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
-			break;
+			efree(buf);
+			return -1;
 		}
 		/* read in the value */
 		if (php_stream_read(dba->fp, buf, num) < 0) {
-			break;
+			efree(buf);
+			return -1;
 		}
 	}
 	efree(buf);
-	return FAILURE;
+	return 0;
 }
 /* }}} */
 
-/* {{{ flatfile_findkey */
+/* {{{ flatfile_findkey
+ * Returns 1 if found, 0 if not found, -1 on read error. */
 int flatfile_findkey(flatfile *dba, datum key_datum) {
 	size_t buf_size = FLATFILE_BLOCK_SIZE;
 	char *buf = emalloc(buf_size);
@@ -184,10 +194,12 @@ int flatfile_findkey(flatfile *dba, datum key_datum) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
+			ret = -1;
 			break;
 		}
 		ssize_t read = php_stream_read(dba->fp, buf, num);
 		if (read < 0) {
+			ret = -1;
 			break;
 		}
 		num = (size_t) read;
@@ -202,9 +214,11 @@ int flatfile_findkey(flatfile *dba, datum key_datum) {
 			break;
 		}
 		if (FLATFILE_GROW_BUF(num, buf, buf_size)) {
+			ret = -1;
 			break;
 		}
 		if (php_stream_read(dba->fp, buf, num) < 0) {
+			ret = -1;
 			break;
 		}
 	}

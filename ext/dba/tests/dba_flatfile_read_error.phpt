@@ -13,6 +13,7 @@ check_skip('flatfile');
 class FailingFlatfileStream {
     public $context;
     public static array $chunks = [];
+    public static int $writes = 0;
     private int $index = 0;
     private $tmp;
 
@@ -53,6 +54,15 @@ class FailingFlatfileStream {
         }
         return self::$chunks[$this->index++];
     }
+
+    public function stream_write(string $data): int {
+        self::$writes++;
+        return strlen($data);
+    }
+
+    public function stream_flush(): bool {
+        return true;
+    }
 }
 
 stream_wrapper_register('failflat', FailingFlatfileStream::class);
@@ -82,12 +92,36 @@ $db = dba_open('failflat://test4', 'r-', 'flatfile');
 var_dump(dba_exists('k', $db));
 dba_close($db);
 
+// 5. Failing read during insert must abort instead of inserting a duplicate key
+FailingFlatfileStream::$chunks = ["1\n", "a", "1\n", "x", "5\n", false];
+FailingFlatfileStream::$writes = 0;
+$db = dba_open('failflat://test5', 'w-', 'flatfile');
+var_dump(dba_insert('k', 'v', $db));
+var_dump(FailingFlatfileStream::$writes);
+dba_close($db);
+
+// 6. Failing read during replace must abort instead of overwriting at current position
+FailingFlatfileStream::$chunks = ["1\n", "a", "1\n", "x", "5\n", false];
+FailingFlatfileStream::$writes = 0;
+$db = dba_open('failflat://test6', 'w-', 'flatfile');
+var_dump(dba_replace('k', 'v', $db));
+var_dump(FailingFlatfileStream::$writes);
+dba_close($db);
+
 echo "Done\n";
 ?>
---EXPECT--
+--EXPECTF--
 bool(false)
 string(1) "a"
 bool(false)
 bool(false)
 bool(false)
+
+Warning: dba_insert(): Operation not possible in %s on line %d
+bool(false)
+int(0)
+
+Warning: dba_replace(): Operation not possible in %s on line %d
+bool(false)
+int(0)
 Done
