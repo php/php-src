@@ -243,12 +243,11 @@ static php_stream * php_stream_url_wrap_php(php_stream_wrapper *wrapper, const c
 			return NULL;
 		}
 		if (!strcmp(sapi_module.name, "cli")) {
-			static int cli_in = 0;
+			static zend_atomic_bool cli_in = ZEND_ATOMIC_BOOL_INITIALIZER(false);
 			fd = STDIN_FILENO;
-			if (cli_in) {
+			if (zend_atomic_bool_exchange_ex(&cli_in, true)) {
 				fd = dup(fd);
 			} else {
-				cli_in = 1;
 				file = stdin;
 			}
 		} else {
@@ -259,12 +258,11 @@ static php_stream * php_stream_url_wrap_php(php_stream_wrapper *wrapper, const c
 #endif
 	} else if (!strcasecmp(path, "stdout")) {
 		if (!strcmp(sapi_module.name, "cli")) {
-			static int cli_out = 0;
+			static zend_atomic_bool cli_out = ZEND_ATOMIC_BOOL_INITIALIZER(false);
 			fd = STDOUT_FILENO;
-			if (cli_out++) {
+			if (zend_atomic_bool_exchange_ex(&cli_out, true)) {
 				fd = dup(fd);
 			} else {
-				cli_out = 1;
 				file = stdout;
 			}
 		} else {
@@ -275,12 +273,11 @@ static php_stream * php_stream_url_wrap_php(php_stream_wrapper *wrapper, const c
 #endif
 	} else if (!strcasecmp(path, "stderr")) {
 		if (!strcmp(sapi_module.name, "cli")) {
-			static int cli_err = 0;
+			static zend_atomic_bool cli_err = ZEND_ATOMIC_BOOL_INITIALIZER(false);
 			fd = STDERR_FILENO;
-			if (cli_err++) {
+			if (zend_atomic_bool_exchange_ex(&cli_err, true)) {
 				fd = dup(fd);
 			} else {
-				cli_err = 1;
 				file = stderr;
 			}
 		} else {
