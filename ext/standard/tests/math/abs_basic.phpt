@@ -18,8 +18,8 @@ $values = array(23,
                 "2.345e1",
                 "-2.345e1",
                 null,
-                true,
-                false);
+                1,
+                0);
 
 for ($i = 0; $i < count($values); $i++) {
     $res = abs($values[$i]);
