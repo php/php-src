@@ -91,7 +91,7 @@ ZEND_GET_MODULE(sysvshm)
 sysvshm_module php_sysvshm;
 
 static int php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const char *data, zend_long len);
-static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key);
+static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key, bool walk_to_end);
 static int php_remove_shm_data(sysvshm_chunk_head *ptr, zend_long shm_varpos);
 
 /* {{{ PHP_MINIT_FUNCTION */
@@ -297,6 +297,10 @@ PHP_FUNCTION(shm_put_var)
 		php_error_docref(NULL, E_WARNING, "Not enough shared memory left");
 		RETURN_FALSE;
 	}
+	if (ret == -2) {
+		php_error_docref(NULL, E_WARNING, "Variable data in shared memory is corrupted");
+		RETURN_FALSE;
+	}
 	RETURN_TRUE;
 }
 /* }}} */
@@ -324,7 +328,7 @@ PHP_FUNCTION(shm_get_var)
 
 	/* setup string-variable and serialize */
 	/* get serialized variable from shared memory */
-	shm_varpos = php_check_shm_data(shm_list_ptr->ptr, shm_key);
+	shm_varpos = php_check_shm_data(shm_list_ptr->ptr, shm_key, false);
 
 	if (shm_varpos < 0) {
 		php_error_docref(NULL, E_WARNING, "Variable key " ZEND_LONG_FMT " doesn't exist", shm_key);
@@ -365,7 +369,7 @@ PHP_FUNCTION(shm_has_var)
 		RETURN_THROWS();
 	}
 
-	RETURN_BOOL(php_check_shm_data(shm_list_ptr->ptr, shm_key) >= 0);
+	RETURN_BOOL(php_check_shm_data(shm_list_ptr->ptr, shm_key, false) >= 0);
 }
 /* }}} */
 
@@ -386,7 +390,7 @@ PHP_FUNCTION(shm_remove_var)
 		RETURN_THROWS();
 	}
 
-	shm_varpos = php_check_shm_data(shm_list_ptr->ptr, shm_key);
+	shm_varpos = php_check_shm_data(shm_list_ptr->ptr, shm_key, false);
 
 	if (shm_varpos < 0) {
 		php_error_docref(NULL, E_WARNING, "Variable key " ZEND_LONG_FMT " doesn't exist", shm_key);
@@ -407,11 +411,16 @@ static int php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const char *
 
 	total_size = ((zend_long) (len + sizeof(sysvshm_chunk) - 1) / sizeof(zend_long)) * sizeof(zend_long) + sizeof(zend_long); /* zend_long alligment */
 
-	if ((shm_varpos = php_check_shm_data(ptr, key)) > 0) {
+	/* An entry appended behind a chunk the lookup cannot step over would be unreachable */
+	if ((shm_varpos = php_check_shm_data(ptr, key, true)) == -2) {
+		return -2;
+	}
+	if (shm_varpos > 0) {
 		php_remove_shm_data(ptr, shm_varpos);
 	}
 
-	if (ptr->free < total_size) {
+	/* A writer killed between its two stores leaves free too low, end stays exact */
+	if (ptr->total - ptr->end < total_size) {
 		return -1; /* not enough memory */
 	}
 
@@ -420,16 +429,18 @@ static int php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const char *
 	shm_var->length = len;
 	shm_var->next = total_size;
 	memcpy(&(shm_var->mem), data, len);
-	ptr->end += total_size;
+	/* Never let free overstate the space left, older versions still trust it */
 	ptr->free -= total_size;
+	ZEND_ATOMIC_FENCE_RELEASE();
+	ptr->end += total_size;
 	return 0;
 }
 /* }}} */
 
 /* {{{ php_check_shm_data */
-static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key)
+static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key, bool walk_to_end)
 {
-	zend_long pos;
+	zend_long pos, found = -1;
 	sysvshm_chunk *shm_var;
 
 	ZEND_ASSERT(ptr);
@@ -438,17 +449,25 @@ static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key)
 
 	for (;;) {
 		if (pos >= ptr->end) {
-			return -1;
+			return found;
 		}
 		shm_var = (sysvshm_chunk*) ((char *) ptr + pos);
-		if (shm_var->key == key) {
-			return pos;
+		/* The segment outlives its writers and may hold garbage left by an older version or another program */
+		if (ptr->end - pos < (zend_long) sizeof(sysvshm_chunk)
+			|| shm_var->next < (zend_long) sizeof(sysvshm_chunk)
+			|| shm_var->next > ptr->end - pos) {
+			return -2;
+		}
+		if (found < 0
+			&& shm_var->key == key
+			&& shm_var->length >= 0
+			&& shm_var->length <= shm_var->next - (zend_long) XtOffsetOf(sysvshm_chunk, mem)) {
+			found = pos;
+			if (!walk_to_end) {
+				return found;
+			}
 		}
 		pos += shm_var->next;
-
-		if (shm_var->next <= 0 || pos < ptr->start) {
-			return -1;
-		}
 	}
 	return -1;
 }
@@ -458,7 +477,7 @@ static zend_long php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key)
 static int php_remove_shm_data(sysvshm_chunk_head *ptr, zend_long shm_varpos)
 {
 	sysvshm_chunk *chunk_ptr, *next_chunk_ptr;
-	zend_long memcpy_len;
+	zend_long memcpy_len, chunk_size, new_end;
 
 	ZEND_ASSERT(ptr);
 
@@ -466,11 +485,18 @@ static int php_remove_shm_data(sysvshm_chunk_head *ptr, zend_long shm_varpos)
 	next_chunk_ptr = (sysvshm_chunk *) ((char *) ptr + shm_varpos + chunk_ptr->next);
 
 	memcpy_len = ptr->end-shm_varpos - chunk_ptr->next;
-	ptr->free += chunk_ptr->next;
-	ptr->end -= chunk_ptr->next;
+	chunk_size = chunk_ptr->next;
+	new_end = ptr->end - chunk_size;
 	if (memcpy_len > 0) {
+		/* Hide the chunks while they move, a killed writer loses them instead of exposing garbage */
+		ptr->end = shm_varpos;
+		ZEND_ATOMIC_FENCE_RELEASE();
 		memmove(chunk_ptr, next_chunk_ptr, memcpy_len);
+		ZEND_ATOMIC_FENCE_RELEASE();
 	}
+	ptr->end = new_end;
+	ZEND_ATOMIC_FENCE_RELEASE();
+	ptr->free += chunk_size;
 	return 0;
 }
 /* }}} */
