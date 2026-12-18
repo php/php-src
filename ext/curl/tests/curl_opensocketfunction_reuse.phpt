@@ -2,6 +2,10 @@
 CURLOPT_OPENSOCKETFUNCTION is not invoked for a connection reused from the pool
 --EXTENSIONS--
 curl
+--SKIPIF--
+<?php
+if (curl_version()['version_number'] < 0x075000) die('skip CURLOPT_PREREQFUNCTION requires curl >= 7.80.0');
+?>
 --FILE--
 <?php
 include 'keepalive_server.inc';
@@ -12,7 +16,7 @@ include 'keepalive_server.inc';
  * accepted, which shows whether a request was sent on a new connection. */
 $url = curl_keepalive_server_start() . '/';
 $calls = 0;
-$count = function (CurlHandle $handle, string $address, int $port) use (&$calls): bool {
+$count = function (CurlHandle $handle, Uri\Rfc3986\Uri $uri) use (&$calls): bool {
     $calls++;
     return true;
 };

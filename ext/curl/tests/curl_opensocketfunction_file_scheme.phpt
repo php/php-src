@@ -5,6 +5,7 @@ curl
 --SKIPIF--
 <?php
 if (!in_array('file', curl_version()['protocols'], true)) die('skip file:// protocol not supported');
+if (curl_version()['version_number'] < 0x075500) die('skip CURLOPT_PROTOCOLS_STR requires curl >= 7.85.0');
 ?>
 --FILE--
 <?php

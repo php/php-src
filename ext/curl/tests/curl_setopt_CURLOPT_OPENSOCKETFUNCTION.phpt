@@ -32,8 +32,8 @@ curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 
 echo "\nAllowing the connection\n";
 $seen = [];
-curl_setopt($ch, CURLOPT_OPENSOCKETFUNCTION, function (CurlHandle $handle, string $address, int $port) use (&$seen): bool {
-    $seen[] = [$address, $port];
+curl_setopt($ch, CURLOPT_OPENSOCKETFUNCTION, function (CurlHandle $handle, Uri\Rfc3986\Uri $uri) use (&$seen): bool {
+    $seen[] = $uri;
     return true;
 });
 var_dump(curl_exec($ch));
@@ -42,10 +42,11 @@ var_dump(curl_errno($ch));
  * address is one of the two loopback literals. Checked without ext/filter so that
  * curl alone is enough to run this test. */
 $ok = $seen !== [];
-foreach ($seen as [$address, $p]) {
+foreach ($seen as $uri) {
     $ok = $ok
-        && in_array($address, ['127.0.0.1', '::1'], true)
-        && $p === $port;
+        && $uri->getScheme() === 'tcp'
+        && in_array($uri->getHost(), ['127.0.0.1', '[::1]'], true)
+        && $uri->getPort() === $port;
 }
 var_dump($ok);
 
