@@ -19,12 +19,9 @@ PCRE2 is configured with --enable-rebuild-chartables. However, you can run
 pcre2_dftables manually with the -L option to build tables using the LC_ALL
 locale. */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
-
 #include "pcre2_internal.h"
 
+// clang-format off
 const uint8_t PRIV(default_tables)[] = {
 
 /* This table is a lower casing table. */
@@ -191,6 +188,8 @@ graph, print, punct, and cntrl. Other classes are built from combinations. */
   0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, /* 224-231 */
   0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, /* 232-239 */
   0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, /* 240-247 */
-  0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00};/* 248-255 */
+  0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00, /* 248-255 */
+};
+// clang-format on
 
 /* End of pcre2_chartables.c */
