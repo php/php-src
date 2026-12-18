@@ -106,6 +106,8 @@ PHP                                                                        NEWS
     do not accept arrays. (Jorg Sowa)
   . Fixed bug GH-25456 (Tracing JIT: wrong values after an inner loop).
     (Jorg Sowa)
+  . Fixed bug GH-26325 (Opcache early-binds a class to a parent that is still
+    being linked, causing a segfault). (Adrian)
   . Fixed state left by killed processes. (dunglas)
   . Fixed bug GH-25910 (Concurrent Opcache file cache writes could crash
     on ZTS builds). (lazerg, deba12)
