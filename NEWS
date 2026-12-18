@@ -14,6 +14,7 @@ PHP                                                                        NEWS
     (prateekbhujel)
   . Fixed a memory leak when parsing doc comments in attribute arguments.
     (Yudai Takada)
+  . Fixed ZTS build on OpenBSD. (Ostap Brehin)
 
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
