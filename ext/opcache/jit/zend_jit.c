@@ -3045,6 +3045,8 @@ static int ZEND_FASTCALL zend_runtime_jit(void)
 			}
 			((zend_op*)opline)->handler = jit_extension->orig_handler;
 
+			EX(opline) = opline;
+
 			/* perform real JIT for this function */
 			zend_real_jit_func(op_array, NULL, NULL, ZEND_JIT_ON_FIRST_EXEC);
 
