@@ -1931,7 +1931,9 @@ PHP_FUNCTION(pcntl_setqos_class)
 
 static void pcntl_interrupt_function(zend_execute_data *execute_data)
 {
-	pcntl_signal_dispatch();
+	if (PCNTL_G(async_signals)) {
+		pcntl_signal_dispatch();
+	}
 	if (orig_interrupt_function) {
 		orig_interrupt_function(execute_data);
 	}
