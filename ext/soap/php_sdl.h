@@ -59,6 +59,7 @@ struct _sdl {
 	char      *target_ns;
 	char      *source;
 	bool  is_persistent;
+	uint32_t refcount;
 };
 
 typedef struct sdlCtx {
