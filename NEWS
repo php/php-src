@@ -138,6 +138,9 @@ PHP                                                                        NEWS
   . Fixed bug GH-26305 (Use-after-free when a re-executed statement omits a
     bound parameter). (Yun Dou)
 
+- PGSQL:
+  . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
+
 - Phar:
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
     (Ho Hoang Phu)
