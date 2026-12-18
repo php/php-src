@@ -1010,6 +1010,11 @@ static bool zend_dfa_try_to_replace_result(zend_op_array *op_array, zend_ssa *ss
 
 					op_array->opcodes[use].op1_type = IS_CV;
 					op_array->opcodes[use].op1.var = cv;
+					/* CASE_STRICT does not accept a CV op1. It only differs from
+					 * IS_IDENTICAL in not freeing op1, and a CV is never freed. */
+					if (op_array->opcodes[use].opcode == ZEND_CASE_STRICT) {
+						op_array->opcodes[use].opcode = ZEND_IS_IDENTICAL;
+					}
 				} else if (ssa->ops[use].op2_use == result_var) {
 					ssa->ops[use].op2_use = cv_var;
 					ssa->ops[use].op2_use_chain = ssa->vars[cv_var].use_chain;
