@@ -123,6 +123,10 @@ PHP                                                                        NEWS
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
     unbinds the property). (Lazizbek Ergashev)
 
+- SAPI:
+  . Fixed bug GH-23424 (LiteSpeed reported failed writes as successful).
+    (Lazizbek Ergashev, Ilia Alshanetsky)
+
 - Session:
   . Fixed upload progress cleanup creating a session and sending a session
     cookie when no file was uploaded. (Ho Hoang Phu)
