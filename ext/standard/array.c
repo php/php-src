@@ -7449,7 +7449,8 @@ PHP_FUNCTION(array_transpose)
 	zend_string *key;
 	zval *row;
 	php_array_transpose_columns cols;
-	uint32_t num_rows, i;
+	uint32_t num_rows, i, column_size;
+	uint64_t total_values = 0;
 	bool uniform;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
@@ -7466,6 +7467,7 @@ PHP_FUNCTION(array_transpose)
 		if (!first && zend_hash_num_elements(Z_ARRVAL_P(row)) > 0) {
 			first = Z_ARRVAL_P(row);
 		}
+		total_values += zend_hash_num_elements(Z_ARRVAL_P(row));
 	} ZEND_HASH_FOREACH_END();
 
 	if (!first) {
@@ -7521,8 +7523,13 @@ PHP_FUNCTION(array_transpose)
 	cols.indexes = safe_emalloc(cols.num, sizeof(zend_ulong), 0);
 	cols.keys = safe_emalloc(cols.num, sizeof(zend_string *), 0);
 
-	/* Create the columns of the first non-empty row up front, each sized
-	 * for one value per row. */
+	/* Create the columns of the first non-empty row up front. Each is sized
+	 * for one value per row, but never for more than the average number of
+	 * values per column: dense input such as database rows gets the full
+	 * size, while sparse input (one wide row and many empty ones) keeps
+	 * memory proportional to the number of values. A column that needs more
+	 * room grows as usual. */
+	column_size = (uint32_t) MIN((uint64_t) num_rows, total_values / cols.num);
 	array_init_size(return_value, cols.num);
 	result = Z_ARRVAL_P(return_value);
 
@@ -7530,7 +7537,7 @@ PHP_FUNCTION(array_transpose)
 	ZEND_HASH_FOREACH_KEY(first, idx, key) {
 		zval column;
 
-		array_init_size(&column, num_rows);
+		array_init_size(&column, column_size);
 		cols.tables[pos] = Z_ARRVAL(column);
 		cols.indexes[pos] = idx;
 		cols.keys[pos] = key;
