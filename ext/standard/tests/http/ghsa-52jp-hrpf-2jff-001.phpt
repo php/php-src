@@ -19,6 +19,9 @@ $ctxt = stream_context_create([
 
  $loc = str_repeat("y", 8000);
  fwrite($conn, "HTTP/1.0 301 Ok\r\nContent-Type: text/html;\r\nLocation: $loc\r\n\r\nbody\r\n");
+
+ $conn = stream_socket_accept($server);
+ fwrite($conn, "HTTP/1.0 200 Ok\r\nContent-Type: text/html;\r\n\r\nbody\r\n");
 CODE;
 
 $clientCode = <<<'CODE'
@@ -45,14 +48,17 @@ ServerClientTestCase::getInstance()->run($clientCode, $serverCode);
 --EXPECTF--
 Found the mime-type: text/html;
 Redirected: string(8000) "%s"
-
-Warning: file_get_contents(): Failed to open stream: %s
-string(0) ""
-array(3) {
+Found the mime-type: text/html;
+string(4) "body"
+array(5) {
   [0]=>
   string(15) "HTTP/1.0 301 Ok"
   [1]=>
   string(24) "Content-Type: text/html;"
   [2]=>
   string(8010) "Location: %s"
+  [3]=>
+  string(15) "HTTP/1.0 200 Ok"
+  [4]=>
+  string(24) "Content-Type: text/html;"
 }
