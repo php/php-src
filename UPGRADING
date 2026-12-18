@@ -82,6 +82,16 @@ PHP 8.7 UPGRADE NOTES
     Exceptions thrown without an intl error code, such as an unknown
     time zone, still have code 0.
 
+- MySQLi:
+  . The properties of mysqli_driver, mysqli, mysqli_result, mysqli_stmt and
+    mysqli_warning are now virtual. get_class_vars(), get_object_vars(),
+    casting to array, var_export(), json_encode() and serialize() never show
+    them. var_dump() and print_r() still show the current values.
+  . mysqli_driver::$report_mode no longer has a default value in Reflection.
+  . unset() on a property of a mysqli class, and indirect modification of a
+    read-only one, such as $mysqli->errno++, a reference to it or
+    $mysqli->error_list[] = ..., now throw an Error.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
