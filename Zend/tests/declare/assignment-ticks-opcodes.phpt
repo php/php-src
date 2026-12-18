@@ -14,11 +14,12 @@ $value =& $pid;
 ?>
 --EXPECTF--
 $_main:
-     ; (lines=4, args=0, vars=2, tmps=%d)
+     ; (lines=5, args=0, vars=2, tmps=%d)
      ; (before optimizer)
      ; %s.php:%s
      ; return  [] RANGE[0..0]
 0000 TICKS 1
 0001 ASSIGN CV0($pid) int(1)
-0002 ASSIGN_REF CV1($value) CV0($pid)
-0003 RETURN int(1)
+0002 TICKS 1
+0003 ASSIGN_REF CV1($value) CV0($pid)
+0004 RETURN int(1)

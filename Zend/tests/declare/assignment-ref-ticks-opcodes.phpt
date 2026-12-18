@@ -13,10 +13,11 @@ $value = 1;
 ?>
 --EXPECTF--
 $_main:
-     ; (lines=3, args=0, vars=1, tmps=%d)
+     ; (lines=4, args=0, vars=1, tmps=%d)
      ; (before optimizer)
      ; %s.php:%s
      ; return  [] RANGE[0..0]
 0000 TICKS 1
 0001 ASSIGN CV0($value) int(1)
-0002 RETURN int(1)
+0002 TICKS 1
+0003 RETURN int(1)
