@@ -180,6 +180,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-25956 (quoted-printable stream filter leaves trailing
     whitespace unencoded with custom line breaks). (Sebastian Turner,
     Ilia Alshanetsky)
+  . Fixed proc_open() pipe handling when extensions store non-stream
+    resources in proc->pipes. (Levi Morrison)
 
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
