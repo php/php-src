@@ -34,5 +34,8 @@ class Firebird extends \PDO
     /** @cvalue PDO_FB_WRITABLE_TRANSACTION */
     public const int WRITABLE_TRANSACTION = UNKNOWN;
 
+    /** @cvalue PDO_FB_LOCK_TIMEOUT */
+    public const int LOCK_TIMEOUT = UNKNOWN;
+
     public static function getApiVersion(): int {}
 }

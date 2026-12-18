@@ -177,6 +177,16 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- PDO_Firebird:
+  . Added the Pdo\Firebird::LOCK_TIMEOUT attribute to control how a
+    transaction resolves lock conflicts: -1 waits until the conflicting
+    transaction ends (the default, same as before), 0 raises the conflict
+    immediately (NO WAIT), and a value between 1 and 32767 waits at most that
+    many seconds (LOCK TIMEOUT). It applies to transactions started by
+    beginTransaction() and to the autocommit transaction, and can be passed to
+    the constructor or changed with setAttribute() while no transaction
+    started by beginTransaction() is active.
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.

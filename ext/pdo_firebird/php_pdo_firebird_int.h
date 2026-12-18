@@ -69,6 +69,8 @@ typedef struct {
 	bool in_manually_txn;
 	bool is_writable_txn;
 	zend_ulong txn_isolation_level;
+	/* -1 = wait forever, 0 = nowait, N = wait N seconds */
+	zend_long lock_timeout;
 
 	/* date and time format strings, can be set by the set_attribute method */
 	char *date_format;
@@ -146,6 +148,9 @@ enum {
 
 	/* transaction access mode */
 	PDO_FB_WRITABLE_TRANSACTION,
+
+	/* lock conflict resolution: -1 wait, 0 nowait, N seconds */
+	PDO_FB_LOCK_TIMEOUT,
 };
 
 #endif	/* PHP_PDO_FIREBIRD_INT_H */

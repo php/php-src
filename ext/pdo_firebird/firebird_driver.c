@@ -851,8 +851,8 @@ static bool php_firebird_begin_transaction(pdo_dbh_t *dbh, bool is_auto_commit_t
 {
 	pdo_firebird_db_handle *H = (pdo_firebird_db_handle *)dbh->driver_data;
 
-	/* isc_xxx are all 1 byte. */
-	char tpb[4] = { isc_tpb_version3 };
+	/* isc_xxx are all 1 byte, except the lock timeout value (tag + length + 4 bytes). */
+	char tpb[11] = { isc_tpb_version3 };
 	size_t tpb_size;
 
 	/* access mode. writable or readonly */
@@ -891,6 +891,24 @@ static bool php_firebird_begin_transaction(pdo_dbh_t *dbh, bool is_auto_commit_t
 				tpb[2] = isc_tpb_concurrency;
 				tpb_size = 3;
 				break;
+		}
+	}
+
+	/* lock resolution: -1 waits forever, 0 does not wait, N waits up to N seconds */
+	if (H->lock_timeout == 0) {
+		tpb[tpb_size++] = isc_tpb_nowait;
+	} else {
+		tpb[tpb_size++] = isc_tpb_wait;
+		if (H->lock_timeout > 0) {
+			/* isc_tpb_lock_timeout is not allowed together with isc_tpb_nowait */
+			ISC_LONG timeout = (ISC_LONG) H->lock_timeout;
+			tpb[tpb_size++] = isc_tpb_lock_timeout;
+			tpb[tpb_size++] = (char) sizeof(timeout);
+			/* TPB integers are little-endian */
+			tpb[tpb_size++] = (char) (timeout & 0xFF);
+			tpb[tpb_size++] = (char) ((timeout >> 8) & 0xFF);
+			tpb[tpb_size++] = (char) ((timeout >> 16) & 0xFF);
+			tpb[tpb_size++] = (char) ((timeout >> 24) & 0xFF);
 		}
 	}
 
@@ -1208,6 +1226,40 @@ static bool pdo_firebird_set_attribute(pdo_dbh_t *dbh, zend_long attr, zval *val
 				}
 			}
 			return true;
+
+		case PDO_FB_LOCK_TIMEOUT:
+			{
+				if (!pdo_get_long_param(&lval, val)) {
+					return false;
+				}
+
+				if (H->in_manually_txn) {
+					pdo_raise_impl_error(dbh, NULL, "HY000", "Cannot change lock timeout while a transaction is already open");
+					return false;
+				}
+
+				if (lval < -1 || lval > 32767) {
+					zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
+					return false;
+				}
+
+				if (H->lock_timeout != lval) {
+					zend_long old = H->lock_timeout;
+					H->lock_timeout = lval;
+					/* reopen the autocommit transaction so the new setting applies to it too */
+					if (dbh->auto_commit) {
+						if (H->tr && !php_firebird_commit_transaction(dbh, /* retain */ false)) {
+							H->lock_timeout = old;
+							return false;
+						}
+						if (!php_firebird_begin_transaction(dbh, /* auto commit mode */ true)) {
+							H->lock_timeout = old;
+							return false;
+						}
+					}
+				}
+			}
+			return true;
 	}
 	return false;
 }
@@ -1280,6 +1332,10 @@ static int pdo_firebird_get_attribute(pdo_dbh_t *dbh, zend_long attr, zval *val)
 
 		case PDO_FB_WRITABLE_TRANSACTION:
 			ZVAL_BOOL(val, H->is_writable_txn);
+			return 1;
+
+		case PDO_FB_LOCK_TIMEOUT:
+			ZVAL_LONG(val, H->lock_timeout);
 			return 1;
 	}
 	return 0;
@@ -1370,6 +1426,11 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 
 	H->in_manually_txn = false;
 	H->is_writable_txn = pdo_attr_lval(driver_options, PDO_FB_WRITABLE_TRANSACTION, 1);
+	H->lock_timeout = pdo_attr_lval(driver_options, PDO_FB_LOCK_TIMEOUT, -1);
+	if (H->lock_timeout < -1 || H->lock_timeout > 32767) {
+		zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
+		ret = 0;
+	}
 	zend_long txn_isolation_level = pdo_attr_lval(driver_options, PDO_FB_TRANSACTION_ISOLATION_LEVEL, PDO_FB_REPEATABLE_READ);
 	if (txn_isolation_level == PDO_FB_READ_COMMITTED ||
 		txn_isolation_level == PDO_FB_REPEATABLE_READ ||
