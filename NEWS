@@ -323,6 +323,8 @@ PHP                                                                        NEWS
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)
+  . setlocale() now only changes the locale of the current thread.
+    (Felix Bünemann)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

@@ -24,6 +24,7 @@
 #define U_SHOW_CPLUSPLUS_API 0
 #include "collator/collator_sort.h"
 #include <unicode/ubrk.h>
+#include <unicode/uloc.h>
 #include "intl_error.h"
 #include "Zend/zend_exceptions.h"
 
@@ -55,6 +56,7 @@ ZEND_BEGIN_MODULE_GLOBALS(intl)
 #endif
 	intl_error *current_collator_error;
 	char* default_locale;
+	char system_default_locale[ULOC_FULLNAME_CAPACITY];
 	collator_compare_func_t compare_func;
 	UBreakIterator* grapheme_iterator;
 	intl_error g_error;
@@ -77,6 +79,7 @@ PHP_RSHUTDOWN_FUNCTION(intl);
 PHP_MINFO_FUNCTION(intl);
 
 const char *intl_locale_get_default( void );
+const char *intl_locale_get_system_default( void );
 char *canonicalize_locale_string(const char* locale);
 
 END_EXTERN_C()
