@@ -1,5 +1,5 @@
 /* This is a generated file, edit the .stub.php file instead.
- * Stub hash: 41b8200735b71e691dc431d7ce34e9e0b9a4a7fd */
+ * Stub hash: 311710fdf71ad40aa486a3b5a1bd0c87727ad849 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_dl_test_test1, 0, 0, IS_VOID, 0)
 ZEND_END_ARG_INFO()
@@ -95,6 +95,23 @@ static zend_class_entry *register_class_DlTestAliasedClass(void)
 	INIT_CLASS_ENTRY(ce, "DlTestAliasedClass", NULL);
 	class_entry = zend_register_internal_class_with_flags(&ce, NULL, 0);
 	zend_register_class_alias("DlTestClassAlias", class_entry);
+
+	return class_entry;
+}
+
+static zend_class_entry *register_class_DlTestBackedEnum(void)
+{
+	zend_class_entry *class_entry = zend_register_internal_enum("DlTestBackedEnum", IS_STRING, NULL);
+
+	zval enum_case_Foo_value;
+	zend_string *enum_case_Foo_value_str = zend_string_init("foo", strlen("foo"), 1);
+	ZVAL_STR(&enum_case_Foo_value, enum_case_Foo_value_str);
+	zend_enum_add_case_cstr(class_entry, "Foo", &enum_case_Foo_value);
+
+	zval enum_case_Bar_value;
+	zend_string *enum_case_Bar_value_str = zend_string_init("bar", strlen("bar"), 1);
+	ZVAL_STR(&enum_case_Bar_value, enum_case_Bar_value_str);
+	zend_enum_add_case_cstr(class_entry, "Bar", &enum_case_Bar_value);
 
 	return class_entry;
 }
