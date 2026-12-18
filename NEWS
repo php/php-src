@@ -19,6 +19,7 @@ PHP                                                                        NEWS
   . Fixed AST export treating 0x7f as a valid name character. (Jorg Sowa)
   . With zend.multibyte disabled, declare(encoding=...) no longer emits a
     warning for UTF-8, UTF8, ASCII, and US-ASCII (GH-21538). (Weilin Du)
+  . Removed Zend Signals. (dunglas)
 
 - Curl:
   . Negative values for CURLOPT_POSTREDIR are now rejected, causing
