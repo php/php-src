@@ -64,6 +64,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-25957 (Segfault when a stream finalizes the HashContext
     during hash_update_stream() or hash_update_file()). (Tomasz Kowalczyk)
 
+- Iconv:
+  . iconv_set_encoding() and iconv_get_encoding() have been deprecated.
+    (Jorg Sowa)
+
 - Intl:
   . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
   . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
@@ -100,6 +104,8 @@ PHP                                                                        NEWS
     out-of-range attributes that truncate to a valid one. (David Carlier)
   . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
     milliseconds from DateTime objects and date strings. (Xuyang Zhang)
+  . IntlException::getCode() now returns the ICU error code instead of 0.
+    (Chris Abner Herrera Navarro)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

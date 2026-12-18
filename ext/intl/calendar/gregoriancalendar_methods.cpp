@@ -147,7 +147,7 @@ static void _php_intlgregcal_constructor_body(INTERNAL_FUNCTION_PARAMETERS, bool
 		if (tz == nullptr) {
 			// TODO: Exception should always occur already?
 			if (!EG(exception)) {
-				zend_throw_exception(IntlException_ce_ptr, "Constructor failed", 0);
+				zend_throw_exception(IntlException_ce_ptr, "Constructor failed", intl_error_get_code(nullptr));
 			}
 			if (!is_constructor) {
 				zval_ptr_dtor(return_value);

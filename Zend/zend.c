@@ -716,6 +716,7 @@ static void compiler_globals_ctor(zend_compiler_globals *compiler_globals) /* {{
 {
 	compiler_globals->compiled_filename = NULL;
 	compiler_globals->zend_lineno = 0;
+	compiler_globals->in_compilation = false;
 
 	compiler_globals->function_table = (HashTable *) malloc(sizeof(HashTable));
 	zend_hash_init(compiler_globals->function_table, 1024, NULL, ZEND_FUNCTION_DTOR, 1);
@@ -1560,6 +1561,8 @@ ZEND_API ZEND_COLD void zend_error_zstr_at(
 			zend_error_cb(orig_type, error_filename, error_lineno, message);
 			break;
 		default:
+			ZEND_ASSERT(!(orig_type & E_UNWIND) || (orig_type & E_FATAL_ERRORS));
+
 			/* Handle the error in user space */
 			ZVAL_STR_COPY(&params[1], message);
 			ZVAL_LONG(&params[0], type);
@@ -1740,6 +1743,24 @@ ZEND_NORETURN ZEND_API ZEND_COLD void zend_error_at_noreturn(
 	va_end(args);
 	/* Should never reach this. */
 	abort();
+}
+
+/* Emit a fatal error without bailing out. An UnwindExit exception is thrown
+ * unless normal error handling was stopped by an error handler
+ * (E_RECOVERABLE_ERROR and E_USER_ERROR).
+ * Otherwise behaves like a fatal error: Destructors do not run, leak checks
+ * are disabled. */
+ZEND_API ZEND_COLD void zend_error_unwind(int type, const char *format, ...)
+{
+	ZEND_ASSERT(type & E_FATAL_ERRORS);
+
+	zend_string *filename;
+	uint32_t lineno;
+	va_list args;
+	get_filename_lineno(type, &filename, &lineno);
+	va_start(args, format);
+	zend_error_va_list(type | E_UNWIND, filename, lineno, format, args);
+	va_end(args);
 }
 
 #define zend_error_noreturn_impl(type, format) do { \

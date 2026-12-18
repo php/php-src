@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 76b4cdf0084fd125248b523181100c1a0e5cc7a1
+ * Stub hash: 6afc9cb5957742a565c3a23bf6806de950fac77e
  * Has decl header: yes */
 
 #include "zend_constants.h"
@@ -323,6 +323,13 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_set_request_value arginfo_zend_test_refcount
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_error_unwind, 0, 0, 2)
+	ZEND_ARG_INFO(0, error_type)
+	ZEND_ARG_INFO(0, error_msg)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_test_error_unwind_frameless arginfo_zend_test_error_unwind
+
 #define arginfo_ZendTestNS2_namespaced_func arginfo_zend_trigger_bailout
 
 #define arginfo_ZendTestNS2_namespaced_deprecated_func arginfo_zend_trigger_bailout
@@ -515,6 +522,8 @@ static ZEND_FUNCTION(zend_test_handle_post_data);
 static ZEND_FUNCTION(zend_new_singleton_array);
 static ZEND_FUNCTION(zend_test_set_local_var);
 static ZEND_FUNCTION(zend_test_set_request_value);
+static ZEND_FUNCTION(zend_test_error_unwind);
+static ZEND_FUNCTION(zend_test_error_unwind_frameless);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_func);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_deprecated_func);
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_func);
@@ -677,6 +686,8 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_new_singleton_array, arginfo_zend_new_singleton_array)
 	ZEND_FE(zend_test_set_local_var, arginfo_zend_test_set_local_var)
 	ZEND_FE(zend_test_set_request_value, arginfo_zend_test_set_request_value)
+	ZEND_FE(zend_test_error_unwind, arginfo_zend_test_error_unwind)
+	ZEND_FE(zend_test_error_unwind_frameless, arginfo_zend_test_error_unwind_frameless)
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_func"), zif_ZendTestNS2_namespaced_func, arginfo_ZendTestNS2_namespaced_func, 0, NULL, NULL)
 #else

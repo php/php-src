@@ -2863,3 +2863,46 @@ static PHP_FUNCTION(zend_test_set_request_value)
 
 	RETURN_LONG(old_value);
 }
+
+static PHP_FUNCTION(zend_test_error_unwind)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(error_type)
+		Z_PARAM_STR(error_msg)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		RETURN_THROWS();
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+}
+
+static PHP_FUNCTION(zend_test_error_unwind_frameless)
+{
+	zif_zend_test_error_unwind(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+ZEND_FRAMELESS_FUNCTION(zend_test_error_unwind_frameless, 2)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+	zval error_msg_tmp;
+
+	Z_FLF_PARAM_LONG(1, error_type);
+	Z_FLF_PARAM_STR(2, error_msg, error_msg_tmp);
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		goto flf_clean;
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+
+flf_clean:
+	Z_FLF_PARAM_FREE_STR(2, error_msg_tmp);
+}

@@ -121,7 +121,7 @@ PHP_METHOD(IntlListFormatter, __construct)
 
     if (U_FAILURE(status)) {
         intl_error_set(nullptr, status, "Constructor failed");
-        zend_throw_exception(IntlException_ce_ptr, "Constructor failed", 0);
+        zend_throw_exception(IntlException_ce_ptr, "Constructor failed", status);
         RETURN_THROWS();
     }
 }

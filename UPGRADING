@@ -77,6 +77,10 @@ PHP 8.7 UPGRADE NOTES
     cached a time zone on the formatter, parse() and msgfmt_parse() reuse it.
     Parsing a date or time throws an IntlException if the formatter needs
     PHP's default time zone and ICU does not recognize it.
+  . IntlException::getCode() now returns the intl error code, the same
+    value as intl_get_error_code(). Previously, it was always 0.
+    Exceptions thrown without an intl error code, such as an unknown
+    time zone, still have code 0.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is

@@ -2326,14 +2326,15 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
 
 				php_curlsh *sh = Z_CURL_SHARE_P(zvalue);
 
-				curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
+				error = curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
+				if (error == CURLE_OK) {
+					if (ch->share) {
+						OBJ_RELEASE(&ch->share->std);
+					}
 
-				if (ch->share) {
-					OBJ_RELEASE(&ch->share->std);
+					GC_ADDREF(&sh->std);
+					ch->share = sh;
 				}
-
-				GC_ADDREF(&sh->std);
-				ch->share = sh;
 			}
 			break;
 
