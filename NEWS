@@ -109,6 +109,9 @@ PHP                                                                        NEWS
   . Fixed state left by killed processes. (dunglas)
   . Fixed bug GH-25910 (Concurrent Opcache file cache writes could crash
     on ZTS builds). (lazerg, deba12)
+  . Fixed bug GH-25471 (Windows: a process attaching to freshly created OPcache
+    shared memory can read an unset app_shared_globals and crash in
+    accel_post_startup()). (Manuel Dimmler)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
