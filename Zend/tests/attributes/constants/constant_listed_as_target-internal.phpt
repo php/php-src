@@ -3,10 +3,11 @@ Constants listed in valid targets when used wrong (internal attribute)
 --FILE--
 <?php
 
-function demo(
-	#[Deprecated] $v
-) {}
+class Demo {
+	#[Deprecated]
+	public $value;
+}
 
 ?>
 --EXPECTF--
-Fatal error: Attribute "Deprecated" cannot target parameter (allowed targets: class, function, method, class constant, constant) in %s on line %d
+Fatal error: Attribute "Deprecated" cannot target property (allowed targets: class, function, method, class constant, parameter, constant) in %s on line %d

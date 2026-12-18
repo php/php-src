@@ -1597,9 +1597,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_D
 
 	const uint32_t no_discard = 0 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -1715,9 +1715,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_D
 
 	const uint32_t no_discard = 1 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -1833,9 +1833,9 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 
 	const uint32_t no_discard = RETURN_VALUE_USED(opline) ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -1949,9 +1949,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_D
 
 	const uint32_t no_discard = 0 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -2084,9 +2084,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_D
 
 	const uint32_t no_discard = 1 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -2219,9 +2219,9 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_
 
 	const uint32_t no_discard = RETURN_VALUE_USED(opline) ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -37280,7 +37280,7 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_C
 	}
 
 	SAVE_OPLINE();
-	zend_handle_undef_args(call);
+	zend_check_undef_args(call);
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
 
@@ -54625,9 +54625,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FCA
 
 	const uint32_t no_discard = 0 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -54743,9 +54743,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FCA
 
 	const uint32_t no_discard = 1 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -54861,9 +54861,9 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FC
 
 	const uint32_t no_discard = RETURN_VALUE_USED(opline) ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -54977,9 +54977,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FCA
 
 	const uint32_t no_discard = 0 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -55112,9 +55112,9 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FCA
 
 	const uint32_t no_discard = 1 ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -55247,9 +55247,9 @@ static ZEND_VM_COLD ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_DO_FC
 
 	const uint32_t no_discard = RETURN_VALUE_USED(opline) ? 0 : ZEND_ACC_NODISCARD;
 
-	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
-		if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
-			zend_deprecated_function(fbc);
+	if (UNEXPECTED(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
+		if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			zend_deprecated_call(call, opline->extended_value);
 		}
 		if ((fbc->common.fn_flags & no_discard) && EG(exception) == NULL) {
 			zend_nodiscard_function(fbc);
@@ -89988,7 +89988,7 @@ static ZEND_VM_HOT ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_CHECK_
 	}
 
 	SAVE_OPLINE();
-	zend_handle_undef_args(call);
+	zend_check_undef_args(call);
 	ZEND_VM_NEXT_OPCODE_CHECK_EXCEPTION();
 }
 

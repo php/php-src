@@ -783,6 +783,9 @@ static inline zend_result ct_eval_array_key_exists(zval *result, const zval *op1
 }
 
 static bool can_ct_eval_func_call(const zend_function *func, const zend_string *name, uint32_t num_args, zval **args) {
+	if (func->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS) {
+		return false;
+	}
 	/* Precondition: func->type == ZEND_INTERNAL_FUNCTION, this is a global function */
 	/* Functions setting ZEND_ACC_COMPILE_TIME_EVAL (@compile-time-eval) must always produce the same result for the same arguments,
 	 * and have no dependence on global state (such as locales). It is okay if they throw
