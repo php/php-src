@@ -2023,6 +2023,10 @@ static ssize_t php_openssl_sockop_io(int read, php_stream *stream, char *buf, si
 		/* never use a timeout with non-blocking sockets */
 		if (began_blocked && !supplemental) {
 			timeout = &sslsock->s.timeout;
+			/* timed_out describes the last read that could wait, as for plain sockets */
+			if (read) {
+				sslsock->s.timeout_event = 0;
+			}
 		}
 
 		if (timeout || supplemental) {
