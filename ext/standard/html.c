@@ -1285,9 +1285,14 @@ static zend_always_inline size_t html_verbatim_prefix_len(const unsigned char *o
 				}
 			}
 			pos += zend_ulong_ntz(mask);
-			if (old[pos] < 0x80 || charset != cs_utf_8 || !html_skip_utf8_char(old, oldlen, &pos)) {
+			if (old[pos] < 0x80 || charset != cs_utf_8) {
 				return pos;
 			}
+			do {
+				if (!html_skip_utf8_char(old, oldlen, &pos)) {
+					return pos;
+				}
+			} while (pos < oldlen && old[pos] >= 0x80);
 		}
 	}
 #endif
