@@ -322,6 +322,7 @@ PHP                                                                        NEWS
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)
+  . Improved performance of substr_count() for single-byte needles. (mod1e97)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

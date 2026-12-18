@@ -3203,25 +3203,21 @@ static zend_always_inline zend_long count_chars(const char *p, zend_long length,
 		__m128i search = _mm_set1_epi8(ch);
 
 		do {
-			__m128i src = _mm_loadu_si128((__m128i*)(p));
-			uint32_t mask = _mm_movemask_epi8(_mm_cmpeq_epi8(src, search));
-			// TODO: It would be great to use POPCNT, but it's available only with SSE4.1
-#if 1
-			while (mask != 0) {
-				count++;
-				mask = mask & (mask - 1);
-			}
-#else
-			if (mask) {
-				mask = mask - ((mask >> 1) & 0x5555);
-				mask = (mask & 0x3333) + ((mask >> 2) & 0x3333);
-				mask = (mask + (mask >> 4)) & 0x0F0F;
-				mask = (mask + (mask >> 8)) & 0x00ff;
-				count += mask;
-			}
-#endif
-			p += sizeof(__m128i);
-			length -= sizeof(__m128i);
+			/* Subtracting a match (0xff) increments the byte counter.
+			 * Limit the batch size so no counter can overflow. */
+			size_t blocks = MIN(length / sizeof(__m128i), UINT8_MAX);
+			__m128i counts = _mm_setzero_si128();
+
+			length -= blocks * sizeof(__m128i);
+			do {
+				__m128i src = _mm_loadu_si128((const __m128i *) p);
+				counts = _mm_sub_epi8(counts, _mm_cmpeq_epi8(src, search));
+				p += sizeof(__m128i);
+			} while (--blocks);
+
+			/* Each half sums to at most 8 * 255, which fits in 16 bits. */
+			__m128i sums = _mm_sad_epu8(counts, _mm_setzero_si128());
+			count += _mm_extract_epi16(sums, 0) + _mm_extract_epi16(sums, 4);
 		} while (length >= sizeof(__m128i));
 	}
 	endp = p + length;
