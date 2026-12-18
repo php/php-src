@@ -83,6 +83,9 @@ fprintf(stderr, "forget_persistent: %s:%p\n", stream->ops->label, stream);
 	stream->res = NULL;
 	stream->ctx = NULL;
 
+	/* A bailout from the read operation leaves the flag set. */
+	stream->flags &= ~PHP_STREAM_FLAG_READ_IN_PROGRESS;
+
 	return 0;
 }
 
@@ -564,6 +567,11 @@ PHPAPI zend_result _php_stream_fill_read_buffer(php_stream *stream, size_t size)
 	zend_result retval;
 	bool old_eof = stream->eof;
 
+	if (UNEXPECTED(stream->flags & PHP_STREAM_FLAG_READ_IN_PROGRESS)) {
+		php_error_docref(NULL, E_WARNING, "Cannot read from the stream while it is being read");
+		return FAILURE;
+	}
+
 	if (stream->readfilters.head) {
 		size_t chunk_size = stream->chunk_size;
 		size_t to_read_now = MIN(size, chunk_size);
@@ -585,7 +593,9 @@ PHPAPI zend_result _php_stream_fill_read_buffer(php_stream *stream, size_t size)
 			php_stream_filter *filter;
 
 			/* read a chunk into a bucket */
+			stream->flags |= PHP_STREAM_FLAG_READ_IN_PROGRESS;
 			justread = stream->ops->read(stream, chunk_buf, chunk_size);
+			stream->flags &= ~PHP_STREAM_FLAG_READ_IN_PROGRESS;
 			if (justread < 0 && stream->writepos == stream->readpos) {
 				efree(chunk_buf);
 				retval = FAILURE;
@@ -697,7 +707,8 @@ PHPAPI zend_result _php_stream_fill_read_buffer(php_stream *stream, size_t size)
 					goto out_is_eof;
 			}
 
-			if (justread <= 0) {
+			/* A filter may have left a fiber suspended in the read operation. */
+			if (justread <= 0 || (stream->flags & PHP_STREAM_FLAG_READ_IN_PROGRESS)) {
 				break;
 			}
 		}
@@ -731,9 +742,11 @@ PHPAPI zend_result _php_stream_fill_read_buffer(php_stream *stream, size_t size)
 				stream->readbuflen = newlen;
 			}
 
+			stream->flags |= PHP_STREAM_FLAG_READ_IN_PROGRESS;
 			justread = stream->ops->read(stream, (char*)stream->readbuf + stream->writepos,
 					stream->readbuflen - stream->writepos
 					);
+			stream->flags &= ~PHP_STREAM_FLAG_READ_IN_PROGRESS;
 			if (justread < 0) {
 				retval = FAILURE;
 				goto out_check_eof;
