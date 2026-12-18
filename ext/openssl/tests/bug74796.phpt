@@ -38,6 +38,12 @@ $serverCode = <<<'CODE'
 
     for ($i=0; $i < 3; $i++) {
         $conn = stream_socket_accept($server, 3);
+
+        // reading request headers
+        while (($line = fgets($conn)) !== false) {
+            if (rtrim($line) === '') break; // empty line means end of headers
+        }
+
         fwrite($conn, "HTTP/1.0 200 OK\r\n\r\nHello from server $i");
         fclose($conn);
     }
