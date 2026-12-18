@@ -68,6 +68,10 @@ PHP                                                                        NEWS
   . iconv_set_encoding() and iconv_get_encoding() have been deprecated.
     (Jorg Sowa)
 
+- Core:
+  . Fixed bug GH-23725 (use-after-free when __toString() destroys an argument
+    of a frameless function call). (Ilia Alshanetsky)
+
 - Intl:
   . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
   . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
