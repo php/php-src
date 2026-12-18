@@ -37,26 +37,28 @@ ZEND_BEGIN_MODULE_GLOBALS(ffi)
 	char *preload;
 	HashTable *scopes;           /* list of preloaded scopes */
 
-	/* callbacks */
-	HashTable *callbacks;
+	ZEND_BEGIN_MODULE_REQUEST_GLOBALS() {
+		/* callbacks */
+		HashTable *callbacks;
 
-	/* weak type references */
-	HashTable *weak_types;
+		/* weak type references */
+		HashTable *weak_types;
 
-	/* ffi_parser */
-	JMP_BUF	bailout;
-	unsigned const char *buf;
-	unsigned const char *end;
-	unsigned const char *pos;
-	unsigned const char *text;
-	int line;
-	HashTable *symbols;
-	HashTable *tags;
-	bool allow_vla;
-	bool attribute_parsing;
-	bool persistent;
-	bool parse_failed;
-	uint32_t  default_type_attr;
+		/* ffi_parser */
+		JMP_BUF	bailout;
+		unsigned const char *buf;
+		unsigned const char *end;
+		unsigned const char *pos;
+		unsigned const char *text;
+		int line;
+		HashTable *symbols;
+		HashTable *tags;
+		bool allow_vla;
+		bool attribute_parsing;
+		bool persistent;
+		bool parse_failed;
+		uint32_t  default_type_attr;
+	} ZEND_END_MODULE_REQUEST_GLOBALS();
 ZEND_END_MODULE_GLOBALS(ffi)
 
 ZEND_EXTERN_MODULE_GLOBALS(ffi)
