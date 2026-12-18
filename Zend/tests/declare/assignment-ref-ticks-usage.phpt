@@ -30,3 +30,4 @@ if ($pid === -1) {
 }
 ?>
 --EXPECT--
+signal-handled

@@ -12634,7 +12634,7 @@ static void zend_compile_stmt(zend_ast *ast) /* {{{ */
 		}
 		case ZEND_AST_ASSIGN_REF:
 			zend_compile_assign_ref(NULL, ast, BP_VAR_R);
-			return;
+			break;
 		default:
 		{
 			znode result;
