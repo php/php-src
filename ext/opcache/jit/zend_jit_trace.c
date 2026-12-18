@@ -5439,6 +5439,31 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 					case ZEND_DO_ICALL:
 					case ZEND_DO_FCALL_BY_NAME:
 					case ZEND_DO_FCALL:
+						if (ra
+						 && opline->opcode != ZEND_DO_ICALL
+						 && (p+1)->op == ZEND_JIT_TRACE_END
+						 && (p+1)->stop >= ZEND_JIT_TRACE_STOP_LINK) {
+							/* The call may switch frames before the trace returns to the VM. */
+							for (i = 0; i < op_array->last_var + op_array->T; i++) {
+								int32_t ref = STACK_REF(stack, i);
+								uint8_t type = STACK_TYPE(stack, i);
+
+								if (ref && !(STACK_FLAGS(stack, i) & (ZREG_LOAD|ZREG_STORE))) {
+									if (!zend_jit_store_ref(jit, 1 << type, i, ref, STACK_MEM_TYPE(stack, i) != type)) {
+										goto jit_failure;
+									}
+									SET_STACK_TYPE(stack, i, type, 1);
+								} else if (i < op_array->last_var
+								 && type != IS_UNKNOWN
+								 && type != STACK_MEM_TYPE(stack, i)
+								 && zend_jit_trace_must_store_type(op_array, op_array_ssa, opline - op_array->opcodes, i, type)) {
+									if (!zend_jit_store_type(jit, i, type)) {
+										goto jit_failure;
+									}
+									SET_STACK_TYPE(stack, i, type, 1);
+								}
+							}
+						}
 						if (!zend_jit_do_fcall(&ctx, opline, op_array, op_array_ssa, frame->call_level, -1, p + 1)) {
 							goto jit_failure;
 						}
