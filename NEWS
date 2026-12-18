@@ -10,6 +10,7 @@ PHP                                                                        NEWS
   . Fixed pipe optimization with aliased assert(). (prateekbhujel)
   . Fixed a memory leak when parsing doc comments in attribute arguments.
     (Yudai Takada)
+  . Fixed ZTS build on OpenBSD. (Ostap Brehin)
 
 - DOM:
   . Fixed crash when replaceChild() replaces the doctype with a node that is
