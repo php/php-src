@@ -150,24 +150,21 @@ ZEND_API void zend_generator_close(zend_generator *generator, bool finished_exec
 		 * already cleaning up execute_data. */
 		generator->execute_data = NULL;
 
-		if (UNEXPECTED(generator->flags & ZEND_GENERATOR_NATIVE)) {
+		bool native = generator->flags & ZEND_GENERATOR_NATIVE;
+
+		if (EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE) {
+			zend_clean_and_cache_symbol_table(execute_data->symbol_table);
+		}
+		if (UNEXPECTED(native)) {
 			zend_native_generator_state *state = zend_native_generator_get_state(execute_data);
 			if (state->funcs->free) {
 				state->funcs->free(state->data);
 			}
 			zend_vm_stack_free_args(execute_data);
-			if (EX_CALL_INFO() & ZEND_CALL_RELEASE_THIS) {
-				OBJ_RELEASE(Z_OBJ(execute_data->This));
-			}
-			efree(execute_data);
-			return;
+		} else {
+			/* always free the CV's, in the symtable are only not-free'd IS_INDIRECT's */
+			zend_free_compiled_variables(execute_data);
 		}
-
-		if (EX_CALL_INFO() & ZEND_CALL_HAS_SYMBOL_TABLE) {
-			zend_clean_and_cache_symbol_table(execute_data->symbol_table);
-		}
-		/* always free the CV's, in the symtable are only not-free'd IS_INDIRECT's */
-		zend_free_compiled_variables(execute_data);
 		if (EX_CALL_INFO() & ZEND_CALL_HAS_EXTRA_NAMED_PARAMS) {
 			zend_free_extra_named_params(execute_data->extra_named_params);
 		}
@@ -187,7 +184,7 @@ ZEND_API void zend_generator_close(zend_generator *generator, bool finished_exec
 
 		/* Some cleanups are only necessary if the generator was closed
 		 * before it could finish execution (reach a return statement). */
-		if (UNEXPECTED(!finished_execution)) {
+		if (UNEXPECTED(!finished_execution) && EXPECTED(!native)) {
 			zend_generator_cleanup_unfinished_execution(generator, execute_data, 0);
 		}
 
@@ -438,19 +435,7 @@ HashTable *zend_generator_frame_gc(zend_get_gc_buffer *gc_buffer, zend_generator
 		for (uint32_t i = 0; i < ZEND_CALL_NUM_ARGS(execute_data); i++) {
 			zend_get_gc_buffer_add_zval(gc_buffer, ZEND_CALL_VAR_NUM(execute_data, i));
 		}
-		if (Z_TYPE(execute_data->This) == IS_OBJECT) {
-			zend_get_gc_buffer_add_obj(gc_buffer, Z_OBJ(execute_data->This));
-		}
-		if (generator->func->common.fn_flags & ZEND_ACC_CLOSURE) {
-			zend_get_gc_buffer_add_obj(gc_buffer, ZEND_CLOSURE_OBJECT(generator->func));
-		}
-		if (generator->node.parent) {
-			zend_get_gc_buffer_add_obj(gc_buffer, &generator->node.parent->std);
-		}
-		return NULL;
-	}
-
-	if (UNEXPECTED(generator->frozen_call_stack)) {
+	} else if (UNEXPECTED(generator->frozen_call_stack)) {
 		/* The frozen stack is linked in reverse order */
 		call = zend_generator_revert_call_stack(generator->frozen_call_stack);
 	}
@@ -906,6 +891,10 @@ ZEND_API void zend_generator_init_native(zval *return_value, zend_execute_data *
 	} else {
 		Z_CE(execute_data->This) = Z_CE(call->This);
 	}
+	if (func->common.fn_flags & ZEND_ACC_CLOSURE) {
+		GC_ADDREF(ZEND_CLOSURE_OBJECT(func));
+		call_info |= ZEND_CALL_CLOSURE;
+	}
 	ZEND_ADD_CALL_FLAG(execute_data, call_info);
 
 	ZEND_CALL_NUM_ARGS(execute_data) = num_args;
@@ -916,10 +905,6 @@ ZEND_API void zend_generator_init_native(zval *return_value, zend_execute_data *
 	zend_native_generator_state *state = zend_native_generator_get_state(execute_data);
 	state->funcs = funcs;
 	state->data = data;
-
-	if (func->common.fn_flags & ZEND_ACC_CLOSURE) {
-		GC_ADDREF(ZEND_CLOSURE_OBJECT(func));
-	}
 
 	generator->func = func;
 	generator->execute_data = execute_data;
