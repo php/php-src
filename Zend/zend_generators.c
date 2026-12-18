@@ -987,36 +987,35 @@ try_again:
 
 	if (UNEXPECTED(generator->flags & ZEND_GENERATOR_NATIVE)) {
 		zend_generator_resume_native(generator);
-		goto resumed;
-	}
-
-	if (UNEXPECTED(generator->frozen_call_stack)) {
-		/* Restore frozen call-stack */
-		zend_generator_restore_call_stack(generator);
-	}
-
-	/* Resume execution */
-	ZEND_ASSERT(generator->execute_data->opline->opcode == ZEND_GENERATOR_CREATE
-			|| generator->execute_data->opline->opcode == ZEND_YIELD
-			|| generator->execute_data->opline->opcode == ZEND_YIELD_FROM
-			/* opline points to EG(exception_op), which is a sequence of
-			 * ZEND_HANDLE_EXCEPTION ops, so the following increment is safe */
-			|| generator->execute_data->opline->opcode == ZEND_HANDLE_EXCEPTION
-			/* opline points to the start of a finally block minus one op to
-			 * account for the following increment */
-			|| (generator->flags & ZEND_GENERATOR_FORCED_CLOSE));
-	generator->execute_data->opline++;
-	if (!ZEND_OBSERVER_ENABLED) {
-		zend_execute_ex(generator->execute_data);
 	} else {
-		zend_observer_generator_resume(generator->execute_data);
-		zend_execute_ex(generator->execute_data);
-		if (generator->execute_data) {
-			/* On the final return, this will be called from ZEND_GENERATOR_RETURN */
-			zend_observer_fcall_end(generator->execute_data, &generator->value);
+		if (UNEXPECTED(generator->frozen_call_stack)) {
+			/* Restore frozen call-stack */
+			zend_generator_restore_call_stack(generator);
+		}
+
+		/* Resume execution */
+		ZEND_ASSERT(generator->execute_data->opline->opcode == ZEND_GENERATOR_CREATE
+				|| generator->execute_data->opline->opcode == ZEND_YIELD
+				|| generator->execute_data->opline->opcode == ZEND_YIELD_FROM
+				/* opline points to EG(exception_op), which is a sequence of
+				 * ZEND_HANDLE_EXCEPTION ops, so the following increment is safe */
+				|| generator->execute_data->opline->opcode == ZEND_HANDLE_EXCEPTION
+				/* opline points to the start of a finally block minus one op to
+				 * account for the following increment */
+				|| (generator->flags & ZEND_GENERATOR_FORCED_CLOSE));
+		generator->execute_data->opline++;
+		if (!ZEND_OBSERVER_ENABLED) {
+			zend_execute_ex(generator->execute_data);
+		} else {
+			zend_observer_generator_resume(generator->execute_data);
+			zend_execute_ex(generator->execute_data);
+			if (generator->execute_data) {
+				/* On the final return, this will be called from ZEND_GENERATOR_RETURN */
+				zend_observer_fcall_end(generator->execute_data, &generator->value);
+			}
 		}
 	}
-resumed:
+
 	generator->flags &= ~(ZEND_GENERATOR_CURRENTLY_RUNNING | ZEND_GENERATOR_IN_FIBER);
 
 	generator->frozen_call_stack = NULL;
