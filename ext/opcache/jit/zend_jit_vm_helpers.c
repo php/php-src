@@ -233,9 +233,8 @@ ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL zend_jit_copy_extra_args_helper_no_skip_re
 bool ZEND_FASTCALL zend_jit_deprecated_helper(OPLINE_D)
 {
 	zend_execute_data *call = (zend_execute_data *) opline;
-	zend_function *fbc = call->func;
 
-	zend_deprecated_function(fbc);
+	zend_deprecated_call(call, EG(current_execute_data)->opline->extended_value);
 
 	if (EG(exception)) {
 #ifndef HAVE_GCC_GLOBAL_REGS
@@ -248,8 +247,13 @@ bool ZEND_FASTCALL zend_jit_deprecated_helper(OPLINE_D)
 
 		zend_vm_stack_free_args(call);
 
+		if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_HAS_EXTRA_NAMED_PARAMS)) {
+			zend_free_extra_named_params(call->extra_named_params);
+		}
 		if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_RELEASE_THIS)) {
 			OBJ_RELEASE(Z_OBJ(call->This));
+		} else if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_CLOSURE)) {
+			OBJ_RELEASE(ZEND_CLOSURE_OBJECT(call->func));
 		}
 
 		zend_vm_stack_free_call_frame(call);
@@ -291,7 +295,7 @@ bool ZEND_FASTCALL zend_jit_deprecated_nodiscard_helper(OPLINE_D)
 	zend_execute_data *call = (zend_execute_data *) opline;
 	zend_function *fbc = call->func;
 
-	if (fbc->common.fn_flags & ZEND_ACC_DEPRECATED) {
+	if (fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS)) {
 		if (zend_jit_deprecated_helper(OPLINE_C) == 0) {
 			return false;
 		}

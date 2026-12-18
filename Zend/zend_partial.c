@@ -538,8 +538,16 @@ static zend_ast *zp_compile_forwarding_call(
 				zend_ast_create_zval_from_str(ZSTR_KNOWN(ZEND_STR_ASSERT)));
 	}
 
-	/* Generate positional arguments */
+	/* The partial reports deprecations for bound arguments and for its placeholders. */
+	if (function->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS) {
+		args_ast->attr |= ZEND_FCALL_FORWARDED_BY_PARTIAL;
+	}
+
+	/* After a skipped slot, forward by name so the callee can supply its own
+	 * default, including for by-reference parameters. */
+	bool forward_by_name = false;
 	for (uint32_t offset = 0; offset < argc; offset++) {
+		zend_ast *arg_ast;
 		if (Z_ISUNDEF(argv[offset])) {
 			/* Argument was not passed. Pass its default value. */
 			if (offset < function->common.required_num_args) {
@@ -554,15 +562,24 @@ static zend_ast *zp_compile_forwarding_call(
 				ZEND_ASSERT(EG(exception));
 				goto error;
 			}
-			zend_ast *default_value_ast;
+			if (function->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS) {
+				zval_ptr_dtor(&default_value);
+				if (!forward_by_name && extra_named_params) {
+					/* Unpacking must precede named arguments. */
+					args_ast = zend_ast_list_add(args_ast, zend_ast_create(ZEND_AST_UNPACK,
+						zend_ast_create(ZEND_AST_VAR, zend_ast_create_zval_from_str(
+							zend_string_copy(var_names->extra_named_params)))));
+				}
+				forward_by_name = true;
+				continue;
+			}
 			if (Z_TYPE(default_value) == IS_CONSTANT_AST) {
 				/* Must dup AST because we are going to destroy it */
-				default_value_ast = zend_ast_dup(Z_ASTVAL(default_value));
+				arg_ast = zend_ast_dup(Z_ASTVAL(default_value));
 				zval_ptr_dtor_nogc(&default_value);
 			} else {
-				default_value_ast = zend_ast_create_zval(&default_value);
+				arg_ast = zend_ast_create_zval(&default_value);
 			}
-			args_ast = zend_ast_list_add(args_ast, default_value_ast);
 		} else if (zp_is_const_arg(const_args, offset)) {
 			ZEND_ASSERT(Z_TYPE(argv[offset]) < IS_OBJECT);
 			ZEND_ASSERT(!Z_REFCOUNTED(argv[offset]));
@@ -593,14 +610,20 @@ static zend_ast *zp_compile_forwarding_call(
 				goto error;
 			}
 
-			args_ast = zend_ast_list_add(args_ast, zend_ast_create_zval(&value));
+			arg_ast = zend_ast_create_zval(&value);
 		} else {
-			args_ast = zend_ast_list_add(args_ast, zend_ast_create(ZEND_AST_VAR,
-						zend_ast_create_zval_from_str(zend_string_copy(var_names->params[offset]))));
+			arg_ast = zend_ast_create(ZEND_AST_VAR,
+				zend_ast_create_zval_from_str(zend_string_copy(var_names->params[offset])));
 		}
+		if (forward_by_name) {
+			ZEND_ASSERT(offset < function->common.num_args);
+			arg_ast = zend_ast_create(ZEND_AST_NAMED_ARG,
+				zend_ast_create_zval_from_str(zp_get_func_param_name(function, offset)), arg_ast);
+		}
+		args_ast = zend_ast_list_add(args_ast, arg_ast);
 	}
 	/* Use unpacking to pass extra named params */
-	if (extra_named_params) {
+	if (extra_named_params && !forward_by_name) {
 		args_ast = zend_ast_list_add(args_ast, zend_ast_create(ZEND_AST_UNPACK,
 					zend_ast_create(ZEND_AST_VAR,
 						zend_ast_create_zval_from_str(zend_string_copy(var_names->extra_named_params)))));
@@ -1136,6 +1159,54 @@ static void zp_bind(zval *result, zend_function *function, uint32_t argc, zval *
 	}
 }
 
+/* Each partial reports arguments supplied at its own boundary. Keep the
+ * remaining slots in the original declaration order, even for named placeholders. */
+static void zp_deprecate_bound_args(zend_object *partial, const zend_function *function,
+		uint32_t argc, const zval *argv, bool variadic_placeholder)
+{
+	const zend_partial_deprecations *prior = zend_get_partial_deprecations(function);
+	const zend_function *source = zend_get_partial_deprecation_source(function, prior);
+	const zend_function *receiver = zend_get_closure_method_def(partial);
+	zend_partial_deprecations *map = NULL;
+
+	for (uint32_t i = source->common.required_num_args; i < source->common.num_args; i++) {
+		uint32_t slot = prior ? prior->slots[i] : i + 1;
+		if (!slot) {
+			continue;
+		}
+		zend_attribute *attr = zend_get_parameter_attribute_str(
+			source->common.attributes, "deprecated", sizeof("deprecated") - 1, i);
+		if (!attr || attr->validation_error) {
+			continue;
+		}
+		if (slot <= argc && !Z_ISUNDEF(argv[slot - 1])) {
+			if (!Z_IS_PLACEHOLDER_P(&argv[slot - 1])) {
+				zend_deprecated_parameter(source, i, attr);
+				if (EG(exception)) {
+					return;
+				}
+				continue;
+			}
+		} else if (!variadic_placeholder) {
+			continue;
+		}
+
+		/* zp_assign_names() preserves the names of declared parameters. */
+		zend_string *name = function->common.arg_info[slot - 1].name;
+		uint32_t j;
+		for (j = 0; j < receiver->common.num_args; j++) {
+			if (zend_string_equals(receiver->common.arg_info[j].name, name)) {
+				break;
+			}
+		}
+		ZEND_ASSERT(j < receiver->common.num_args);
+		if (!map) {
+			map = zend_init_partial_deprecations(partial, source);
+		}
+		map->slots[i] = j + 1;
+	}
+}
+
 void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, zend_function *function,
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
@@ -1145,6 +1216,23 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	ZEND_ASSERT(pfa_name);
+
+	zval target_this;
+	if ((function->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)
+			&& Z_TYPE_P(this_ptr) == IS_OBJECT && Z_OBJCE_P(this_ptr) == zend_ce_closure
+			&& zend_string_equals(function->common.function_name, ZSTR_KNOWN(ZEND_STR_MAGIC_INVOKE))
+			&& (zend_get_closure_method_def(Z_OBJ_P(this_ptr))->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
+		/* Binding through Closure::__invoke() uses the same declaration as $closure(...). */
+		zend_class_entry *called_scope;
+		zend_object *bound_this;
+		Z_OBJ_HT_P(this_ptr)->get_closure(Z_OBJ_P(this_ptr), &called_scope, &function, &bound_this, false);
+		if (bound_this) {
+			ZVAL_OBJ(&target_this, bound_this);
+		} else {
+			ZVAL_CE(&target_this, called_scope);
+		}
+		this_ptr = &target_this;
+	}
 
 	const zend_op_array *op_array = zp_get_op_array(this_ptr, function, argc, argv,
 			extra_named_params, named_positions,
@@ -1186,6 +1274,15 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 			(function->common.fn_flags & ZEND_ACC_CLOSURE) != 0);
 
 	zp_bind(result, function, argc, argv, extra_named_params, const_args);
+	if ((function->common.fn_flags & (ZEND_ACC_DEPRECATED_PARAMETERS | ZEND_ACC_DEPRECATED))
+			== ZEND_ACC_DEPRECATED_PARAMETERS && !EG(exception)) {
+		zp_deprecate_bound_args(Z_OBJ_P(result), function, argc, argv,
+			flags & ZEND_PARTIAL_USES_VARIADIC_PLACEHOLDER);
+		if (EG(exception)) {
+			zval_ptr_dtor(result);
+			ZVAL_NULL(result);
+		}
+	}
 }
 
 void zend_partial_op_array_dtor(zval *pDest)

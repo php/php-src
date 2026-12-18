@@ -25,6 +25,7 @@
 #include "zend.h"
 #include "zend_compile.h"
 #include "zend_execute.h"
+#include "zend_bitset.h"
 #include "zend_API.h"
 #include "zend_ptr_stack.h"
 #include "zend_constants.h"
@@ -1810,21 +1811,11 @@ ZEND_API zend_never_inline ZEND_COLD void zend_wrong_string_offset_error(void)
 	zend_throw_error(NULL, "%s", msg);
 }
 
-ZEND_COLD static zend_result ZEND_FASTCALL get_deprecation_suffix_from_attribute(HashTable *attributes, uint32_t offset, zend_class_entry* scope, zend_string **message_suffix)
+ZEND_COLD static zend_result ZEND_FASTCALL format_deprecation_suffix(zend_attribute *deprecated, zend_class_entry *scope, zend_string **message_suffix)
 {
 	*message_suffix = ZSTR_EMPTY_ALLOC();
 
-	if (!attributes) {
-		return SUCCESS;
-	}
-
-	zend_attribute *deprecated = zend_get_attribute_str_ex(attributes, "deprecated", sizeof("deprecated")-1, offset);
-
-	if (!deprecated) {
-		return SUCCESS;
-	}
-
-	if (deprecated->argc == 0) {
+	if (!deprecated || deprecated->argc == 0) {
 		return SUCCESS;
 	}
 
@@ -1875,6 +1866,12 @@ ZEND_COLD static zend_result ZEND_FASTCALL get_deprecation_suffix_from_attribute
 	return result;
 }
 
+ZEND_COLD static zend_result ZEND_FASTCALL get_deprecation_suffix_from_attribute(HashTable *attributes, uint32_t offset, zend_class_entry *scope, zend_string **message_suffix)
+{
+	zend_attribute *attr = zend_get_attribute_str_ex(attributes, "deprecated", sizeof("deprecated") - 1, offset);
+	return format_deprecation_suffix(attr, scope, message_suffix);
+}
+
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_function(const zend_function *fbc)
 {
 	zend_string *message_suffix = ZSTR_EMPTY_ALLOC();
@@ -1899,6 +1896,103 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_function(const zend_functi
 	}
 
 	zend_string_release(message_suffix);
+}
+
+ZEND_COLD void zend_deprecated_parameter(const zend_function *func, uint32_t offset, zend_attribute *attr)
+{
+	zend_string *suffix;
+	if (format_deprecation_suffix(attr, func->common.scope, &suffix) == FAILURE) {
+		return;
+	}
+	zend_string *name = get_function_or_method_name(func);
+	zend_error(func->type == ZEND_INTERNAL_FUNCTION ? E_DEPRECATED : E_USER_DEPRECATED,
+		"%pS(): Passing argument #%" PRIu32 " ($%s) is deprecated%pS",
+		name, offset + 1, get_function_arg_name(func, offset + 1), suffix);
+	zend_string_release(name);
+	zend_string_release(suffix);
+}
+
+ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_call(zend_execute_data *call, uint32_t flags)
+{
+	const zend_function *func = call->func;
+	if (!(func->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
+		zend_deprecated_function(func);
+		return;
+	}
+
+	/* Closure::__invoke() forwards the arguments to the actual closure, which
+	 * reports the deprecation under the name of the original declaration. */
+	if ((func->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) && func->common.scope == zend_ce_closure) {
+		return;
+	}
+	if ((flags & ZEND_FCALL_FORWARDED_BY_PARTIAL) || (func->common.fn_flags & ZEND_ACC_DEPRECATED)) {
+		if ((ZEND_CALL_INFO(call) & ZEND_CALL_MAY_HAVE_UNDEF) && zend_handle_undef_args(call) == FAILURE) {
+			return;
+		}
+		if (func->common.fn_flags & ZEND_ACC_DEPRECATED) {
+			zend_deprecated_function(func);
+		}
+		return;
+	}
+
+	uint32_t count = MIN(ZEND_CALL_NUM_ARGS(call), func->common.num_args);
+	zend_bitset omitted = NULL;
+	ALLOCA_FLAG(use_heap);
+	if (ZEND_CALL_INFO(call) & ZEND_CALL_MAY_HAVE_UNDEF) {
+		/* Remember skipped slots before resolving their defaults. Resolving a
+		 * default can throw, in which case the call never takes place. */
+		uint32_t len = zend_bitset_len(count);
+		omitted = ZEND_BITSET_ALLOCA(len, use_heap);
+		zend_bitset_clear(omitted, len);
+		for (uint32_t i = 0; i < count; i++) {
+			if (Z_ISUNDEF_P(ZEND_CALL_ARG(call, i + 1))) {
+				zend_bitset_incl(omitted, i);
+			}
+		}
+		if (zend_handle_undef_args(call) == FAILURE) {
+			goto done;
+		}
+	}
+
+	/* An explicit placeholder can make an optional parameter required. Do not
+	 * report a supplied placeholder if the call is missing a later one. */
+	if (count < func->common.required_num_args) {
+		goto done;
+	}
+
+	const zend_partial_deprecations *map = zend_get_partial_deprecations(func);
+	const zend_function *source = zend_get_partial_deprecation_source(func, map);
+	uint32_t pipe_arg = flags >> ZEND_FCALL_PIPE_ARG_SHIFT;
+	uint32_t pipe_offset = 0;
+	zend_attribute *pipe_attr = NULL;
+	uint32_t end = map ? source->common.num_args : count;
+	for (uint32_t i = source->common.required_num_args; i < end; i++) {
+		uint32_t slot = map ? map->slots[i] : i + 1;
+		if (!slot || slot > count || (omitted && zend_bitset_in(omitted, slot - 1))) {
+			continue;
+		}
+		zend_attribute *attr = zend_get_parameter_attribute_str(
+			source->common.attributes, "deprecated", sizeof("deprecated") - 1, i);
+		if (attr && !attr->validation_error) {
+			/* A pipe binds the other arguments before supplying its operand. */
+			if (slot == pipe_arg) {
+				pipe_attr = attr;
+				pipe_offset = i;
+				continue;
+			}
+			zend_deprecated_parameter(source, i, attr);
+			if (EG(exception)) {
+				goto done;
+			}
+		}
+	}
+	if (pipe_attr) {
+		zend_deprecated_parameter(source, pipe_offset, pipe_attr);
+	}
+done:
+	if (omitted) {
+		free_alloca(omitted, use_heap);
+	}
 }
 
 ZEND_COLD static zend_result ZEND_FASTCALL get_nodiscard_suffix_from_attribute(HashTable *attributes, zend_class_entry* scope, zend_string **message_suffix)
