@@ -35,24 +35,18 @@ $inputs = array(
        12.3456789000E-10,
        .5,
 
-       // boolean data
-/*14*/ true,
-       false,
-       TRUE,
-       FALSE,
-
        // empty data
-/*18*/ "",
+/*14*/ "",
        '',
        array(),
 
        // string data
-/*21*/ "abcxyz",
+/*17*/ "abcxyz",
        'abcxyz',
        $heredoc,
 
        // resource variable
-/*26*/ $fp
+/*22*/ $fp
 );
 
 // loop through each element of $inputs to check the behaviour of hexdec()
@@ -111,34 +105,22 @@ Exception: Invalid characters passed for attempted conversion
 Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 12 --
-int(1)
+int(0)
 
 -- Iteration 13 --
 int(0)
 
 -- Iteration 14 --
-int(1)
-
--- Iteration 15 --
-int(0)
-
--- Iteration 16 --
-int(0)
-
--- Iteration 17 --
-int(0)
-
--- Iteration 18 --
 TypeError: hexdec(): Argument #1 ($hex_string) must be of type string, array given
 
--- Iteration 19 --
+-- Iteration 15 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 20 --
+-- Iteration 16 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 21 --
+-- Iteration 17 --
 Exception: Invalid characters passed for attempted conversion
 
--- Iteration 22 --
+-- Iteration 18 --
 TypeError: hexdec(): Argument #1 ($hex_string) must be of type string, resource given

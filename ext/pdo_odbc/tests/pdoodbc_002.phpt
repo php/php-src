@@ -12,7 +12,7 @@ PDOTest::skip();
 
 require 'ext/pdo/tests/pdo_test.inc';
 $config = PDOTest::get_config(__DIR__ . "/common.phpt");
-$db = Pdo\Odbc::connect($config['ENV']['PDOTEST_DSN'], $config['ENV']['PDOTEST_USER'], $config['ENV']['PDOTEST_PASS']);
+$db = Pdo\Odbc::connect($config['ENV']['PDOTEST_DSN'], $config['ENV']['PDOTEST_USER'] ?: null, $config['ENV']['PDOTEST_PASS'] ?: null);
 if (!$db instanceof Pdo\Odbc) {
     echo "Wrong class type. Should be Pdo\Odbc but is " . get_class($db) . "\n";
 }

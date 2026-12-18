@@ -37,12 +37,15 @@ class MySession2 implements SessionHandlerInterface {
     }
 
     public function gc($maxlifetime): int|false {
+        $deleted = 0;
         foreach (glob($this->path . '*') as $filename) {
             if (filemtime($filename) + $maxlifetime < time()) {
-                @unlink($filename);
+                if (@unlink($filename)) {
+                    $deleted++;
+                }
             }
         }
-        return true;
+        return $deleted;
     }
 }
 

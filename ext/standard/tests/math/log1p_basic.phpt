@@ -15,8 +15,8 @@ $values = array(23,
                 "23",
                 "23.45",
                 "2.345e1",
-                true,
-                false);
+                1.0,
+                0.0);
 
 echo "\n LOG1p tests\n";
 
@@ -62,5 +62,5 @@ float(3.196630215920881)
 -- log1p 1 --
 float(0.6931471805599453)
 
--- log1p  --
+-- log1p 0 --
 float(0)
