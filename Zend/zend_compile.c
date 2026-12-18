@@ -132,7 +132,7 @@ static void zend_check_stack_limit(void)
 }
 #endif /* ZEND_CHECK_STACK_LIMIT */
 
-typedef enum {
+typedef enum zend_try_compile_result {
 	ZEND_TRY_SUCCESS,
 	ZEND_TRY_DECLINED,
 	ZEND_TRY_FAILURE,
