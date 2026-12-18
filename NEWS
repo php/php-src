@@ -108,6 +108,8 @@ PHP                                                                        NEWS
     (Jorg Sowa)
   . Fixed JIT "Call to undefined function" error being truncated at a NUL byte
     in the function name. (Jorg Sowa)
+  . Fixed tracing JIT crash on array access in functions using compact(),
+    extract() or variable variables. (Jorg Sowa)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a

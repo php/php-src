@@ -17772,9 +17772,11 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 		case ZEND_FETCH_LIST_R:
 			op1_info = OP1_INFO();
 			op2_info = OP2_INFO();
+			/* An aliased CV may reach the code generator without a guard for its trace type */
 			if (trace
 			 && trace->op1_type != IS_UNKNOWN
-			 && (trace->op1_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) == IS_ARRAY) {
+			 && (trace->op1_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) == IS_ARRAY
+			 && (opline->op1_type != IS_CV || ssa->vars[ssa_op->op1_use].alias == NO_ALIAS)) {
 				op1_info &= ~((MAY_BE_ANY|MAY_BE_UNDEF) - MAY_BE_ARRAY);
 			}
 			return ((op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY) &&
@@ -17810,8 +17812,10 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 						return false;
 					}
 				}
+				/* An aliased CV may reach the code generator without a guard for its trace type */
 				if (trace->op1_type != IS_UNKNOWN
-				 && (trace->op1_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) == IS_ARRAY) {
+				 && (trace->op1_type & ~(IS_TRACE_REFERENCE|IS_TRACE_INDIRECT|IS_TRACE_PACKED)) == IS_ARRAY
+				 && (opline->op1_type != IS_CV || ssa->vars[ssa_op->op1_use].alias == NO_ALIAS)) {
 					op1_info &= ~((MAY_BE_ANY|MAY_BE_UNDEF) - MAY_BE_ARRAY);
 				}
 			} else {
