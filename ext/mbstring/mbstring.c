@@ -1931,11 +1931,61 @@ static size_t pointer_to_offset_utf8(unsigned char *start, unsigned char *pos) {
 	return mb_fast_strlen_utf8(start, pos - start);
 }
 
-static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const mbfl_encoding *enc, ssize_t offset, bool reverse)
+/* The functions below are for strings which are not valid UTF-8. They count invalid
+ * byte sequences like the UTF-8 decoder does, so that character indices agree with
+ * mb_strlen() and mb_substr(). */
+static unsigned char* next_char_invalid_utf8(unsigned char *pos, unsigned char *end) {
+	uint32_t wchar;
+	size_t len = end - pos;
+	unsigned int state = 0;
+	mbfl_encoding_utf8.to_wchar(&pos, &len, &wchar, 1, &state);
+	return pos;
+}
+
+static unsigned char* offset_to_pointer_invalid_utf8(unsigned char *str, unsigned char *end, ssize_t offset) {
+	if (offset < 0) {
+		size_t len = 0;
+		for (unsigned char *pos = str; pos < end; pos = next_char_invalid_utf8(pos, end)) {
+			len++;
+		}
+		if ((size_t)-offset > len) {
+			return NULL;
+		}
+		offset += len;
+	}
+
+	unsigned char *pos = str;
+	while (offset-- > 0) {
+		if (pos >= end) {
+			return NULL;
+		}
+		pos = next_char_invalid_utf8(pos, end);
+	}
+	return pos;
+}
+
+static size_t pointer_to_offset_invalid_utf8(unsigned char *start, unsigned char *end, unsigned char *pos) {
+	size_t offset = 0;
+	while (start < pos) {
+		start = next_char_invalid_utf8(start, end);
+		if (start > pos) {
+			/* `pos` is inside of an invalid byte sequence */
+			break;
+		}
+		offset++;
+	}
+	return offset;
+}
+
+/* `converted` is true if the caller already converted haystack and needle to UTF-8
+ * with MBFL_OUTPUTFILTER_ILLEGAL_MODE_BADUTF8 */
+static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const mbfl_encoding *enc, ssize_t offset, bool reverse, bool converted)
 {
 	size_t result;
 	zend_string *haystack_u8 = NULL, *needle_u8 = NULL;
 	unsigned char *offset_pointer;
+	/* Is the haystack a UTF-8 string which is not valid? */
+	bool invalid_utf8 = false;
 
 	if (!php_mb_is_no_encoding_utf8(enc->no_encoding)) {
 		unsigned int num_errors = 0;
@@ -1944,9 +1994,17 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 	} else {
 		haystack_u8 = haystack;
 		needle_u8 = needle;
+		invalid_utf8 = !converted && !mb_check_str_encoding(haystack, &mbfl_encoding_utf8);
 	}
 
-	offset_pointer = offset_to_pointer_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), offset);
+	unsigned char *haystack_start = (unsigned char*)ZSTR_VAL(haystack_u8);
+	unsigned char *haystack_end = haystack_start + ZSTR_LEN(haystack_u8);
+
+	if (invalid_utf8) {
+		offset_pointer = offset_to_pointer_invalid_utf8(haystack_start, haystack_end, offset);
+	} else {
+		offset_pointer = offset_to_pointer_utf8(haystack_start, haystack_end, offset);
+	}
 	if (!offset_pointer) {
 		result = MBFL_ERROR_OFFSET;
 		goto out;
@@ -1963,8 +2021,15 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 	} else if (offset >= 0) {
 		found_pos = zend_memnrstr((const char*)offset_pointer, ZSTR_VAL(needle_u8), ZSTR_LEN(needle_u8), ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8));
 	} else {
-		size_t needle_len = pointer_to_offset_utf8((unsigned char*)ZSTR_VAL(needle_u8), (unsigned char*)ZSTR_VAL(needle_u8) + ZSTR_LEN(needle_u8));
-		offset_pointer = offset_to_pointer_utf8(offset_pointer, (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), needle_len);
+		unsigned char *needle_start = (unsigned char*)ZSTR_VAL(needle_u8);
+		unsigned char *needle_end = needle_start + ZSTR_LEN(needle_u8);
+		if (invalid_utf8) {
+			size_t needle_len = pointer_to_offset_invalid_utf8(needle_start, needle_end, needle_end);
+			offset_pointer = offset_to_pointer_invalid_utf8(offset_pointer, haystack_end, needle_len);
+		} else {
+			size_t needle_len = pointer_to_offset_utf8(needle_start, needle_end);
+			offset_pointer = offset_to_pointer_utf8(offset_pointer, haystack_end, needle_len);
+		}
 		if (!offset_pointer) {
 			offset_pointer = (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8);
 		}
@@ -1973,7 +2038,11 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 	}
 
 	if (found_pos) {
-		result = pointer_to_offset_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)found_pos);
+		if (invalid_utf8) {
+			result = pointer_to_offset_invalid_utf8(haystack_start, haystack_end, (unsigned char*)found_pos);
+		} else {
+			result = pointer_to_offset_utf8(haystack_start, (unsigned char*)found_pos);
+		}
 	}
 
 out:
@@ -2021,7 +2090,7 @@ PHP_FUNCTION(mb_strpos)
 		RETURN_THROWS();
 	}
 
-	size_t n = mb_find_strpos(haystack, needle, enc, offset, false);
+	size_t n = mb_find_strpos(haystack, needle, enc, offset, false, false);
 	if (!mbfl_is_error(n)) {
 		RETVAL_LONG(n);
 	} else {
@@ -2050,7 +2119,7 @@ PHP_FUNCTION(mb_strrpos)
 		RETURN_THROWS();
 	}
 
-	size_t n = mb_find_strpos(haystack, needle, enc, offset, true);
+	size_t n = mb_find_strpos(haystack, needle, enc, offset, true, false);
 	if (!mbfl_is_error(n)) {
 		RETVAL_LONG(n);
 	} else {
@@ -2212,7 +2281,7 @@ static void php_mb_strstr_variants(INTERNAL_FUNCTION_PARAMETERS, unsigned int va
 	if (variant == MB_STRISTR || variant == MB_STRRICHR) {
 		n = php_mb_stripos(reverse_mode, haystack, needle, 0, enc);
 	} else {
-		n = mb_find_strpos(haystack, needle, enc, 0, reverse_mode);
+		n = mb_find_strpos(haystack, needle, enc, 0, reverse_mode, false);
 	}
 
 	if (!mbfl_is_error(n)) {
@@ -6186,7 +6255,7 @@ MBSTRING_API size_t php_mb_stripos(bool mode, zend_string *haystack, zend_string
 	zend_string *haystack_conv = php_unicode_convert_case(PHP_UNICODE_CASE_FOLD_SIMPLE, ZSTR_VAL(haystack), ZSTR_LEN(haystack), enc, &mbfl_encoding_utf8, MBFL_OUTPUTFILTER_ILLEGAL_MODE_BADUTF8, 0);
 	zend_string *needle_conv = php_unicode_convert_case(PHP_UNICODE_CASE_FOLD_SIMPLE, ZSTR_VAL(needle), ZSTR_LEN(needle), enc, &mbfl_encoding_utf8, MBFL_OUTPUTFILTER_ILLEGAL_MODE_BADUTF8, 0);
 
-	size_t n = mb_find_strpos(haystack_conv, needle_conv, &mbfl_encoding_utf8, offset, mode);
+	size_t n = mb_find_strpos(haystack_conv, needle_conv, &mbfl_encoding_utf8, offset, mode, true);
 
 	zend_string_free(haystack_conv);
 	zend_string_free(needle_conv);
