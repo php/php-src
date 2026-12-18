@@ -343,6 +343,10 @@ PHP 8.7 UPGRADE NOTES
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
 
+- FPM:
+  . Improved performance of full status responses when multiple workers
+    start in the same second.
+
 - FTP:
   . Improved performance of downloads in FTP_ASCII mode by writing each
     received buffer at once.
