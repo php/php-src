@@ -1855,8 +1855,16 @@ static void sigchld_handler(int apar)
 /* }}} */
 #endif
 
+static uint32_t php_child_genid = 0;
+
+PHPAPI uint32_t php_child_generate(void)
+{
+	return php_child_genid;
+}
+
 PHPAPI void php_child_init(void)
 {
+	php_child_genid++;
 	refresh_memory_manager();
 	zend_max_execution_timer_init();
 	php_clear_stat_cache(true, NULL, 0);
