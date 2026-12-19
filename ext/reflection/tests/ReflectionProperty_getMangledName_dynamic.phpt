@@ -61,14 +61,14 @@ try {
     $reflection = new ReflectionProperty('TestClass', 'dynamic');
     echo "This should not be reached\n";
 } catch (Throwable $e) {
-    echo 'class-based reflection: ', $e::class, ': ', $e->getMessage(), "\n";
+    echo 'Expected exception for class-based reflection: ', $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     $reflection = new ReflectionProperty($obj, 'dynamic');
     echo "Instance-based reflection works: " . $reflection->getMangledName() . "\n";
 } catch (Throwable $e) {
-    echo 'unexpected: ', $e::class, ': ', $e->getMessage(), "\n";
+    echo 'Unexpected exception: ', $e::class, ': ', $e->getMessage(), "\n";
 }
 
 ?>
@@ -121,5 +121,5 @@ Regular property:
   getMangledName(): existing
 
 === Testing ReflectionProperty from class vs instance ===
-class-based reflection: ReflectionException: Property TestClass::$dynamic does not exist
+Expected exception for class-based reflection: ReflectionException: Property TestClass::$dynamic does not exist
 Instance-based reflection works: dynamic
