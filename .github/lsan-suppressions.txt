@@ -2,3 +2,4 @@ leak:acommon::DictInfoList::elements
 leak:timer_create
 leak:netsnmp_init_mib_internals
 leak:isc_attach_database
+leak:FT_Glyph_To_Bitmap

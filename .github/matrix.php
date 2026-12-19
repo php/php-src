@@ -192,7 +192,11 @@ foreach ($branches as &$branch) {
     $php_version = $branch['version'][0] . '.' . $branch['version'][1];
     $branch['jobs'] = select_jobs($repository, $trigger, $nightly, $labels, $php_version, $branch['ref'], $all_variations);
     $branch['config']['default_run_test_jobs'] = version_compare($php_version, '8.6', '>=') ? '' : '-j2';
-    $branch['config']['ubuntu_version'] = version_compare($php_version, '8.5', '>=') ? '24.04' : '22.04';
+    $branch['config']['ubuntu_version'] = match (true) {
+        version_compare($php_version, '8.7', '>=') => '26.04',
+        version_compare($php_version, '8.5', '>=') => '24.04',
+        default => '22.04',
+    };
     $branch['config']['sanitizer_runner_suffix'] = $sanitizer_runner_suffix;
     $branch['config']['integrated_opcache'] = version_compare($php_version, '8.5', '>=');
 }
