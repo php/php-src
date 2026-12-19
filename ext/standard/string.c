@@ -1015,14 +1015,54 @@ PHP_FUNCTION(explode)
 }
 /* }}} */
 
-/* {{{ php_implode */
-PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return_value)
+static zend_always_inline char *php_implode_copy_string(char *out, const zend_string *str)
+{
+	/* Avoid the cost of libc mempcpy() for short strings in the copy loop. */
+	size_t len = ZSTR_LEN(str);
+	memcpy(out, ZSTR_VAL(str), len);
+	return out + len;
+}
+
+/* Copy the leading strings directly from a packed array. */
+static zend_always_inline char *php_implode_copy_strings(
+		char *out, const zend_string *glue, const zval *items, uint32_t count)
+{
+	out = php_implode_copy_string(out, Z_STR(items[0]));
+	if (ZSTR_LEN(glue) == 0) {
+		for (uint32_t i = 1; i < count; i++) {
+			out = php_implode_copy_string(out, Z_STR(items[i]));
+		}
+	} else if (ZSTR_LEN(glue) == 1) {
+		for (uint32_t i = 1; i < count; i++) {
+			*out++ = ZSTR_VAL(glue)[0];
+			out = php_implode_copy_string(out, Z_STR(items[i]));
+		}
+	} else {
+		for (uint32_t i = 1; i < count; i++) {
+			out = php_implode_copy_string(out, glue);
+			out = php_implode_copy_string(out, Z_STR(items[i]));
+		}
+	}
+	return out;
+}
+
+static zend_always_inline void php_implode_copy_glue(char *out, const zend_string *glue)
+{
+	if (ZSTR_LEN(glue) == 1) {
+		*out = ZSTR_VAL(glue)[0];
+	} else {
+		memcpy(out, ZSTR_VAL(glue), ZSTR_LEN(glue));
+	}
+}
+
+static zend_never_inline void php_implode_convert(
+		const zend_string *glue, HashTable *pieces, zval *return_value,
+		uint32_t prefix, size_t len, uint32_t flags)
 {
 	zval         *tmp;
 	uint32_t      numelems;
 	zend_string  *str;
 	char         *cptr;
-	size_t        len = 0;
 	struct {
 		zend_string *str;
 		zend_long    lval;
@@ -1030,24 +1070,14 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 	ALLOCA_FLAG(use_heap)
 
 	numelems = zend_hash_num_elements(pieces);
-
-	if (numelems == 0) {
-		RETURN_EMPTY_STRING();
-	} else if (numelems == 1) {
-		/* loop to search the first not undefined element... */
-		ZEND_HASH_FOREACH_VAL(pieces, tmp) {
-			RETURN_STR(zval_get_string(tmp));
-		} ZEND_HASH_FOREACH_END();
-	}
-
-	ptr = strings = do_alloca((sizeof(*strings)) * numelems, use_heap);
-
-	uint32_t flags = ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(glue);
+	ptr = strings = do_alloca(sizeof(*strings) * (numelems - prefix), use_heap);
 
 	/* Converting an element may call __toString(), which can destroy pieces. */
 	GC_TRY_ADDREF(pieces);
 
-	ZEND_HASH_FOREACH_VAL(pieces, tmp) {
+	zend_string *unused_key;
+	ZEND_HASH_FOREACH_STR_KEY_VAL_FROM(pieces, unused_key, tmp, prefix) {
+		(void) unused_key;
 		if (EXPECTED(Z_TYPE_P(tmp) == IS_STRING)) {
 			ptr->str = Z_STR_P(tmp);
 			len += ZSTR_LEN(ptr->str);
@@ -1113,16 +1143,66 @@ PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return
 		}
 
 		cptr -= ZSTR_LEN(glue);
-		if (ZSTR_LEN(glue) == 1) {
-			*cptr = ZSTR_VAL(glue)[0];
-		} else {
-			memcpy(cptr, ZSTR_VAL(glue), ZSTR_LEN(glue));
-		}
+		php_implode_copy_glue(cptr, glue);
+	}
+
+	/* The suffix was written backwards. Finish the prefix with the joining separator. */
+	if (prefix) {
+		char *end = php_implode_copy_strings(ZSTR_VAL(str), glue, pieces->arPacked, prefix);
+		ZEND_ASSERT(end + ZSTR_LEN(glue) == cptr);
+		php_implode_copy_glue(end, glue);
 	}
 
 	free_alloca(strings, use_heap);
 	GC_TRY_DTOR_NO_REF(pieces);
 	RETURN_NEW_STR(str);
+}
+
+/* {{{ php_implode */
+PHPAPI void php_implode(const zend_string *glue, HashTable *pieces, zval *return_value)
+{
+	zval *tmp;
+	size_t len = 0;
+	uint32_t numelems = zend_hash_num_elements(pieces);
+
+	if (numelems == 0) {
+		RETURN_EMPTY_STRING();
+	} else if (numelems == 1) {
+		/* loop to search the first not undefined element... */
+		ZEND_HASH_FOREACH_VAL(pieces, tmp) {
+			RETURN_STR(zval_get_string(tmp));
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	uint32_t flags = ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(glue);
+	uint32_t prefix = 0;
+	if (HT_IS_PACKED(pieces) && HT_IS_WITHOUT_HOLES(pieces)) {
+		const zval *items = pieces->arPacked;
+		while (prefix < numelems && Z_TYPE(items[prefix]) == IS_STRING) {
+			const zend_string *part = Z_STR(items[prefix]);
+			if (UNEXPECTED(len > ZSTR_MAX_LEN - ZSTR_LEN(part))) {
+				zend_mm_delayed_error_or_panic(/* delay */ true,
+					"Possible integer overflow in memory allocation (%zu + %zu)", len, ZSTR_LEN(part));
+				RETURN_OOM();
+			}
+			len += ZSTR_LEN(part);
+			flags &= ZSTR_GET_COPYABLE_CONCAT_PROPERTIES(part);
+			prefix++;
+		}
+		if (prefix == numelems) {
+			zend_string *str = zend_string_safe_falloc(numelems - 1, ZSTR_LEN(glue), len, 0, /* fallible */ true);
+			if (UNEXPECTED(!str)) {
+				RETURN_OOM();
+			}
+			GC_ADD_FLAGS(str, flags);
+			char *out = php_implode_copy_strings(ZSTR_VAL(str), glue, items, numelems);
+			ZEND_ASSERT(out == ZSTR_VAL(str) + ZSTR_LEN(str));
+			*out = '\0';
+			RETURN_NEW_STR(str);
+		}
+	}
+
+	php_implode_convert(glue, pieces, return_value, prefix, len, flags);
 }
 /* }}} */
 
