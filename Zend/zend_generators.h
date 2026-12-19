@@ -116,7 +116,7 @@ ZEND_API zend_generator *zend_generator_update_root(zend_generator *generator);
 
 /* Returns the generator when the iterator was created by Generator's
  * get_iterator handler, and NULL otherwise. */
-ZEND_API zend_generator *zend_generator_from_iterator(const zend_object_iterator *iterator);
+zend_generator *zend_generator_from_iterator(const zend_object_iterator *iterator);
 
 typedef int (*zend_generator_apply_func_t)(zval *value, zval *key, void *arg);
 
@@ -127,7 +127,7 @@ typedef int (*zend_generator_apply_func_t)(zval *value, zval *key, void *arg);
  * value and the key, so it may run code that advances the generator. The key
  * is IS_UNDEF unless need_key is set. The caller holds a reference to the
  * generator. */
-ZEND_API void zend_generator_apply(zend_generator *generator, zend_generator_apply_func_t apply_func, void *arg, bool need_key);
+void zend_generator_apply(zend_generator *generator, zend_generator_apply_func_t apply_func, void *arg, bool need_key);
 
 static zend_always_inline zend_generator *zend_generator_get_current(zend_generator *generator)
 {
