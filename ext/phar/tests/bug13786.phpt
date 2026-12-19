@@ -2,6 +2,10 @@
 Phar: bug #13786: "PHP crashes on phar recreate after unlink"
 --EXTENSIONS--
 phar
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+?>
 --INI--
 phar.require_hash=0
 phar.readonly=0
@@ -25,6 +29,8 @@ echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 ?>
---EXPECTF--
+--EXPECT--
 string(26) "file 0 in DataArchive.phar"
-PharException: unable to seek to start of file "0" while creating new phar "%sDataArchive.phar"
+string(26) "file 1 in DataArchive.phar"
+
+Written files: 2

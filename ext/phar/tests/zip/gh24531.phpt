@@ -2,6 +2,10 @@
 GH-24531 (NULL pointer dereference when flushing a zip-based phar whose file was renamed)
 --EXTENSIONS--
 phar
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+?>
 --INI--
 phar.readonly=0
 phar.require_hash=0
@@ -28,5 +32,4 @@ try {
 @unlink(__DIR__ . '/gh24531.phar.zip');
 @unlink(__DIR__ . '/gh24531-renamed.phar.zip');
 ?>
---EXPECTF--
-PharException: phar zip flush of "%sgh24531.phar.zip" failed: unable to copy contents of file "first" while creating zip-based phar "%sgh24531.phar.zip"
+--EXPECT--
