@@ -22,6 +22,7 @@
 #include <stdarg.h>
 #include <stdlib.h>
 #include <math.h>
+#include <float.h>
 #include <time.h>
 #include <string.h>
 #include "zend_globals.h"
@@ -6767,6 +6768,169 @@ static zend_always_inline void php_array_binop_apply(
 	}
 }
 
+/* Store a + b in *res and return whether the addition overflowed. This is
+ * the overflow check of fast_long_add_function(), without writing a zval. */
+static zend_always_inline bool php_array_long_add_overflow(zend_long a, zend_long b, zend_long *res)
+{
+#if defined(PHP_HAVE_BUILTIN_SADDL_OVERFLOW) && SIZEOF_LONG == SIZEOF_ZEND_LONG
+	long sum;
+	bool overflow = __builtin_saddl_overflow(a, b, &sum);
+#elif defined(PHP_HAVE_BUILTIN_SADDLL_OVERFLOW) && SIZEOF_LONG_LONG == SIZEOF_ZEND_LONG
+	long long sum;
+	bool overflow = __builtin_saddll_overflow(a, b, &sum);
+#else
+	zend_long sum = (zend_long) ((zend_ulong) a + (zend_ulong) b);
+	/* Overflow iff both operands have the same sign and the sum does not. */
+	bool overflow = ((a ^ sum) & (b ^ sum)) < 0;
+#endif
+	*res = sum;
+	return overflow;
+}
+
+/* A running double may only be kept outside of a zval when double arithmetic
+ * is evaluated in double precision. With x87 excess precision a local double
+ * would skip the rounding (and overflow to INF) of each intermediate result,
+ * so double steps keep using the generic path there. Only method 0 is
+ * accepted, to be conservative. */
+#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD == 0
+# define PHP_ARRAY_BINOP_LOCAL_DOUBLE 1
+#else
+# define PHP_ARRAY_BINOP_LOCAL_DOUBLE 0
+#endif
+
+/* Apply consecutive long and double entries, starting at idx, to acc (which
+ * holds a long or a double) in array order, with the semantics of
+ * add_function()/mul_function(): a long result overflows to a double, and a
+ * long is converted to double when combined with a double. Deleted slots are
+ * skipped. Returns the index of the first entry that was not applied. */
+static zend_always_inline uint32_t php_array_binop_numeric_run(
+		HashTable *input, uint32_t idx, uint32_t end, zval *acc, bool is_add)
+{
+	const size_t size = ZEND_HASH_ELEMENT_SIZE(input);
+	double dresult;
+
+	if (Z_TYPE_P(acc) == IS_LONG) {
+		zend_long lresult = Z_LVAL_P(acc);
+
+		for (; idx < end; idx++) {
+			zval *entry = ZEND_HASH_ELEMENT_EX(input, idx, size);
+
+			if (EXPECTED(Z_TYPE_P(entry) == IS_LONG)) {
+				zend_long value = Z_LVAL_P(entry);
+
+				if (is_add) {
+					zend_long sum;
+					if (EXPECTED(!php_array_long_add_overflow(lresult, value, &sum))) {
+						lresult = sum;
+						continue;
+					}
+					dresult = (double) lresult + (double) value;
+				} else {
+					zend_long lval;
+					double dval;
+					int overflow;
+					ZEND_SIGNED_MULTIPLY_LONG(lresult, value, lval, dval, overflow);
+					if (EXPECTED(!overflow)) {
+						lresult = lval;
+						continue;
+					}
+					dresult = dval;
+				}
+				/* The overflowing entry has been applied. */
+				idx++;
+				goto double_run;
+			}
+			if (Z_TYPE_P(entry) == IS_UNDEF) {
+				continue;
+			}
+			if (PHP_ARRAY_BINOP_LOCAL_DOUBLE && Z_TYPE_P(entry) == IS_DOUBLE) {
+				dresult = (double) lresult;
+				goto double_run;
+			}
+			break;
+		}
+
+		ZVAL_LONG(acc, lresult);
+		return idx;
+	}
+
+	dresult = Z_DVAL_P(acc);
+
+double_run:
+#if PHP_ARRAY_BINOP_LOCAL_DOUBLE
+	for (; idx < end; idx++) {
+		zval *entry = ZEND_HASH_ELEMENT_EX(input, idx, size);
+		double value;
+
+		if (EXPECTED(Z_TYPE_P(entry) == IS_DOUBLE)) {
+			value = Z_DVAL_P(entry);
+		} else if (Z_TYPE_P(entry) == IS_LONG) {
+			value = (double) Z_LVAL_P(entry);
+		} else if (Z_TYPE_P(entry) == IS_UNDEF) {
+			continue;
+		} else {
+			break;
+		}
+		dresult = is_add ? dresult + value : dresult * value;
+	}
+#endif
+
+	ZVAL_DOUBLE(acc, dresult);
+	return idx;
+}
+
+/* Kept out of line so that the loop in php_array_binop_numeric() stays small. */
+static zend_never_inline uint32_t php_array_sum_run(HashTable *input, uint32_t idx, uint32_t end, zval *acc)
+{
+	return php_array_binop_numeric_run(input, idx, end, acc, true);
+}
+
+static zend_never_inline uint32_t php_array_product_run(HashTable *input, uint32_t idx, uint32_t end, zval *acc)
+{
+	return php_array_binop_numeric_run(input, idx, end, acc, false);
+}
+
+/* Loop for array_sum (is_add) and array_product (!is_add). is_add must be a
+ * constant, so that each function gets a loop specialized for its operation:
+ * add_function and mul_function are not compile-time constants. */
+static zend_always_inline void php_array_binop_numeric(
+		zval *return_value, HashTable *input, const char *op_name, binary_op_type op, bool is_add)
+{
+	const size_t size = ZEND_HASH_ELEMENT_SIZE(input);
+	const uint32_t end = input->nNumUsed;
+	zval *entry = input->arPacked;
+
+	/* Same iteration as ZEND_HASH_FOREACH_VAL, but able to skip ahead
+	 * after a run of numeric entries. */
+	for (uint32_t count = end; count > 0; count--, entry = ZEND_HASH_NEXT_ELEMENT(entry, size)) {
+		if (UNEXPECTED(Z_TYPE_P(entry) == IS_UNDEF)) {
+			continue;
+		}
+
+		if (EXPECTED(Z_TYPE_P(entry) == IS_LONG
+					|| (PHP_ARRAY_BINOP_LOCAL_DOUBLE && Z_TYPE_P(entry) == IS_DOUBLE))
+				&& EXPECTED(Z_TYPE_P(return_value) == IS_LONG
+					|| (PHP_ARRAY_BINOP_LOCAL_DOUBLE && Z_TYPE_P(return_value) == IS_DOUBLE))) {
+			uint32_t idx = is_add
+				? php_array_sum_run(input, end - count, end, return_value)
+				: php_array_product_run(input, end - count, end, return_value);
+
+			if (idx == end) {
+				break;
+			}
+			/* Continue with the entry that ended the run. This can be a
+			 * deleted slot when the run stopped right after an overflow. */
+			count = end - idx;
+			entry = ZEND_HASH_ELEMENT_EX(input, idx, size);
+			if (Z_TYPE_P(entry) == IS_UNDEF) {
+				continue;
+			}
+		}
+
+		php_array_binop_apply(return_value, entry, op_name, op);
+	}
+}
+
 /* Wrapper for array_sum and array_product */
 static zend_always_inline void php_array_binop(INTERNAL_FUNCTION_PARAMETERS, const char *op_name, binary_op_type op, zend_long initial)
 {
@@ -6783,31 +6947,9 @@ static zend_always_inline void php_array_binop(INTERNAL_FUNCTION_PARAMETERS, con
 	ZVAL_LONG(return_value, initial);
 
 	if (op == add_function) {
-		zval *entry;
-		ZEND_HASH_FOREACH_VAL(input, entry) {
-			if (EXPECTED(Z_TYPE_P(entry) == IS_LONG) && EXPECTED(Z_TYPE_P(return_value) == IS_LONG)) {
-				fast_long_add_function(return_value, return_value, entry);
-				continue;
-			}
-			php_array_binop_apply(return_value, entry, op_name, op);
-		} ZEND_HASH_FOREACH_END();
+		php_array_binop_numeric(return_value, input, op_name, op, true);
 	} else if (op == mul_function) {
-		zval *entry;
-		ZEND_HASH_FOREACH_VAL(input, entry) {
-			if (EXPECTED(Z_TYPE_P(entry) == IS_LONG) && EXPECTED(Z_TYPE_P(return_value) == IS_LONG)) {
-				zend_long lval;
-				double dval;
-				int overflow;
-				ZEND_SIGNED_MULTIPLY_LONG(Z_LVAL_P(return_value), Z_LVAL_P(entry), lval, dval, overflow);
-				if (UNEXPECTED(overflow)) {
-					ZVAL_DOUBLE(return_value, dval);
-				} else {
-					Z_LVAL_P(return_value) = lval;
-				}
-				continue;
-			}
-			php_array_binop_apply(return_value, entry, op_name, op);
-		} ZEND_HASH_FOREACH_END();
+		php_array_binop_numeric(return_value, input, op_name, op, false);
 	} else {
 		zval *entry;
 		ZEND_HASH_FOREACH_VAL(input, entry) {
