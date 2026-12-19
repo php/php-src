@@ -326,6 +326,8 @@ PHP                                                                        NEWS
     searching for a string. (Alexander Danilov)
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length. (Weilin Du)
+  . Improved performance of similar_text() when either string is empty or
+    one string contains the other. (Weilin Du)
   . Fixed bug GH-25960 (getimagesize() accepts a JPEG 2000 header with missing
     component descriptors). (kid-lxy)
   . Fixed bug GH-25964 (getimagesize() accepts WebP VP8 and VP8L headers with
