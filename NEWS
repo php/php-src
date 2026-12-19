@@ -332,6 +332,7 @@ PHP                                                                        NEWS
     invalid signatures). (Lazizbek Ergashev)
   . Improved performance of the string.toupper and string.tolower stream
     filters. (Alexander Danilov)
+  . Improved performance of ucwords() when $separators is empty. (Weilin Du)
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)

@@ -400,6 +400,8 @@ PHP 8.7 UPGRADE NOTES
     searching for a string.
   . Improved performance of the string.toupper and string.tolower stream
     filters.
+  . When $separators is empty, ucwords() now checks only the first byte of
+    the input string.
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
