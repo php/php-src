@@ -29,8 +29,8 @@ class B extends ReflectionEnumBackedCase {
 foreach ([[U::class, 'Plain', 'X'], [B::class, 'NotBacked', 'A'], [B::class, 'Backed', 'C']] as [$reflector, $class, $const]) {
     try {
         new $reflector($class, $const);
-    } catch (ReflectionException $e) {
-        echo $e->getMessage(), "\n";
+    } catch (Throwable $e) {
+        echo $e::class, ': ', $e->getMessage(), "\n";
     }
 }
 
@@ -39,18 +39,18 @@ var_dump($r->getEnum()->name, $r->getValue(), $r->getBackingValue());
 
 try {
     $r->__construct('NotBacked', 'A');
-} catch (ReflectionException $e) {
-    echo $e->getMessage(), "\n";
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 var_dump($r->getBackingValue());
 
 ?>
 --EXPECT--
-Constant Plain::X is not a case
-Enum case NotBacked::A is not a backed case
-Constant Backed::C is not a case
+ReflectionException: Constant Plain::X is not a case
+ReflectionException: Enum case NotBacked::A is not a backed case
+ReflectionException: Constant Backed::C is not a case
 string(6) "Backed"
 enum(Backed::A)
 int(1)
-Enum case NotBacked::A is not a backed case
+ReflectionException: Enum case NotBacked::A is not a backed case
 int(1)
