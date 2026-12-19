@@ -8,6 +8,12 @@ opcache.enable_cli=1
 opcache.file_update_protection=0
 opcache.jit_buffer_size=16M
 opcache.jit=function
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Darwin' && php_uname('m') === 'arm64') {
+    die('skip JIT code exceeds the branch range on macOS ARM64, see GH-17858');
+}
+?>
 --FILE--
 <?php
 $big = __DIR__ . '/gh24675_big.inc';
