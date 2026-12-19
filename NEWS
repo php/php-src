@@ -128,6 +128,9 @@ PHP                                                                        NEWS
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
 
+- PGSQL:
+  . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
+
 - Phar:
   . Fixed bug GH-26181 (PharFileInfo could crash when opening a non-Phar
     file without an entry path). (br1p4v3s1, restimguay)
