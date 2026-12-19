@@ -29,6 +29,9 @@ This contains the following patch files in mailbox format.
   **Note** for this patch the utilities to generate the tables are also patched.
   Make sure to apply on a fresh Lexbor clone and run (in `lexbor/utils/encoding`): `python3 single-byte.py` to generate the tables.
   Also run (in `lexbor/utils/lexbor/html`) `python3 tokenizer_entities_bst.py` to generate the static binary search tree for entities.
+* 0007-Core-grow-array-and-array_obj-geometrically-on-push.patch
+  A patch to grow the `lexbor_array` and `lexbor_array_obj` auto-grow push buffers geometrically
+  instead of by a fixed step, so a run of pushes amortizes to O(1) reallocations. Proposed upstream.
 
 ## How to apply
 
@@ -39,4 +42,5 @@ This contains the following patch files in mailbox format.
 * `git am -3 ../patches/0004-Remove-unused-upper-case-tag-static-data.patch`
 * `git am -3 ../patches/0005-Shrink-size-of-static-binary-search-tree.patch`
 * `git am -3 ../patches/0006-Patch-out-unused-CSS-style-code.patch`
-* `git reset HEAD~6` # 6 is the number of commits created by the above commands
+* `git am -3 ../patches/0007-Core-grow-array-and-array_obj-geometrically-on-push.patch`
+* `git reset HEAD~7` # 7 is the number of commits created by the above commands

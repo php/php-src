@@ -96,7 +96,13 @@ lxb_status_t
 lexbor_array_push(lexbor_array_t *array, void *value)
 {
     if (array->length >= array->size) {
-        if ((lexbor_array_expand(array, 128) == NULL)) {
+        /* Auto-grow path: callers push one entry at a time with a fixed
+         * up_to, so a purely additive expand reallocates every 128 pushes.
+         * Grow by the current size instead (geometric) so the realloc count
+         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
+        size_t up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_expand(array, up_to) == NULL)) {
             return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
         }
     }

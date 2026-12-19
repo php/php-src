@@ -135,6 +135,9 @@ PHP                                                                        NEWS
     (Nicolas Grekas)
   . Reduced the initial size of the tokenizer pools and of the memory pool
     caches, saving about 900KB per HTML parse. (Nicolas Grekas)
+  . Grow the lexbor_array and lexbor_array_obj auto-grow push buffers
+    geometrically instead of by a fixed step, amortizing reallocations over a
+    run of pushes. (Portll)
 
 - LibXML:
   . Clear the libxml last error in libxml_use_internal_errors(false).

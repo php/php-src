@@ -102,7 +102,13 @@ lexbor_array_obj_push(lexbor_array_obj_t *array)
 
     if (array->length >= array->size)
     {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        /* Auto-grow path: callers push one entry at a time with a fixed
+         * up_to, so a purely additive expand reallocates every 128 pushes.
+         * Grow by the current size instead (geometric) so the realloc count
+         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
+        size_t up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -121,7 +127,13 @@ lexbor_array_obj_push_wo_cls(lexbor_array_obj_t *array)
     void *entry;
 
     if (array->length >= array->size) {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        /* Auto-grow path: callers push one entry at a time with a fixed
+         * up_to, so a purely additive expand reallocates every 128 pushes.
+         * Grow by the current size instead (geometric) so the realloc count
+         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
+        size_t up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -138,7 +150,17 @@ lexbor_array_obj_push_n(lexbor_array_obj_t *array, size_t count)
     void *entry;
 
     if ((array->length + count) > array->size) {
-        if ((lexbor_array_obj_expand(array, count + 128) == NULL)) {
+        /* Auto-grow path: grow by the current size (geometric) so repeated
+         * calls amortize the realloc count, but never below the requested
+         * count. Flooring at 128 also avoids the old count + 128, which could
+         * overflow for a count near SIZE_MAX. */
+        size_t up_to = (array->size > count) ? array->size : count;
+
+        if (up_to < 128) {
+            up_to = 128;
+        }
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }

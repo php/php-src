@@ -1,0 +1,113 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Portll <john@portll.net>
+Date: Sat, 19 Dec 2026 12:00:00 +0000
+Subject: [PATCH] Core: grow array and array_obj geometrically on auto-grow
+ push
+
+lexbor_array_expand() and lexbor_array_obj_expand() grow additively
+(new_size = array->length + up_to), and the auto-grow push callers pass
+a fixed up_to of 128. A buffer built up by N successive pushes is
+therefore reallocated and fully copied every 128 inserts: ceil(N/128)
+reallocations over the run, with the total bytes copied climbing steeply
+as N grows (N = 1,000,000 -> 7,813 reallocations).
+
+Grow the auto-grow push sites by the current size instead (geometric),
+keeping 128 as the floor, so a run of pushes amortizes to O(1)
+reallocations per push (N = 1,000,000 -> 14 reallocations, ~3,585x fewer
+bytes moved).
+
+This is an allocation-efficiency change, measured in reallocation count
+and bytes moved; it is not necessarily a wall-clock win. A general
+purpose allocator can satisfy a large in-place grow cheaply -- PHP's
+Zend MM backs big blocks with mmap/mremap and copies little or nothing,
+so inside PHP the saving is largely masked. The benefit is clearest for
+embedders using lexbor outside PHP and for custom lexbor allocators.
+
+The trade-off is peak memory: a geometrically grown buffer can hold up
+to ~2x the live element count. lexbor_array_obj_push_n() keeps the
+requested count as a lower bound, and flooring at 128 also removes the
+old count + 128 expression, which could overflow for a count near
+SIZE_MAX.
+
+Only the auto-grow push sites change. The exact-placement insert/set
+paths still expand by a fixed increment and are left as a follow-up.
+---
+ source/lexbor/core/array.c     |  8 +++++++-
+ source/lexbor/core/array_obj.c | 28 +++++++++++++++++++++++++---
+ 2 files changed, 32 insertions(+), 4 deletions(-)
+
+diff --git a/source/lexbor/core/array.c b/source/lexbor/core/array.c
+index 5eabedf..db7d932 100644
+--- a/source/lexbor/core/array.c
++++ b/source/lexbor/core/array.c
+@@ -96,7 +96,13 @@ lxb_status_t
+ lexbor_array_push(lexbor_array_t *array, void *value)
+ {
+     if (array->length >= array->size) {
+-        if ((lexbor_array_expand(array, 128) == NULL)) {
++        /* Auto-grow path: callers push one entry at a time with a fixed
++         * up_to, so a purely additive expand reallocates every 128 pushes.
++         * Grow by the current size instead (geometric) so the realloc count
++         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
++        size_t up_to = (array->size > 128) ? array->size : 128;
++
++        if ((lexbor_array_expand(array, up_to) == NULL)) {
+             return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+         }
+     }
+diff --git a/source/lexbor/core/array_obj.c b/source/lexbor/core/array_obj.c
+index 6cf3db3..3280842 100644
+--- a/source/lexbor/core/array_obj.c
++++ b/source/lexbor/core/array_obj.c
+@@ -102,7 +102,13 @@ lexbor_array_obj_push(lexbor_array_obj_t *array)
+ 
+     if (array->length >= array->size)
+     {
+-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
++        /* Auto-grow path: callers push one entry at a time with a fixed
++         * up_to, so a purely additive expand reallocates every 128 pushes.
++         * Grow by the current size instead (geometric) so the realloc count
++         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
++        size_t up_to = (array->size > 128) ? array->size : 128;
++
++        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
+             return NULL;
+         }
+     }
+@@ -121,7 +127,13 @@ lexbor_array_obj_push_wo_cls(lexbor_array_obj_t *array)
+     void *entry;
+ 
+     if (array->length >= array->size) {
+-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
++        /* Auto-grow path: callers push one entry at a time with a fixed
++         * up_to, so a purely additive expand reallocates every 128 pushes.
++         * Grow by the current size instead (geometric) so the realloc count
++         * amortizes to O(1) per push; keep 128 as the floor for small arrays. */
++        size_t up_to = (array->size > 128) ? array->size : 128;
++
++        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
+             return NULL;
+         }
+     }
+@@ -138,7 +150,17 @@ lexbor_array_obj_push_n(lexbor_array_obj_t *array, size_t count)
+     void *entry;
+ 
+     if ((array->length + count) > array->size) {
+-        if ((lexbor_array_obj_expand(array, count + 128) == NULL)) {
++        /* Auto-grow path: grow by the current size (geometric) so repeated
++         * calls amortize the realloc count, but never below the requested
++         * count. Flooring at 128 also avoids the old count + 128, which could
++         * overflow for a count near SIZE_MAX. */
++        size_t up_to = (array->size > count) ? array->size : count;
++
++        if (up_to < 128) {
++            up_to = 128;
++        }
++
++        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
+             return NULL;
+         }
+     }
+-- 
+2.50.1 (Apple Git-155)
+
