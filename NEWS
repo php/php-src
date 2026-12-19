@@ -70,6 +70,7 @@ PHP                                                                        NEWS
     (Jorg Sowa)
 
 - Intl:
+  . Added Locale::getName() and Locale::getBaseName(). (Weilin Du)
   . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
   . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
   . Added IntlCalendar::getTemporalMonthCode(). (Weilin Du)

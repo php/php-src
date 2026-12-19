@@ -222,6 +222,9 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getName() and locale_get_name() to normalize a locale ID
+    while retaining its keywords. Locale::getBaseName() and
+    locale_get_base_name() return the normalized ID without keywords.
   . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
     ICU's lists of language and country codes. The language list includes
     two-letter codes and selected three-letter codes. The country list uses

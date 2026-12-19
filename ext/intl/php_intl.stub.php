@@ -535,6 +535,10 @@ function locale_add_likely_subtags(string $locale): string|false {}
 
 function locale_minimize_subtags(string $locale): string|false {}
 
+function locale_get_name(string $locale): string|false {}
+
+function locale_get_base_name(string $locale): string|false {}
+
 /* msgformat */
 
 function msgfmt_create(string $locale, string $pattern): ?MessageFormatter {}

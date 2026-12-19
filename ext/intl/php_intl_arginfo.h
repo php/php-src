@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: b2962e6f9bff67f939966a8374a99702adee25b4 */
+ * Stub hash: 2a85aad4d6a5f2df9ce96ae2cf6320ab3bde02a9 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -633,6 +633,10 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_locale_minimize_subtags arginfo_locale_add_likely_subtags
 
+#define arginfo_locale_get_name arginfo_locale_add_likely_subtags
+
+#define arginfo_locale_get_base_name arginfo_locale_add_likely_subtags
+
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_msgfmt_create, 0, 2, MessageFormatter, 1)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, pattern, IS_STRING, 0)
@@ -1008,6 +1012,8 @@ ZEND_FUNCTION(locale_accept_from_http);
 ZEND_FUNCTION(locale_is_right_to_left);
 ZEND_FUNCTION(locale_add_likely_subtags);
 ZEND_FUNCTION(locale_minimize_subtags);
+ZEND_FUNCTION(locale_get_name);
+ZEND_FUNCTION(locale_get_base_name);
 ZEND_FUNCTION(msgfmt_create);
 ZEND_FUNCTION(msgfmt_format);
 ZEND_FUNCTION(msgfmt_format_message);
@@ -1212,6 +1218,8 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(locale_is_right_to_left, arginfo_locale_is_right_to_left)
 	ZEND_FE(locale_add_likely_subtags, arginfo_locale_add_likely_subtags)
 	ZEND_FE(locale_minimize_subtags, arginfo_locale_minimize_subtags)
+	ZEND_FE(locale_get_name, arginfo_locale_get_name)
+	ZEND_FE(locale_get_base_name, arginfo_locale_get_base_name)
 	ZEND_FE(msgfmt_create, arginfo_msgfmt_create)
 	ZEND_FE(msgfmt_format, arginfo_msgfmt_format)
 	ZEND_FE(msgfmt_format_message, arginfo_msgfmt_format_message)
