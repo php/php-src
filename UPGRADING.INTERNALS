@@ -127,9 +127,6 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
-  . zend_generator_from_iterator() was added to get the generator a
-    zend_object_iterator was created for, and zend_generator_apply() to call a
-    function for every remaining entry of a generator.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),

@@ -1217,7 +1217,7 @@ static const zend_object_iterator_funcs zend_generator_iterator_functions = {
 	zend_generator_iterator_get_gc,
 };
 
-ZEND_API zend_generator *zend_generator_from_iterator(const zend_object_iterator *iterator) /* {{{ */
+zend_generator *zend_generator_from_iterator(const zend_object_iterator *iterator) /* {{{ */
 {
 	if (iterator->funcs != &zend_generator_iterator_functions) {
 		return NULL;
@@ -1226,7 +1226,7 @@ ZEND_API zend_generator *zend_generator_from_iterator(const zend_object_iterator
 }
 /* }}} */
 
-ZEND_API void zend_generator_apply(zend_generator *generator, zend_generator_apply_func_t apply_func, void *arg, bool need_key) /* {{{ */
+void zend_generator_apply(zend_generator *generator, zend_generator_apply_func_t apply_func, void *arg, bool need_key) /* {{{ */
 {
 	while (true) {
 		zend_generator_ensure_initialized(generator);
