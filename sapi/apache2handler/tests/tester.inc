@@ -198,8 +198,17 @@ class Tester
      */
     static public function findModule(): bool|string
     {
+        /* check that mod_php is built; e.g. that libphp.so is NOT from sapi/embed */
+        $objPath = self::getBuildDir() . '/sapi/apache2handler/mod_php.o';
+        if (!is_file($objPath)) {
+           return false;
+        }
+
+        /* user provided PATH or "no" to disable */
         $modulePath = getenv('TEST_APACHE_MODULE');
-        if ($modulePath) {
+        if ($modulePath === "no") {
+           return false;
+        } else if ($modulePath) {
             return is_file($modulePath) ? $modulePath : false;
         }
 
