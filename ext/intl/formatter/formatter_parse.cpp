@@ -25,11 +25,16 @@
 
 #include "php_intl.h"
 #include "intl_convert.h"
+#include "intl_icu_compat.h"
+#include "zend_locale.h"
 
 #include <locale.h>
 #include <memory>
 
-#define ICU_LOCALE_BUG 1
+/* ICU 57 caches the decimal separator of the C library locale when it first
+ * parses a number, so parse() switches LC_NUMERIC to C. ICU 58 and newer don't
+ * depend on the locale when they parse. */
+#define ICU_LOCALE_BUG (!INTL_ICU_VERSION_AT_LEAST(58, 0))
 
 /* {{{ Parse a number. */
 U_CFUNC PHP_FUNCTION( numfmt_parse )
@@ -39,7 +44,6 @@ U_CFUNC PHP_FUNCTION( numfmt_parse )
 	size_t str_len;
 	int32_t position = 0;
 	zval *zposition = NULL;
-	char *oldlocale;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -71,8 +75,8 @@ U_CFUNC PHP_FUNCTION( numfmt_parse )
 
 #if ICU_LOCALE_BUG && defined(LC_NUMERIC)
 	/* need to copy here since setlocale may change it later */
-	oldlocale = estrdup(setlocale(LC_NUMERIC, NULL));
-	setlocale(LC_NUMERIC, "C");
+	char *oldlocale = estrdup(zend_setlocale(LC_NUMERIC, NULL));
+	zend_setlocale(LC_NUMERIC, "C");
 #endif
 
 	switch(type) {
@@ -132,7 +136,7 @@ U_CFUNC PHP_FUNCTION( numfmt_parse )
 cleanup:
 
 #if ICU_LOCALE_BUG && defined(LC_NUMERIC)
-	setlocale(LC_NUMERIC, oldlocale);
+	zend_setlocale(LC_NUMERIC, oldlocale);
 	efree(oldlocale);
 #endif
 

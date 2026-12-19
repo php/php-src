@@ -50,6 +50,18 @@ static inline GregorianCalendar *fetch_greg(Calendar_object *co) {
 	return static_cast<GregorianCalendar *>(co->ucal);
 }
 
+/* The constructors of GregorianCalendar that take a date always use the default
+ * locale of ICU. This does the same as them, except for setting the date. */
+static GregorianCalendar *create_gregorian_calendar(UErrorCode &status)
+{
+	GregorianCalendar *gcal = new GregorianCalendar(Locale::createFromName(intl_locale_get_default()), status);
+
+	gcal->clear();
+	gcal->set(UCAL_ERA, GregorianCalendar::AD);
+
+	return gcal;
+}
+
 static bool set_gregorian_calendar_time_zone(GregorianCalendar *gcal, UErrorCode status)
 {
 	if (U_FAILURE(status)) {
@@ -173,26 +185,23 @@ static void _php_intlgregcal_constructor_body(INTERNAL_FUNCTION_PARAMETERS, bool
 		}
 	} else {
 		// From date/time (3, 5 or 6 arguments)
-		GregorianCalendar *tmp;
 		for (int i = 0; i < variant; i++) {
 			ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(largs[i], i + 1);
 		}
 
+		gcal = std::unique_ptr<GregorianCalendar>(create_gregorian_calendar(status));
 		if (variant == 3) {
-			tmp = new GregorianCalendar((int32_t)largs[0], (int32_t)largs[1],
-				(int32_t)largs[2], status);
+			gcal->set((int32_t)largs[0], (int32_t)largs[1],
+				(int32_t)largs[2]);
 		} else if (variant == 5) {
-			tmp = new GregorianCalendar((int32_t)largs[0], (int32_t)largs[1],
-				(int32_t)largs[2], (int32_t)largs[3], (int32_t)largs[4], status);
+			gcal->set((int32_t)largs[0], (int32_t)largs[1],
+				(int32_t)largs[2], (int32_t)largs[3], (int32_t)largs[4]);
 		} else if (variant == 6) {
-			tmp = new GregorianCalendar((int32_t)largs[0], (int32_t)largs[1],
-				(int32_t)largs[2], (int32_t)largs[3], (int32_t)largs[4], (int32_t)largs[5],
-				status);
+			gcal->set((int32_t)largs[0], (int32_t)largs[1],
+				(int32_t)largs[2], (int32_t)largs[3], (int32_t)largs[4], (int32_t)largs[5]);
 		} else {
 			ZEND_UNREACHABLE();
 		}
-
-		gcal = std::unique_ptr<GregorianCalendar>(tmp);
 
 		if (!set_gregorian_calendar_time_zone(gcal.get(), status)) {
 			if (!is_constructor) {
@@ -247,7 +256,8 @@ U_CFUNC PHP_METHOD(IntlGregorianCalendar, createFromDate)
 	const bool old_use_exception = INTL_G(use_exceptions);
 	const zend_long old_error_level = INTL_G(error_level);
 
-	gcal = std::unique_ptr<GregorianCalendar>(new GregorianCalendar((int32_t) year, (int32_t) month, (int32_t) day, status));
+	gcal = std::unique_ptr<GregorianCalendar>(create_gregorian_calendar(status));
+	gcal->set((int32_t) year, (int32_t) month, (int32_t) day);
 	if (!set_gregorian_calendar_time_zone(gcal.get(), status)) {
 		ZEND_ASSERT(EG(exception));
 		goto cleanup;
@@ -268,7 +278,6 @@ U_CFUNC PHP_METHOD(IntlGregorianCalendar, createFromDateTime)
 	bool second_is_null = 1;
 	UErrorCode status = U_ZERO_ERROR;
 	Calendar_object *co;
-	GregorianCalendar *tmp;
 
 	intl_error_reset(NULL);
 
@@ -288,13 +297,13 @@ U_CFUNC PHP_METHOD(IntlGregorianCalendar, createFromDateTime)
 	ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(hour, 4);
 	ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(minute, 5);
 
+	auto gcal = std::unique_ptr<GregorianCalendar>(create_gregorian_calendar(status));
 	if (second_is_null) {
-		tmp = new GregorianCalendar((int32_t) year, (int32_t) month, (int32_t) day, (int32_t) hour, (int32_t) minute, status);
+		gcal->set((int32_t) year, (int32_t) month, (int32_t) day, (int32_t) hour, (int32_t) minute);
 	} else {
 		ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(second, 6);
-		tmp = new GregorianCalendar((int32_t) year, (int32_t) month, (int32_t) day, (int32_t) hour, (int32_t) minute, (int32_t) second, status);
+		gcal->set((int32_t) year, (int32_t) month, (int32_t) day, (int32_t) hour, (int32_t) minute, (int32_t) second);
 	}
-	auto gcal = std::unique_ptr<GregorianCalendar>(tmp);
 	const bool old_use_exception = INTL_G(use_exceptions);
 	const zend_long old_error_level = INTL_G(error_level);
 	if (!set_gregorian_calendar_time_zone(gcal.get(), status)) {
