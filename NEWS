@@ -158,6 +158,8 @@ PHP                                                                        NEWS
 - Standard:
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
+  . Fixed bug GH-26256 (Io\Poll\Context::add() emits a warning before throwing
+    InvalidHandleException). (ThanhNguyxn07)
   . Fixed array_udiff_assoc() and array_uintersect_assoc() clobbering the user
     comparison callback. (lacatoire)
   . Fixed a memory leak when str_split() exhausts the memory limit.
