@@ -134,6 +134,7 @@ PHP 8.7 UPGRADE NOTES
   . The number of filters that can be chained in a php://filter URL is limited
     to 16 by default. Set the stream context option max_filter_count to change
     this.
+  . umask() now throws a ValueError for masks outside the range 0..07777.
   . password_get_info() and password_needs_rehash() no longer identify a
     string as a bcrypt hash if its salt or hash part contains characters
     outside the bcrypt alphabet or has non-zero padding bits. Such strings
