@@ -21,10 +21,10 @@ if (!str_contains(ob_get_clean(), 'Zend Max Execution Timers => enabled')) {
 include "php_cli_server.inc";
 php_cli_server_start(<<<'PHP'
 $request = $_GET['request'];
-set_time_limit($request === 'renew' ? 2 : 1);
 if ($request === 'busy') {
     while (true) {}
 } elseif ($request === 'renew') {
+    set_time_limit(2);
     usleep(1200000);
     set_time_limit(2);
     usleep(1200000);
@@ -33,7 +33,7 @@ if ($request === 'busy') {
     usleep(1200000);
 }
 echo "ok\n";
-PHP);
+PHP, cmd_args: ['-d', 'max_execution_time=1']);
 
 /* A broken timer would leave the busy loop spinning; fail instead of hanging. */
 $context = stream_context_create(['http' => ['ignore_errors' => true, 'timeout' => 10]]);
