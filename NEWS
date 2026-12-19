@@ -75,6 +75,8 @@ PHP                                                                        NEWS
     returns a string with a wrong length). (lazerg, joemax-o360)
   . Fixed use-after-free of the mbstring.http_output_conv_mimetypes INI value
     after mb_get_info(). (Gina Peter Banyard, Ilia Alshanetsky)
+  . Fixed bug GH-26217 (UTF7-IMAP decoder assertion failure with a full
+    output buffer). (Leizhen Zhang)
 
 - MySQLnd:
   . Fixed crash when a server sends a truncated or missing metadata EOF packet
