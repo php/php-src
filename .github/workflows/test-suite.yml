@@ -547,7 +547,7 @@ jobs:
             EXIT_CODE=0
             vendor/bin/phpunit || EXIT_CODE=$?
             echo -e "\n::endgroup::"
-            if [ $[EXIT_CODE:-0} -gt 128 ]; then
+            if [ ${EXIT_CODE:-0} -gt 128 ]; then
               X=1;
               echo "Failed"
             fi
