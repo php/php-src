@@ -60,7 +60,7 @@ static zend_always_inline void php_sqlite3_fetch_one(int n_cols, php_sqlite3_res
 
 /* {{{ PHP_INI */
 PHP_INI_BEGIN()
-	STD_PHP_INI_ENTRY("sqlite3.extension_dir",  NULL, PHP_INI_SYSTEM, OnUpdateString, extension_dir, zend_sqlite3_globals, sqlite3_globals)
+	STD_PHP_INI_ENTRY("sqlite3.extension_dir",  NULL, PHP_INI_SYSTEM, OnUpdateStr, extension_dir, zend_sqlite3_globals, sqlite3_globals)
 #if SQLITE_VERSION_NUMBER >= 3026000
 	STD_PHP_INI_BOOLEAN("sqlite3.defensive",  "1", PHP_INI_USER, OnUpdateBool, dbconfig_defensive, zend_sqlite3_globals, sqlite3_globals)
 #endif
@@ -187,6 +187,10 @@ PHP_METHOD(SQLite3, close)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (db_obj->initialised) {
+		if (db_obj->in_callback) {
+			zend_throw_error(NULL, "Cannot close SQLite3 database while inside a callback");
+			RETURN_THROWS();
+		}
 		zend_llist_clean(&(db_obj->free_list));
 		if(db_obj->db) {
 			errcode = sqlite3_close(db_obj->db);
@@ -411,8 +415,8 @@ PHP_METHOD(SQLite3, loadExtension)
 		RETURN_THROWS();
 	}
 
-	extension_dir = SQLITE3G(extension_dir);
-	extension_dir_len = strlen(SQLITE3G(extension_dir));
+	extension_dir = ZSTR_VAL(SQLITE3G(extension_dir));
+	extension_dir_len = ZSTR_LEN(SQLITE3G(extension_dir));
 
 	if (IS_SLASH(extension_dir[extension_dir_len-1])) {
 		spprintf(&lib_path, 0, "%s%s", extension_dir, extension);
@@ -469,7 +473,7 @@ PHP_METHOD(SQLite3, escapeString)
 	zend_string *sql;
 	char *ret;
 
-	if (FAILURE == zend_parse_parameters(ZEND_NUM_ARGS(), "S", &sql)) {
+	if (FAILURE == zend_parse_parameters(ZEND_NUM_ARGS(), "P", &sql)) {
 		RETURN_THROWS();
 	}
 
@@ -611,8 +615,7 @@ static void sqlite_value_to_zval(php_sqlite3_db_object *db_obj, sqlite3_stmt *st
 	switch (sqlite3_column_type(stmt, column)) {
 		case SQLITE_INTEGER:
 			val = sqlite3_column_int64(stmt, column);
-#if LONG_MAX <= 2147483647
-			if (val > ZEND_LONG_MAX || val < ZEND_LONG_MIN) {
+			if (!ZEND_IN_RANGE_OF(val, zend_long)) {
 				const char *text = (const char *) sqlite3_column_text(stmt, column);
 				if (UNEXPECTED(text == NULL)) {
 					php_sqlite3_error(db_obj, SQLITE_NOMEM, "Failed to retrieve column value due to out of memory");
@@ -621,11 +624,8 @@ static void sqlite_value_to_zval(php_sqlite3_db_object *db_obj, sqlite3_stmt *st
 					ZVAL_STRINGL(data, text, sqlite3_column_bytes(stmt, column));
 				}
 			} else {
-#endif
 				ZVAL_LONG(data, (zend_long) val);
-#if LONG_MAX <= 2147483647
 			}
-#endif
 			break;
 
 		case SQLITE_FLOAT:
@@ -752,12 +752,19 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 	uint32_t fake_argc;
 	zend_result ret = SUCCESS;
 	php_sqlite3_agg_context *agg_context = NULL;
+	bool bailout = false;
+	php_sqlite3_func *cb_func = (php_sqlite3_func *)sqlite3_user_data(context);
+	unsigned int *in_callback = cb_func ? cb_func->in_callback_ptr : NULL;
 
 	if (is_agg) {
 		is_agg = 2;
 	}
 
 	fake_argc = argc + is_agg;
+
+	if (in_callback) {
+		(*in_callback)++;
+	}
 
 	/* build up the params */
 	if (fake_argc) {
@@ -778,7 +785,7 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 	for (i = 0; i < argc; i++) {
 		switch (sqlite3_value_type(argv[i])) {
 			case SQLITE_INTEGER:
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int64(argv[i]));
 #else
 				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int(argv[i]));
@@ -801,7 +808,15 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 		}
 	}
 
+	zend_try {
 	zend_call_known_fcc(fcc, &retval, fake_argc, zargs, /* named_params */ NULL);
+	} zend_catch {
+		bailout = true;
+	} zend_end_try();
+
+	if (in_callback) {
+		(*in_callback)--;
+	}
 
 	/* clean up the params */
 	if (is_agg) {
@@ -821,7 +836,7 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 		if (!Z_ISUNDEF(retval)) {
 			switch (Z_TYPE(retval)) {
 				case IS_LONG:
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 					sqlite3_result_int64(context, Z_LVAL(retval));
 #else
 					sqlite3_result_int(context, Z_LVAL(retval));
@@ -868,6 +883,9 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 	if (!Z_ISUNDEF(retval)) {
 		zval_ptr_dtor(&retval);
 	}
+	if (bailout) {
+		zend_bailout();
+	}
 	return ret;
 }
 /* }}}*/
@@ -908,6 +926,7 @@ static int php_sqlite3_callback_compare(void *coll, int a_len, const void *a, in
 	zval zargs[2];
 	zval retval;
 	int ret = 0;
+	bool bailout = false;
 
 	// Exception occurred on previous callback. Don't attempt to call function.
 	if (EG(exception)) {
@@ -917,10 +936,26 @@ static int php_sqlite3_callback_compare(void *coll, int a_len, const void *a, in
 	ZVAL_STRINGL(&zargs[0], a, a_len);
 	ZVAL_STRINGL(&zargs[1], b, b_len);
 
+	if (collation->in_callback_ptr) {
+		(*collation->in_callback_ptr)++;
+	}
+
+	zend_try {
 	zend_call_known_fcc(&collation->cmp_func, &retval, /* argc */ 2, zargs, /* named_params */ NULL);
+	} zend_catch {
+		bailout = true;
+	} zend_end_try();
+
+	if (collation->in_callback_ptr) {
+		(*collation->in_callback_ptr)--;
+	}
 
 	zval_ptr_dtor(&zargs[0]);
 	zval_ptr_dtor(&zargs[1]);
+	if (bailout) {
+		zval_ptr_dtor(&retval);
+		zend_bailout();
+	}
 
 	if (EG(exception)) {
 		ret = 0;
@@ -966,6 +1001,7 @@ PHP_METHOD(SQLite3, createFunction)
 	}
 
 	func = (php_sqlite3_func *)ecalloc(1, sizeof(*func));
+	func->in_callback_ptr = &db_obj->in_callback;
 
 	if (sqlite3_create_function(db_obj->db, ZSTR_VAL(sql_func), sql_func_num_args, flags | SQLITE_UTF8, func, php_sqlite3_callback_func, NULL, NULL) == SQLITE_OK) {
 		func->func_name = zend_string_copy(sql_func);
@@ -1014,6 +1050,7 @@ PHP_METHOD(SQLite3, createAggregate)
 	}
 
 	func = (php_sqlite3_func *)ecalloc(1, sizeof(*func));
+	func->in_callback_ptr = &db_obj->in_callback;
 
 	if (sqlite3_create_function(db_obj->db, ZSTR_VAL(sql_func), sql_func_num_args, SQLITE_UTF8, func, NULL, php_sqlite3_callback_step, php_sqlite3_callback_final) == SQLITE_OK) {
 		func->func_name = zend_string_copy(sql_func);
@@ -1061,6 +1098,7 @@ PHP_METHOD(SQLite3, createCollation)
 	}
 
 	collation = (php_sqlite3_collation *)ecalloc(1, sizeof(*collation));
+	collation->in_callback_ptr = &db_obj->in_callback;
 	if (sqlite3_create_collation(db_obj->db, ZSTR_VAL(collation_name), SQLITE_UTF8, collation, php_sqlite3_callback_compare) == SQLITE_OK) {
 		collation->collation_name = zend_string_copy(collation_name);
 
@@ -1372,7 +1410,7 @@ PHP_METHOD(SQLite3, backup)
 		rc = sqlite3_backup_finish(dbBackup);
 	}
 	else {
-		rc = sqlite3_errcode(source_obj->db);
+		rc = sqlite3_errcode(destination_obj->db);
 	}
 
 	if (rc != SQLITE_OK) {
@@ -1383,7 +1421,7 @@ PHP_METHOD(SQLite3, backup)
 			php_sqlite3_error(source_obj, rc, "Backup failed: source database is locked");
 		}
 		else {
-			php_sqlite3_error(source_obj, rc, "Backup failed: %s", sqlite3_errmsg(source_obj->db));
+			php_sqlite3_error(source_obj, rc, "Backup failed: %s", sqlite3_errmsg(destination_obj->db));
 		}
 		RETURN_FALSE;
 	}
@@ -1590,7 +1628,7 @@ static int php_sqlite3_bind_params(php_sqlite3_stmt *stmt_obj) /* {{{ */
 			switch (param->type) {
 				case SQLITE_INTEGER:
 					convert_to_long(parameter);
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 					return_code = sqlite3_bind_int64(stmt_obj->stmt, param->param_number, Z_LVAL_P(parameter));
 #else
 					return_code = sqlite3_bind_int(stmt_obj->stmt, param->param_number, Z_LVAL_P(parameter));
@@ -1613,7 +1651,7 @@ static int php_sqlite3_bind_params(php_sqlite3_stmt *stmt_obj) /* {{{ */
 					php_stream *stream = NULL;
 					zend_string *buffer = NULL;
 					if (Z_TYPE_P(parameter) == IS_RESOURCE) {
-						php_stream_from_zval_no_verify(stream, parameter);
+						php_stream_from_res_no_verify(stream, Z_RES_P(parameter));
 						if (stream == NULL) {
 							php_sqlite3_error(stmt_obj->db_obj, 0, "Unable to read stream for parameter %ld", param->param_number);
 							return FAILURE;
@@ -1660,7 +1698,7 @@ static int php_sqlite3_bind_params(php_sqlite3_stmt *stmt_obj) /* {{{ */
 					break;
 
 				default:
-					php_sqlite3_error(stmt_obj->db_obj, 0, "Unknown parameter type: %pd for parameter %pd", param->type, param->param_number);
+					php_sqlite3_error(stmt_obj->db_obj, 0, "Unknown parameter type: " ZEND_LONG_FMT " for parameter " ZEND_LONG_FMT, param->type, param->param_number);
 					return FAILURE;
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -2125,6 +2163,7 @@ PHP_METHOD(SQLite3Result, reset)
 	sqlite3result_clear_column_names_cache(result_obj);
 
 	if (sqlite3_reset(result_obj->stmt_obj->stmt) != SQLITE_OK) {
+		php_sqlite3_error(result_obj->db_obj, sqlite3_errcode(sqlite3_db_handle(result_obj->stmt_obj->stmt)), "Statement reset reported an error: %s", sqlite3_errmsg(sqlite3_db_handle(result_obj->stmt_obj->stmt)));
 		RETURN_FALSE;
 	}
 
@@ -2150,7 +2189,9 @@ PHP_METHOD(SQLite3Result, finalize)
 		zend_llist_del_element(&(result_obj->db_obj->free_list), result_obj->stmt_obj,
 			(int (*)(void *, void *)) php_sqlite3_compare_stmt_free);
 	} else {
-		sqlite3_reset(result_obj->stmt_obj->stmt);
+		if (sqlite3_reset(result_obj->stmt_obj->stmt) != SQLITE_OK) {
+			php_sqlite3_error(result_obj->db_obj, sqlite3_errcode(sqlite3_db_handle(result_obj->stmt_obj->stmt)), "Statement reset reported an error: %s", sqlite3_errmsg(sqlite3_db_handle(result_obj->stmt_obj->stmt)));
+		}
 	}
 
 	RETURN_TRUE;
@@ -2173,7 +2214,7 @@ static int php_sqlite3_authorizer(void *autharg, int action, const char *arg1, c
 			if (!arg1) {
 				return SQLITE_DENY;
 			}
-			if (memcmp(arg1, ":memory:", sizeof(":memory:")) && *arg1) {
+			if (strcmp(arg1, ":memory:") != 0 && *arg1) {
 				if (strncmp(arg1, "file:", 5) == 0) {
 					/* starts with "file:" */
 					return SQLITE_DENY;
@@ -2222,8 +2263,15 @@ static int php_sqlite3_authorizer(void *autharg, int action, const char *arg1, c
 	}
 
 	int authreturn = SQLITE_DENY;
+	bool bailout = false;
 
+	db_obj->in_callback++;
+	zend_try {
 	zend_call_known_fcc(&db_obj->authorizer_fcc, &retval, /* argc */ 5, argv, /* named_params */ NULL);
+	} zend_catch {
+		bailout = true;
+	} zend_end_try();
+	db_obj->in_callback--;
 	if (Z_ISUNDEF(retval)) {
 		php_sqlite3_error(db_obj, 0, "An error occurred while invoking the authorizer callback");
 	} else {
@@ -2246,6 +2294,9 @@ static int php_sqlite3_authorizer(void *autharg, int action, const char *arg1, c
 	zval_ptr_dtor(&argv[3]);
 	zval_ptr_dtor(&argv[4]);
 
+	if (bailout) {
+		zend_bailout();
+	}
 	return authreturn;
 }
 /* }}} */
@@ -2314,7 +2365,9 @@ static void php_sqlite3_object_free_storage(zend_object *object) /* {{{ */
 	}
 
 	if (intern->initialised && intern->db) {
-		sqlite3_close(intern->db);
+		/* Use sqlite3_close_v2() because the object may be destroyed while resources depending on the connection are still alive,
+		 * e.g. a blob stream created by SQLite3::openBlob(). */
+		sqlite3_close_v2(intern->db);
 		intern->initialised = false;
 	}
 

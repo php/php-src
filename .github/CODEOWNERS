@@ -45,8 +45,9 @@
 /ext/pdo_sqlite @SakiTakamachi
 /ext/pgsql @devnexen
 /ext/random @TimWolla @zeriyoshi
+/ext/readline @LamentXU123
 /ext/reflection @DanielEScherzer
-/ext/session @Girgias
+/ext/session @Girgias @jorgsowa
 /ext/simplexml @devnexen
 /ext/soap @devnexen
 /ext/sockets @devnexen
@@ -57,6 +58,7 @@
 /ext/xmlreader @devnexen
 /ext/xmlwriter @devnexen
 /ext/xsl @devnexen
+/ext/zip @LamentXU123
 /main @bukka
 /sapi/fpm @bukka
 /Zend/Optimizer @dstogov

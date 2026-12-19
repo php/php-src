@@ -8,7 +8,7 @@
    |                                                                      |
    | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
-   | Authors: Niels Dossche <nielsdos@php.net>                            |
+   | Authors: Nora Dossche  <ndossche@php.net>                            |
    +----------------------------------------------------------------------+
 */
 
@@ -54,7 +54,7 @@ static zend_result dom_html5_serialize_processing_instruction(dom_html5_serializ
 	if (node->content) {
 		TRY(ctx->write_string(ctx->application_data, (const char *) node->content));
 	}
-	return ctx->write_string_len(ctx->application_data, ">", strlen(">"));
+	return ctx->write_string_len(ctx->application_data, "?>", strlen("?>"));
 }
 
 static zend_result dom_html5_serialize_entity_ref(dom_html5_serialize_context *ctx, const xmlNode *node)

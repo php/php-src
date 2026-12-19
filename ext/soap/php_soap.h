@@ -75,7 +75,7 @@ struct _soapService {
 
 	struct _soap_functions {
 		HashTable *ft;
-		int functions_all;
+		bool functions_all;
 	} soap_functions;
 
 	struct _soap_class {
@@ -148,6 +148,13 @@ struct _soapService {
 #define SOAP_SSL_METHOD_SSLv3   2
 #define SOAP_SSL_METHOD_SSLv23  3
 
+#define SOAP_MAX_XML_DEPTH 2048
+#define SOAP_MAX_DECODE_DEPTH (SOAP_MAX_XML_DEPTH * 2)
+
+/* Some headers are redacted on requests to other hosts unless requested otherwise */
+#define WSDL_HEADER_KEEP_AUTHORIZATION (1 << 0)
+#define WSDL_HEADER_KEEP_PROXY_AUTHORIZATION (1 << 1)
+#define WSDL_HEADER_KEEP_COOKIES (1 << 2)
 
 ZEND_BEGIN_MODULE_GLOBALS(soap)
 	HashTable *typemap;
@@ -169,6 +176,7 @@ ZEND_BEGIN_MODULE_GLOBALS(soap)
 	HashTable  wsdl_cache;
 	int        cur_uniq_ref;
 	HashTable *ref_map;
+	unsigned int decode_depth;
 ZEND_END_MODULE_GLOBALS(soap)
 
 extern zend_string *soap_lang_en;
@@ -195,19 +203,7 @@ extern zend_class_entry* soap_sdl_class_entry;
 
 extern HashTable php_soap_defEncNs, php_soap_defEnc, php_soap_defEncIndex;
 
-void add_soap_fault(zval *obj, char *fault_code, char *fault_string, char *fault_actor, zval *fault_detail, zend_string *lang);
-
-#define soap_error0(severity, format) \
-	php_error(severity, "SOAP-ERROR: " format)
-
-#define soap_error1(severity, format, param1) \
-	php_error(severity, "SOAP-ERROR: " format, param1)
-
-#define soap_error2(severity, format, param1, param2) \
-	php_error(severity, "SOAP-ERROR: " format, param1, param2)
-
-#define soap_error3(severity, format, param1, param2, param3) \
-	php_error(severity, "SOAP-ERROR: " format, param1, param2, param3)
+void add_soap_fault(zval *obj, const char *fault_code, const char *fault_string, zend_string *fault_actor, zval *fault_detail, zend_string *lang);
 
 static zend_always_inline zval *php_soap_deref(zval *zv) {
 	if (UNEXPECTED(Z_TYPE_P(zv) == IS_REFERENCE)) {
@@ -252,6 +248,8 @@ static zend_always_inline zval *php_soap_deref(zval *zv) {
 #define Z_CLIENT_LAST_RESPONSE_P(zv) OBJ_PROP_NUM(Z_OBJ_P(zv), 32)
 #define Z_CLIENT_LAST_REQUEST_HEADERS_P(zv) OBJ_PROP_NUM(Z_OBJ_P(zv), 33)
 #define Z_CLIENT_LAST_RESPONSE_HEADERS_P(zv) OBJ_PROP_NUM(Z_OBJ_P(zv), 34)
+#define Z_CLIENT_KEEP_HEADERS_P(zv) OBJ_PROP_NUM(Z_OBJ_P(zv), 35)
+#define Z_CLIENT_FOLLOW_CROSS_ORIGIN_REDIRECTS_P(zv) OBJ_PROP_NUM(Z_OBJ_P(zv), 36)
 
 typedef struct soap_url_object {
 	php_uri *uri;

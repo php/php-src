@@ -16,11 +16,14 @@
 #include <config.h>
 #endif
 
+#include "php_spl.h"
+#include "php_spl_arginfo.h"
+#include "zend_autoload.h"
+#include "zend_exceptions.h"
+#include "zend_interfaces.h"
 #include "php.h"
 #include "php_main.h"
 #include "ext/standard/info.h"
-#include "php_spl.h"
-#include "php_spl_arginfo.h"
 #include "spl_functions.h"
 #include "spl_array.h"
 #include "spl_directory.h"
@@ -30,9 +33,6 @@
 #include "spl_dllist.h"
 #include "spl_fixedarray.h"
 #include "spl_heap.h"
-#include "zend_autoload.h"
-#include "zend_exceptions.h"
-#include "zend_interfaces.h"
 
 ZEND_TLS zend_string *spl_autoload_extensions;
 
@@ -40,18 +40,9 @@ ZEND_TLS zend_string *spl_autoload_extensions;
 
 static zend_class_entry * spl_find_ce_by_name(zend_string *name, bool autoload)
 {
-	zend_class_entry *ce;
-
-	if (!autoload) {
-		zend_string *lc_name = zend_string_tolower(name);
-
-		ce = zend_hash_find_ptr(EG(class_table), lc_name);
-		zend_string_release(lc_name);
-	} else {
-		ce = zend_lookup_class(name);
-	}
+	zend_class_entry *ce = zend_lookup_class_ex(name, NULL, autoload ? 0 : ZEND_FETCH_CLASS_NO_AUTOLOAD);
 	if (ce == NULL) {
-		php_error_docref(NULL, E_WARNING, "Class %s does not exist%s", ZSTR_VAL(name), autoload ? " and could not be loaded" : "");
+		php_error_docref(NULL, E_WARNING, "Class %pS does not exist%s", name, autoload ? " and could not be loaded" : "");
 		return NULL;
 	}
 
@@ -299,6 +290,7 @@ static bool spl_autoload(zend_string *lc_name, const char *ext, size_t ext_len) 
 			zend_execute(new_op_array, &result);
 			EG(jit_trace_num) = orig_jit_trace_num;
 
+			zend_destroy_static_vars(new_op_array);
 			destroy_op_array(new_op_array);
 			efree(new_op_array);
 			zval_ptr_dtor(&result);
@@ -334,7 +326,12 @@ PHP_FUNCTION(spl_autoload)
 		pos_len = ZSTR_LEN(file_exts);
 	}
 
-	lc_name = zend_string_tolower(class_name);
+	if (ZSTR_VAL(class_name)[0] == '\\') {
+		lc_name = zend_string_alloc(ZSTR_LEN(class_name) - 1, 0);
+		zend_str_tolower_copy(ZSTR_VAL(lc_name), ZSTR_VAL(class_name) + 1, ZSTR_LEN(class_name) - 1);
+	} else {
+		lc_name = zend_string_tolower(class_name);
+	}
 	while (pos && *pos && !EG(exception)) {
 		pos1 = strchr(pos, ',');
 		if (pos1) {
@@ -405,7 +402,7 @@ PHP_FUNCTION(spl_autoload_register)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (!do_throw) {
-		php_error_docref(NULL, E_NOTICE, "Argument #2 ($do_throw) has been ignored, "
+		php_error_docref(NULL, E_NOTICE, "Argument #2 ($throw) has been ignored, "
 			"spl_autoload_register() will always throw");
 	}
 
@@ -506,7 +503,7 @@ static void spl_build_class_list_string(zval *entry, char **list) /* {{{ */
 {
 	char *res;
 
-	spprintf(&res, 0, "%s, %s", *list, Z_STRVAL_P(entry));
+	spprintf(&res, 0, "%s, %pS", *list, Z_STR_P(entry));
 	efree(*list);
 	*list = res;
 } /* }}} */
@@ -556,6 +553,7 @@ PHP_MINIT_FUNCTION(spl)
 	PHP_MINIT(spl_fixedarray)(INIT_FUNC_ARGS_PASSTHRU);
 	PHP_MINIT(spl_observer)(INIT_FUNC_ARGS_PASSTHRU);
 
+	register_php_spl_symbols(module_number);
 	return SUCCESS;
 }
 /* }}} */

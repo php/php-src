@@ -98,31 +98,31 @@ foreach ($cases as $name => $schema) {
         new SoapClient($file, ["cache_wsdl" => WSDL_CACHE_NONE]);
         echo "$name: parsed\n";
     } catch (SoapFault $e) {
-        echo "$name: {$e->getMessage()}\n";
+        echo "$name: ", $e::class, ': ', $e->getMessage(), "\n";
     } finally {
         unlink($file);
     }
 }
 ?>
 --EXPECT--
-minOccurs: SOAP-ERROR: Parsing Schema: minOccurs value is out of range
-maxOccurs: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-negative minOccurs: SOAP-ERROR: Parsing Schema: minOccurs value is out of range
-negative maxOccurs: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-minExclusive: SOAP-ERROR: Parsing Schema: minExclusive value is out of range
-minInclusive: SOAP-ERROR: Parsing Schema: minInclusive value is out of range
-maxExclusive: SOAP-ERROR: Parsing Schema: maxExclusive value is out of range
-maxInclusive: SOAP-ERROR: Parsing Schema: maxInclusive value is out of range
-totalDigits: SOAP-ERROR: Parsing Schema: totalDigits value is out of range
-fractionDigits: SOAP-ERROR: Parsing Schema: fractionDigits value is out of range
-length: SOAP-ERROR: Parsing Schema: length value is out of range
-minLength: SOAP-ERROR: Parsing Schema: minLength value is out of range
-maxLength: SOAP-ERROR: Parsing Schema: maxLength value is out of range
-leading whitespace numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-leading plus numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-leading zero numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-leading numeric-string with trailing data: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-negative out-of-range numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-decimal numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
-exponent numeric-string: SOAP-ERROR: Parsing Schema: maxOccurs value is out of range
+minOccurs: SoapFault: SoapClient::__construct(): Parsing Schema: minOccurs value is out of range
+maxOccurs: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+negative minOccurs: SoapFault: SoapClient::__construct(): Parsing Schema: minOccurs value is out of range
+negative maxOccurs: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+minExclusive: SoapFault: SoapClient::__construct(): Parsing Schema: minExclusive value is out of range
+minInclusive: SoapFault: SoapClient::__construct(): Parsing Schema: minInclusive value is out of range
+maxExclusive: SoapFault: SoapClient::__construct(): Parsing Schema: maxExclusive value is out of range
+maxInclusive: SoapFault: SoapClient::__construct(): Parsing Schema: maxInclusive value is out of range
+totalDigits: SoapFault: SoapClient::__construct(): Parsing Schema: totalDigits value is out of range
+fractionDigits: SoapFault: SoapClient::__construct(): Parsing Schema: fractionDigits value is out of range
+length: SoapFault: SoapClient::__construct(): Parsing Schema: length value is out of range
+minLength: SoapFault: SoapClient::__construct(): Parsing Schema: minLength value is out of range
+maxLength: SoapFault: SoapClient::__construct(): Parsing Schema: maxLength value is out of range
+leading whitespace numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+leading plus numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+leading zero numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+leading numeric-string with trailing data: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+negative out-of-range numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+decimal numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
+exponent numeric-string: SoapFault: SoapClient::__construct(): Parsing Schema: maxOccurs value is out of range
 fractional numeric-string within int range: parsed

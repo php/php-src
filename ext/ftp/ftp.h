@@ -70,7 +70,8 @@ typedef struct ftpbuf
 	databuf_t		*data;	/* Data connection for "nonblocking" transfers */
 	php_stream		*stream; /* output stream for "nonblocking" transfers */
 	bool			nb;		/* "nonblocking" transfer in progress */
-	char			lastch;		/* last char of previous call */
+	bool			in_use;		/* engine transfer in progress; blocks re-entrant ftp_close */
+	bool			pending_cr;	/* CR held back by an ASCII "nonblocking" download */
 	bool			direction;	/* recv = 0 / send = 1 */
 	bool			closestream;/* close or not close stream */
 #ifdef HAVE_FTP_SSL

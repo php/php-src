@@ -30,22 +30,22 @@ struct php_uri_parser_rfc3986_uris {
 
 static void *php_uri_parser_rfc3986_memory_manager_malloc(UriMemoryManager *memory_manager, size_t size)
 {
-	return emalloc(size);
+	return femalloc(size, /* fallible */ true);
 }
 
 static void *php_uri_parser_rfc3986_memory_manager_calloc(UriMemoryManager *memory_manager, size_t nmemb, size_t size)
 {
-	return ecalloc(nmemb, size);
+	return fecalloc(nmemb, size, /* fallible */ true);
 }
 
 static void *php_uri_parser_rfc3986_memory_manager_realloc(UriMemoryManager *memory_manager, void *ptr, size_t size)
 {
-	return erealloc(ptr, size);
+	return safe_ferealloc(ptr, 1, size, 0, /* fallible */ true);
 }
 
 static void *php_uri_parser_rfc3986_memory_manager_reallocarray(UriMemoryManager *memory_manager, void *ptr, size_t nmemb, size_t size)
 {
-	return safe_erealloc(ptr, nmemb, size, 0);
+	return safe_ferealloc(ptr, nmemb, size, 0, /* fallible */ true);
 }
 
 static void php_uri_parser_rfc3986_memory_manager_destroy(UriMemoryManager *memory_manager, void *ptr)
@@ -67,6 +67,16 @@ static const UriMemoryManager php_uri_parser_rfc3986_memory_manager = {
  * const struct with a non-const pointer for convenience. */
 static UriMemoryManager* const mm = (UriMemoryManager*)&php_uri_parser_rfc3986_memory_manager;
 
+static bool handle_pending_oom(void)
+{
+	if (ZEND_HAS_OOM()) {
+		zend_handle_delayed_oom();
+		return true;
+	}
+
+	return false;
+}
+
 static inline size_t get_text_range_length(const UriTextRangeA *range)
 {
 	return range->afterLast - range->first;
@@ -77,21 +87,32 @@ static inline bool has_text_range(const UriTextRangeA *range)
 	return range->first != NULL && range->afterLast != NULL;
 }
 
-ZEND_ATTRIBUTE_NONNULL static void copy_uri(UriUriA *new_uriparser_uri, const UriUriA *uriparser_uri)
+/* Returns false when the copy could not be allocated. */
+ZEND_ATTRIBUTE_NONNULL static bool copy_uri(UriUriA *new_uriparser_uri, const UriUriA *uriparser_uri)
 {
 	int result = uriCopyUriMmA(new_uriparser_uri, uriparser_uri, mm);
-	ZEND_ASSERT(result == URI_SUCCESS);
+	ZEND_ASSERT(result == URI_SUCCESS || result == URI_ERROR_MALLOC);
+
+	return result == URI_SUCCESS;
 }
 
+/* Returns NULL when the normalized form could not be allocated. */
 ZEND_ATTRIBUTE_NONNULL static UriUriA *get_normalized_uri(php_uri_parser_rfc3986_uris *uriparser_uris) {
 	if (!uriparser_uris->normalized_uri_initialized) {
 		int mask_result = uriNormalizeSyntaxMaskRequiredExA(&uriparser_uris->uri, &uriparser_uris->normalization_mask);
 		ZEND_ASSERT(mask_result == URI_SUCCESS);
 
 		if (uriparser_uris->normalization_mask != URI_NORMALIZED) {
-			copy_uri(&uriparser_uris->normalized_uri, &uriparser_uris->uri);
+			if (UNEXPECTED(!copy_uri(&uriparser_uris->normalized_uri, &uriparser_uris->uri))) {
+				return NULL;
+			}
 			int result = uriNormalizeSyntaxExMmA(&uriparser_uris->normalized_uri, uriparser_uris->normalization_mask, mm);
-			ZEND_ASSERT(result == URI_SUCCESS);
+			ZEND_ASSERT(result == URI_SUCCESS || result == URI_ERROR_MALLOC);
+			if (UNEXPECTED(result != URI_SUCCESS)) {
+				uriFreeUriMembersMmA(&uriparser_uris->normalized_uri, mm);
+				memset(&uriparser_uris->normalized_uri, 0, sizeof(uriparser_uris->normalized_uri));
+				return NULL;
+			}
 		}
 		uriparser_uris->normalized_uri_initialized = true;
 	}
@@ -125,24 +146,27 @@ ZEND_ATTRIBUTE_NONNULL void php_uri_parser_rfc3986_uri_type_read(php_uri_parser_
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, PHP_URI_COMPONENT_READ_MODE_RAW);
 
-	const char *type;
+	zend_object *value;
 
 	if (has_text_range(&uriparser_uri->scheme)) {
-		type = "Uri";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_type, ZEND_ENUM_Uri_Rfc3986_UriType_Uri);
 	} else if (has_text_range(&uriparser_uri->hostText)) {
-		type = "NetworkPathReference";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_type, ZEND_ENUM_Uri_Rfc3986_UriType_NetworkPathReference);
 	} else if (uriparser_uri->absolutePath) {
-		type = "AbsolutePathReference";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_type, ZEND_ENUM_Uri_Rfc3986_UriType_AbsolutePathReference);
 	} else {
-		type = "RelativePathReference";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_type, ZEND_ENUM_Uri_Rfc3986_UriType_RelativePathReference);
 	}
 
-	ZVAL_OBJ_COPY(retval, zend_enum_get_case_cstr(php_uri_ce_rfc3986_uri_type, type));
+	ZVAL_OBJ_COPY(retval, value);
 }
 
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_scheme_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->scheme)) {
 		ZVAL_STRINGL(retval, uriparser_uri->scheme.first, get_text_range_length(&uriparser_uri->scheme));
@@ -171,6 +195,10 @@ static zend_result php_uri_parser_rfc3986_scheme_write(void *uri, const zval *va
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified scheme is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the scheme", 0);
 			return FAILURE;
@@ -180,6 +208,9 @@ static zend_result php_uri_parser_rfc3986_scheme_write(void *uri, const zval *va
 ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_userinfo_read(php_uri_parser_rfc3986_uris *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->userInfo)) {
 		ZVAL_STRINGL(retval, uriparser_uri->userInfo.first, get_text_range_length(&uriparser_uri->userInfo));
@@ -211,6 +242,10 @@ zend_result php_uri_parser_rfc3986_userinfo_write(php_uri_parser_rfc3986_uris *u
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified userinfo is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the userinfo", 0);
 			return FAILURE;
@@ -220,6 +255,9 @@ zend_result php_uri_parser_rfc3986_userinfo_write(php_uri_parser_rfc3986_uris *u
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_username_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->userInfo)) {
 		size_t length = get_text_range_length(&uriparser_uri->userInfo);
@@ -242,6 +280,9 @@ ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_username_read(v
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_password_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->userInfo)) {
 		const char *c = memchr(uriparser_uri->userInfo.first, ':', get_text_range_length(&uriparser_uri->userInfo));
@@ -261,6 +302,9 @@ ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_password_read(v
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_host_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->hostText)) {
 		if (uriparser_uri->hostData.ip6 != NULL || uriparser_uri->hostData.ipFuture.first != NULL) {
@@ -290,19 +334,19 @@ ZEND_ATTRIBUTE_NONNULL void php_uri_parser_rfc3986_host_type_read(php_uri_parser
 		return;
 	}
 
-	const char *type;
+	zend_object *value;
 
 	if (uriparser_uri->hostData.ip4 != NULL) {
-		type = "IPv4";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_host_type, ZEND_ENUM_Uri_Rfc3986_UriHostType_IpV4);
 	} else if (uriparser_uri->hostData.ip6 != NULL) {
-		type = "IPv6";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_host_type, ZEND_ENUM_Uri_Rfc3986_UriHostType_IpV6);
 	} else if (has_text_range(&uriparser_uri->hostData.ipFuture)) {
-		type = "IPvFuture";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_host_type, ZEND_ENUM_Uri_Rfc3986_UriHostType_IpVFuture);
 	} else {
-		type = "RegisteredName";
+		value = zend_enum_get_case_by_id(php_uri_ce_rfc3986_uri_host_type, ZEND_ENUM_Uri_Rfc3986_UriHostType_RegisteredName);
 	}
 
-	ZVAL_OBJ_COPY(retval, zend_enum_get_case_cstr(php_uri_ce_rfc3986_uri_host_type, type));
+	ZVAL_OBJ_COPY(retval, value);
 }
 
 static zend_result php_uri_parser_rfc3986_host_write(void *uri, const zval *value, zval *errors)
@@ -329,14 +373,23 @@ static zend_result php_uri_parser_rfc3986_host_write(void *uri, const zval *valu
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified host is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the host", 0);
 			return FAILURE;
 	}
 }
 
-ZEND_ATTRIBUTE_NONNULL static zend_long port_str_to_zend_long_checked(const char *str, const size_t len)
+ZEND_ATTRIBUTE_NONNULL static zend_long port_str_to_zend_long_checked(const char *str, size_t len)
 {
+	while (len > 1 && *str == '0') {
+		str++;
+		len--;
+	}
+
 	if (len > MAX_LENGTH_OF_LONG) {
 		return -1;
 	}
@@ -356,6 +409,9 @@ ZEND_ATTRIBUTE_NONNULL static zend_long port_str_to_zend_long_checked(const char
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_port_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->portText) && get_text_range_length(&uriparser_uri->portText) > 0) {
 		ZVAL_LONG(retval, port_str_to_zend_long_checked(uriparser_uri->portText.first, get_text_range_length(&uriparser_uri->portText)));
@@ -389,6 +445,10 @@ static zend_result php_uri_parser_rfc3986_port_write(void *uri, const zval *valu
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified port is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the port", 0);
 			return FAILURE;
@@ -398,6 +458,9 @@ static zend_result php_uri_parser_rfc3986_port_write(void *uri, const zval *valu
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_path_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (uriparser_uri->pathHead != NULL) {
 		size_t total_len = 0;
@@ -457,6 +520,10 @@ static zend_result php_uri_parser_rfc3986_path_write(void *uri, const zval *valu
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified path is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the path", 0);
 			return FAILURE;
@@ -466,6 +533,9 @@ static zend_result php_uri_parser_rfc3986_path_write(void *uri, const zval *valu
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_query_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->query)) {
 		ZVAL_STRINGL(retval, uriparser_uri->query.first, get_text_range_length(&uriparser_uri->query));
@@ -494,6 +564,10 @@ static zend_result php_uri_parser_rfc3986_query_write(void *uri, const zval *val
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified query is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the query", 0);
 			return FAILURE;
@@ -503,6 +577,9 @@ static zend_result php_uri_parser_rfc3986_query_write(void *uri, const zval *val
 ZEND_ATTRIBUTE_NONNULL static zend_result php_uri_parser_rfc3986_fragment_read(void *uri, const php_uri_component_read_mode read_mode, zval *retval)
 {
 	const UriUriA *uriparser_uri = get_uri_for_reading(uri, read_mode);
+	if (UNEXPECTED(uriparser_uri == NULL)) {
+		return FAILURE;
+	}
 
 	if (has_text_range(&uriparser_uri->fragment)) {
 		ZVAL_STRINGL(retval, uriparser_uri->fragment.first, get_text_range_length(&uriparser_uri->fragment));
@@ -531,6 +608,10 @@ static zend_result php_uri_parser_rfc3986_fragment_write(void *uri, const zval *
 			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified fragment is malformed", 0);
 			return FAILURE;
 		default:
+			if (handle_pending_oom()) {
+				return FAILURE;
+			}
+
 			/* This should be unreachable in practice. */
 			zend_throw_exception(php_uri_ce_error, "Failed to update the fragment", 0);
 			return FAILURE;
@@ -545,14 +626,37 @@ static php_uri_parser_rfc3986_uris *uriparser_create_uris(void)
 	return uriparser_uris;
 }
 
-php_uri_parser_rfc3986_uris *php_uri_parser_rfc3986_parse_ex(const char *uri_str, size_t uri_str_len, const php_uri_parser_rfc3986_uris *uriparser_base_urls, bool silent)
+static zend_result php_uri_parser_rfc3986_add_base_url(
+	UriUriA *tmp, const UriUriA *uri, const php_uri_parser_rfc3986_uris *uriparser_base_urls, const bool silent
+) {
+	const int result = uriAddBaseUriExMmA(tmp, uri, &uriparser_base_urls->uri, URI_RESOLVE_STRICTLY, mm);
+	if (result != URI_SUCCESS) {
+		if (!handle_pending_oom() && !silent) {
+			switch (result) {
+				case URI_ERROR_ADDBASE_REL_BASE:
+					zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified base URI must be absolute", 0);
+					break;
+				default:
+					/* This should be unreachable in practice. */
+					zend_throw_exception(php_uri_ce_error, "Failed to resolve the specified URI against the base URI", 0);
+					break;
+			}
+		}
+
+		return FAILURE;
+	}
+
+	return SUCCESS;
+}
+
+php_uri_parser_rfc3986_uris *php_uri_parser_rfc3986_parse_ex(const char *uri_str, const size_t uri_str_len, const php_uri_parser_rfc3986_uris *uriparser_base_urls, const bool silent)
 {
 	UriUriA uri = {0};
 
 	/* Parse the URI. */
-	int result = uriParseSingleUriExMmA(&uri, uri_str, uri_str + uri_str_len, NULL, mm);
+	const int result = uriParseSingleUriExMmA(&uri, uri_str, uri_str + uri_str_len, NULL, mm);
 	if (result != URI_SUCCESS) {
-		if (!silent) {
+		if (!handle_pending_oom() && !silent) {
 			switch (result) {
 				case URI_ERROR_SYNTAX:
 					zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified URI is malformed", 0);
@@ -572,20 +676,7 @@ php_uri_parser_rfc3986_uris *php_uri_parser_rfc3986_parse_ex(const char *uri_str
 
 		/* Combine the parsed URI with the base URI and store the result in 'tmp',
 		 * since the target and source URLs must be distinct. */
-		int result = uriAddBaseUriExMmA(&tmp, &uri, &uriparser_base_urls->uri, URI_RESOLVE_STRICTLY, mm);
-		if (result != URI_SUCCESS) {
-			if (!silent) {
-				switch (result) {
-					case URI_ERROR_ADDBASE_REL_BASE:
-						zend_throw_exception(php_uri_ce_invalid_uri_exception, "The specified base URI must be absolute", 0);
-						break;
-					default:
-						/* This should be unreachable in practice. */
-						zend_throw_exception(php_uri_ce_error, "Failed to resolve the specified URI against the base URI", 0);
-						break;
-				}
-			}
-
+		if (php_uri_parser_rfc3986_add_base_url(&tmp, &uri, uriparser_base_urls, silent) == FAILURE) {
 			goto fail;
 		}
 
@@ -595,7 +686,15 @@ php_uri_parser_rfc3986_uris *php_uri_parser_rfc3986_parse_ex(const char *uri_str
 	}
 
 	/* Make the resulting URI independent of the 'uri_str'. */
-	uriMakeOwnerMmA(&uri, mm);
+	if (UNEXPECTED(uriMakeOwnerMmA(&uri, mm) != URI_SUCCESS)) {
+		/* The only documented failure is a failed allocation, and the caller
+		 * expects either a URI or a reported error. */
+		if (!handle_pending_oom() && !silent) {
+			zend_throw_exception(php_uri_ce_error, "Failed to parse the specified URI", 0);
+		}
+
+		goto fail;
+	}
 
 	if (has_text_range(&uri.portText) && get_text_range_length(&uri.portText) > 0) {
 		if (port_str_to_zend_long_checked(uri.portText.first, get_text_range_length(&uri.portText)) == -1) {
@@ -629,7 +728,10 @@ ZEND_ATTRIBUTE_NONNULL static void *php_uri_parser_rfc3986_clone(void *uri)
 	const php_uri_parser_rfc3986_uris *uriparser_uris = uri;
 
 	php_uri_parser_rfc3986_uris *new_uriparser_uris = uriparser_create_uris();
-	copy_uri(&new_uriparser_uris->uri, &uriparser_uris->uri);
+	if (UNEXPECTED(!copy_uri(&new_uriparser_uris->uri, &uriparser_uris->uri))) {
+		efree(new_uriparser_uris);
+		return NULL;
+	}
 	/* Do not copy the normalized URI: The expected action after cloning is
 	 * modifying the cloned URI (which will invalidate the cached normalized
 	 * URI). */
@@ -639,6 +741,8 @@ ZEND_ATTRIBUTE_NONNULL static void *php_uri_parser_rfc3986_clone(void *uri)
 
 ZEND_ATTRIBUTE_NONNULL static zend_string *php_uri_parser_rfc3986_to_string(void *uri, const php_uri_recomposition_mode recomposition_mode, const bool exclude_fragment)
 {
+	zend_string *uri_string = NULL;
+
 	php_uri_parser_rfc3986_uris *uriparser_uris = uri;
 	const UriUriA *uriparser_uri;
 
@@ -646,17 +750,31 @@ ZEND_ATTRIBUTE_NONNULL static zend_string *php_uri_parser_rfc3986_to_string(void
 		uriparser_uri = &uriparser_uris->uri;
 	} else {
 		uriparser_uri = get_normalized_uri(uriparser_uris);
+		if (UNEXPECTED(uriparser_uri == NULL)) {
+			goto fail;
+		}
 	}
 
-	int charsRequired = 0;
-	int result = uriToStringCharsRequiredA(uriparser_uri, &charsRequired);
-	ZEND_ASSERT(result == URI_SUCCESS);
+	int output_length = 0;
 
-	charsRequired++;
+	/* uriToStringCharsRequiredA() returns the number of characters WITHOUT the trailing NUL. */
+	int result = uriToStringCharsRequiredA(uriparser_uri, &output_length);
+	if (UNEXPECTED(result != URI_SUCCESS)) {
+		goto fail;
+	}
+	if (UNEXPECTED(output_length == INT_MAX)) {
+		goto fail;
+	}
 
-	zend_string *uri_string = zend_string_alloc(charsRequired - 1, false);
-	result = uriToStringA(ZSTR_VAL(uri_string), uriparser_uri, charsRequired, NULL);
-	ZEND_ASSERT(result == URI_SUCCESS);
+	/* uriToStringA() expects the size of the allocation in maxChars (i.e. WITH the trailing NUL). */
+	int allocation_size = output_length + 1;
+
+	uri_string = zend_string_alloc(output_length, false);
+	result = uriToStringA(ZSTR_VAL(uri_string), uriparser_uri, /* maxChars */ allocation_size, /* charsWritten */ NULL);
+	if (UNEXPECTED(result != URI_SUCCESS)) {
+		/* This should be unreachable in practice. */
+		goto fail;
+	}
 
 	if (exclude_fragment) {
 		const char *pos = zend_memrchr(ZSTR_VAL(uri_string), '#', ZSTR_LEN(uri_string));
@@ -664,6 +782,15 @@ ZEND_ATTRIBUTE_NONNULL static zend_string *php_uri_parser_rfc3986_to_string(void
 			uri_string = zend_string_truncate(uri_string, (pos - ZSTR_VAL(uri_string)), false);
 			ZSTR_VAL(uri_string)[ZSTR_LEN(uri_string)] = '\0';
 		}
+	}
+
+	return uri_string;
+
+ fail:
+
+	if (uri_string != NULL) {
+		zend_string_free(uri_string);
+		uri_string = NULL;
 	}
 
 	return uri_string;
@@ -681,6 +808,189 @@ static void php_uri_parser_rfc3986_destroy(void *uri)
 	uriFreeUriMembersMmA(&uriparser_uris->normalized_uri, mm);
 
 	efree(uriparser_uris);
+}
+
+static zend_always_inline zend_result php_uri_parser_rfc3986_validate_component_result(const bool well_formed, const char *component_name)
+{
+	if (well_formed) {
+		return SUCCESS;
+	}
+
+	zend_throw_exception_ex(php_uri_ce_invalid_uri_exception, 0, "The specified %s is malformed", component_name);
+	return FAILURE;
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_scheme_validate(const zend_string *scheme)
+{
+	const char *p = ZSTR_VAL(scheme);
+	const size_t len = ZSTR_LEN(scheme);
+	const bool well_formed = uriIsWellFormedSchemeA(p, p + len) == URI_TRUE;
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "scheme");
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_userinfo_validate(const zend_string *userinfo)
+{
+	const char *p = ZSTR_VAL(userinfo);
+	const size_t len = ZSTR_LEN(userinfo);
+	const bool well_formed = uriIsWellFormedUserInfoA(p, p + len) == URI_TRUE;
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "userinfo");
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_host_validate(const zend_string *host)
+{
+	const char *p = ZSTR_VAL(host);
+	const size_t len = ZSTR_LEN(host);
+
+	if (len == 0) {
+		return SUCCESS;
+	}
+
+	if (p[0] == '[') {
+		if (p[len - 1] != ']') {
+			return php_uri_parser_rfc3986_validate_component_result(false, "host");
+		}
+
+		if (len >= 2 && (p[1] == 'v' || p[1] == 'V')) {
+			return php_uri_parser_rfc3986_validate_component_result(
+				uriIsWellFormedHostIpFutureMmA(p + 1, p + len - 1, mm) == URI_SUCCESS,
+				"host"
+			);
+		}
+
+		return php_uri_parser_rfc3986_validate_component_result(
+			uriIsWellFormedHostIp6MmA(p + 1, p + len - 1, mm) == URI_SUCCESS,
+			"host"
+		);
+	}
+
+	if (uriIsWellFormedHostIp4A(p, p + len) == URI_TRUE) {
+		return SUCCESS;
+	}
+
+	return php_uri_parser_rfc3986_validate_component_result(
+		uriIsWellFormedHostRegNameA(p, p + len) == URI_TRUE,
+		"host"
+	);
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_port_validate(const zend_long port)
+{
+	char buf[MAX_LENGTH_OF_LONG + 1];
+	const char *res = zend_print_long_to_buf(buf + sizeof(buf) - 1, port);
+
+	const bool well_formed = uriIsWellFormedPortA(res, res + strlen(res));
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "port");
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_path_validate(const zend_string *path)
+{
+	const char *p = ZSTR_VAL(path);
+	const size_t len = ZSTR_LEN(path);
+	/* The build() method checks whether the path begins with a "/" when there's a host.
+	 * In order to skip doing the same check, a false hasHost argument is passed to uriIsWellFormedPathA(). */
+	const bool well_formed = uriIsWellFormedPathA(p, p + len, /* hasHost */ false);
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "path");
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_query_validate(const zend_string *query)
+{
+	const char *p = ZSTR_VAL(query);
+	const size_t len = ZSTR_LEN(query);
+	const bool well_formed = uriIsWellFormedQueryA(p, p + len);
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "query");
+}
+
+ZEND_ATTRIBUTE_NONNULL zend_result php_uri_parser_rfc3986_fragment_validate(const zend_string *fragment)
+{
+	const char *p = ZSTR_VAL(fragment);
+	const size_t len = ZSTR_LEN(fragment);
+	const bool well_formed = uriIsWellFormedFragmentA(p, p + len);
+
+	return php_uri_parser_rfc3986_validate_component_result(well_formed, "fragment");
+}
+
+ZEND_ATTRIBUTE_NONNULL_ARGS(2,3,4,5,6,7,8) php_uri_parser_rfc3986_uris *php_uri_parser_rfc3986_build_from_zval(
+	const php_uri_parser_rfc3986_uris *uriparser_base_uris,
+	const zval *scheme, const zval *userinfo, const zval *host, const zval *port,
+	const zval *path, const zval *query, const zval *fragment
+) {
+	php_uri_parser_rfc3986_uris *uriparser_uris = uriparser_create_uris();
+
+	if (Z_STRLEN_P(path) > 0) {
+		/* The first segment of the path must not contain ":" if the URI does not contain a scheme */
+		if (Z_TYPE_P(scheme) == IS_NULL) {
+			const char *p = Z_STRVAL_P(path);
+			while (*p != '\0' && *p != '/') {
+				if (*p == ':') {
+					zend_throw_exception(php_uri_ce_invalid_uri_exception, "The path must not begin with \":\" when the URI does not contain a scheme", 0);
+					goto failure;
+				}
+
+				p++;
+			}
+		}
+
+		/* The path must not begin with "//" if the URI does not contain a host */
+		if (Z_TYPE_P(host) == IS_NULL && zend_string_starts_with_literal(Z_STR_P(path), "//")) {
+			zend_throw_exception(php_uri_ce_invalid_uri_exception, "The path must not begin with \"//\" when the URI does not contain a host", 0);
+			goto failure;
+		}
+	}
+
+	zend_result result = php_uri_parser_rfc3986_scheme_write(uriparser_uris, scheme, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	result = php_uri_parser_rfc3986_host_write(uriparser_uris, host, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	/* Intentionally writing userinfo after host to avoid error when the userinfo is set but the host is missing */
+	result = php_uri_parser_rfc3986_userinfo_write(uriparser_uris, userinfo, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	/* Intentionally writing userinfo after host to avoid error when the port is set but the host is missing */
+	result = php_uri_parser_rfc3986_port_write(uriparser_uris, port, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	result = php_uri_parser_rfc3986_path_write(uriparser_uris, path, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	result = php_uri_parser_rfc3986_query_write(uriparser_uris, query, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+	result = php_uri_parser_rfc3986_fragment_write(uriparser_uris, fragment, NULL);
+	if (result == FAILURE) {
+		goto failure;
+	}
+
+	if (uriparser_base_uris != NULL) {
+		UriUriA tmp = {0};
+
+		if (php_uri_parser_rfc3986_add_base_url(&tmp, &uriparser_uris->uri, uriparser_base_uris, false) == FAILURE) {
+			goto failure;
+		}
+
+		uriMakeOwnerMmA(&tmp, mm);
+		uriFreeUriMembersMmA(&uriparser_uris->uri, mm);
+		uriparser_uris->uri = tmp;
+	}
+
+	return uriparser_uris;
+
+failure:
+	uriFreeUriMembersMmA(&uriparser_uris->uri, mm);
+	efree(uriparser_uris);
+	return NULL;
 }
 
 PHPAPI const php_uri_parser php_uri_parser_rfc3986 = {

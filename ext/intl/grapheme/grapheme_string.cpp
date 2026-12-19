@@ -22,11 +22,10 @@
 #include <unicode/unistr.h>
 #endif
 
-extern "C" {
 #include <php.h>
+#include "ext/standard/php_string.h"
 #include "grapheme.h"
 #include "grapheme_util.h"
-}
 
 #include <unicode/utypes.h>
 #include <unicode/utf8.h>
@@ -37,7 +36,7 @@ extern "C" {
 /* }}} */
 
 /* {{{ Get number of graphemes in a string */
-U_CFUNC PHP_FUNCTION(grapheme_strlen)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strlen)
 {
 	char* string;
 	size_t string_len;
@@ -86,7 +85,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strlen)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strpos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -104,7 +103,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if ( OUTSIDE_STRING(loffset, haystack_len) ) {
+	if (UNEXPECTED(OUTSIDE_STRING(loffset, haystack_len))) {
 		zend_argument_value_error(3, "must be contained in argument #1 ($haystack)");
 		RETURN_THROWS();
 	}
@@ -115,7 +114,10 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	if (offset >= 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
+	/* The ASCII shortcuts compare bytes in place of the root collation used without a locale.
+	 * A locale can tailor ASCII (Turkish i, Danish aa, collation strength), so with one
+	 * we always go through the collator. */
+	if (offset >= 0 && locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0) {
 		/* quick check to see if the string might be there
 		 * I realize that 'offset' is 'grapheme count offset' but will work in spite of that
 		*/
@@ -125,7 +127,9 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 		if (found) {
 			RETURN_LONG(found - haystack);
 		}
-		RETURN_FALSE;
+		if (grapheme_ascii_check((unsigned char *)needle, needle_len) >= 0) {
+			RETURN_FALSE;
+		}
 	}
 
 	/* do utf16 part of the strpos */
@@ -140,7 +144,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another, ignoring case differences */
-U_CFUNC PHP_FUNCTION(grapheme_stripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -158,7 +162,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if ( OUTSIDE_STRING(loffset, haystack_len) ) {
+	if (UNEXPECTED(OUTSIDE_STRING(loffset, haystack_len))) {
 		zend_argument_value_error(3, "must be contained in argument #1 ($haystack)");
 		RETURN_THROWS();
 	}
@@ -168,7 +172,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = ( grapheme_ascii_check((unsigned char*)haystack, haystack_len) >= 0 );
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *haystack_dup, *needle_dup;
@@ -206,7 +210,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strrpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strrpos)
 {
 	char *haystack, *needle;
 	char *locale = "";
@@ -224,7 +228,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if ( OUTSIDE_STRING(loffset, haystack_len) ) {
+	if (UNEXPECTED(OUTSIDE_STRING(loffset, haystack_len))) {
 		zend_argument_value_error(3, "must be contained in argument #1 ($haystack)");
 		RETURN_THROWS();
 	}
@@ -234,7 +238,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 
@@ -266,7 +270,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another, ignoring case */
-U_CFUNC PHP_FUNCTION(grapheme_strripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -283,7 +287,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if ( OUTSIDE_STRING(loffset, haystack_len) ) {
+	if (UNEXPECTED(OUTSIDE_STRING(loffset, haystack_len))) {
 		zend_argument_value_error(3, "must be contained in argument #1 ($haystack)");
 		RETURN_THROWS();
 	}
@@ -293,7 +297,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 
 	/* the offset is 'grapheme count offset' so it still might be invalid - we'll check it later */
 
-	is_ascii = grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
+	is_ascii = locale_len == 0 && grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0;
 
 	if ( is_ascii ) {
 		char *needle_dup, *haystack_dup;
@@ -334,7 +338,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 /* }}} */
 
 /* {{{ Returns part of a string */
-U_CFUNC PHP_FUNCTION(grapheme_substr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_substr)
 {
 	char *str, *locale = "";
 	zend_string *u8_sub_str;
@@ -345,7 +349,6 @@ U_CFUNC PHP_FUNCTION(grapheme_substr)
 	int32_t start = 0;
 	int iter_val;
 	UErrorCode status;
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 	UBreakIterator* bi = nullptr;
 	int sub_str_start_pos, sub_str_end_pos;
 	int32_t (*iter_func)(UBreakIterator *);
@@ -359,7 +362,7 @@ U_CFUNC PHP_FUNCTION(grapheme_substr)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (lstart < INT32_MIN || lstart > INT32_MAX) {
+	if (!ZEND_IN_RANGE_OF(lstart, int32_t)) {
 		zend_argument_value_error(2, "is too large");
 		RETURN_THROWS();
 	}
@@ -370,7 +373,7 @@ U_CFUNC PHP_FUNCTION(grapheme_substr)
 		length = str_len;
 	}
 
-	if (length < INT32_MIN || length > INT32_MAX) {
+	if (!ZEND_IN_RANGE_OF(length, int32_t)) {
 		zend_argument_value_error(3, "is too large");
 		RETURN_THROWS();
 	}
@@ -407,7 +410,7 @@ U_CFUNC PHP_FUNCTION(grapheme_substr)
 		RETURN_FALSE;
 	}
 
-	bi = grapheme_get_break_iterator((void*)u_break_iterator_buffer, &status );
+	bi = grapheme_get_break_iterator(&status);
 
 	if( U_FAILURE(status) ) {
 		RETURN_FALSE;
@@ -564,7 +567,10 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if ( !f_ignore_case ) {
+	if ( !f_ignore_case
+			&& locale_len == 0
+			&& grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0
+			&& grapheme_ascii_check((unsigned char *)needle, needle_len) >= 0 ) {
 
 		/* ASCII optimization: quick check to see if the string might be there */
 		found = php_memnstr(haystack, needle, needle_len, haystack + haystack_len);
@@ -574,15 +580,12 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 			RETURN_FALSE;
 		}
 
-		/* if it is there, and if the haystack is ascii, we are all done */
-		if ( grapheme_ascii_check((unsigned char *)haystack, haystack_len) >= 0 ) {
-			size_t found_offset = found - haystack;
+		size_t found_offset = found - haystack;
 
-			if (part) {
-				RETURN_STRINGL(haystack, found_offset);
-			} else {
-				RETURN_STRINGL(found, haystack_len - found_offset);
-			}
+		if (part) {
+			RETURN_STRINGL(haystack, found_offset);
+		} else {
+			RETURN_STRINGL(found, haystack_len - found_offset);
 		}
 
 	}
@@ -609,14 +612,14 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strstr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strstr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 0 /* f_ignore_case */);
 }
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_stristr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stristr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 1 /* f_ignore_case */);
 }
@@ -719,7 +722,7 @@ static const grapheme_extract_iter grapheme_extract_iters[] = {
 /* }}} */
 
 /* {{{ Function to extract a sequence of default grapheme clusters */
-U_CFUNC PHP_FUNCTION(grapheme_extract)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_extract)
 {
 	char *str, *pstr;
 	UText ut = UTEXT_INITIALIZER;
@@ -729,7 +732,6 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 	int32_t start = 0;
 	zend_long extract_type = GRAPHEME_EXTRACT_TYPE_COUNT;
 	UErrorCode status;
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 	UBreakIterator* bi = nullptr;
 	int ret_pos;
 	zval *next = nullptr; /* return offset of next part of the string */
@@ -760,17 +762,17 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 		RETURN_THROWS();
 	}
 
-	if ( lstart > INT32_MAX || lstart < 0 || (size_t)lstart >= str_len ) {
+	if (UNEXPECTED(lstart > INT32_MAX || lstart < 0 || (size_t)lstart >= str_len)) {
 		intl_error_set( nullptr, U_ILLEGAL_ARGUMENT_ERROR, "start not contained in string");
 		RETURN_FALSE;
 	}
 
-	if (size < 0) {
+	if (UNEXPECTED(size < 0)) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");
 		RETURN_THROWS();
 	}
 
-	if (size > INT32_MAX) {
+	if (UNEXPECTED(size > INT32_MAX)) {
 		zend_argument_value_error(2, "is too large");
 		RETURN_THROWS();
 	}
@@ -829,7 +831,7 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 
 	bi = nullptr;
 	status = U_ZERO_ERROR;
-	bi = grapheme_get_break_iterator(u_break_iterator_buffer, &status );
+	bi = grapheme_get_break_iterator(&status);
 
 	ubrk_setUText(bi, &ut, &status);
 	/* if the caller put us in the middle of a grapheme, we can't detect it in all cases since we
@@ -849,13 +851,12 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 	RETURN_STRINGL(((char *)pstr), ret_pos);
 }
 
-U_CFUNC PHP_FUNCTION(grapheme_str_split)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_str_split)
 {
 	char *pstr, *end;
 	zend_string *str;
 	zend_long split_len = 1;
 
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 	UErrorCode ustatus = U_ZERO_ERROR;
 	int32_t pos, current, i, end_len = 0;
 	UBreakIterator* bi;
@@ -867,7 +868,7 @@ U_CFUNC PHP_FUNCTION(grapheme_str_split)
 		Z_PARAM_LONG(split_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (split_len <= 0 || split_len > UINT_MAX / 4) {
+	if (UNEXPECTED(split_len <= 0 || split_len > UINT_MAX / 4)) {
 		zend_argument_value_error(2, "must be greater than 0 and less than or equal to %d", UINT_MAX / 4);
 		RETURN_THROWS();
 	}
@@ -891,7 +892,7 @@ U_CFUNC PHP_FUNCTION(grapheme_str_split)
 
 	bi = nullptr;
 	ustatus = U_ZERO_ERROR;
-	bi = grapheme_get_break_iterator((void*)u_break_iterator_buffer, &ustatus );
+	bi = grapheme_get_break_iterator(&ustatus);
 
 	if( U_FAILURE(ustatus) ) {
 		RETURN_FALSE;
@@ -909,11 +910,14 @@ U_CFUNC PHP_FUNCTION(grapheme_str_split)
 		if (i == split_len - 1) {
 			if ( pos != UBRK_DONE ) {
 				add_next_index_stringl(return_value, pstr, pos - current);
+				if (ZEND_HAS_OOM()) {
+					goto oom;
+				}
 				end = pstr + pos - current;
 				i = 0;
+				pstr += pos - current;
+				current = pos;
 			}
-			pstr += pos - current;
-			current = pos;
 		} else {
 			i += 1;
 		}
@@ -925,6 +929,12 @@ U_CFUNC PHP_FUNCTION(grapheme_str_split)
 
 	utext_close(ut);
 	ubrk_close(bi);
+	return;
+
+oom:
+	utext_close(ut);
+	ubrk_close(bi);
+	RETURN_OOM();
 }
 
 U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
@@ -946,17 +956,17 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (cost_ins <= 0 || cost_ins > UINT_MAX / 4) {
+	if (UNEXPECTED(cost_ins <= 0 || cost_ins > UINT_MAX / 4)) {
 		zend_argument_value_error(3, "must be greater than 0 and less than or equal to %d", UINT_MAX / 4);
 		RETURN_THROWS();
 	}
 
-	if (cost_rep <= 0 || cost_rep > UINT_MAX / 4) {
+	if (UNEXPECTED(cost_rep <= 0 || cost_rep > UINT_MAX / 4)) {
 		zend_argument_value_error(4, "must be greater than 0 and less than or equal to %d", UINT_MAX / 4);
 		RETURN_THROWS();
 	}
 
-	if (cost_del <= 0 || cost_del > UINT_MAX / 4) {
+	if (UNEXPECTED(cost_del <= 0 || cost_del > UINT_MAX / 4)) {
 		zend_argument_value_error(5, "must be greater than 0 and less than or equal to %d", UINT_MAX / 4);
 		RETURN_THROWS();
 	}
@@ -994,6 +1004,9 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 
 	intl_convert_utf8_to_utf16(&ustring1, &ustring1_len, pstr1, ZSTR_LEN(string1), &ustatus);
 
+	if (ZEND_HAS_OOM()) {
+		goto out_ustring1;
+	}
 	if (U_FAILURE(ustatus)) {
 		intl_error_set_code(NULL, ustatus);
 
@@ -1004,6 +1017,9 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 
 	intl_convert_utf8_to_utf16(&ustring2, &ustring2_len, pstr2, ZSTR_LEN(string2), &ustatus);
 
+	if (ZEND_HAS_OOM()) {
+		goto out_ustring2;
+	}
 	if (U_FAILURE(ustatus)) {
 		intl_error_set_code(NULL, ustatus);
 
@@ -1031,9 +1047,7 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 		goto out_ustring2;
 	}
 
-	unsigned char u_break_iterator_buffer1[U_BRK_SAFECLONE_BUFFERSIZE];
-	unsigned char u_break_iterator_buffer2[U_BRK_SAFECLONE_BUFFERSIZE];
-	bi1 = grapheme_get_break_iterator(u_break_iterator_buffer1, &ustatus);
+	bi1 = grapheme_get_break_iterator(&ustatus);
 	if (U_FAILURE(ustatus)) {
 		intl_error_set_code(NULL, ustatus);
 		intl_error_set_custom_msg(NULL, "Error on grapheme_get_break_iterator for argument #1 ($string1)");
@@ -1041,7 +1055,7 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 		goto out_bi1;
 	}
 
-	bi2 = grapheme_get_break_iterator(u_break_iterator_buffer2, &ustatus);
+	bi2 = grapheme_get_break_iterator(&ustatus);
 	if (U_FAILURE(ustatus)) {
 		intl_error_set_code(NULL, ustatus);
 		intl_error_set_custom_msg(NULL, "Error on grapheme_get_break_iterator for argument #2 ($string2)");
@@ -1076,8 +1090,15 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 	}
 
 	zend_long *p1, *p2, *tmp;
-	p1 = reinterpret_cast<zend_long *>(safe_emalloc((size_t) strlen_2 + 1, sizeof(zend_long), 0));
-	p2 = reinterpret_cast<zend_long *>(safe_emalloc((size_t) strlen_2 + 1, sizeof(zend_long), 0));
+	p1 = reinterpret_cast<zend_long *>(safe_femalloc((size_t) strlen_2 + 1, sizeof(zend_long), 0, /* fallible */ true));
+	if (!p1) {
+		goto out_collator;
+	}
+	p2 = reinterpret_cast<zend_long *>(safe_femalloc((size_t) strlen_2 + 1, sizeof(zend_long), 0, /* fallible */ true));
+	if (!p2) {
+		efree(p1);
+		goto out_collator;
+	}
 
 	for (i2 = 0; i2 <= strlen_2; i2++) {
 		p1[i2] = i2 * cost_ins;
@@ -1135,6 +1156,222 @@ out_ustring1:
 	efree(ustring1);
 }
 
+/* {{{ Returns the byte length, in the UTF-8 string str, of the first upos UTF-16 code units of ustr,
+ * its UTF-16 conversion. */
+static size_t grapheme_str_pad_utf8_offset(const zend_string *str, const UChar *ustr, int32_t upos)
+{
+	int32_t code_points = u_countChar32(ustr, upos);
+	int32_t offset = 0;
+	U8_FWD_N(ZSTR_VAL(str), offset, (int32_t) ZSTR_LEN(str), code_points);
+	return offset;
+}
+/* }}} */
+
+/* {{{ Counts the grapheme clusters of a UTF-8 string, but stops once limit clusters have been counted.
+ * Also stores the number of bytes taken by its first prefix1 and prefix2 clusters in bytes1 and bytes2,
+ * if the string has that many (0 otherwise). Returns false on failure. */
+static bool grapheme_str_pad_measure(const zend_string *str, size_t limit, size_t *count,
+	size_t prefix1, size_t *bytes1, size_t prefix2, size_t *bytes2)
+{
+	if (grapheme_ascii_check((const unsigned char *) ZSTR_VAL(str), ZSTR_LEN(str)) >= 0) {
+		*count = ZSTR_LEN(str);
+		*bytes1 = prefix1 <= ZSTR_LEN(str) ? prefix1 : 0;
+		*bytes2 = prefix2 <= ZSTR_LEN(str) ? prefix2 : 0;
+		return true;
+	}
+
+	if (UNEXPECTED(ZSTR_LEN(str) > INT32_MAX)) {
+		intl_error_set_code(nullptr, U_INDEX_OUTOFBOUNDS_ERROR);
+		intl_error_set_custom_msg(nullptr, "String is too long");
+		return false;
+	}
+
+	/* Like grapheme_strlen(), work on UTF-16. The conversion also rejects invalid UTF-8. */
+	UErrorCode ustatus = U_ZERO_ERROR;
+	UChar *ustr = nullptr;
+	int32_t ulen = 0;
+	intl_convert_utf8_to_utf16(&ustr, &ulen, ZSTR_VAL(str), ZSTR_LEN(str), &ustatus);
+
+	if (U_FAILURE(ustatus)) {
+		intl_error_set_code(nullptr, ustatus);
+		intl_error_set_custom_msg(nullptr, "Invalid UTF-8 string");
+		if (ustr) {
+			efree(ustr);
+		}
+		return false;
+	}
+
+	UBreakIterator *bi = grapheme_get_break_iterator(&ustatus);
+
+	if (U_FAILURE(ustatus)) {
+		intl_error_set_code(nullptr, ustatus);
+		intl_error_set_custom_msg(nullptr, "Error creating grapheme break iterator");
+		efree(ustr);
+		return false;
+	}
+
+	ubrk_setText(bi, ustr, ulen, &ustatus);
+
+	if (U_FAILURE(ustatus)) {
+		intl_error_set_code(nullptr, ustatus);
+		intl_error_set_custom_msg(nullptr, "Error setting up grapheme break iterator");
+		ubrk_close(bi);
+		efree(ustr);
+		return false;
+	}
+
+	size_t graphemes = 0;
+	int32_t upos1 = 0, upos2 = 0;
+
+	for (int32_t pos = ubrk_next(bi); pos != UBRK_DONE && graphemes < limit; pos = ubrk_next(bi)) {
+		graphemes++;
+		if (graphemes == prefix1) {
+			upos1 = pos;
+		}
+		if (graphemes == prefix2) {
+			upos2 = pos;
+		}
+	}
+
+	ubrk_close(bi);
+
+	*bytes1 = upos1 ? grapheme_str_pad_utf8_offset(str, ustr, upos1) : 0;
+	*bytes2 = upos2 ? grapheme_str_pad_utf8_offset(str, ustr, upos2) : 0;
+	*count = graphemes;
+	efree(ustr);
+	return true;
+}
+/* }}} */
+
+/* {{{ Writes full_copies copies of the padding string followed by its first remaining_bytes bytes. */
+static char *grapheme_str_pad_fill(char *buffer, const zend_string *pad, size_t full_copies, size_t remaining_bytes)
+{
+	if (full_copies > 0) {
+		size_t full_bytes = full_copies * ZSTR_LEN(pad);
+		if (ZSTR_LEN(pad) == 1) {
+			memset(buffer, ZSTR_VAL(pad)[0], full_bytes);
+			buffer += full_bytes;
+		} else {
+			const char *start = buffer;
+			const char *end = buffer + full_bytes;
+			buffer = (char *) zend_mempcpy(buffer, ZSTR_VAL(pad), ZSTR_LEN(pad));
+
+			/* Double the filled area on each iteration, like mb_str_pad(). */
+			while (buffer < end) {
+				size_t len = MIN((size_t) (buffer - start), (size_t) (end - buffer));
+				buffer = (char *) zend_mempcpy(buffer, start, len);
+			}
+		}
+	}
+	return (char *) zend_mempcpy(buffer, ZSTR_VAL(pad), remaining_bytes);
+}
+/* }}} */
+
+/* {{{ Pad a string to a certain length, counted in grapheme clusters, with another string */
+U_CFUNC PHP_FUNCTION(grapheme_str_pad)
+{
+	zend_string *input, *pad = ZSTR_CHAR(' ');
+	zend_long pad_to_length;
+	zend_long pad_type_val = PHP_STR_PAD_RIGHT;
+
+	ZEND_PARSE_PARAMETERS_START(2, 4)
+		Z_PARAM_STR(input)
+		Z_PARAM_LONG(pad_to_length)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_STR(pad)
+		Z_PARAM_LONG(pad_type_val)
+	ZEND_PARSE_PARAMETERS_END();
+
+	intl_error_reset(nullptr);
+
+	/* Counting stops past pad_to_length: a longer input is returned unchanged anyway. */
+	size_t input_length, unused;
+	if (!grapheme_str_pad_measure(input, pad_to_length < 0 ? 0 : (size_t) pad_to_length + 1, &input_length,
+			0, &unused, 0, &unused)) {
+		RETURN_FALSE;
+	}
+
+	if (pad_to_length < 0 || (size_t) pad_to_length <= input_length) {
+		RETURN_STR_COPY(input);
+	}
+
+	if (ZSTR_LEN(pad) == 0) {
+		zend_argument_must_not_be_empty_error(3);
+		RETURN_THROWS();
+	}
+
+	if (pad_type_val < PHP_STR_PAD_LEFT || pad_type_val > PHP_STR_PAD_BOTH) {
+		zend_argument_value_error(4, "must be STR_PAD_LEFT, STR_PAD_RIGHT, or STR_PAD_BOTH");
+		RETURN_THROWS();
+	}
+
+	size_t num_pad_graphemes = (size_t) pad_to_length - input_length;
+	size_t left_pad = 0, right_pad = 0;
+	switch (pad_type_val) {
+		case PHP_STR_PAD_RIGHT:
+			right_pad = num_pad_graphemes;
+			break;
+		case PHP_STR_PAD_LEFT:
+			left_pad = num_pad_graphemes;
+			break;
+		case PHP_STR_PAD_BOTH:
+			left_pad = num_pad_graphemes / 2;
+			right_pad = num_pad_graphemes - left_pad;
+			break;
+	}
+
+	/* Only the first MAX(left_pad, right_pad) clusters of the padding string can be needed. If it has
+	 * that many, a prefix of it is enough on each side; otherwise it is repeated. */
+	size_t pad_length, left_remaining_bytes, right_remaining_bytes;
+	size_t full_left_copies = 0, full_right_copies = 0;
+	if (!grapheme_str_pad_measure(pad, MAX(left_pad, right_pad), &pad_length,
+			left_pad, &left_remaining_bytes, right_pad, &right_remaining_bytes)) {
+		RETURN_FALSE;
+	}
+	if (pad_length < MAX(left_pad, right_pad)) {
+		full_left_copies = left_pad / pad_length;
+		full_right_copies = right_pad / pad_length;
+		if (!grapheme_str_pad_measure(pad, pad_length, &unused,
+				left_pad % pad_length, &left_remaining_bytes, right_pad % pad_length, &right_remaining_bytes)) {
+			RETURN_FALSE;
+		}
+	}
+
+	if (UNEXPECTED(full_left_copies > (ZSTR_MAX_LEN - left_remaining_bytes) / ZSTR_LEN(pad)
+		|| full_right_copies > (ZSTR_MAX_LEN - right_remaining_bytes) / ZSTR_LEN(pad))) {
+		goto overflow;
+	}
+
+	{
+		size_t left_bytes = full_left_copies * ZSTR_LEN(pad) + left_remaining_bytes;
+		size_t right_bytes = full_right_copies * ZSTR_LEN(pad) + right_remaining_bytes;
+
+		if (UNEXPECTED(left_bytes > ZSTR_MAX_LEN - right_bytes
+			|| ZSTR_LEN(input) > ZSTR_MAX_LEN - left_bytes - right_bytes)) {
+			goto overflow;
+		}
+
+		zend_string *result = zend_string_safe_falloc(1, ZSTR_LEN(input), left_bytes + right_bytes, false, /* fallible */ true);
+		if (UNEXPECTED(!result)) {
+			RETURN_OOM();
+		}
+		char *buffer = ZSTR_VAL(result);
+
+		buffer = grapheme_str_pad_fill(buffer, pad, full_left_copies, left_remaining_bytes);
+		memcpy(buffer, ZSTR_VAL(input), ZSTR_LEN(input));
+		buffer += ZSTR_LEN(input);
+		buffer = grapheme_str_pad_fill(buffer, pad, full_right_copies, right_remaining_bytes);
+		*buffer = '\0';
+
+		RETURN_NEW_STR(result);
+	}
+
+overflow:
+	zend_throw_error(nullptr, "String size overflow");
+	RETURN_THROWS();
+}
+/* }}} */
+
 U_CFUNC PHP_FUNCTION(grapheme_strrev)
 {
 	zend_string *string;
@@ -1144,7 +1381,6 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 	char *pstr, *end, *p;
 	zend_string *ret;
 	int32_t pos = 0, current = 0, end_len = 0;
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STR(string)
@@ -1168,7 +1404,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 	bi = nullptr;
 	ustatus = U_ZERO_ERROR;
 
-	bi = grapheme_get_break_iterator((void*)u_break_iterator_buffer, &ustatus );
+	bi = grapheme_get_break_iterator(&ustatus);
 	ret = zend_string_alloc(ZSTR_LEN(string), 0);
 	p = ZSTR_VAL(ret);
 
@@ -1181,6 +1417,9 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 	current = ZSTR_LEN(string);
 	for (end = pstr; pos != UBRK_DONE; ) {
 		pos = ubrk_previous(bi);
+		if (pos == UBRK_DONE) {
+			break;
+		}
 		end_len = current - pos;
 		for (int32_t j = 0; j < end_len; j++) {
 			*p++ = *(pstr + pos + j);
@@ -1188,6 +1427,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 		current = pos;
 	}
 ubrk_end:
+	ZSTR_VAL(ret)[ZSTR_LEN(ret)] = '\0';
 	RETVAL_NEW_STR(ret);
 	ubrk_close(bi);
 close:

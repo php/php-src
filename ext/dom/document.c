@@ -1085,6 +1085,9 @@ static void php_dom_transfer_document_ref_single_aux(xmlNodePtr node, php_libxml
 	if (node->type == XML_ELEMENT_NODE) {
 		for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next) {
 			php_dom_transfer_document_ref_single_node((xmlNodePtr) attr, new_document);
+			for (xmlNodePtr child = attr->children; child; child = child->next) {
+				php_dom_transfer_document_ref_single_node((xmlNodePtr) child, new_document);
+			}
 		}
 	}
 }
@@ -1143,7 +1146,7 @@ static void libxml_fixup_name_and_content_outer(xmlDocPtr src_doc, xmlDocPtr dst
 		}
 	}
 
-	if (node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE) {
+	if (node->type == XML_ELEMENT_NODE || node->type == XML_ATTRIBUTE_NODE || node->type == XML_DOCUMENT_FRAG_NODE) {
 		for (xmlNodePtr child = node->children; child != NULL; child = child->next) {
 			libxml_fixup_name_and_content_outer(src_doc, dst_doc, child);
 		}
@@ -1165,7 +1168,13 @@ bool php_dom_adopt_node(xmlNodePtr nodep, dom_object *dom_object_new_document, x
 			xmlUnlinkNode(nodep);
 			xmlSetTreeDoc(nodep, new_document);
 			php_dom_libxml_ns_mapper *ns_mapper = php_dom_get_ns_mapper(dom_object_new_document);
-			php_dom_libxml_reconcile_modern(ns_mapper, nodep);
+			if (nodep->type == XML_DOCUMENT_FRAG_NODE) {
+				for (xmlNodePtr child = nodep->children; child != NULL; child = child->next) {
+					php_dom_libxml_reconcile_modern(ns_mapper, child);
+				}
+			} else {
+				php_dom_libxml_reconcile_modern(ns_mapper, nodep);
+			}
 		} else {
 			int ret = xmlDOMWrapAdoptNode(NULL, old_doc, nodep, new_document, NULL, /* options, unused */ 0);
 			if (UNEXPECTED(ret != 0)) {
@@ -1205,8 +1214,15 @@ static void dom_document_adopt_node(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 		|| nodep->type == XML_DOCUMENT_TYPE_NODE
 		|| nodep->type == XML_DTD_NODE
 		|| nodep->type == XML_ENTITY_NODE
+		|| nodep->type == XML_ELEMENT_DECL
+		|| nodep->type == XML_ATTRIBUTE_DECL
+		|| nodep->type == XML_ENTITY_DECL
 		|| nodep->type == XML_NOTATION_NODE)) {
 		php_dom_throw_error(NOT_SUPPORTED_ERR, dom_get_strict_error(dom_object_nodep->document));
+		RETURN_FALSE;
+	}
+
+	if (dom_throw_if_node_read_only(dom_object_nodep->document, nodep)) {
 		RETURN_FALSE;
 	}
 
@@ -1250,6 +1266,10 @@ PHP_METHOD(DOMDocument, normalizeDocument)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	DOM_GET_OBJ(docp, id, xmlDocPtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		return;
+	}
 
 	php_dom_normalize_legacy((xmlNodePtr) docp);
 }
@@ -1529,11 +1549,11 @@ static void dom_parse_document(INTERNAL_FUNCTION_PARAMETERS, int mode)
 		zend_argument_must_not_be_empty_error(1);
 		RETURN_THROWS();
 	}
-	if (ZEND_SIZE_T_INT_OVFL(source_len)) {
+	if (!ZEND_IN_RANGE_OF(source_len, int)) {
 		php_error_docref(NULL, E_WARNING, "Input string is too long");
 		RETURN_FALSE;
 	}
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		php_error_docref(NULL, E_WARNING, "Invalid options");
 		RETURN_FALSE;
 	}
@@ -1670,7 +1690,9 @@ static void dom_document_save_xml(INTERNAL_FUNCTION_PARAMETERS, zend_class_entry
 	}
 
 	if (!res) {
-		php_error_docref(NULL, E_WARNING, "Could not save document");
+		if (!EG(exception)) {
+			php_error_docref(NULL, E_WARNING, "Could not save document");
+		}
 		RETURN_FALSE;
 	} else {
 		RETURN_NEW_STR(res);
@@ -1789,12 +1811,16 @@ PHP_METHOD(DOMDocument, xinclude)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(flags)) {
+	if (!ZEND_IN_RANGE_OF(flags, int)) {
 		php_error_docref(NULL, E_WARNING, "Invalid flags");
 		RETURN_FALSE;
 	}
 
 	DOM_GET_OBJ(docp, ZEND_THIS, xmlDocPtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		RETURN_FALSE;
+	}
 
 	int err = dom_perform_xinclude(docp, intern, flags);
 
@@ -1815,12 +1841,16 @@ PHP_METHOD(Dom_XMLDocument, xinclude)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(flags)) {
+	if (!ZEND_IN_RANGE_OF(flags, int)) {
 		zend_argument_value_error(1, "is too large");
 		RETURN_THROWS();
 	}
 
 	DOM_GET_OBJ(docp, ZEND_THIS, xmlDocPtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, (xmlNodePtr) docp)) {
+		RETURN_THROWS();
+	}
 
 	int err = dom_perform_xinclude(docp, intern, flags);
 
@@ -2100,7 +2130,7 @@ static void dom_load_html(INTERNAL_FUNCTION_PARAMETERS, int mode) /* {{{ */
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		php_error_docref(NULL, E_WARNING, "Invalid options");
 		RETURN_FALSE;
 	}
@@ -2112,7 +2142,7 @@ static void dom_load_html(INTERNAL_FUNCTION_PARAMETERS, int mode) /* {{{ */
 		}
 		ctxt = htmlCreateFileParserCtxt(source, NULL);
 	} else {
-		if (ZEND_SIZE_T_INT_OVFL(source_len)) {
+		if (!ZEND_IN_RANGE_OF(source_len, int)) {
 			php_error_docref(NULL, E_WARNING, "Input string is too long");
 			RETURN_FALSE;
 		}
@@ -2298,9 +2328,14 @@ static void dom_document_register_node_class(INTERNAL_FUNCTION_PARAMETERS, bool 
 	}
 
 	if (ce == NULL || instanceof_function(ce, basece)) {
-		if (UNEXPECTED(ce != NULL && (ce->ce_flags & ZEND_ACC_ABSTRACT))) {
-			zend_argument_value_error(2, "must not be an abstract class");
-			RETURN_THROWS();
+		if (ce != NULL) {
+			if (UNEXPECTED(ce->ce_flags & ZEND_ACC_ABSTRACT)) {
+				zend_argument_value_error(2, "must not be an abstract class");
+				RETURN_THROWS();
+			}
+			if (UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
+				RETURN_THROWS();
+			}
 		}
 		DOM_GET_THIS_INTERN(intern);
 		dom_set_doc_classmap(intern->document, basece, ce);
@@ -2310,7 +2345,7 @@ static void dom_document_register_node_class(INTERNAL_FUNCTION_PARAMETERS, bool 
 		return;
 	}
 
-	zend_argument_error(NULL, 2, "must be a class name derived from %s or null, %s given", ZSTR_VAL(basece->name), ZSTR_VAL(ce->name));
+	zend_argument_error(NULL, 2, "must be a class name derived from %pS or null, %pS given", basece->name, ce->name);
 	RETURN_THROWS();
 }
 

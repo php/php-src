@@ -17,7 +17,7 @@
 
 #include "pcntl_decl.h"
 
-#if defined(HAVE_DECL_WCONTINUED) && HAVE_DECL_WCONTINUED == 1 && defined(HAVE_WIFCONTINUED) && HAVE_WIFCONTINUED == 1
+#if defined(HAVE_DECL_WCONTINUED) && HAVE_DECL_WCONTINUED == 1 && defined(HAVE_WIFCONTINUED)
 #define HAVE_WCONTINUED 1
 #endif
 
@@ -41,6 +41,7 @@ struct php_pcntl_pending_signal {
 
 ZEND_BEGIN_MODULE_GLOBALS(pcntl)
 	HashTable php_signal_table;
+	HashTable original_handlers;
 	bool processing_signal_queue;
 	volatile bool pending_signals;
 	bool async_signals;

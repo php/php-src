@@ -6,6 +6,7 @@ repository available according to the release schedule.
 The release schedule for each version is published on the
 [PHP wiki](https://wiki.php.net):
 
+- [PHP 8.6](https://wiki.php.net/todo/php86)
 - [PHP 8.5](https://wiki.php.net/todo/php85)
 - [PHP 8.4](https://wiki.php.net/todo/php84)
 - [PHP 8.3](https://wiki.php.net/todo/php83)
@@ -53,6 +54,11 @@ releases.
 
    If the release is to be on Thursday, package on Tuesday. Think about
    timezones as well.
+
+   For stable releases, nothing is pushed to the public repositories on
+   packaging day. The tag and tarballs are shared through the private
+   `php-src-staging` and `web-php-distributions-staging` repositories and are
+   only published on the announcement day.
 
 3. Ensure that the relevant tests on CI are green.
 
@@ -104,6 +110,7 @@ releases.
     * php-8.4.0 (initial GA)
     * php-8.4.9 (periodic bugfix or security release)
 
+12. Ensure you are familiar with our procedure for [merging upwards][].
 
 ## Packaging a non-stable release (alpha/beta/RC)
 
@@ -320,7 +327,7 @@ slightly different steps. We'll call attention where the steps differ.
     git add main/php_version.h Zend/zend.h configure.ac
     git merge --continue
     ```
-    
+
     Be sure to set up a merge driver for the `NEWS` file as described in
     the [Git FAQ page on the PHP wiki][gitfaq-mandatory].
 
@@ -445,7 +452,7 @@ slightly different steps. We'll call attention where the steps differ.
    # .
    #
    git add -p
-   git add archive/entries/*.xml
+   git add public/archive/entries/*.xml
    git commit --gpg-sign=YOURKEYID -m "Announce PHP X.Y.0RCn"
    git push upstream master
    ```
@@ -542,25 +549,43 @@ slightly different steps. We'll call attention where the steps differ.
 
 ## Packaging a stable release
 
-1. Check out the *patch-level version branch* for the release
-   (e.g., `PHP-8.1.7`).
+1. Check out the *patch-level version branch* for the release.
+
+   ```
+   git switch PHP-X.Y.Z
+   ```
 
    > 💬 **Hint** \
    > You should have created this branch when packaging the non-stable release
    > candidate for this version. If it is for a PHP-X.Y.0 version, then the branch
    > was created as part of the final planned release candidate, PHP-X.Y.0RC4.
 
-2. If a CVE commit needs to be merged to the release, have it committed to
-   the base branches and [merged upwards as usual][] (e.g. commit the CVE fix
-   to 7.2, merge to 7.3, 7.4, etc.). Then, you can cherry-pick it into the
-   patch-level version branch for this release.
+2. If the upcoming release is a security release, you will have been informed
+   about it by the security release manager (SRM) by Tuesday noon (UTC).
 
-   Commit these changes and push the patch-level version branch. Ensure
-   that CI is still passing (see above).
+   > 💬 **Hint** \
+   > If you haven't set up a git remote for the staging repo yet, do so:
+   > ```bash
+   > git remote add staging git@github.com:php/php-src-staging.git
+   > ```
 
-   > 💡 **Tip** \
-   > Don't forget to update `NEWS` manually in an extra commit to the
-   > patch-level version branch.
+   The SRM will provide you with a branch in `php-src-staging` to merge in your
+   *patch-level version branch*.
+
+   ```bash
+   git fetch staging
+   git merge staging/PHP-X.Y.Z-security
+   git push staging PHP-X.Y.Z
+   ```
+
+   > 🚨 **Attention** \
+   > Do *not* push the merged branch to `php-src` yet. The security fixes must
+   > stay private until the announcement day, so the branch is pushed only to
+   > `php-src-staging` at this point.
+
+   > 💬 **Hint** \
+   > You do not need to merge this back into PHP-X.Y; the SRM will take care
+   > of it.
 
 3. Run the `./scripts/dev/credits` script in the patch-level version branch,
    and commit the changes in the credits files in `ext/standard`.
@@ -574,7 +599,7 @@ slightly different steps. We'll call attention where the steps differ.
    version branch*.
 
    ```shell
-   git checkout -b php-X.Y.Z-local-release-branch upstream/PHP-X.Y.Z
+   git checkout -b php-X.Y.Z-local-release-branch PHP-X.Y.Z
    ```
 
 5. Using your local-only release branch, bump the version numbers in
@@ -623,12 +648,22 @@ slightly different steps. We'll call attention where the steps differ.
    git commit --gpg-sign=YOURKEYID -m "Update versions for PHP X.Y.Z"
    ```
 
-9. Tag your local-only release branch with the release version and push the tag.
+9. Tag your local-only release branch with the release version and push the tag
+   to the private `php-src-staging` repository only.
 
    ```shell
    git tag -s -u YOURKEYID php-X.Y.Z -m "Tag for php-X.Y.Z"
-   git push upstream php-X.Y.Z
+   git push staging php-X.Y.Z
    ```
+
+   > 🚨 **Attention** \
+   > Do *not* push the tag to `php-src` yet. The tag is pushed to `php-src` on
+   > the announcement day, as described in [Announcing a stable
+   > release](#announcing-a-stable-release). Until then, the tag only exists
+   > locally and in `php-src-staging`.
+   >
+   > Do not push with `--tags`, as this will push all local tags, including
+   > tags you might not wish to push.
 
 10. Run the following using the release tag to export the tree, create the
     `configure` script, and build and compress three tarballs (`.tar.gz`,
@@ -657,51 +692,36 @@ slightly different steps. We'll call attention where the steps differ.
     ```
 
 12. If you have the [GitHub command line tool][] installed, run the following to
-    create a public Gist for the manifest file:
+    create a secret Gist for the manifest file:
 
     ```shell
-    gh gist create --public php-X.Y.Z.manifest
+    gh gist create php-X.Y.Z.manifest
     ```
 
     Or you may go to https://gist.github.com to create it manually.
 
-13. Switch to your local clone of the `web-php-distributions` repository and
-    copy the tarballs and signature files into the repository. Add, commit, and
-    push them.
+    > 💬 **Hint** \
+    > A secret Gist is not listed publicly but is still accessible to anyone
+    > with the link, so it can be shared in the announcement emails later.
+
+13. Switch to your local clone of the private `web-php-distributions-staging`
+    repository and copy the tarballs and signature files into the repository.
+    Add, commit, and push them.
 
     ```shell
-    cd /path/to/repos/php/web-php-distributions
-    mv /path/to/repos/php/php-src/php-X.Y.Z.tar.* .
+    cd /path/to/repos/php/web-php-distributions-staging
+    cp /path/to/repos/php/php-src/php-X.Y.Z.tar.* .
     git add php-X.Y.Z.tar.*
     git commit --gpg-sign=YOURKEYID -m "Add tarballs for php-X.Y.Z"
-    git push upstream master
+    git push upstream main
     ```
 
-14. Switch to your local clone of the `web-php` repository and update the
-    `web-php-distributions` submodule.
+    > 🚨 **Attention** \
+    > Do *not* push the tarballs to `web-php-distributions` yet. They are
+    > published there on the announcement day. Keep a copy of the tarballs and
+    > signature files, as you will need them again then.
 
-    ```shell
-    cd /path/to/repos/php/web-php
-    git pull --rebase upstream master
-    git submodule init
-    git submodule update
-    cd distributions
-    git fetch --all
-    git pull --rebase upstream master
-    cd ..
-    git commit distributions -m "X.Y.Z tarballs"
-    git push upstream master
-    ```
-
-    > 💬 **Hint** \
-    > This fetches the last commit ID from `web-php-distributions` and pins the
-    > "distributions" submodule in `web-php` to this commit ID.
-    >
-    > When the website syncs, which should happen within an hour, the tarballs
-    > will be available from `https://www.php.net/distributions/php-X.Y.Z.tar.gz`,
-    > etc.
-
-15. Once the release is tagged, contact the release-managers@php.net distribution
+14. Once the release is tagged, contact the release-managers@php.net distribution
     list so that Windows binaries can be created. Once those are made, they may
     be found at https://windows.php.net/qa/.
 
@@ -715,8 +735,8 @@ slightly different steps. We'll call attention where the steps differ.
 
     Hi, all!
 
-    Tag: php-8.1.6
-    Tarballs: web-php-distributions
+    Tag: php-8.1.6 (php-src-staging)
+    Tarballs: web-php-distributions-staging
     Manifest: https://gist.github.com/ramsey/432fcf8afcbfb1f1de6c3ab47d82e366
 
     Cheers,
@@ -728,7 +748,46 @@ slightly different steps. We'll call attention where the steps differ.
 
 ## Announcing a stable release
 
-1. This steps applies only for releases after PHP-X.Y.0.
+1. Publish the tag and the tarballs.
+
+   > 💬 **Hint** \
+   > For security releases, agree on a time with the other release managers
+   > on release-managers@php.net first, so that everyone involved (other RMs,
+   > the SRM, and the Windows builders) is ready to publish at the same time.
+
+   Push the tag and the *patch-level version branch* to `php-src`. The branch
+   push is only needed for security releases, as the branch then contains the
+   security fixes merged on packaging day.
+
+   ```shell
+   cd /path/to/repos/php/php-src
+   git push upstream php-X.Y.Z   # tag name
+   git push upstream PHP-X.Y.Z   # patch-level version branch
+   ```
+
+   > 🚨 **Attention** \
+   > Do not push with `--tags`, as this will push all local tags, including
+   > tags you might not wish to push.
+   >
+   > Local-only release branches should not be pushed!
+
+   Switch to your local clone of the `web-php-distributions` repository, copy
+   the tarballs and signature files from your `web-php-distributions-staging`
+   clone into it, and add, commit, and push them.
+
+   ```shell
+   cd /path/to/repos/php/web-php-distributions
+   cp /path/to/repos/php/web-php-distributions-staging/php-X.Y.Z.tar.* .
+   git add php-X.Y.Z.tar.*
+   git commit --gpg-sign=YOURKEYID -m "Add tarballs for php-X.Y.Z"
+   git push upstream master
+   ```
+
+   > 💬 **Hint** \
+   > The remaining steps reference the tag in `php-src` (e.g., when updating
+   > the ChangeLog), so they can only be completed once the tag is public.
+
+2. This steps applies only for releases after PHP-X.Y.0.
 
    Switch to your local clone of `web-php` and add the information for the
    previous release to `include/releases.inc`.
@@ -761,15 +820,15 @@ slightly different steps. We'll call attention where the steps differ.
    * Update the `tags` array to include `'security'` if this is a security release
    * Set the `sha256` array with the hashes for each of the release tarballs
 
-5. Create the release file and news entry for the new version.
+4. Create the release file and news entry for the new version.
 
    ```shell
    ./bin/createReleaseEntry -v X.Y.Z -r # --security for security releases
    ```
 
-   This will create a release file (i.e., `releases/X_Y_Z.php`) and a news entry
-   file (i.e., `archive/entries/YYYY-MM-DD-n.xml`), while also updating
-   `archive/archive.xml`.
+   This will create a release file (i.e., `public/releases/X_Y_Z.php`) and a news
+   entry file (i.e., `public/archive/entries/YYYY-MM-DD-n.xml`), while also
+   updating `public/archive/archive.xml`.
 
    Within these files, it will generate standard messages for the new version.
    You may edit the generated files to expand on the base message, if needed.
@@ -777,7 +836,7 @@ slightly different steps. We'll call attention where the steps differ.
    The edits are necessary for PHP-X.Y.0 version where the format is different.
    See for example [PHP-8.2 announcement](https://github.com/php/web-php/commit/c966868202caafa880213055f4e3e97c0483119b)
 
-7. Update the ChangeLog file for the given major version (e.g., `ChangeLog-8.php`).
+5. Update the ChangeLog file for the given major version (e.g., `ChangeLog-8.php`).
 
    If PHP-X.Y.0 is released, modify the `ChangeLog-X.php` (where `X` is the major
    version) file manually first. The `$MINOR_VERSIONS` field needs to be extended
@@ -785,9 +844,9 @@ slightly different steps. We'll call attention where the steps differ.
    for PHP 8.4) added above the first anchor of the previous version.
 
    ```shell
-   ./bin/news2html 'https://github.com/php/php-src/raw/php-X.Y.Z/NEWS' 'X.Y.Z' 'ChangeLog-X.php'
+   ./bin/news2html 'https://github.com/php/php-src/raw/php-X.Y.Z/NEWS' 'X.Y.Z' 'public/ChangeLog-X.php'
    ```
-8. Update the information in the `$QA_RELEASES` array in `include/release-qa.php`.
+6. Update the information in the `$QA_RELEASES` array in `include/release-qa.php`.
 
    The array probably contains information about the RC released two weeks ago
    in preparation for the current release. Since the current release is now GA,
@@ -797,18 +856,18 @@ slightly different steps. We'll call attention where the steps differ.
    stop displaying the RC build on the release candidates page. You may also remove the
    sha256 hashes for the RC tarballs, but it's not necessary.
 
-9. Review all the changes in `web-php`, commit, and push them.
+7. Review all the changes in `web-php`, commit, and push them.
 
    ```shell
    git add -p
-   git add archive/entries/*.xml releases/*.php
+   git add public/archive/entries/*.xml public/releases/*.php
    git commit --gpg-sign=YOURKEYID -m "Announce PHP X.Y.Z"
    git push upstream master
    ```
 
    See [Announce PHP 8.1.6][] for an example commit.
 
-10. 🚨 **Before sending announcement emails, check to make sure the websites have
+8. 🚨 **Before sending announcement emails, check to make sure the websites have
    synced.**
 
    * Make sure the tarballs are available from, e.g.,
@@ -825,10 +884,10 @@ slightly different steps. We'll call attention where the steps differ.
 
    Keep in mind it may take up to an hour for the websites to sync.
 
-11. Please note down the sha256 and the PGP signature (.asc). These *must* be
+9. Please note down the sha256 and the PGP signature (.asc). These *must* be
    included in the release mail.
 
-12. Send *separate* announcement emails to:
+10. Send *separate* announcement emails to:
 
    * `php-announce@lists.php.net`
    * `php-general@lists.php.net`
@@ -852,7 +911,7 @@ slightly different steps. We'll call attention where the steps differ.
    > want their email client to automatically send the reply to each list, as
    > often occurs.
 
-13. Coordinate with the social media team (i.e., Derick) to
+11. Coordinate with the social media team (i.e., Derick) to
     [create a PR request](https://github.com/derickr/toot-together/blob/main/toots/README.md)
     for posting the release announcement to Mastodon. Posts need to be
     approved.
@@ -893,8 +952,8 @@ If you choose to create a patch-level release, follow these steps:
     * Call `php bin/createReleaseEntry -v <version> [ --security ]` in your
       local web-php checkout.
 
-4. Commit all the changes (`include/version.inc`, `archive/archive.xml`,
-   `archive/entries/YYYY-MM-DD-N.xml`).
+4. Commit all the changes (`include/version.inc`, `public/archive/archive.xml`,
+   `public/archive/entries/YYYY-MM-DD-N.xml`).
 
 5. Wait an hour or two, then send a mail to php-announce@lists.php.net,
    php-general@lists.php.net and internals@lists.php.net with a text similar to
@@ -958,10 +1017,9 @@ feature development that cannot go into the new version.
 
    * clear the `NEWS`, `UPGRADING`, and `UPGRADING.INTERNALS` files;
    * update the version numbers in `configure.ac`, `main/php_version.h`,
-     `Zend/zend.h`, and `win32/build/confutils.js`;
+     `Zend/zend.h`, and `win32/build/confutils.js`; and
    * update the API version numbers in `Zend/zend_extensions.h`,
-     `Zend/zend_modules.h`, and `main/php.h`; and
-   * add the new branch to the list in `CONTRIBUTING.md`.
+     `Zend/zend_modules.h`, and `main/php.h`.
 
    See [Prepare for PHP 8.2][] and [Prepare for PHP 8.2 (bis)][] for an example
    of what this commit should include.
@@ -1104,7 +1162,7 @@ volunteers to begin the selection process for the next release managers.
 
 4. File a [ticket in the infrastructure](https://github.com/php/infrastructure/issues/new?template=request-release-manager-access.yml)
    project and provide an SSH key, your @php.net email address, your GitHub
-   account name, and your preferred system account name. Preferrably they're
+   account name, and your preferred system account name. Preferably they're
    all the same!
 
 5. Read [Logging into Servers](https://github.com/php/infrastructure/blob/main/docs/ServerAccess.rst#logging-into-servers) to set up
@@ -1192,6 +1250,12 @@ volunteers to begin the selection process for the next release managers.
    * https://github.com/php/php-src
    * https://github.com/php/web-php
    * https://github.com/php/web-php-distributions
+   * https://github.com/php/web-php-distributions-staging
+
+   Also add the private https://github.com/php/php-src-staging repository as a
+   remote of your `php-src` clone, as described in [Packaging a stable
+   release](#packaging-a-stable-release). Access to the private repositories is
+   granted through the release managers group.
 
 
 [general availability]: https://en.wikipedia.org/wiki/Software_release_life_cycle#General_availability_(GA)
@@ -1205,7 +1269,7 @@ volunteers to begin the selection process for the next release managers.
 [Update NEWS for PHP 8.2.0RC6]: https://github.com/php/php-src/commit/4ccc414961a70200d638ca281a35f893226d74e2
 [PHP 8.3 is now for PHP 8.3.21-dev]: https://github.com/php/php-src/commit/b57f425cfe20a11003253427424cc0517483550b
 [GitHub command line tool]: https://cli.github.com
-[merged upwards as usual]: https://wiki.php.net/vcs/gitworkflow
+[merging upwards]: https://wiki.php.net/vcs/gitworkflow
 [Update versions for PHP 8.1.7]: https://github.com/php/php-src/commit/d35e577a1bd0b35b9386cea97cddc73fd98eed6d
 [Update NEWS for PHP 8.1.7]: https://github.com/php/php-src/commit/b241f07f52ca9f87bf52be81817f475e6e727439
 [Announce PHP 8.1.6]: https://github.com/php/web-php/commit/9f796a96c65f07e45845ec248933bfb0010b94a9

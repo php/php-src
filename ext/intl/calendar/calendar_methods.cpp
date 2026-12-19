@@ -27,7 +27,6 @@
 #include "../intl_convertcpp.h"
 #include "../common/common_date.h"
 
-extern "C" {
 #include "../php_intl.h"
 #define USE_TIMEZONE_POINTER 1
 #include "../timezone/timezone_class.h"
@@ -36,8 +35,9 @@ extern "C" {
 #include "../intl_convert.h"
 #include <zend_exceptions.h>
 #include <zend_interfaces.h>
+BEGIN_EXTERN_C()
 #include <ext/date/php_date.h>
-}
+END_EXTERN_C()
 #include "../common/common_enum.h"
 
 using icu::Locale;
@@ -50,7 +50,7 @@ using icu::Locale;
 	}
 
 #define ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(argument, zpp_arg_position) \
-	if (UNEXPECTED(argument < INT32_MIN || argument > INT32_MAX)) { \
+	if (!ZEND_IN_RANGE_OF(argument, int32_t)) { \
 		zend_argument_value_error(hasThis() ? ((zpp_arg_position)-1) : zpp_arg_position, \
 			"must be between %d and %d", INT32_MIN, INT32_MAX); \
 		RETURN_THROWS(); \
@@ -70,14 +70,13 @@ U_CFUNC PHP_METHOD(IntlCalendar, __construct)
 		0 );
 }
 
-U_CFUNC PHP_FUNCTION(intlcal_create_instance)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_create_instance)
 {
 	zend_object *timezone_object = nullptr;
 	zend_string *timezone_string = nullptr;
 	char	        *locale_str	= NULL;
 	size_t		locale_len      = 0;
 	UErrorCode	status			= U_ZERO_ERROR;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(0, 2)
 		Z_PARAM_OPTIONAL
@@ -97,7 +96,6 @@ U_CFUNC PHP_FUNCTION(intlcal_create_instance)
 	Calendar *cal = Calendar::createInstance(timeZone,
 		Locale::createFromName(locale_str), status);
 	if (UNEXPECTED(cal == NULL)) {
-		delete timeZone;
 		intl_error_set(NULL, status, "Error creating ICU Calendar object");
 		RETURN_NULL();
 	}
@@ -158,7 +156,7 @@ private:
 };
 UOBJECT_DEFINE_RTTI_IMPLEMENTATION(BugStringCharEnumeration)
 
-U_CFUNC PHP_FUNCTION(intlcal_get_keyword_values_for_locale)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_get_keyword_values_for_locale)
 {
 	UErrorCode	status = U_ZERO_ERROR;
 	char		*key,
@@ -166,7 +164,6 @@ U_CFUNC PHP_FUNCTION(intlcal_get_keyword_values_for_locale)
 	size_t			key_len,
 				locale_len;
 	bool	commonly_used;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(3, 3)
 		Z_PARAM_STRING(key, key_len)
@@ -186,19 +183,15 @@ U_CFUNC PHP_FUNCTION(intlcal_get_keyword_values_for_locale)
 	IntlIterator_from_StringEnumeration(se, return_value);
 }
 
-U_CFUNC PHP_FUNCTION(intlcal_get_now)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_get_now)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	RETURN_DOUBLE((double)Calendar::getNow());
 }
 
-U_CFUNC PHP_FUNCTION(intlcal_get_available_locales)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_get_available_locales)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	int32_t count;
@@ -226,7 +219,7 @@ static void _php_intlcal_field_uec_ret_in32t_method(
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t result = (co->ucal->*func)(
+	const int32_t result = (co->ucal->*func)(
 		(UCalendarDateFields)field, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
@@ -239,6 +232,25 @@ U_CFUNC PHP_FUNCTION(intlcal_get)
 		INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+U_CFUNC PHP_FUNCTION(intlcal_get_temporal_month_code)
+{
+	CALENDAR_METHOD_INIT_VARS;
+
+	if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O",
+			&object, Calendar_ce_ptr) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	CALENDAR_METHOD_FETCH_OBJECT;
+
+	const char *month_code = co->ucal->getTemporalMonthCode(CALENDAR_ERROR_CODE(co));
+	INTL_METHOD_CHECK_STATUS(co, "error calling ICU Calendar::getTemporalMonthCode");
+
+	RETURN_STRING(month_code);
+}
+#endif
+
 U_CFUNC PHP_FUNCTION(intlcal_get_time)
 {
 	CALENDAR_METHOD_INIT_VARS;
@@ -250,7 +262,7 @@ U_CFUNC PHP_FUNCTION(intlcal_get_time)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	UDate result = co->ucal->getTime(CALENDAR_ERROR_CODE(co));
+	const UDate result = co->ucal->getTime(CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "error calling ICU Calendar::getTime");
 
 	RETURN_DOUBLE((double)result);
@@ -267,6 +279,12 @@ U_CFUNC PHP_FUNCTION(intlcal_set_time)
 	}
 
 	CALENDAR_METHOD_FETCH_OBJECT;
+
+	if (UNEXPECTED(!zend_finite(time_arg))) {
+		intl_errors_set(CALENDAR_ERROR_P(co), U_ILLEGAL_ARGUMENT_ERROR,
+			"Timestamp must be finite");
+		RETURN_FALSE;
+	}
 
 	co->ucal->setTime((UDate)time_arg, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to underlying method failed");
@@ -377,7 +395,7 @@ static void _php_intlcal_before_after(
 		RETURN_THROWS();
 	}
 
-	UBool res = (co->ucal->*func)(*when_co->ucal, CALENDAR_ERROR_CODE(co));
+	const UBool res = (co->ucal->*func)(*when_co->ucal, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Error calling ICU method");
 
 	RETURN_BOOL((int)res);
@@ -401,7 +419,7 @@ U_CFUNC PHP_FUNCTION(intlcal_set)
 
 	object = getThis();
 
-	int arg_num = ZEND_NUM_ARGS() - (object ? 0 : 1);
+	const int arg_num = ZEND_NUM_ARGS() - (object ? 0 : 1);
 
 	if (object && arg_num > 2) {
 		zend_error(E_DEPRECATED, "Calling IntlCalendar::set() with more than 2 arguments is deprecated, "
@@ -564,7 +582,7 @@ U_CFUNC PHP_FUNCTION(intlcal_field_difference)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t result = co->ucal->fieldDifference((UDate)when,
+	const int32_t result = co->ucal->fieldDifference((UDate)when,
 		(UCalendarDateFields)field, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
@@ -597,7 +615,7 @@ U_CFUNC PHP_FUNCTION(intlcal_get_day_of_week_type)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t result = co->ucal->getDayOfWeekType(
+	const int32_t result = co->ucal->getDayOfWeekType(
 		(UCalendarDaysOfWeek)dow, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
@@ -615,7 +633,7 @@ U_CFUNC PHP_FUNCTION(intlcal_get_first_day_of_week)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t result = co->ucal->getFirstDayOfWeek(CALENDAR_ERROR_CODE(co));
+	const int32_t result = co->ucal->getFirstDayOfWeek(CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
 	RETURN_LONG((zend_long)result);
@@ -637,7 +655,7 @@ static void _php_intlcal_field_ret_in32t_method(
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t result = (co->ucal->*func)((UCalendarDateFields)field);
+	const int32_t result = (co->ucal->*func)((UCalendarDateFields)field);
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
 	RETURN_LONG((zend_long)result);
@@ -696,7 +714,7 @@ U_CFUNC PHP_FUNCTION(intlcal_get_minimal_days_in_first_week)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	uint8_t result = co->ucal->getMinimalDaysInFirstWeek();
+	const uint8_t result = co->ucal->getMinimalDaysInFirstWeek();
 	/* TODO Is it really a failure? */
 	INTL_METHOD_CHECK_STATUS(co, "Call to ICU method has failed");
 
@@ -758,7 +776,7 @@ U_CFUNC PHP_FUNCTION(intlcal_get_weekend_transition)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	int32_t res = co->ucal->getWeekendTransition((UCalendarDaysOfWeek)dow,
+	const int32_t res = co->ucal->getWeekendTransition((UCalendarDaysOfWeek)dow,
 		CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Error calling ICU method");
 
@@ -776,7 +794,7 @@ U_CFUNC PHP_FUNCTION(intlcal_in_daylight_time)
 
 	CALENDAR_METHOD_FETCH_OBJECT;
 
-	UBool ret = co->ucal->inDaylightTime(CALENDAR_ERROR_CODE(co));
+	const UBool ret = co->ucal->inDaylightTime(CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Error calling ICU method");
 
 	RETURN_BOOL((int)ret);
@@ -852,7 +870,7 @@ U_CFUNC PHP_FUNCTION(intlcal_is_weekend)
 	if (date_is_null) {
 		RETURN_BOOL((int)co->ucal->isWeekend());
 	} else {
-		UBool ret = co->ucal->isWeekend((UDate)date, CALENDAR_ERROR_CODE(co));
+		const UBool ret = co->ucal->isWeekend((UDate)date, CALENDAR_ERROR_CODE(co));
 		INTL_METHOD_CHECK_STATUS(co, "Error calling ICU method");
 		RETURN_BOOL((int)ret);
 	}
@@ -937,7 +955,7 @@ U_CFUNC PHP_FUNCTION(intlcal_equals)
 		RETURN_THROWS();
 	}
 
-	UBool result = co->ucal->equals(*other_co->ucal, CALENDAR_ERROR_CODE(co));
+	const UBool result = co->ucal->equals(*other_co->ucal, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "error calling ICU Calendar::equals");
 
 	RETURN_BOOL((int)result);
@@ -1018,7 +1036,7 @@ U_CFUNC PHP_FUNCTION(intlcal_set_skipped_wall_time_option)
 	RETURN_TRUE;
 }
 
-U_CFUNC PHP_FUNCTION(intlcal_from_date_time)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_from_date_time)
 {
 	zend_object     *date_obj;
 	zend_string     *date_str;
@@ -1029,7 +1047,6 @@ U_CFUNC PHP_FUNCTION(intlcal_from_date_time)
 	TimeZone		*timeZone;
 	UErrorCode		status = U_ZERO_ERROR;
 	Calendar        *cal;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_OBJ_OF_CLASS_OR_STR(date_obj, php_date_get_date_ce(), date_str)
@@ -1080,12 +1097,11 @@ U_CFUNC PHP_FUNCTION(intlcal_from_date_time)
 	cal = Calendar::createInstance(timeZone,
 		Locale::createFromName(locale_str), status);
 	if (UNEXPECTED(cal == NULL)) {
-		delete timeZone;
 		intl_error_set(NULL, status,
 			"error creating ICU Calendar object");
 		goto error;
 	}
-	cal->setTime(((UDate)Z_LVAL(zv_timestamp)) * 1000., status);
+	cal->setTime(((UDate)Z_LVAL(zv_timestamp)) * 1000. + datetime->time->us / 1000, status);
     if (U_FAILURE(status)) {
 		/* time zone was adopted by cal; should not be deleted here */
 		delete cal;
@@ -1116,7 +1132,7 @@ U_CFUNC PHP_FUNCTION(intlcal_to_date_time)
 
 	/* There are no exported functions in ext/date to this
 	 * in a more native fashion */
-	double	date = co->ucal->getTime(CALENDAR_ERROR_CODE(co)) / 1000.;
+	const double	date = co->ucal->getTime(CALENDAR_ERROR_CODE(co)) / 1000.;
 	int64_t	ts;
 	char	ts_str[sizeof("@-9223372036854775808")];
 	int		ts_str_len;

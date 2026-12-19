@@ -8,7 +8,7 @@
    |                                                                      |
    | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
-   | Authors: Niels Dossche <nielsdos@php.net>                            |
+   | Authors: Nora Dossche  <ndossche@php.net>                            |
    +----------------------------------------------------------------------+
 */
 
@@ -302,7 +302,7 @@ static void dom_lexbor_libxml2_bridge_tree_error_reporter(
 	dom_lexbor_libxml2_bridge_application_data *application_data = application_data_voidptr;
 
 	if (line == 1 && application_data->html_no_implied && error->id == LXB_HTML_RULES_ERROR_UNTOININMO) {
-		/* For no implied mode, we want to mimick libxml's behaviour of not reporting an error for a lacking doctype. */
+		/* For no implied mode, we want to mimic libxml's behaviour of not reporting an error for a lacking doctype. */
 		return;
 	}
 
@@ -549,6 +549,11 @@ static bool dom_decode_encode_fast_path(
 		lxb_char_t buf[4];
 		lxb_char_t *buf_ptr = buf;
 		lxb_codepoint_t codepoint = lxb_encoding_decode_utf_8_single(&decoding_encoding_ctx->decode, &buf_ref, buf_end);
+		if (codepoint == LXB_ENCODING_DECODE_CONTINUE) {
+			ZEND_ASSERT(buf_ref == buf_end);
+			*buf_ref_ref = buf_ref;
+			return true;
+		}
 		if (lxb_encoding_encode_utf_8_single(&decoding_encoding_ctx->encode, &buf_ptr, buf + sizeof(buf), codepoint) > sizeof(buf)) {
 			buf_ptr = zend_mempcpy(buf, LXB_ENCODING_REPLACEMENT_BYTES, LXB_ENCODING_REPLACEMENT_SIZE);
 		}
@@ -1547,6 +1552,9 @@ zend_result dom_html_document_body_write(dom_object *obj, zval *newval)
 		dom_object *newval_intern = Z_DOMOBJ_P(newval);
 		if (newval_intern->ptr != NULL) {
 			xmlNodePtr newval_node = ((php_libxml_node_ptr *) newval_intern->ptr)->node;
+			if (dom_throw_if_node_read_only(obj->document, (xmlNodePtr) docp) || dom_throw_if_node_read_only(newval_intern->document, newval_node)) {
+				return FAILURE;
+			}
 			/* Note: because this property has type HTMLElement, we know the namespace is correct. */
 			if (dom_accept_body_name(newval_node->name)) {
 				/* 2. If the new value is the same as the body element, return. */
@@ -1684,6 +1692,9 @@ static void dom_string_replace_all(xmlDocPtr docp, xmlNodePtr element, zval *zv)
 zend_result dom_html_document_title_write(dom_object *obj, zval *newval)
 {
 	DOM_PROP_NODE(xmlDocPtr, docp, obj);
+	if (dom_throw_if_node_read_only(obj->document, (xmlNodePtr) docp)) {
+		return FAILURE;
+	}
 	xmlNodePtr root = xmlDocGetRootElement(docp);
 
 	if (root == NULL) {

@@ -20,9 +20,6 @@
 
 #include <php.h>
 
-/* Even if we're included from C++, don't introduce C++ definitions
- * because we were included with extern "C". The effect would be that
- * when the headers defined any method, they would do so with C linkage */
 #undef U_SHOW_CPLUSPLUS_API
 #define U_SHOW_CPLUSPLUS_API 0
 #include "collator/collator_sort.h"
@@ -43,8 +40,20 @@ extern zend_module_entry intl_module_entry;
 #include "TSRM.h"
 #endif
 
+#ifdef __cplusplus
+U_NAMESPACE_BEGIN
+class Collator;
+U_NAMESPACE_END
+#endif
+
+BEGIN_EXTERN_C()
 ZEND_BEGIN_MODULE_GLOBALS(intl)
-	struct UCollator *current_collator;
+#ifdef __cplusplus
+	icu::Collator *current_collator;
+#else
+	void *current_collator;
+#endif
+	intl_error *current_collator_error;
 	char* default_locale;
 	collator_compare_func_t compare_func;
 	UBreakIterator* grapheme_iterator;
@@ -69,6 +78,18 @@ PHP_MINFO_FUNCTION(intl);
 
 const char *intl_locale_get_default( void );
 char *canonicalize_locale_string(const char* locale);
+
+END_EXTERN_C()
+
+/* Paste the zif_ prefix here before ICU can expand names such as locale_get_default. */
+#define PHP_INTL_FUNCTION_WITH_ERROR_RESET(name) \
+	static void php_intl_##name##_impl(INTERNAL_FUNCTION_PARAMETERS); \
+	U_CFUNC PHP_NAMED_FUNCTION(zif_##name) \
+	{ \
+		intl_error_reset(NULL); \
+		php_intl_##name##_impl(INTERNAL_FUNCTION_PARAM_PASSTHRU); \
+	} \
+	static void php_intl_##name##_impl(INTERNAL_FUNCTION_PARAMETERS)
 
 #define PHP_INTL_VERSION PHP_VERSION
 

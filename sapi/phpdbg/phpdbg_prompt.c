@@ -48,11 +48,9 @@ extern int phpdbg_startup_run;
 
 #ifdef HAVE_LIBDL
 #ifdef PHP_WIN32
-#include "win32/param.h"
 #include "win32/winutil.h"
 #define GET_DL_ERROR()  php_win_err()
 #else
-#include <sys/param.h>
 #define GET_DL_ERROR()  DL_ERROR()
 #endif
 #endif
@@ -1194,7 +1192,7 @@ static const char *phpdbg_load_module_or_extension(zend_string **path, const cha
 		phpdbg_error("extension_dir ini setting contains a nul byte");
 		return NULL;
 	}
-	if (memchr(ZSTR_VAL(*path), '/', ZSTR_LEN(*path)) != NULL || memchr(ZSTR_VAL(*path), '/', ZSTR_LEN(*path)) != NULL) {
+	if (memchr(ZSTR_VAL(*path), '/', ZSTR_LEN(*path)) != NULL || memchr(ZSTR_VAL(*path), DEFAULT_SLASH, ZSTR_LEN(*path)) != NULL) {
 		/* path is fine */
 	} else if (extension_dir && ZSTR_LEN(extension_dir) > 0) {
 		zend_string *libpath;
@@ -1466,9 +1464,7 @@ PHPDBG_COMMAND(clear) /* {{{ */
 
 PHPDBG_COMMAND(list) /* {{{ */
 {
-	if (!param) {
-		return PHPDBG_LIST_HANDLER(lines)(PHPDBG_COMMAND_ARGS);
-	} else switch (param->type) {
+	switch (param->type) {
 		case NUMERIC_PARAM:
 			return PHPDBG_LIST_HANDLER(lines)(PHPDBG_COMMAND_ARGS);
 
@@ -1654,7 +1650,7 @@ void phpdbg_execute_ex(zend_execute_data *execute_data) /* {{{ */
 		}
 
 #ifdef ZEND_WIN32
-		if (zend_atomic_bool_load_ex(&EG(timed_out))) {
+		if (atomic_load(&EG(timed_out))) {
 			zend_timeout();
 		}
 #endif
@@ -1819,7 +1815,7 @@ next:
 			}
 		}
 	}
-	zend_error_noreturn(E_ERROR, "Arrived at end of main loop which shouldn't happen");
+	zend_error_noreturn(E_CORE_ERROR, "Arrived at end of main loop which shouldn't happen");
 } /* }}} */
 
 /* only if *not* interactive and while executing */
@@ -1835,11 +1831,11 @@ void phpdbg_force_interruption(void) /* {{{ */ {
 				phpdbg_notice("Current opline: %p (op #%u) in %s:%u",
 				    data->opline,
 				    (uint32_t) (data->opline - data->func->op_array.opcodes),
-				    data->func->op_array.filename->val,
+				    ZSTR_VAL(data->func->op_array.filename),
 				    data->opline->lineno);
 			} else if (data->func->internal_function.function_name) {
 				phpdbg_notice("Current opline: in internal function %s",
-				    data->func->internal_function.function_name->val);
+				    ZSTR_VAL(data->func->internal_function.function_name));
 			} else {
 				phpdbg_notice("Current opline: executing internal code");
 			}

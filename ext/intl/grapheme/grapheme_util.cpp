@@ -22,12 +22,10 @@
 #include <unicode/unistr.h>
 #endif
 
-extern "C" {
 #include <php.h>
 #include "grapheme.h"
 #include "grapheme_util.h"
 #include "intl_common.h"
-}
 
 #include <unicode/utypes.h>
 #include <unicode/ucol.h>
@@ -35,13 +33,14 @@ extern "C" {
 #include <unicode/ubrk.h>
 #include <unicode/usearch.h>
 
+#include "../intl_icu_compat.h"
+
 ZEND_EXTERN_MODULE_GLOBALS( intl )
 
 /* }}} */
 
 /* {{{ grapheme_close_global_iterator - clean up */
-U_CFUNC void
-grapheme_close_global_iterator( void )
+void grapheme_close_global_iterator( void )
 {
 	UBreakIterator *global_break_iterator = INTL_G( grapheme_iterator );
 
@@ -52,12 +51,12 @@ grapheme_close_global_iterator( void )
 /* }}} */
 
 /* {{{ grapheme_substr_ascii f='from' - starting point, l='length' */
-U_CFUNC void grapheme_substr_ascii(char *str, size_t str_len, int32_t f, int32_t l, char **sub_str, int32_t *sub_str_len)
+void grapheme_substr_ascii(char *str, size_t str_len, int32_t f, int32_t l, char **sub_str, int32_t *sub_str_len)
 {
 	int32_t str_len2 = (int32_t)str_len; /* in order to avoid signed/unsigned problems */
 	*sub_str = NULL;
 
-	if(str_len > INT32_MAX) {
+	if (UNEXPECTED(str_len > INT32_MAX)) {
 		/* We cannot return long strings from ICU functions, so we won't here too */
 		return;
 	}
@@ -99,19 +98,42 @@ U_CFUNC void grapheme_substr_ascii(char *str, size_t str_len, int32_t f, int32_t
 		goto finish; \
 	}
 
+/* Find the next match that starts at or after "from". When "from" falls inside
+ * a contraction, such as a Thai prevowel and its consonant, ICU returns the match
+ * that starts at the contraction, before "from". Search again from each following
+ * grapheme boundary, so that a match overlapping the skipped one is not missed. */
+static int32_t grapheme_usearch_next_from(UStringSearch *src, UBreakIterator *bi, int32_t from, UErrorCode *status)
+{
+	int32_t pos = usearch_next(src, status);
+	int32_t boundary = from;
+
+	while (U_SUCCESS(*status) && pos != USEARCH_DONE && pos < from) {
+		boundary = ubrk_following(bi, boundary);
+		if (boundary == UBRK_DONE) {
+			return USEARCH_DONE;
+		}
+		usearch_setOffset(src, boundary, status);
+		pos = usearch_next(src, status);
+	}
+
+	return pos;
+}
 
 /* {{{ grapheme_strpos_utf16 - strrpos using utf16*/
-U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char *needle, size_t needle_len, int32_t offset, int32_t *puchar_pos, int f_ignore_case, int last, const char* locale)
+int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char *needle, size_t needle_len, int32_t offset, int32_t *puchar_pos, int f_ignore_case, int last, const char* locale)
 {
 	UChar *uhaystack = NULL, *uneedle = NULL;
 	int32_t uhaystack_len = 0, uneedle_len = 0, char_pos, ret_pos, offset_pos = 0;
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 	UBreakIterator* bi = NULL;
 	UErrorCode status;
 	UStringSearch* src = NULL;
+	UCollator* coll = NULL;
 
 	if(puchar_pos) {
 		*puchar_pos = -1;
+	}
+	if (haystack_len == 0 && needle_len > 0) {
+		return -1;
 	}
 	/* convert the strings to UTF-16. */
 
@@ -125,7 +147,7 @@ U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char 
 
 	/* get a pointer to the haystack taking into account the offset */
 	status = U_ZERO_ERROR;
-	bi = grapheme_get_break_iterator(u_break_iterator_buffer, &status );
+	bi = grapheme_get_break_iterator(&status);
 	STRPOS_CHECK_STATUS(status, "Failed to get iterator");
 	status = U_ZERO_ERROR;
 	ubrk_setText(bi, uhaystack, uhaystack_len, &status);
@@ -138,21 +160,30 @@ U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char 
 			ret_pos = -1;
 			goto finish;
 		}
-		ret_pos = last && offset >= 0 ? uhaystack_len : offset_pos;
+		if (last && offset >= 0) {
+			ret_pos = grapheme_count_graphemes(bi, uhaystack, uhaystack_len);
+		} else {
+			ret_pos = grapheme_count_graphemes(bi, uhaystack, offset_pos);
+		}
 		goto finish;
 	}
 
 	status = U_ZERO_ERROR;
-	src = usearch_open(uneedle, uneedle_len, uhaystack, uhaystack_len, locale, bi, &status);
+	coll = ucol_open(locale, &status);
+	STRPOS_CHECK_STATUS(status, "Error creating search object");
+
+	/* ICU string search does not support numeric collation, which a locale like
+	 * "en-u-kn-true" turns on. Digits are compared one by one instead. */
+	ucol_setAttribute(coll, UCOL_NUMERIC_COLLATION, UCOL_OFF, &status);
 	STRPOS_CHECK_STATUS(status, "Error creating search object");
 
 	if(f_ignore_case) {
-		UCollator *coll = usearch_getCollator(src);
-		status = U_ZERO_ERROR;
 		ucol_setAttribute(coll, UCOL_STRENGTH, UCOL_SECONDARY, &status);
 		STRPOS_CHECK_STATUS(status, "Error setting collation strength");
-		usearch_reset(src);
 	}
+
+	src = usearch_openFromCollator(uneedle, uneedle_len, uhaystack, uhaystack_len, coll, bi, &status);
+	STRPOS_CHECK_STATUS(status, "Error creating search object");
 
 	if(offset != 0) {
 		offset_pos = grapheme_get_haystack_offset(bi, offset);
@@ -177,23 +208,30 @@ U_CFUNC int32_t grapheme_strpos_utf16(char *haystack, size_t haystack_len, char 
 		} else {
 			/* searching backwards is broken, so we search forwards, albeit it's less efficient */
 			int32_t prev_pos = USEARCH_DONE;
+			int32_t next_pos = 0;
 			do {
-				char_pos = usearch_next(src, &status);
+				char_pos = grapheme_usearch_next_from(src, bi, next_pos, &status);
 				if (char_pos == USEARCH_DONE || char_pos > offset_pos) {
 					char_pos = prev_pos;
 					break;
 				}
 				prev_pos = char_pos;
+				next_pos = ubrk_following(bi, char_pos);
+				if (next_pos == UBRK_DONE) {
+					break;
+				}
+				usearch_setOffset(src, next_pos, &status);
+				STRPOS_CHECK_STATUS(status, "Invalid search offset");
 			} while(1);
 		}
 	} else {
-		char_pos = usearch_next(src, &status);
+		char_pos = grapheme_usearch_next_from(src, bi, offset_pos, &status);
 	}
 	STRPOS_CHECK_STATUS(status, "Error looking up string");
 	if(char_pos != USEARCH_DONE && ubrk_isBoundary(bi, char_pos)) {
 		ret_pos = grapheme_count_graphemes(bi, uhaystack,char_pos);
 		if(puchar_pos) {
-			*puchar_pos = char_pos;
+			*puchar_pos = u_countChar32(uhaystack, char_pos);
 		}
 	} else {
 		ret_pos = -1;
@@ -212,6 +250,9 @@ finish:
 	if (src) {
 		usearch_close (src);
 	}
+	if (coll) {
+		ucol_close (coll);
+	}
 
 	return ret_pos;
 }
@@ -219,7 +260,7 @@ finish:
 /* }}} */
 
 /* {{{ grapheme_ascii_check: ASCII check */
-U_CFUNC zend_long grapheme_ascii_check(const unsigned char *day, size_t len)
+zend_long grapheme_ascii_check(const unsigned char *day, size_t len)
 {
 	int ret_len = len;
 	while ( len-- ) {
@@ -233,14 +274,13 @@ U_CFUNC zend_long grapheme_ascii_check(const unsigned char *day, size_t len)
 /* }}} */
 
 /* {{{ grapheme_split_string: find and optionally return grapheme boundaries */
-U_CFUNC int32_t grapheme_split_string(const UChar *text, int32_t text_length, int boundary_array[], int boundary_array_len )
+int32_t grapheme_split_string(const UChar *text, int32_t text_length, int boundary_array[], int boundary_array_len )
 {
-	unsigned char u_break_iterator_buffer[U_BRK_SAFECLONE_BUFFERSIZE];
 	UErrorCode		status = U_ZERO_ERROR;
 	int ret_len, pos;
 	UBreakIterator* bi;
 
-	bi = grapheme_get_break_iterator((void*)u_break_iterator_buffer, &status );
+	bi = grapheme_get_break_iterator(&status);
 
 	if( U_FAILURE(status) ) {
 		return -1;
@@ -271,7 +311,7 @@ U_CFUNC int32_t grapheme_split_string(const UChar *text, int32_t text_length, in
 /* }}} */
 
 /* {{{ grapheme_count_graphemes */
-U_CFUNC int32_t grapheme_count_graphemes(UBreakIterator *bi, UChar *string, int32_t string_len)
+int32_t grapheme_count_graphemes(UBreakIterator *bi, UChar *string, int32_t string_len)
 {
 	int ret_len = 0;
 	int pos = 0;
@@ -295,7 +335,7 @@ U_CFUNC int32_t grapheme_count_graphemes(UBreakIterator *bi, UChar *string, int3
 
 
 /* {{{ 	grapheme_get_haystack_offset - bump the haystack pointer based on the grapheme count offset */
-U_CFUNC int32_t grapheme_get_haystack_offset(UBreakIterator* bi, int32_t offset)
+int32_t grapheme_get_haystack_offset(UBreakIterator* bi, int32_t offset)
 {
 	int32_t pos;
 	int32_t (*iter_op)(UBreakIterator* bi);
@@ -335,7 +375,7 @@ U_CFUNC int32_t grapheme_get_haystack_offset(UBreakIterator* bi, int32_t offset)
 /* }}} */
 
 /* {{{ grapheme_strrpos_ascii: borrowed from the php ext/standard/string.c */
-U_CFUNC zend_long grapheme_strrpos_ascii(char *haystack, size_t haystack_len, char *needle, size_t needle_len, int32_t offset)
+zend_long grapheme_strrpos_ascii(char *haystack, size_t haystack_len, char *needle, size_t needle_len, int32_t offset)
 {
 	char *p, *e;
 
@@ -375,7 +415,7 @@ U_CFUNC zend_long grapheme_strrpos_ascii(char *haystack, size_t haystack_len, ch
 /* }}} */
 
 /* {{{ grapheme_get_break_iterator: get a clone of the global character break iterator */
-U_CFUNC UBreakIterator* grapheme_get_break_iterator(void *stack_buffer, UErrorCode *status )
+UBreakIterator* grapheme_get_break_iterator(UErrorCode *status )
 {
 	UBreakIterator *global_break_iterator = INTL_G( grapheme_iterator );
 
@@ -390,12 +430,6 @@ U_CFUNC UBreakIterator* grapheme_get_break_iterator(void *stack_buffer, UErrorCo
 		INTL_G(grapheme_iterator) = global_break_iterator;
 	}
 
-#if U_ICU_VERSION_MAJOR_NUM >= 69
-	return ubrk_clone(global_break_iterator, status);
-#else
-	int32_t buffer_size = U_BRK_SAFECLONE_BUFFERSIZE;
-
-	return ubrk_safeClone(global_break_iterator, stack_buffer, &buffer_size, status);
-#endif
+	return intl_icu_compat_ubrk_clone(global_break_iterator, status);
 }
 /* }}} */

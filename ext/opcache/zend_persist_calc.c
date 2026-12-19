@@ -92,6 +92,12 @@ static void zend_persist_ast_calc(zend_ast *ast)
 	} else if (ast->kind == ZEND_AST_CALLABLE_CONVERT) {
 		zend_ast_fcc *fcc_ast = (zend_ast_fcc*)ast;
 		ADD_SIZE(sizeof(zend_ast_fcc));
+		if (fcc_ast->filename) {
+			ADD_INTERNED_STRING(fcc_ast->filename);
+		}
+		if (fcc_ast->name) {
+			ADD_INTERNED_STRING(fcc_ast->name);
+		}
 		zend_persist_ast_calc(fcc_ast->args);
 	} else if (zend_ast_is_decl(ast)) {
 		/* Not implemented. */
@@ -156,8 +162,6 @@ static void zend_persist_zval_calc(zval *z)
 					zend_persist_ast_calc(Z_ASTVAL_P(z));
 				}
 			}
-			break;
-		case IS_PTR:
 			break;
 		default:
 			ZEND_ASSERT(Z_TYPE_P(z) < IS_STRING);
@@ -268,19 +272,6 @@ static void zend_persist_op_array_calc_ex(zend_op_array *op_array)
 
 	zend_shared_alloc_register_xlat_entry(op_array->opcodes, op_array->opcodes);
 	ADD_SIZE(sizeof(zend_op) * op_array->last);
-
-	/* ZEND_ACC_PTR_OPS and ZEND_ACC_OVERRIDE use the same value */
-	if ((op_array->fn_flags & ZEND_ACC_PTR_OPS) && !op_array->function_name) {
-		zend_op *op = op_array->opcodes;
-		const zend_op *end = op + op_array->last;
-		while (op < end) {
-			if (op->opcode == ZEND_DECLARE_ATTRIBUTED_CONST) {
-				HashTable *attributes = Z_PTR_P(RT_CONSTANT(op+1, (op+1)->op1));
-				zend_persist_attributes_calc(attributes);
-			}
-			op++;
-		}
-	}
 
 	if (op_array->filename) {
 		ADD_STRING(op_array->filename);
@@ -652,11 +643,11 @@ uint32_t zend_accel_script_persist_calc(zend_persistent_script *new_persistent_s
 	new_persistent_script->size = (new_persistent_script->size + 63) & ~63;
 #endif
 
-	if (new_persistent_script->script.class_table.nNumUsed != new_persistent_script->script.class_table.nNumOfElements) {
+	if (!HT_IS_WITHOUT_HOLES(&new_persistent_script->script.class_table)) {
 		zend_hash_rehash(&new_persistent_script->script.class_table);
 	}
 	zend_accel_persist_class_table_calc(&new_persistent_script->script.class_table);
-	if (new_persistent_script->script.function_table.nNumUsed != new_persistent_script->script.function_table.nNumOfElements) {
+	if (!HT_IS_WITHOUT_HOLES(&new_persistent_script->script.function_table)) {
 		zend_hash_rehash(&new_persistent_script->script.function_table);
 	}
 	zend_hash_persist_calc(&new_persistent_script->script.function_table);

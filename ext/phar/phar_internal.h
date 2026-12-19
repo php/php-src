@@ -38,10 +38,6 @@
 #define PHAR_API_MAJORVER_MASK    0xF000
 #define PHAR_API_VER_MASK         0xFFF0
 
-#define PHAR_HDR_COMPRESSION_MASK 0x0000F000
-#define PHAR_HDR_COMPRESSED_NONE  0x00000000
-#define PHAR_HDR_COMPRESSED_GZ    0x00001000
-#define PHAR_HDR_COMPRESSED_BZ2   0x00002000
 #define PHAR_HDR_SIGNATURE        0x00010000
 
 /* flags for defining that the entire file should be compressed */
@@ -82,8 +78,13 @@
 #define TAR_FILE    '0'
 #define TAR_LINK    '1'
 #define TAR_SYMLINK '2'
+#define TAR_CHAR    '3'
+#define TAR_BLOCK   '4'
 #define TAR_DIR     '5'
+#define TAR_FIFO    '6'
 #define TAR_NEW     '8'
+#define TAR_LONGLINK 'K'
+#define TAR_LONGNAME 'L'
 #define TAR_GLOBAL_HDR 'g'
 #define TAR_FILE_HDR   'x'
 
@@ -143,8 +144,7 @@ ZEND_BEGIN_MODULE_GLOBALS(phar)
 	char*       cwd;
 	uint32_t    cwd_len;
 	bool        cwd_init;
-	char        *openssl_privatekey;
-	uint32_t    openssl_privatekey_len;
+	zend_string *openssl_privatekey;
 	/* phar_get_archive cache */
 	const zend_string *last_phar_name;
 	uint32_t    last_alias_len;
@@ -261,6 +261,8 @@ struct _phar_archive_data {
 	php_stream               *fp;
 	/* decompressed file contents are stored here */
 	php_stream               *ufp;
+	/* number of open entry handles per fp/ufp stream, current or replaced by a flush */
+	HashTable                *fp_refs;
 	uint32_t                 sig_flags;
 	uint32_t                 sig_len;
 	char                     *signature;
@@ -376,6 +378,31 @@ static inline bool phar_validate_alias(const char *alias, size_t alias_len) /* {
 }
 /* }}} */
 
+static inline bool phar_path_is_magic_phar_ex(const char *path, size_t path_len) /* {{{ */
+{
+	if (path_len > 0 && path[0] == '/') {
+		path++;
+		path_len--;
+	}
+
+	if (path_len < sizeof(".phar") - 1 || memcmp(path, ".phar", sizeof(".phar") - 1) != 0) {
+		return false;
+	}
+
+	if (path_len == sizeof(".phar") - 1) {
+		return true;
+	}
+
+	return path[sizeof(".phar") - 1] == '/' || path[sizeof(".phar") - 1] == '\\';
+}
+/* }}} */
+
+static inline bool phar_is_magic_phar(const zend_string *path) /* {{{ */
+{
+	return phar_path_is_magic_phar_ex(ZSTR_VAL(path), ZSTR_LEN(path));
+}
+/* }}} */
+
 static inline void phar_set_inode(phar_entry_info *entry) /* {{{ */
 {
 	if (entry->phar->fname) {
@@ -386,7 +413,7 @@ static inline void phar_set_inode(phar_entry_info *entry) /* {{{ */
 		memcpy(tmp, ZSTR_VAL(entry->phar->fname), len1);
 
 		size_t len2 = MIN(tmp_len - len1, ZSTR_LEN(entry->filename));
-		memcpy(tmp + len1, entry->filename, len2);
+		memcpy(tmp + len1, ZSTR_VAL(entry->filename), len2);
 
 		entry->inode = (unsigned short) zend_hash_func(tmp, tmp_len);
 	} else {
@@ -417,8 +444,8 @@ ZEND_ATTRIBUTE_NONNULL zend_string* phar_create_signature(phar_archive_data *pha
 
 /* utility functions */
 zend_string *phar_create_default_stub(const zend_string *php_index_str, const zend_string *web_index_str, char **error);
-const char *phar_decompress_filter(const phar_entry_info *entry, bool return_unknown);
-const char *phar_compress_filter(const phar_entry_info *entry, bool return_unknown);
+const char *phar_get_decompress_filter_name(const phar_entry_info *entry);
+const char *phar_get_compress_filter_name(const phar_entry_info *entry);
 
 /* void phar_remove_virtual_dirs(phar_archive_data *phar, char *filename, size_t filename_len); */
 void phar_add_virtual_dirs(phar_archive_data *phar, const char *filename, size_t filename_len);
@@ -463,6 +490,8 @@ extern HashTable cached_alias;
 
 bool phar_archive_delref(phar_archive_data *phar);
 void phar_entry_delref(phar_entry_data *idata);
+void phar_fp_addref(phar_archive_data *phar, php_stream *fp);
+bool phar_fp_in_use(const phar_archive_data *phar, const php_stream *fp);
 
 phar_entry_info *phar_get_entry_info(phar_archive_data *phar, char *path, size_t path_len, char **error, bool security);
 phar_entry_info *phar_get_entry_info_dir(phar_archive_data *phar, char *path, size_t path_len, char dir, char **error, bool security);

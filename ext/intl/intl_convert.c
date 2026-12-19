@@ -22,6 +22,10 @@
 #include "intl_common.h"
 #include "intl_convert.h"
 
+#include <unicode/utf16.h>
+
+#define INTL_UTF8_SINGLE_PASS_MAX 4096
+
 /* {{{ intl_convert_utf8_to_utf16
  * Convert given string from UTF-8 to UTF-16 to *target buffer.
  *
@@ -59,9 +63,24 @@ void intl_convert_utf8_to_utf16(
 	 */
 	*status = U_ZERO_ERROR;
 
-	if(src_len > INT32_MAX) {
+	if (UNEXPECTED(src_len > INT32_MAX)) {
 		/* we cannot fit this string */
 		*status = U_BUFFER_OVERFLOW_ERROR;
+		return;
+	}
+
+	if (*target == NULL && src_len <= INTL_UTF8_SINGLE_PASS_MAX) {
+		/* UTF-16 never needs more code units than UTF-8 needs bytes. */
+		dst_buf = eumalloc(src_len + 1);
+		u_strFromUTF8(dst_buf, (int32_t)src_len + 1, &dst_len, src, (int32_t)src_len, status);
+		if (U_FAILURE(*status)) {
+			efree(dst_buf);
+			return;
+		}
+		*status = U_ZERO_ERROR;
+		dst_buf[dst_len] = 0;
+		*target = dst_buf;
+		*target_len = dst_len;
 		return;
 	}
 
@@ -120,7 +139,7 @@ zend_string *intl_convert_utf8_to_utf16_zstr(
 
 	*status = U_ZERO_ERROR;
 
-	if(src_len > INT32_MAX) {
+	if (UNEXPECTED(src_len > INT32_MAX)) {
 		/* we cannot fit this string */
 		*status = U_BUFFER_OVERFLOW_ERROR;
 		return NULL;
@@ -168,6 +187,18 @@ zend_string* intl_convert_utf16_to_utf8(
 	zend_string* dst;
 	int32_t      dst_len;
 
+	if (src_len >= 0 && src_len <= 256) {
+		/* A UTF-16 code unit never needs more than 3 UTF-8 bytes. */
+		char buf[256 * 3];
+		*status = U_ZERO_ERROR;
+		u_strToUTF8(buf, sizeof(buf), &dst_len, src, src_len, status);
+		if (U_FAILURE(*status)) {
+			return NULL;
+		}
+		*status = U_ZERO_ERROR;
+		return zend_string_init(buf, dst_len, 0);
+	}
+
 	/* Determine required destination buffer size (pre-flighting). */
 	*status = U_ZERO_ERROR;
 	u_strToUTF8( NULL, 0, &dst_len, src, src_len, status );
@@ -198,3 +229,43 @@ zend_string* intl_convert_utf16_to_utf8(
 	return dst;
 }
 /* }}} */
+
+bool intl_convert_utf8_offset_to_utf16(const char *str, size_t str_len, int32_t *position, UErrorCode *status)
+{
+	int32_t utf16_position;
+
+	if (*position < 0 || (size_t) *position > str_len) {
+		return true;
+	}
+
+	*status = U_ZERO_ERROR;
+	u_strFromUTF8(NULL, 0, &utf16_position, str, *position, status);
+	if (*status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(*status)) {
+		return false;
+	}
+	*status = U_ZERO_ERROR;
+
+	*position = utf16_position;
+	return true;
+}
+
+int32_t intl_convert_utf16_offset_to_utf8(const UChar *str, int32_t str_len, int32_t position)
+{
+	int32_t utf8_position;
+	UErrorCode status = U_ZERO_ERROR;
+
+	if (position < 0 || position > str_len) {
+		return position;
+	}
+
+	if (position > 0 && position < str_len && U16_IS_LEAD(str[position - 1]) && U16_IS_TRAIL(str[position])) {
+		position--;
+	}
+
+	u_strToUTF8(NULL, 0, &utf8_position, str, position, &status);
+	if (status != U_BUFFER_OVERFLOW_ERROR && U_FAILURE(status)) {
+		return position;
+	}
+
+	return utf8_position;
+}

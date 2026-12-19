@@ -224,6 +224,21 @@ void phar_destroy_phar_data(phar_archive_data *phar) /* {{{ */
 
 	phar_metadata_tracker_free(&phar->metadata_tracker, phar->is_persistent);
 
+	if (phar->fp_refs) {
+		zend_ulong key;
+
+		ZEND_HASH_FOREACH_NUM_KEY(phar->fp_refs, key) {
+			php_stream *stream = (php_stream *) (uintptr_t) key;
+
+			if (stream != phar->fp && stream != phar->ufp) {
+				php_stream_close(stream);
+			}
+		} ZEND_HASH_FOREACH_END();
+		zend_hash_destroy(phar->fp_refs);
+		FREE_HASHTABLE(phar->fp_refs);
+		phar->fp_refs = NULL;
+	}
+
 	if (phar->fp) {
 		php_stream_close(phar->fp);
 		phar->fp = 0;
@@ -278,7 +293,7 @@ bool phar_archive_delref(phar_archive_data *phar) /* {{{ */
 			remove_fname_cache |= phar->flags & PHAR_FILE_COMPRESSION_MASK;
 		}
 
-		if (remove_fname_cache) {
+		if (remove_fname_cache && !PHAR_G(request_ends)) {
 			if (zend_hash_del(&(PHAR_G(phar_fname_map)), phar->fname) != SUCCESS) {
 				phar_destroy_phar_data(phar);
 			}
@@ -394,6 +409,59 @@ void destroy_phar_manifest_entry(zval *zv) /* {{{ */
 }
 /* }}} */
 
+void phar_fp_addref(phar_archive_data *phar, php_stream *fp) /* {{{ */
+{
+	zval *count, tmp;
+
+	if (!phar->fp_refs) {
+		ALLOC_HASHTABLE(phar->fp_refs);
+		zend_hash_init(phar->fp_refs, 2, NULL, NULL, 0);
+	}
+
+	count = zend_hash_index_find(phar->fp_refs, (zend_ulong) (uintptr_t) fp);
+	if (count) {
+		Z_LVAL_P(count)++;
+	} else {
+		ZVAL_LONG(&tmp, 1);
+		zend_hash_index_add_new(phar->fp_refs, (zend_ulong) (uintptr_t) fp, &tmp);
+	}
+}
+/* }}} */
+
+bool phar_fp_in_use(const phar_archive_data *phar, const php_stream *fp) /* {{{ */
+{
+	return phar->fp_refs && zend_hash_index_exists(phar->fp_refs, (zend_ulong) (uintptr_t) fp);
+}
+/* }}} */
+
+static void phar_entry_data_release_fp(phar_entry_data *idata) /* {{{ */
+{
+	phar_archive_data *phar = idata->phar;
+	php_stream *fp = idata->fp;
+	zval *count;
+
+	if (!fp) {
+		return;
+	}
+
+	count = phar->fp_refs ? zend_hash_index_find(phar->fp_refs, (zend_ulong) (uintptr_t) fp) : NULL;
+	if (count) {
+		if (--Z_LVAL_P(count) > 0) {
+			return;
+		}
+		zend_hash_index_del(phar->fp_refs, (zend_ulong) (uintptr_t) fp);
+		if (fp != phar->fp && fp != phar->ufp) {
+			php_stream_close(fp);
+		}
+		return;
+	}
+
+	if (fp != phar->fp && fp != phar->ufp && fp != idata->internal_file->fp) {
+		php_stream_close(fp);
+	}
+}
+/* }}} */
+
 void phar_entry_delref(phar_entry_data *idata) /* {{{ */
 {
 	if (idata->internal_file && !idata->internal_file->is_persistent) {
@@ -401,9 +469,7 @@ void phar_entry_delref(phar_entry_data *idata) /* {{{ */
 			idata->internal_file->fp_refcount = 0;
 		}
 
-		if (idata->fp && idata->fp != idata->phar->fp && idata->fp != idata->phar->ufp && idata->fp != idata->internal_file->fp) {
-			php_stream_close(idata->fp);
-		}
+		phar_entry_data_release_fp(idata);
 		/* if phar_get_or_create_entry_data returns a sub-directory, we have to free it */
 		if (idata->internal_file->is_temp_dir) {
 			destroy_phar_manifest_entry_int(idata->internal_file);
@@ -426,9 +492,7 @@ ZEND_ATTRIBUTE_NONNULL void phar_entry_remove(phar_entry_data *idata, char **err
 	phar = idata->phar;
 
 	if (idata->internal_file->fp_refcount < 2 && idata->internal_file->fileinfo_lock_count == 0) {
-		if (idata->fp && idata->fp != idata->phar->fp && idata->fp != idata->phar->ufp && idata->fp != idata->internal_file->fp) {
-			php_stream_close(idata->fp);
-		}
+		phar_entry_data_release_fp(idata);
 		zend_hash_del(&idata->phar->manifest, idata->internal_file->filename);
 		idata->phar->refcount--;
 		efree(idata);
@@ -489,7 +553,6 @@ static zend_result phar_open_parsed_phar(
 	size_t fname_len,
 	/* copyable & hash update */ zend_string *alias,
 	bool is_data,
-	uint32_t options,
 	phar_archive_data** pphar,
 	char **error
 ) {
@@ -552,10 +615,6 @@ static zend_result phar_open_parsed_phar(
 	} else {
 		if (pphar) {
 			*pphar = NULL;
-		}
-
-		if (phar && error && !(options & REPORT_ERRORS)) {
-			efree(error);
 		}
 
 		return FAILURE;
@@ -831,7 +890,6 @@ static zend_result phar_parse_pharfile(php_stream *fp, const char *fname, size_t
 
 	SAFE_PHAR_GET_32(buffer, endbuffer, manifest_flags);
 
-	manifest_flags &= ~PHAR_HDR_COMPRESSION_MASK;
 	manifest_flags &= ~PHAR_FILE_COMPRESSION_MASK;
 	/* remember whether this entire phar was compressed with gz/bzip2 */
 	manifest_flags |= compression;
@@ -1228,7 +1286,10 @@ static zend_result phar_parse_pharfile(php_stream *fp, const char *fname, size_t
 		} else {
 			str = entry.filename;
 		}
-		zend_hash_add_mem(&mydata->manifest, str, (void*)&entry, sizeof(phar_entry_info));
+		if (!zend_hash_add_mem(&mydata->manifest, str, (void*)&entry, sizeof(phar_entry_info))) {
+			phar_metadata_tracker_free(&entry.metadata_tracker, entry.is_persistent);
+			zend_string_free(entry.filename);
+		}
 		if (mydata->is_persistent) {
 			zend_string_release(str);
 		}
@@ -1342,7 +1403,7 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 5, 6) zend_result phar_open_or_create_filename(
 		return FAILURE;
 	}
 check_file:
-	if (phar_open_parsed_phar(ZSTR_VAL(fname), ZSTR_LEN(fname), alias, is_data, options, test, &my_error) == SUCCESS) {
+	if (phar_open_parsed_phar(ZSTR_VAL(fname), ZSTR_LEN(fname), alias, is_data, test, &my_error) == SUCCESS) {
 		*pphar = *test;
 
 		if ((*test)->is_data && !(*test)->is_tar && !(*test)->is_zip) {
@@ -1544,7 +1605,7 @@ zend_result phar_open_from_filename(
 		is_data = true;
 	}
 
-	if (phar_open_parsed_phar(fname, fname_len, alias, is_data, options, pphar, error) == SUCCESS) {
+	if (phar_open_parsed_phar(fname, fname_len, alias, is_data, pphar, error) == SUCCESS) {
 		return SUCCESS;
 	} else if (error && *error) {
 		return FAILURE;
@@ -2293,7 +2354,7 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(2) zend_result phar_open_executed_filename(/* copyab
 		return FAILURE;
 	}
 
-	if (phar_open_parsed_phar(ZSTR_VAL(fname), ZSTR_LEN(fname), alias, false, REPORT_ERRORS, NULL, NULL) == SUCCESS) {
+	if (phar_open_parsed_phar(ZSTR_VAL(fname), ZSTR_LEN(fname), alias, false, NULL, NULL) == SUCCESS) {
 		return SUCCESS;
 	}
 
@@ -2519,8 +2580,6 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 4) int phar_flush_ex(phar_archive_data *phar, zen
 	php_stream_filter *filter;
 	php_serialize_data_t metadata_hash;
 	smart_str main_metadata_str = {0};
-	bool free_fp = true;
-	bool free_ufp = true;
 	bool manifest_hack = false;
 	php_stream *shared_cfp = NULL;
 
@@ -2654,18 +2713,6 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 4) int phar_flush_ex(phar_archive_data *phar, zen
 			/* remove this from the new phar */
 			continue;
 		}
-		if (entry->fp_refcount) {
-			/* open file pointers refer to this fp, do not free the stream */
-			switch (entry->fp_type) {
-				case PHAR_FP:
-					free_fp = false;
-					break;
-				case PHAR_UFP:
-					free_ufp = false;
-				default:
-					break;
-			}
-		}
 		/* after excluding deleted files, calculate manifest size in bytes and number of entries */
 		++new_manifest_count;
 		phar_add_virtual_dirs(phar, ZSTR_VAL(entry->filename), ZSTR_LEN(entry->filename));
@@ -2724,7 +2771,9 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 4) int phar_flush_ex(phar_archive_data *phar, zen
 			entry->compressed_filesize = entry->uncompressed_filesize;
 			continue;
 		}
-		filter = php_stream_filter_create(phar_compress_filter(entry, false), NULL, 0);
+		const char *compression_filter_name = phar_get_compress_filter_name(entry);
+		ZEND_ASSERT(compression_filter_name && "Must have as this has a compression flag set");
+		filter = php_stream_filter_create(compression_filter_name, NULL, false);
 		if (!filter) {
 			if (must_close_old_file) {
 				php_stream_close(oldfile);
@@ -3056,12 +3105,12 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 4) int phar_flush_ex(phar_archive_data *phar, zen
 	/* finally, close the temp file, rename the original phar,
 	   move the temp to the old phar, unlink the old phar, and reload it into memory
 	*/
-	if (phar->fp && free_fp) {
+	if (phar->fp && !phar_fp_in_use(phar, phar->fp)) {
 		php_stream_close(phar->fp);
 	}
 
 	if (phar->ufp) {
-		if (free_ufp) {
+		if (!phar_fp_in_use(phar, phar->ufp)) {
 			php_stream_close(phar->ufp);
 		}
 		phar->ufp = NULL;
@@ -3166,6 +3215,26 @@ static size_t phar_zend_stream_fsizer(void *handle) /* {{{ */
 
 zend_op_array *(*phar_orig_compile_file)(zend_file_handle *file_handle, int type);
 
+static bool phar_has_marker_in_filename(const zend_string *filename)
+{
+	const char *path = ZSTR_VAL(filename);
+	const char *basename = zend_memrchr(path, '/', ZSTR_LEN(filename));
+#ifdef PHP_WIN32
+	const char *backslash = zend_memrchr(path, '\\', ZSTR_LEN(filename));
+	if (backslash && (!basename || backslash > basename)) {
+		basename = backslash;
+	}
+#endif
+	const char *marker = basename ? basename + 1 : path;
+	while ((marker = strstr(marker, ".phar"))) {
+		marker += sizeof(".phar") - 1;
+		if (*marker == '\0' || *marker == '.') {
+			return true;
+		}
+	}
+	return false;
+}
+
 static zend_string *phar_resolve_path(zend_string *filename)
 {
 	zend_string *ret = phar_find_in_include_path(filename);
@@ -3185,13 +3254,13 @@ static zend_op_array *phar_compile_file(zend_file_handle *file_handle, int type)
 	if (!file_handle || !file_handle->filename) {
 		return phar_orig_compile_file(file_handle, type);
 	}
-	if (strstr(ZSTR_VAL(file_handle->filename), ".phar") && !strstr(ZSTR_VAL(file_handle->filename), "://")) {
+	if (phar_has_marker_in_filename(file_handle->filename) && !strstr(ZSTR_VAL(file_handle->filename), "://")) {
 		if (SUCCESS == phar_open_from_filename(ZSTR_VAL(file_handle->filename), ZSTR_LEN(file_handle->filename), NULL, 0, &phar, NULL)) {
 			if (phar->is_zip || phar->is_tar) {
 				zend_file_handle f;
 
 				/* zip or tar-based phar */
-				name = zend_strpprintf(4096, "phar://%s/%s", ZSTR_VAL(file_handle->filename), ".phar/stub.php");
+				name = zend_strpprintf(4096, "phar://%pS/%s", file_handle->filename, ".phar/stub.php");
 				zend_stream_init_filename_ex(&f, name);
 				if (SUCCESS == zend_stream_open_function(&f)) {
 					zend_string_release(f.filename);
@@ -3439,6 +3508,11 @@ PHP_RSHUTDOWN_FUNCTION(phar) /* {{{ */
 		PHAR_G(cwd) = NULL;
 		PHAR_G(cwd_len) = 0;
 		PHAR_G(cwd_init) = 0;
+	}
+
+	if (PHAR_G(openssl_privatekey)) {
+		zend_string_release(PHAR_G(openssl_privatekey));
+		PHAR_G(openssl_privatekey) = NULL;
 	}
 
 	PHAR_G(request_done) = 1;

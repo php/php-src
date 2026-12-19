@@ -17,16 +17,11 @@
 
 #include <php.h>
 
-#ifdef __cplusplus
-extern "C" {
-#endif
 #include "intl_common.h"
 #include "intl_error.h"
 #include "intl_data.h"
-#ifdef __cplusplus
-}
-#endif
 
+#include "intl_icu_compat.h"
 #include <unicode/uspoof.h>
 
 typedef struct {
@@ -35,9 +30,7 @@ typedef struct {
 
 	// ICU Spoofchecker
 	USpoofChecker*     uspoof;
-#if U_ICU_VERSION_MAJOR_NUM >= 58
-	USpoofCheckResult* uspoofres;
-#endif
+	IntlIcuSpoofCheckResult* uspoofres;
 
 	zend_object     zo;
 } Spoofchecker_object;
@@ -51,18 +44,11 @@ typedef struct {
 #define SPOOFCHECKER_ERROR_CODE(co)   INTL_ERROR_CODE(SPOOFCHECKER_ERROR(co))
 #define SPOOFCHECKER_ERROR_CODE_P(co) &(INTL_ERROR_CODE(SPOOFCHECKER_ERROR(co)))
 
-#ifdef __cplusplus
-extern "C" {
-#endif
+BEGIN_EXTERN_C()
 void spoofchecker_register_Spoofchecker_class(void);
 
-void spoofchecker_object_init(Spoofchecker_object* co);
-void spoofchecker_object_destroy(Spoofchecker_object* co);
-#ifdef __cplusplus
-}
-#endif
-
 extern zend_class_entry *Spoofchecker_ce_ptr;
+END_EXTERN_C()
 
 /* Auxiliary macros */
 
@@ -86,9 +72,5 @@ extern zend_class_entry *Spoofchecker_ce_ptr;
         intl_errors_set_custom_msg(SPOOFCHECKER_ERROR_P(co), msg); \
         RETURN_FALSE;                                                           \
     }                                                                           \
-
-#if U_ICU_VERSION_MAJOR_NUM >= 58
-#define SPOOFCHECKER_DEFAULT_RESTRICTION_LEVEL USPOOF_HIGHLY_RESTRICTIVE
-#endif
 
 #endif // #ifndef SPOOFCHECKER_CLASS_H

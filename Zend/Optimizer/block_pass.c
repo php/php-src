@@ -199,7 +199,14 @@ static void zend_optimize_block(zend_basic_block *block, zend_op_array *op_array
 				zval c;
 
 				ZVAL_COPY(&c, &ZEND_OP1_LITERAL(src));
-				if (zend_optimizer_update_op2_const(op_array, opline, &c)) {
+				if (opline->opcode == ZEND_TYPE_ASSERT) {
+					/* Does not consume its operand, which is used again later. */
+					if (zend_optimizer_update_op2_const(op_array, opline, &c)) {
+						++(*opt_count);
+					} else {
+						zval_ptr_dtor_nogc(&c);
+					}
+				} else if (zend_optimizer_update_op2_const(op_array, opline, &c)) {
 					VAR_SOURCE(op2) = NULL;
 					if (!zend_bitset_in(used_ext, VAR_NUM(src->result.var))) {
 						literal_dtor(&ZEND_OP1_LITERAL(src));
@@ -245,11 +252,10 @@ static void zend_optimize_block(zend_basic_block *block, zend_op_array *op_array
 						if (!Z_REFCOUNTED(ZEND_OP1_LITERAL(last_op))) {
 							zend_string *tmp = zend_string_alloc(l, 0);
 							memcpy(ZSTR_VAL(tmp), Z_STRVAL(ZEND_OP1_LITERAL(last_op)), old_len);
-							Z_STR(ZEND_OP1_LITERAL(last_op)) = tmp;
+							ZVAL_NEW_STR(&ZEND_OP1_LITERAL(last_op), tmp);
 						} else {
-							Z_STR(ZEND_OP1_LITERAL(last_op)) = zend_string_extend(Z_STR(ZEND_OP1_LITERAL(last_op)), l, 0);
+							ZVAL_NEW_STR(&ZEND_OP1_LITERAL(last_op), zend_string_extend(Z_STR(ZEND_OP1_LITERAL(last_op)), l, 0));
 						}
-						Z_TYPE_INFO(ZEND_OP1_LITERAL(last_op)) = IS_STRING_EX;
 						memcpy(Z_STRVAL(ZEND_OP1_LITERAL(last_op)) + old_len, Z_STRVAL(ZEND_OP1_LITERAL(opline)), Z_STRLEN(ZEND_OP1_LITERAL(opline)));
 						Z_STRVAL(ZEND_OP1_LITERAL(last_op))[l] = '\0';
 						zval_ptr_dtor_nogc(&ZEND_OP1_LITERAL(opline));
@@ -349,6 +355,18 @@ static void zend_optimize_block(zend_basic_block *block, zend_op_array *op_array
 				if (opline->op1_type & (IS_TMP_VAR|IS_VAR)) {
 					/* LIST variable will be deleted later by FREE */
 					Tsource[VAR_NUM(opline->op1.var)] = NULL;
+				}
+				break;
+
+			case ZEND_FAST_CALL:
+				if (opline->op2_type & (IS_TMP_VAR|IS_VAR)) {
+					/* OP2 holds the pending return value. A TMP normally has a single
+					 * consumer, but FAST_CALL does not consume it:
+					 * the RETURN behind it is the consumer, and
+					 * zend_dispatch_try_catch_finally_helper() destroys the value
+					 * through OP2 if the finally block throws. Propagating the source
+					 * into the RETURN therefore must not remove it. */
+					Tsource[VAR_NUM(opline->op2.var)] = NULL;
 				}
 				break;
 
@@ -648,7 +666,7 @@ optimize_type_check:
 					} else if (opline->op1_type == IS_TMP_VAR &&
 					           !zend_bitset_in(used_ext, VAR_NUM(opline->op1.var))) {
 						src = VAR_SOURCE(opline->op1);
-						if (src) {
+						if (src && (src->op1_type != IS_VAR)) {
 							if (src->opcode == ZEND_BOOL_NOT) {
 								VAR_SOURCE(opline->op1) = NULL;
 								COPY_NODE(opline->op1, src->op1);
@@ -692,7 +710,7 @@ optimize_type_check:
 					           (!zend_bitset_in(used_ext, VAR_NUM(opline->op1.var)) ||
 					            opline->result.var == opline->op1.var)) {
 						src = VAR_SOURCE(opline->op1);
-						if (src) {
+						if (src && (src->op1_type != IS_VAR)) {
 							if (src->opcode == ZEND_BOOL ||
 							    src->opcode == ZEND_QM_ASSIGN) {
 								VAR_SOURCE(opline->op1) = NULL;
@@ -739,11 +757,10 @@ optimize_type_check:
 						if (!Z_REFCOUNTED(ZEND_OP2_LITERAL(src))) {
 							zend_string *tmp = zend_string_alloc(l, 0);
 							memcpy(ZSTR_VAL(tmp), Z_STRVAL(ZEND_OP2_LITERAL(src)), old_len);
-							Z_STR(ZEND_OP2_LITERAL(src)) = tmp;
+							ZVAL_NEW_STR(&ZEND_OP2_LITERAL(src), tmp);
 						} else {
-							Z_STR(ZEND_OP2_LITERAL(src)) = zend_string_extend(Z_STR(ZEND_OP2_LITERAL(src)), l, 0);
+							ZVAL_NEW_STR(&ZEND_OP2_LITERAL(src), zend_string_extend(Z_STR(ZEND_OP2_LITERAL(src)), l, 0));
 						}
-						Z_TYPE_INFO(ZEND_OP2_LITERAL(src)) = IS_STRING_EX;
 						memcpy(Z_STRVAL(ZEND_OP2_LITERAL(src)) + old_len, Z_STRVAL(ZEND_OP2_LITERAL(opline)), Z_STRLEN(ZEND_OP2_LITERAL(opline)));
 						Z_STRVAL(ZEND_OP2_LITERAL(src))[l] = '\0';
 						zval_ptr_dtor_str(&ZEND_OP2_LITERAL(opline));
@@ -898,7 +915,7 @@ optimize_const_unary_op:
 			case ZEND_RETURN:
 				if (opline->op1_type == IS_TMP_VAR) {
 					src = VAR_SOURCE(opline->op1);
-					if (src && src->opcode == ZEND_QM_ASSIGN) {
+					if (src && src->opcode == ZEND_QM_ASSIGN && src->op1_type != IS_VAR) {
 						zend_op *op = src + 1;
 						bool optimize = true;
 
@@ -1196,10 +1213,10 @@ static zend_always_inline bool in_hitlist(int target, const int *jmp_hitlist, in
 
 	for (i = 0; i < jmp_hitlist_count; i++) {
 		if (jmp_hitlist[i] == target) {
-			return 1;
+			return true;
 		}
 	}
-	return 0;
+	return false;
 }
 
 #define CHECK_LOOP(target) \
@@ -1702,7 +1719,7 @@ static void zend_merge_blocks(const zend_op_array *op_array, const zend_cfg *cfg
 void zend_optimize_cfg(zend_op_array *op_array, zend_optimizer_ctx *ctx)
 {
 	zend_cfg cfg;
-	zend_basic_block *blocks, *end, *b;
+	zend_basic_block *blocks, *b;
 	int pass;
 	uint32_t bitset_len;
 	zend_bitset usage;
@@ -1730,7 +1747,7 @@ void zend_optimize_cfg(zend_op_array *op_array, zend_optimizer_ctx *ctx)
 	jmp_hitlist = zend_arena_alloc(&ctx->arena, cfg.blocks_count * sizeof(int));
 
 	blocks = cfg.blocks;
-	end = blocks + cfg.blocks_count;
+	const zend_basic_block *end = blocks + cfg.blocks_count;
 	for (pass = 0; pass < PASSES; pass++) {
 		opt_count = 0;
 

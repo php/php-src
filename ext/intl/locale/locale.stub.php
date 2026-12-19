@@ -24,6 +24,8 @@ class Locale
     public const string GRANDFATHERED_LANG_TAG = UNKNOWN;
     /** @cvalue LOC_PRIVATE_TAG */
     public const string PRIVATE_TAG = UNKNOWN;
+    /** @cvalue LOC_COMPOSE_ADD_KEYWORDS */
+    public const int COMPOSE_ADD_KEYWORDS = UNKNOWN;
 
     /**
      * @tentative-return-type
@@ -54,6 +56,24 @@ class Locale
      * @alias locale_get_region
      */
     public static function getRegion(string $locale): ?string {}
+
+    /** @alias locale_get_iso3_language */
+    public static function getISO3Language(string $locale): string {}
+
+    /** @alias locale_get_iso3_country */
+    public static function getISO3Country(string $locale): string {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_languages
+     */
+    public static function getISOLanguages(): array {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_countries
+     */
+    public static function getISOCountries(): array {}
 
     /**
      * @return array<string, string>|false|null
@@ -93,10 +113,20 @@ class Locale
     public static function getDisplayVariant(string $locale, ?string $displayLocale = null): string|false {}
 
     /**
+     * @alias locale_get_display_keyword
+     */
+    public static function getDisplayKeyword(string $keyword, ?string $displayLocale = null): string|false {}
+
+    /**
+     * @alias locale_get_display_keyword_value
+     */
+    public static function getDisplayKeywordValue(string $locale, string $keyword, ?string $displayLocale = null): string|false {}
+
+    /**
      * @tentative-return-type
      * @alias locale_compose
      */
-    public static function composeLocale(array $subtags): string|false {}
+    public static function composeLocale(array $subtags, int $flags = 0): string|false {}
 
     /**
      * @tentative-return-type
@@ -132,7 +162,7 @@ class Locale
      * @tentative-return-type
      * @alias locale_accept_from_http
      */
-    public static function acceptFromHttp(string $header): string|false {}
+    public static function acceptFromHttp(string $header, ?array $availableLocales = null): string|false {}
 
     /**
      * @alias locale_is_right_to_left

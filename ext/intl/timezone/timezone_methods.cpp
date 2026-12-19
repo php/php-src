@@ -26,14 +26,14 @@
 
 #include "../common/common_date.h"
 
-extern "C" {
 #include "../php_intl.h"
 #define USE_TIMEZONE_POINTER 1
 #include "timezone_class.h"
 #include "intl_convert.h"
 #include <zend_exceptions.h>
+BEGIN_EXTERN_C()
 #include <ext/date/php_date.h>
-}
+END_EXTERN_C()
 #include "common/common_enum.h"
 
 using icu::Locale;
@@ -46,11 +46,10 @@ U_CFUNC PHP_METHOD(IntlTimeZone, __construct)
 		0 );
 }
 
-U_CFUNC PHP_FUNCTION(intltz_create_time_zone)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_create_time_zone)
 {
 	char	*str_id;
 	size_t	 str_id_len;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(str_id, str_id_len)
@@ -69,12 +68,11 @@ U_CFUNC PHP_FUNCTION(intltz_create_time_zone)
 	timezone_object_construct(tz, return_value, 1);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_from_date_time_zone)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_from_date_time_zone)
 {
 	zval				*zv_timezone;
 	TimeZone			*tz;
 	php_timezone_obj	*tzobj;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_OBJECT_OF_CLASS(zv_timezone, php_date_get_timezone_ce())
@@ -94,41 +92,34 @@ U_CFUNC PHP_FUNCTION(intltz_from_date_time_zone)
 	timezone_object_construct(tz, return_value, 1);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_create_default)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_create_default)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	TimeZone *tz = TimeZone::createDefault();
 	timezone_object_construct(tz, return_value, 1);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_gmt)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_gmt)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	timezone_object_construct(TimeZone::getGMT(), return_value, 0);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_unknown)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_unknown)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	timezone_object_construct(&TimeZone::getUnknown(), return_value, 0);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_create_enumeration)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_create_enumeration)
 {
 	zend_string *timezone = nullptr;
 	zend_long timezone_shift = 0;
 	bool is_null = true;
 	StringEnumeration	*se	  = nullptr;
-	intl_error_reset(nullptr);
 
 	/* double indirection to have the zend engine destroy the new zval that
 	 * results from separation */
@@ -142,7 +133,7 @@ U_CFUNC PHP_FUNCTION(intltz_create_enumeration)
 	} else if (timezone != nullptr) {
 		se = TimeZone::createEnumeration(ZSTR_VAL(timezone));
 	} else {
-		if (UNEXPECTED(ZEND_LONG_EXCEEDS_INT(timezone_shift))) {
+		if (!ZEND_IN_RANGE_OF(timezone_shift, int32_t)) {
 			zend_argument_value_error(1, "must be between %d and %d", INT32_MIN, INT32_MAX);
 			RETURN_THROWS();
 		}
@@ -158,11 +149,10 @@ U_CFUNC PHP_FUNCTION(intltz_create_enumeration)
 	}
 }
 
-U_CFUNC PHP_FUNCTION(intltz_count_equivalent_ids)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_count_equivalent_ids)
 {
 	char	*str_id;
 	size_t	 str_id_len;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(str_id, str_id_len)
@@ -176,11 +166,11 @@ U_CFUNC PHP_FUNCTION(intltz_count_equivalent_ids)
 		RETURN_FALSE;
 	}
 
-	int32_t result = TimeZone::countEquivalentIDs(id);
+	const int32_t result = TimeZone::countEquivalentIDs(id);
 	RETURN_LONG((zend_long)result);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_create_time_zone_id_enumeration)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_create_time_zone_id_enumeration)
 {
 	zend_long zoneType,
 			  offset_arg;
@@ -190,7 +180,6 @@ U_CFUNC PHP_FUNCTION(intltz_create_time_zone_id_enumeration)
 			 *offsetp	= NULL;
 	bool arg3isnull = 1;
 
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 3)
 		Z_PARAM_LONG(zoneType)
@@ -207,7 +196,7 @@ U_CFUNC PHP_FUNCTION(intltz_create_time_zone_id_enumeration)
 	}
 
 	if (!arg3isnull) {
-		if (UNEXPECTED(ZEND_LONG_EXCEEDS_INT(offset_arg))) {
+		if (!ZEND_IN_RANGE_OF(offset_arg, int32_t)) {
 			zend_argument_value_error(3, "must be between %d and %d", INT32_MIN, INT32_MAX);
 			RETURN_THROWS();
 		}
@@ -224,12 +213,11 @@ U_CFUNC PHP_FUNCTION(intltz_create_time_zone_id_enumeration)
 	IntlIterator_from_StringEnumeration(se, return_value);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_canonical_id)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_canonical_id)
 {
 	char	*str_id;
 	size_t	 str_id_len;
 	zval	*is_systemid = NULL;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_STRING(str_id, str_id_len)
@@ -260,12 +248,11 @@ U_CFUNC PHP_FUNCTION(intltz_get_canonical_id)
 	}
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_region)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_region)
 {
 	char	*str_id;
 	size_t	 str_id_len;
 	char	 outbuf[3];
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(str_id, str_id_len)
@@ -279,16 +266,14 @@ U_CFUNC PHP_FUNCTION(intltz_get_region)
 		RETURN_FALSE;
 	}
 
-	int32_t region_len = TimeZone::getRegion(id, outbuf, sizeof(outbuf), status);
+	const int32_t region_len = TimeZone::getRegion(id, outbuf, sizeof(outbuf), status);
 	INTL_CHECK_STATUS(status, "error obtaining region");
 
 	RETURN_STRINGL(outbuf, region_len);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_tz_data_version)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_tz_data_version)
 {
-	intl_error_reset(NULL);
-
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	UErrorCode status = UErrorCode();
@@ -298,19 +283,18 @@ U_CFUNC PHP_FUNCTION(intltz_get_tz_data_version)
 	RETURN_STRING(res);
 }
 
-U_CFUNC PHP_FUNCTION(intltz_get_equivalent_id)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_equivalent_id)
 {
 	char	   *str_id;
 	size_t		str_id_len;
 	zend_long	index;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(2, 2)
 		Z_PARAM_STRING(str_id, str_id_len)
 		Z_PARAM_LONG(index)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (UNEXPECTED(ZEND_LONG_EXCEEDS_INT(index))) {
+	if (!ZEND_IN_RANGE_OF(index, int32_t)) {
 		zend_argument_value_error(2, "must be between %d and %d", INT32_MIN, INT32_MAX);
 		RETURN_THROWS();
 	}
@@ -332,11 +316,10 @@ U_CFUNC PHP_FUNCTION(intltz_get_equivalent_id)
 }
 
 #if U_ICU_VERSION_MAJOR_NUM >= 74
-U_CFUNC PHP_FUNCTION(intltz_get_iana_id)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_iana_id)
 {
 	char	*str_id;
 	size_t	 str_id_len;
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STRING(str_id, str_id_len)
@@ -598,7 +581,7 @@ U_CFUNC PHP_FUNCTION(intltz_get_windows_id)
 	ZEND_PARSE_PARAMETERS_END();
 
 	error = U_ZERO_ERROR;
-	if (intl_stringFromChar(uID, id->val, id->len, &error) == FAILURE) {
+	if (intl_stringFromChar(uID, ZSTR_VAL(id), ZSTR_LEN(id), &error) == FAILURE) {
 		intl_error_set(NULL, error,
 		               "could not convert time zone id to UTF-16");
 		RETURN_FALSE;
@@ -636,14 +619,14 @@ U_CFUNC PHP_FUNCTION(intltz_get_id_for_windows_id)
 	ZEND_PARSE_PARAMETERS_END();
 
 	error = U_ZERO_ERROR;
-	if (intl_stringFromChar(uWinID, winID->val, winID->len, &error) == FAILURE) {
+	if (intl_stringFromChar(uWinID, ZSTR_VAL(winID), ZSTR_LEN(winID), &error) == FAILURE) {
 		intl_error_set(NULL, error,
 		               "could not convert time zone id to UTF-16");
 		RETURN_FALSE;
 	}
 
 	error = U_ZERO_ERROR;
-	TimeZone::getIDForWindowsID(uWinID, region ? region->val : NULL, uID, error);
+	TimeZone::getIDForWindowsID(uWinID, region ? ZSTR_VAL(region) : NULL, uID, error);
 	INTL_CHECK_STATUS(error, "unable to get windows ID for timezone");
 	if (uID.length() == 0) {
 		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR,

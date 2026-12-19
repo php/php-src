@@ -39,10 +39,40 @@ namespace Uri\Rfc3986 {
 
     enum UriHostType
     {
-        case IPv4;
-        case IPv6;
-        case IPvFuture;
+        case IpV4;
+        case IpV6;
+        case IpVFuture;
         case RegisteredName;
+    }
+
+    /** @strict-properties */
+    final class UriBuilder
+    {
+        private ?string $scheme = null;
+        private ?string $userinfo = null;
+        private ?string $host = null;
+        private ?int $port = null;
+        private string $path = "";
+        private ?string $query = null;
+        private ?string $fragment = null;
+
+        public function reset(): static {}
+
+        public function setScheme(?string $scheme): static {}
+
+        public function setUserInfo(#[\SensitiveParameter] ?string $userInfo): static {}
+
+        public function setHost(?string $host): static {}
+
+        public function setPort(?int $port): static {}
+
+        public function setPath(string $path): static {}
+
+        public function setQuery(?string $query): static {}
+
+        public function setFragment(?string $fragment): static {}
+
+        public function build(?\Uri\Rfc3986\Uri $baseUrl = null): \Uri\Rfc3986\Uri {}
     }
 
     /** @strict-properties */
@@ -174,11 +204,44 @@ namespace Uri\WhatWg {
 
     enum UrlHostType
     {
-        case IPv4;
-        case IPv6;
+        case IpV4;
+        case IpV6;
         case Domain;
         case Opaque;
         case Empty;
+    }
+
+    final class UrlBuilder
+    {
+        private string $scheme = "";
+        private ?string $username = null;
+        private ?string $password = null;
+        private ?string $host = null;
+        private ?int $port = null;
+        private string $path = "";
+        private ?string $query = null;
+        private ?string $fragment = null;
+
+        public function reset(): static {}
+
+        public function setScheme(string $scheme): static {}
+
+        public function setUsername(?string $username): static {}
+
+        public function setPassword(#[\SensitiveParameter] ?string $password): static {}
+
+        public function setHost(?string $host): static {}
+
+        public function setPort(?int $port): static {}
+
+        public function setPath(string $path): static {}
+
+        public function setQuery(?string $query): static {}
+
+        public function setFragment(?string $fragment): static {}
+
+        /** @param array $softErrors */
+        public function build(?\Uri\WhatWg\Url $baseUrl = null, &$softErrors = null): \Uri\WhatWg\Url {}
     }
 
     /** @strict-properties */
@@ -254,4 +317,20 @@ namespace Uri\WhatWg {
 
         public function __debugInfo(): array {}
     }
+
+    enum UrlPercentEncodingMode
+    {
+        case Username;
+        case Password;
+        case OpaqueHost;
+        case Path;
+        case OpaquePath;
+        case PathSegment;
+        case Query;
+        case SpecialQuery;
+        case FormQuery;
+        case Fragment;
+    }
+
+    function url_percent_encode(string $input, \Uri\WhatWg\UrlPercentEncodingMode $mode): string {}
 }

@@ -8,7 +8,7 @@
    |                                                                      |
    | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
-   | Authors: Niels Dossche <nielsdos@php.net>                            |
+   | Authors: Nora Dossche  <ndossche@php.net>                            |
    +----------------------------------------------------------------------+
 */
 
@@ -149,7 +149,7 @@ static void load_from_helper(INTERNAL_FUNCTION_PARAMETERS, int mode)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_SIZE_T_INT_OVFL(source_len)) {
+	if (!ZEND_IN_RANGE_OF(source_len, int)) {
 		zend_argument_value_error(1, "is too long");
 		RETURN_THROWS();
 	}

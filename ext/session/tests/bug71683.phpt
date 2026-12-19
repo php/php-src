@@ -3,9 +3,8 @@ Bug #71683 Null pointer dereference in zend_hash_str_find_bucket
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php include 'skipif.inc'; ?>
 --INI--
-session.save_handler=files
 session.auto_start=1
 session.use_only_cookies=0
 --FILE--

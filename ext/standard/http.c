@@ -71,7 +71,7 @@ try_again:
 		case IS_OBJECT:
 			ZEND_ASSERT(Z_OBJCE_P(scalar)->ce_flags & ZEND_ACC_ENUM);
 			if (Z_OBJCE_P(scalar)->enum_backing_type == IS_UNDEF) {
-				zend_value_error("Unbacked enum %s cannot be converted to a string", ZSTR_VAL(Z_OBJCE_P(scalar)->name));
+				zend_value_error("Unbacked enum %pS cannot be converted to a string", Z_OBJCE_P(scalar)->name);
 				return;
 			}
 			scalar = zend_enum_fetch_case_value(Z_OBJ_P(scalar));
@@ -158,6 +158,11 @@ PHPAPI void php_url_encode_hash_ex(HashTable *ht, smart_str *formstr,
 		if (Z_TYPE_P(zdata) == IS_ARRAY
 		 || (Z_TYPE_P(zdata) == IS_OBJECT
 		  && !(Z_OBJCE_P(zdata)->ce_flags & ZEND_ACC_ENUM))) {
+			if (Z_TYPE_P(zdata) == IS_OBJECT) {
+				php_error_docref(NULL, E_DEPRECATED,
+					"object values within argument #1 $data to http_build_query() being interpreted as arrays is deprecated,"
+					" instead the $data argument should be preprocessed with get_object_vars()");
+			}
 			zend_string *new_prefix;
 			if (key) {
 				zend_string *encoded_key;
@@ -236,9 +241,13 @@ PHP_FUNCTION(http_build_query)
 		Z_PARAM_LONG(enc_type)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (UNEXPECTED(Z_TYPE_P(formdata) == IS_OBJECT && (Z_OBJCE_P(formdata)->ce_flags & ZEND_ACC_ENUM))) {
-		zend_argument_type_error(1, "must not be an enum, %s given", zend_zval_value_name(formdata));
-		RETURN_THROWS();
+	if (UNEXPECTED(Z_TYPE_P(formdata) == IS_OBJECT)) {
+		if (Z_OBJCE_P(formdata)->ce_flags & ZEND_ACC_ENUM) {
+			zend_argument_type_error(1, "must not be an enum, %s given", zend_zval_value_name(formdata));
+			RETURN_THROWS();
+		}
+		php_error_docref(NULL, E_DEPRECATED,
+			"Passing an object for argument #1 $data to http_build_query() is deprecated, call get_object_vars() first instead");
 	}
 
 	php_url_encode_hash_ex(HASH_OF(formdata), &formstr, prefix, prefix_len, /* key_prefix */ NULL, (Z_TYPE_P(formdata) == IS_OBJECT ? formdata : NULL), arg_sep, (int)enc_type);
@@ -256,7 +265,7 @@ static zend_result cache_request_parse_body_option(HashTable *options, zval *opt
 			zend_string *errstr;
 			result = zend_ini_parse_quantity(Z_STR_P(option), &errstr);
 			if (errstr) {
-				zend_error(E_WARNING, "%s", ZSTR_VAL(errstr));
+				zend_error(E_WARNING, "%pS", errstr);
 				zend_string_release(errstr);
 			}
 		} else if (Z_TYPE_P(option) == IS_LONG) {
@@ -313,11 +322,11 @@ static zend_result cache_request_parse_body_options(HashTable *options)
 				break;
 		}
 
-		zend_value_error("Invalid key \"%s\" in $options argument", ZSTR_VAL(key));
+		zend_value_error("Invalid key \"%pS\" in $options argument", key);
 		return FAILURE;
 	} ZEND_HASH_FOREACH_END();
 
-#undef CACHE_OPTION
+#undef CHECK_OPTION
 
 	return SUCCESS;
 }
@@ -330,6 +339,11 @@ PHP_FUNCTION(request_parse_body)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_ARRAY_HT_OR_NULL(options)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (SG(request_parse_body_context).throw_exceptions) {
+		zend_throw_error(NULL, "Cannot call request_parse_body() recursively");
+		RETURN_THROWS();
+	}
 
 	SG(request_parse_body_context).throw_exceptions = true;
 	if (options) {

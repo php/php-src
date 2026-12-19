@@ -3,12 +3,10 @@ setting $_SESSION before session_start() should not cause segfault
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php include 'skipif.inc'; ?>
 --INI--
 session.use_cookies=0
 session.cache_limiter=
-session.serialize_handler=php
-session.save_handler=files
 --FILE--
 <?php
 

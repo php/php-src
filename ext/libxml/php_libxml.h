@@ -40,7 +40,7 @@ extern zend_module_entry libxml_module_entry;
 #define LIBXML_NS_TAG_HOOK 1
 
 ZEND_BEGIN_MODULE_GLOBALS(libxml)
-	zval stream_context;
+	php_stream_context *stream_context;
 	smart_str error_buffer;
 	zend_llist *error_list;
 	zend_fcall_info_cache entity_loader_callback;
@@ -114,11 +114,13 @@ typedef struct _php_libxml_ref_obj {
 	unsigned int refcount;
 	php_libxml_class_type class_type : 8;
 	php_libxml_quirks_mode quirks_mode : 8;
+	unsigned int read_only_depth;
 } php_libxml_ref_obj;
 
 typedef struct _php_libxml_node_ptr {
 	xmlNodePtr node;
 	unsigned int refcount;
+	unsigned int read_only_depth;
 	void *_private;
 } php_libxml_node_ptr;
 
@@ -166,6 +168,16 @@ static zend_always_inline void php_libxml_invalidate_node_list_cache(php_libxml_
 	}
 }
 
+PHP_LIBXML_API bool php_libxml_is_tree_read_only(const php_libxml_ref_obj *document, const xmlNode *node);
+
+static zend_always_inline bool php_libxml_is_node_read_only(const php_libxml_ref_obj *document, const xmlNode *node)
+{
+	if (node == NULL || (document != NULL && EXPECTED(document->read_only_depth == 0))) {
+		return false;
+	}
+	return php_libxml_is_tree_read_only(document, node);
+}
+
 static zend_always_inline void php_libxml_invalidate_node_list_cache_from_doc(xmlDocPtr docp)
 {
 	if (docp && docp->_private) { /* docp is NULL for detached nodes */
@@ -205,7 +217,7 @@ PHP_LIBXML_API void php_libxml_ctx_warning(void *ctx, const char *msg, ...);
 PHP_LIBXML_API void php_libxml_pretend_ctx_error_ex(const char *file, int line, int column, const char *msg,...);
 PHP_LIBXML_API void php_libxml_ctx_error(void *ctx, const char *msg, ...);
 PHP_LIBXML_API void php_libxml_error_handler_va(php_libxml_error_level error_type, void *ctx, const char *msg, va_list args);
-PHP_LIBXML_API void php_libxml_switch_context(const zval *context, zval *oldcontext);
+PHP_LIBXML_API php_stream_context *php_libxml_switch_context(php_stream_context *context);
 PHP_LIBXML_API void php_libxml_issue_error(int level, const char *msg);
 PHP_LIBXML_API bool php_libxml_disable_entity_loader(bool disable);
 PHP_LIBXML_API void php_libxml_set_old_ns(xmlDocPtr doc, xmlNsPtr ns);

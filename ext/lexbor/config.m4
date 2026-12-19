@@ -1,4 +1,6 @@
 PHP_LEXBOR_CFLAGS="-Wno-unknown-warning-option -Wno-unterminated-string-initialization -I@ext_srcdir@/"
+dnl Initial sizes of the tokenizer pools and of the mraw cache, see patch 0027.
+PHP_LEXBOR_CFLAGS="$PHP_LEXBOR_CFLAGS -DLXB_HTML_TKZ_TOKEN_POOL_SIZE=16 -DLXB_HTML_TKZ_ATTR_POOL_SIZE=256 -DLEXBOR_MRAW_CACHE_SIZE=64"
 LEXBOR_DIR="lexbor"
 
 AC_DEFINE([HAVE_LEXBOR], [1], [Define to 1 if the PHP extension 'lexbor' is available.])
@@ -68,6 +70,9 @@ PHP_NEW_EXTENSION([lexbor], m4_normalize([
     $LEXBOR_DIR/encoding/range.c
     $LEXBOR_DIR/encoding/res.c
     $LEXBOR_DIR/encoding/single.c
+    $LEXBOR_DIR/html/attribute_steps.c
+    $LEXBOR_DIR/html/common.c
+    $LEXBOR_DIR/html/element_steps.c
     $LEXBOR_DIR/html/encoding.c
     $LEXBOR_DIR/html/interface.c
     $LEXBOR_DIR/html/interfaces/anchor_element.c
@@ -192,7 +197,7 @@ PHP_NEW_EXTENSION([lexbor], m4_normalize([
     $LEXBOR_DIR/url/url.c
   ]),
   [no],,
-  [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 $PHP_LEXBOR_CFLAGS])
+  [$PHP_LEXBOR_CFLAGS])
 
 PHP_ADD_BUILD_DIR([
   $ext_builddir/

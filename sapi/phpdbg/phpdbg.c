@@ -119,6 +119,7 @@ static inline void php_phpdbg_globals_ctor(zend_phpdbg_globals *pg) /* {{{ */
 	pg->flags = PHPDBG_DEFAULT_FLAGS;
 	memset(pg->io, 0, sizeof(pg->io));
 	pg->frame.num = 0;
+	pg->frame.generator = 0;
 	pg->sapi_name_ptr = NULL;
 	pg->unclean_eval = 0;
 
@@ -235,6 +236,13 @@ static PHP_RSHUTDOWN_FUNCTION(phpdbg) /* {{{ */
 		fclose(PHPDBG_G(stdin_file));
 		PHPDBG_G(stdin_file) = NULL;
 	}
+
+	return SUCCESS;
+} /* }}} */
+
+static ZEND_MODULE_POST_ZEND_DEACTIVATE_D(phpdbg) /* {{{ */
+{
+	phpdbg_release_watch_elements();
 
 	return SUCCESS;
 } /* }}} */
@@ -681,7 +689,9 @@ static zend_module_entry sapi_phpdbg_module_entry = {
 	PHP_RSHUTDOWN(phpdbg),
 	NULL,
 	PHPDBG_VERSION,
-	STANDARD_MODULE_PROPERTIES
+	NO_MODULE_GLOBALS,
+	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(phpdbg),
+	STANDARD_MODULE_PROPERTIES_EX
 };
 
 static inline int php_sapi_phpdbg_module_startup(sapi_module_struct *module) /* {{{ */
@@ -944,7 +954,7 @@ static sapi_module_struct phpdbg_sapi_module = {
 	php_sapi_phpdbg_register_vars,  /* register server variables */
 	php_sapi_phpdbg_log_message,    /* Log message */
 	NULL,                           /* Get request time */
-	NULL,                           /* Child terminate */
+
 	STANDARD_SAPI_MODULE_PROPERTIES
 };
 /* }}} */
@@ -1043,7 +1053,7 @@ static void phpdbg_signal_handler(int sig, siginfo_t *info, void *context) /* {{
 				if (PHPDBG_G(sigsegv_bailout)) {
 					LONGJMP(*PHPDBG_G(sigsegv_bailout), FAILURE);
 				}
-				zend_sigaction(sig, &PHPDBG_G(old_sigsegv_signal), NULL);
+				sigaction(sig, &PHPDBG_G(old_sigsegv_signal), NULL);
 			}
 			break;
 	}
@@ -1051,10 +1061,24 @@ static void phpdbg_signal_handler(int sig, siginfo_t *info, void *context) /* {{
 } /* }}} */
 
 
-static ZEND_NORETURN void phpdbg_sighup_handler(int sig) /* {{{ */
+ZEND_NORETURN static void phpdbg_sighup_handler(int sig) /* {{{ */
 {
 	exit(0);
 } /* }}} */
+
+/* Without SA_RESTART and unblocked, so the signal interrupts a script stuck in a blocking call */
+static void phpdbg_signal(int signo, void (*handler)(int))
+{
+	struct sigaction sa = { .sa_handler = handler };
+	sigset_t set;
+
+	sigemptyset(&sa.sa_mask);
+	sigaction(signo, &sa, NULL);
+
+	sigemptyset(&set);
+	sigaddset(&set, signo);
+	sigprocmask(SIG_UNBLOCK, &set, NULL);
+}
 #endif
 
 ZEND_ATTRIBUTE_MALLOC ZEND_ATTRIBUTE_ALLOC_SIZE(1) void *phpdbg_malloc_wrapper(size_t size ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC) /* {{{ */
@@ -1143,9 +1167,10 @@ int main(int argc, char **argv) /* {{{ */
 	_setmode(_fileno(stdout), O_BINARY); /* make the stdio mode be binary */
 	_setmode(_fileno(stderr), O_BINARY); /* make the stdio mode be binary */
 #else
-	struct sigaction signal_struct;
-	signal_struct.sa_sigaction = phpdbg_signal_handler;
-	signal_struct.sa_flags = SA_SIGINFO | SA_NODEFER;
+	struct sigaction signal_struct = {
+		.sa_sigaction = phpdbg_signal_handler,
+		.sa_flags = SA_SIGINFO | SA_NODEFER,
+	};
 #endif
 
 phpdbg_main:
@@ -1155,8 +1180,6 @@ phpdbg_main:
 	ZEND_TSRMLS_CACHE_UPDATE();
 # endif
 #endif
-
-	zend_signal_startup();
 
 	php_ini_builder_init(&ini_builder);
 	ini_ignore = 0;
@@ -1380,12 +1403,8 @@ phpdbg_main:
 			goto free_and_return;
 		}
 
-		zend_try {
-			zend_signal_activate();
-		} zend_end_try();
-
 #ifndef _WIN32
-		zend_signal(SIGHUP, phpdbg_sighup_handler);
+		phpdbg_signal(SIGHUP, phpdbg_sighup_handler);
 #endif
 
 		mm_heap = zend_mm_get_heap();
@@ -1440,7 +1459,7 @@ phpdbg_main:
 
 		if (php_request_startup() == FAILURE) {
 			PUTS("Could not startup");
-			return 1;
+			goto phpdbg_out;
 		}
 
 #ifndef _WIN32
@@ -1448,11 +1467,13 @@ phpdbg_main:
 		if (!PHPDBG_G(watch_userfaultfd))
 #endif
 		{
-			zend_try { zend_sigaction(SIGSEGV, &signal_struct, &PHPDBG_G(old_sigsegv_signal)); } zend_end_try();
-			zend_try { zend_sigaction(SIGBUS, &signal_struct, &PHPDBG_G(old_sigsegv_signal)); } zend_end_try();
+			sigaction(SIGSEGV, &signal_struct, &PHPDBG_G(old_sigsegv_signal));
+			sigaction(SIGBUS, &signal_struct, &PHPDBG_G(old_sigsegv_signal));
 		}
+		phpdbg_signal(SIGINT, phpdbg_sigint_handler);
+#else
+		signal(SIGINT, phpdbg_sigint_handler);
 #endif
-		zend_try { zend_signal(SIGINT, phpdbg_sigint_handler); } zend_end_try();
 
 
 		PHPDBG_G(io)[PHPDBG_STDIN].fd = fileno(stdin);
@@ -1718,7 +1739,7 @@ phpdbg_out:
 		}
 
 #ifndef _WIN32
-		/* force override (no zend_signals) to prevent crashes due to signal recursion in SIGSEGV/SIGBUS handlers */
+		/* prevent crashes due to signal recursion in SIGSEGV/SIGBUS handlers */
 		signal(SIGSEGV, SIG_DFL);
 		signal(SIGBUS, SIG_DFL);
 

@@ -100,7 +100,7 @@ static int parent = 1;
 static int request_body_fd;
 static int fpm_is_running = 0;
 
-static char *sapi_cgibin_getenv(const char *name, size_t name_len);
+static zend_string *sapi_cgibin_getenv(const char *name, size_t name_len);
 static void fastcgi_ini_parser(zval *arg1, zval *arg2, zval *arg3, int callback_type, void *arg);
 
 #define PHP_MODE_STANDARD	1
@@ -461,16 +461,18 @@ static size_t sapi_cgi_read_post(char *buffer, size_t count_bytes) /* {{{ */
 }
 /* }}} */
 
-static char *sapi_cgibin_getenv(const char *name, size_t name_len) /* {{{ */
+static zend_string *sapi_cgibin_getenv(const char *name, size_t name_len) /* {{{ */
 {
+	char *var = NULL;
 	/* if fpm has started, use fcgi env */
 	if (fpm_is_running) {
 		fcgi_request *request = (fcgi_request*) SG(server_context);
-		return fcgi_getenv(request, name, name_len);
+		var = fcgi_getenv(request, name, name_len);
+		return var ? zend_string_init(var, strlen(var), 0) : NULL;
 	}
-
 	/* if fpm has not started yet, use std env */
-	return getenv(name);
+	var = getenv(name); /* XXX: should we? */
+	return var ? zend_string_init(var, strlen(var), 0) : NULL;
 }
 /* }}} */
 
@@ -564,18 +566,17 @@ static void sapi_cgi_register_variables(zval *track_vars_array) /* {{{ */
 	if (CGIG(fix_pathinfo)) {
 		char *script_name = SG(request_info).request_uri;
 		unsigned int script_name_len = script_name ? strlen(script_name) : 0;
-		char *path_info = sapi_cgibin_getenv("PATH_INFO", sizeof("PATH_INFO") - 1);
-		unsigned int path_info_len = path_info ? strlen(path_info) : 0;
+		zend_string *path_info = sapi_cgibin_getenv("PATH_INFO", sizeof("PATH_INFO") - 1);
 
-		php_self_len = script_name_len + path_info_len;
-		php_self = emalloc(php_self_len + 1);
-
-		/* Concat script_name and path_info into php_self */
-		if (script_name) {
-			memcpy(php_self, script_name, script_name_len + 1);
-		}
 		if (path_info) {
-			memcpy(php_self + script_name_len, path_info, path_info_len + 1);
+			php_self_len = script_name_len + ZSTR_LEN(path_info);
+			/* Concat script_name and path_info into php_self */
+			php_self = zend_cstr_concat(
+				script_name, script_name_len,
+				ZSTR_VAL(path_info), ZSTR_LEN(path_info));
+		} else {
+			php_self_len = script_name_len;
+			php_self = estrdup(script_name ? script_name : "");
 		}
 
 		/* Build the special-case PHP_SELF variable for the CGI version */
@@ -583,6 +584,9 @@ static void sapi_cgi_register_variables(zval *track_vars_array) /* {{{ */
 			php_register_variable_safe("PHP_SELF", php_self, php_self_len, track_vars_array);
 		}
 		efree(php_self);
+		if (path_info) {
+			zend_string_release(path_info);
+		}
 	} else {
 		php_self = SG(request_info).request_uri ? SG(request_info).request_uri : "";
 		php_self_len = strlen(php_self);
@@ -817,7 +821,6 @@ static sapi_module_struct cgi_sapi_module = {
 	sapi_cgi_register_variables,	/* register server variables */
 	sapi_cgi_log_message,			/* Log message */
 	NULL,							/* Get request time */
-	NULL,							/* Child terminate */
 
 	STANDARD_SAPI_MODULE_PROPERTIES
 };
@@ -1083,7 +1086,7 @@ static void init_request_info(void)
 			int script_path_translated_len;
 
 			if (!env_document_root && PG(doc_root)) {
-				env_document_root = FCGI_PUTENV(request, "DOCUMENT_ROOT", PG(doc_root));
+				env_document_root = FCGI_PUTENV(request, "DOCUMENT_ROOT", ZSTR_VAL(PG(doc_root)));
 			}
 
 			if (!apache_was_here && env_path_translated != NULL && env_redirect_url != NULL &&
@@ -1235,12 +1238,9 @@ static void init_request_info(void)
 
 								/* PATH_TRANSLATED = DOCUMENT_ROOT + PATH_INFO */
 								path_translated_len = l + (env_path_info ? strlen(env_path_info) : 0);
-								path_translated = (char *) emalloc(path_translated_len + 1);
-								memcpy(path_translated, env_document_root, l);
-								if (env_path_info) {
-									memcpy(path_translated + l, env_path_info, (path_translated_len - l));
-								}
-								path_translated[path_translated_len] = '\0';
+								path_translated = zend_cstr_concat(
+									env_document_root, l,
+									env_path_info, path_translated_len - l);
 								if (orig_path_translated) {
 									FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
 								}
@@ -1254,12 +1254,9 @@ static void init_request_info(void)
 								int path_translated_len = ptlen + (env_path_info ? strlen(env_path_info) : 0);
 								char *path_translated = NULL;
 
-								path_translated = (char *) emalloc(path_translated_len + 1);
-								memcpy(path_translated, pt, ptlen);
-								if (env_path_info) {
-									memcpy(path_translated + ptlen, env_path_info, path_translated_len - ptlen);
-								}
-								path_translated[path_translated_len] = '\0';
+								path_translated = zend_cstr_concat(
+									pt, ptlen,
+									env_path_info, path_translated_len - ptlen);
 								if (orig_path_translated) {
 									FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
 								}
@@ -1506,7 +1503,7 @@ PHP_FUNCTION(fastcgi_finish_request) /* {{{ */
 }
 /* }}} */
 
-PHP_FUNCTION(apache_request_headers) /* {{{ */
+PHP_FUNCTION(fpm_request_headers) /* {{{ */
 {
 	fcgi_request *request;
 
@@ -1589,8 +1586,6 @@ int main(int argc, char *argv[])
 	php_tsrm_startup();
 #endif
 
-	zend_signal_startup();
-
 	sapi_startup(&cgi_sapi_module);
 	cgi_sapi_module.php_ini_path_override = NULL;
 	cgi_sapi_module.php_ini_ignore_cwd = 1;
@@ -1647,7 +1642,7 @@ int main(int argc, char *argv[])
 			case 'm': /* list compiled in modules */
 				cgi_sapi_module.startup(&cgi_sapi_module);
 				php_output_activate();
-				SG(headers_sent) = 1;
+				SG(headers_sent) = true;
 				php_printf("[PHP Modules]\n");
 				print_modules();
 				php_printf("\n[Zend Modules]\n");
@@ -1685,7 +1680,7 @@ int main(int argc, char *argv[])
 			case PHP_GETOPT_INVALID_ARG:
 				cgi_sapi_module.startup(&cgi_sapi_module);
 				php_output_activate();
-				SG(headers_sent) = 1;
+				SG(headers_sent) = true;
 				php_cgi_usage(argv[0]);
 				php_output_end_all();
 				php_output_deactivate();
@@ -1700,7 +1695,7 @@ int main(int argc, char *argv[])
 					php_module_shutdown();
 					return FPM_EXIT_SOFTWARE;
 				}
-				SG(headers_sent) = 1;
+				SG(headers_sent) = true;
 				SG(request_info).no_headers = 1;
 
 				php_print_version(&sapi_module);
@@ -1721,7 +1716,7 @@ int main(int argc, char *argv[])
 			php_module_shutdown();
 			return FPM_EXIT_SOFTWARE;
 		}
-		SG(headers_sent) = 1;
+		SG(headers_sent) = true;
 		SG(request_info).no_headers = 1;
 		php_print_info(0xFFFFFFFF);
 		php_request_shutdown((void *) 0);
@@ -1734,7 +1729,7 @@ int main(int argc, char *argv[])
 	if (argc != php_optind) {
 		cgi_sapi_module.startup(&cgi_sapi_module);
 		php_output_activate();
-		SG(headers_sent) = 1;
+		SG(headers_sent) = true;
 		php_cgi_usage(argv[0]);
 		php_output_end_all();
 		php_output_deactivate();

@@ -18,6 +18,7 @@ on:
       - PHP-8.3
       - PHP-8.4
       - PHP-8.5
+      - PHP-8.6
       - master
   pull_request:
     paths-ignore: *ignore_paths
@@ -40,7 +41,7 @@ jobs:
       all_variations: ${{ steps.set-matrix.outputs.all_variations }}
       branches: ${{ steps.set-matrix.outputs.branches }}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           # When running nightly, set fetch-depth to 0 to clone the full
           # repository including all branches. This is required to find the
@@ -48,7 +49,7 @@ jobs:
           fetch-depth: ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '0' || '1' }}
       - name: Grab the commit mapping
         if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
-        uses: actions/cache@v5
+        uses: actions/cache@v6
         with:
           path: branch-commit-cache.json
           # The cache key needs to change every time for the
