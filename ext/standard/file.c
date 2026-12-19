@@ -1935,6 +1935,38 @@ PHPAPI HashTable *php_bc_fgetcsv_empty_line(void)
 	return values;
 }
 
+static char *php_fgetcsv_simple_line_end(char *buf, size_t len)
+{
+	if (len && buf[len - 1] == '\n') {
+		len--;
+	}
+	if (len && buf[len - 1] == '\r') {
+		len--;
+	}
+
+	/* Embedded line breaks require the full per-field line ending handling. */
+	if (memchr(buf, '\r', len) || memchr(buf, '\n', len)) {
+		return NULL;
+	}
+	return buf + len;
+}
+
+static HashTable *php_fgetcsv_unquoted(const char *buf, const char *end, char delimiter)
+{
+	HashTable *values = zend_new_array(0);
+	while (!ZEND_HAS_OOM()) {
+		const char *sep = memchr(buf, delimiter, end - buf);
+		zval field;
+		ZVAL_STRINGL(&field, buf, (sep ? sep : end) - buf);
+		zend_hash_next_index_insert_new(values, &field);
+		if (!sep) {
+			break;
+		}
+		buf = sep + 1;
+	}
+	return values;
+}
+
 PHPAPI HashTable *php_fgetcsv(php_stream *stream, char delimiter, char enclosure, int escape_char, size_t buf_len, char *buf) /* {{{ */
 {
 	char *temp, *bptr, *line_end, *limit;
@@ -1947,12 +1979,20 @@ PHPAPI HashTable *php_fgetcsv(php_stream *stream, char delimiter, char enclosure
 	/* initialize internal state */
 	php_mb_reset();
 
-	/* Now into new section that parses buf for delimiter/enclosure fields */
-
-	/* Strip trailing space from buf, saving end of line in case required for enclosure field */
-
+	/* In ASCII-compatible locales, CR and LF are single-byte characters.
+	 * Reuse the line boundary even when quoted fields need the full parser. */
 	bptr = buf;
-	line_end = limit = (char *)php_fgetcsv_lookup_trailing_spaces(buf, buf_len);
+	line_end = CG(ascii_compatible_locale) ? php_fgetcsv_simple_line_end(buf, buf_len) : NULL;
+	if (!line_end) {
+		line_end = (char *)php_fgetcsv_lookup_trailing_spaces(buf, buf_len);
+	} else if (line_end != buf && (unsigned char) delimiter < 0x80 && !memchr(buf, enclosure, line_end - buf)) {
+		HashTable *values = php_fgetcsv_unquoted(buf, line_end, delimiter);
+		if (stream) {
+			efree(buf);
+		}
+		return values;
+	}
+	limit = line_end;
 	line_end_len = buf_len - (size_t)(limit - buf);
 
 	/* reserve workspace for building each individual field */
