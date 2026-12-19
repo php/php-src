@@ -532,6 +532,7 @@ U_CFUNC PHP_FUNCTION( numfmt_set_pattern )
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
 		char *msg;
 		spprintf(&msg, 0, "Error setting pattern value at line %d, offset %d", spattern_error.line, spattern_error.offset);
+		intl_error_set_code(NULL, INTL_DATA_ERROR_CODE(nfo));
 		intl_errors_set_custom_msg(INTL_DATA_ERROR_P(nfo), msg);
 		efree(msg);
 		RETURN_FALSE;
