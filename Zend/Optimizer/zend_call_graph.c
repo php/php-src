@@ -65,7 +65,7 @@ ZEND_API void zend_analyze_calls(zend_arena **arena, zend_script *script, uint32
 				func = zend_optimizer_get_called_func(
 					script, op_array, opline, &is_prototype);
 				if (func) {
-					call_info = zend_arena_calloc(arena, 1, sizeof(zend_call_info) + (sizeof(zend_send_arg_info) * ((int)opline->extended_value - 1)));
+					call_info = zend_arena_calloc(arena, 1, offsetof(zend_call_info, arg_info) + (sizeof(zend_send_arg_info) * opline->extended_value));
 					call_info->caller_op_array = op_array;
 					call_info->caller_init_opline = opline;
 					call_info->caller_call_opline = NULL;
