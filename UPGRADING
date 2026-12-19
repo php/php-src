@@ -81,6 +81,10 @@ PHP 8.7 UPGRADE NOTES
     value as intl_get_error_code(). Previously, it was always 0.
     Exceptions thrown without an intl error code, such as an unknown
     time zone, still have code 0.
+  . When NumberFormatter::setPattern() or numfmt_set_pattern() fails to apply
+    a pattern, intl_get_error_code() now returns the ICU error code.
+    Previously, it returned U_ZERO_ERROR. With intl.use_exceptions enabled,
+    IntlException::getCode() now returns the same ICU error code.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is

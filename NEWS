@@ -110,6 +110,8 @@ PHP                                                                        NEWS
   . Fixed IntlDateFormatter::parse() and IntlDateFormatter::parseToCalendar()
     returning floats for timestamps outside the signed 32-bit integer range
     on 64-bit Windows (GH-26334). (Xuyang Zhang)
+  . NumberFormatter::setPattern() and numfmt_set_pattern() now set the global
+    intl error code on failure (GH-26371). (Xuyang Zhang)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
