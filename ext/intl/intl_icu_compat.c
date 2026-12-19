@@ -16,6 +16,7 @@
 #include <config.h>
 #endif
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "intl_icu_compat.h"
