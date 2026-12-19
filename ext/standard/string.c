@@ -2906,6 +2906,10 @@ PHP_FUNCTION(ucwords)
 		RETURN_EMPTY_STRING();
 	}
 
+	if (delims_len == 0) {
+		RETURN_STR(php_ucfirst(str));
+	}
+
 	php_charmask((const unsigned char *) delims, delims_len, mask);
 
 	ZVAL_STRINGL(return_value, ZSTR_VAL(str), ZSTR_LEN(str));
