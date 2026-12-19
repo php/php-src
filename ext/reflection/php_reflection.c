@@ -2315,6 +2315,11 @@ ZEND_METHOD(ReflectionGenerator, getExecutingLine)
 
 	REFLECTION_CHECK_VALID_GENERATOR(ex)
 
+	if (!ZEND_USER_CODE(ex->func->type)) {
+		zend_throw_exception(reflection_exception_ptr, "Cannot fetch information from a generator that is implemented internally", 0);
+		RETURN_THROWS();
+	}
+
 	ZVAL_LONG(return_value, ex->opline->lineno);
 }
 /* }}} */
@@ -2328,6 +2333,11 @@ ZEND_METHOD(ReflectionGenerator, getExecutingFile)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	REFLECTION_CHECK_VALID_GENERATOR(ex)
+
+	if (!ZEND_USER_CODE(ex->func->type)) {
+		zend_throw_exception(reflection_exception_ptr, "Cannot fetch information from a generator that is implemented internally", 0);
+		RETURN_THROWS();
+	}
 
 	ZVAL_STR_COPY(return_value, ex->func->op_array.filename);
 }

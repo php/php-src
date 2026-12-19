@@ -622,6 +622,9 @@ Since PHP 8.2, the ``@compile-time-eval`` PHPDoc tag can be applied to any funct
 to the above restrictions in order for them to qualify as evaluable at compile-time. The feature
 internally works by adding the ``ZEND_ACC_COMPILE_TIME_EVAL`` function flag.
 
+The ``@generator`` PHPDoc tag marks a function that returns a ``Generator`` created with
+``zend_generator_init_native()``. It adds the ``ZEND_ACC_GENERATOR`` function flag.
+
 In PHP 8.4, arity-based frameless functions were introduced. This is another optimization technique,
 which results in faster internal function calls by eliminating unnecessary checks for the number of
 passed parameters—if the number of passed arguments is known at compile-time.
