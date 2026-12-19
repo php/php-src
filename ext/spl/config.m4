@@ -7,6 +7,7 @@ PHP_NEW_EXTENSION([spl], m4_normalize([
     spl_fixedarray.c
     spl_functions.c
     spl_heap.c
+    spl_iterable.c
     spl_iterators.c
     spl_observer.c
   ]),
