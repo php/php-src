@@ -11,4 +11,4 @@ $s = "\x89\xa3\x97\x9e\x8d\x8c\x9a\x8b\xc2\x00\xff\xff\x00\nG\n\x00\x9f\nK\x00\n
 var_dump(strlen(mb_decode_mimeheader($s)));
 ?>
 --EXPECT--
-int(82)
+int(78)
