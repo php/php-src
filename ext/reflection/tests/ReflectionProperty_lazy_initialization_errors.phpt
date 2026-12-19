@@ -24,6 +24,8 @@ function test(object $obj, string $propertyName) {
     } catch (Throwable $e) {
         echo $e::class, ': ', $e->getMessage(), "\n";
     }
+
+    echo "\n";
 }
 
 $obj = new Demo();
@@ -40,9 +42,12 @@ test($obj, 'name');
 --EXPECT--
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on static property Demo::$myStatic
 ReflectionException: Cannot use skipLazyInitialization() on static property Demo::$myStatic
+
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on virtual property Demo::$myVirtual
 ReflectionException: Cannot use skipLazyInitialization() on virtual property Demo::$myVirtual
+
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on dynamic property Demo::$myDynamic
 ReflectionException: Cannot use skipLazyInitialization() on dynamic property Demo::$myDynamic
+
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on internal class ReflectionClass
 ReflectionException: Cannot use skipLazyInitialization() on internal class ReflectionClass

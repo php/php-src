@@ -38,10 +38,10 @@ try {
 echo "\n--> Reflect inherited private from declaring scope:\n";
 C::testFromC();
 
-echo "\n\n--> Reflect inherited private from declaring scope via subclass:\n";
+echo "\n--> Reflect inherited private from declaring scope via subclass:\n";
 D::testFromC();
 
-echo "\n\n--> Reflect inherited private from subclass:\n";
+echo "\n--> Reflect inherited private from subclass:\n";
 D::testFromD();
 ?>
 --EXPECT--
@@ -51,10 +51,8 @@ ReflectionException: Property D::$p does not exist
 --> Reflect inherited private from declaring scope:
 ReflectionException: Property D::$p does not exist
 
-
 --> Reflect inherited private from declaring scope via subclass:
 ReflectionException: Property D::$p does not exist
-
 
 --> Reflect inherited private from subclass:
 ReflectionException: Property D::$p does not exist
