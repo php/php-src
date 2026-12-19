@@ -1217,6 +1217,53 @@ static const zend_object_iterator_funcs zend_generator_iterator_functions = {
 	zend_generator_iterator_get_gc,
 };
 
+zend_generator *zend_generator_from_iterator(const zend_object_iterator *iterator) /* {{{ */
+{
+	if (iterator->funcs != &zend_generator_iterator_functions) {
+		return NULL;
+	}
+	return (zend_generator*)Z_OBJ(iterator->data);
+}
+/* }}} */
+
+void zend_generator_apply(zend_generator *generator, zend_generator_apply_func_t apply_func, void *arg, bool need_key) /* {{{ */
+{
+	while (true) {
+		zend_generator_ensure_initialized(generator);
+
+		zend_generator *root = zend_generator_get_current(generator);
+		if (!generator->execute_data || EG(exception)) {
+			return;
+		}
+
+		/* apply_func may run user code that advances or destroys the root
+		 * generator, so the value and the key are copied first. */
+		zval value, key;
+		ZVAL_COPY(&value, &root->value);
+		if (!need_key) {
+			ZVAL_UNDEF(&key);
+		} else if (EXPECTED(Z_TYPE(root->key) != IS_UNDEF)) {
+			ZVAL_COPY_DEREF(&key, &root->key);
+		} else {
+			ZVAL_NULL(&key);
+		}
+
+		int result = apply_func(&value, &key, arg);
+		zval_ptr_dtor(&key);
+		zval_ptr_dtor(&value);
+		if (result == ZEND_HASH_APPLY_STOP || EG(exception)) {
+			return;
+		}
+
+		zend_generator_ensure_initialized(generator);
+		zend_generator_resume(generator);
+		if (EG(exception)) {
+			return;
+		}
+	}
+}
+/* }}} */
+
 /* by_ref is int due to Iterator API */
 static zend_object_iterator *zend_generator_get_iterator(zend_class_entry *ce, zval *object, int by_ref) /* {{{ */
 {
