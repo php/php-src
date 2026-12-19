@@ -2104,3 +2104,8 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_base_name)
 {
 	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getBaseName, "Failed to get locale base name");
 }
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_parent)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getParent, "Failed to get parent locale");
+}

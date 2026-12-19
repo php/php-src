@@ -184,4 +184,7 @@ class Locale
 
     /** @alias locale_get_base_name */
     public static function getBaseName(string $locale): string|false {}
+
+    /** @alias locale_get_parent */
+    public static function getParent(string $locale): string|false {}
 }
