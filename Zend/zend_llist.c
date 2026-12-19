@@ -101,7 +101,11 @@ ZEND_API void zend_llist_del_element(zend_llist *l, void *element, int (*compare
 
 ZEND_API void zend_llist_destroy(zend_llist *l)
 {
-	zend_llist_element *current=l->head, *next;
+	zend_llist_element *current = l->head, *next;
+
+	l->head  = NULL;
+	l->tail  = NULL;
+	l->count = 0;
 
 	while (current) {
 		next = current->next;
@@ -111,10 +115,6 @@ ZEND_API void zend_llist_destroy(zend_llist *l)
 		pefree(current, l->persistent);
 		current = next;
 	}
-
-	l->head  = NULL;
-	l->tail  = NULL;
-	l->count = 0;
 }
 
 
