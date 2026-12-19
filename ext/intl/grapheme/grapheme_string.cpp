@@ -1378,9 +1378,9 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 	UText *ut = nullptr;
 	UErrorCode ustatus = U_ZERO_ERROR;
 	UBreakIterator *bi;
-	char *pstr, *end, *p;
+	char *pstr, *p;
 	zend_string *ret;
-	int32_t pos = 0, current = 0, end_len = 0;
+	int32_t pos, current;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STR(string)
@@ -1406,27 +1406,16 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 
 	bi = grapheme_get_break_iterator(&ustatus);
 	ret = zend_string_alloc(ZSTR_LEN(string), 0);
-	p = ZSTR_VAL(ret);
+	p = ZSTR_VAL(ret) + ZSTR_LEN(ret);
 
 	ubrk_setUText(bi, ut, &ustatus);
-	pos = ubrk_last(bi);
-	if (pos == UBRK_DONE) {
-		goto ubrk_end;
-	}
-
-	current = ZSTR_LEN(string);
-	for (end = pstr; pos != UBRK_DONE; ) {
-		pos = ubrk_previous(bi);
-		if (pos == UBRK_DONE) {
-			break;
-		}
-		end_len = current - pos;
-		for (int32_t j = 0; j < end_len; j++) {
-			*p++ = *(pstr + pos + j);
-		}
+	current = ubrk_first(bi);
+	while (current != UBRK_DONE && (pos = ubrk_next(bi)) != UBRK_DONE) {
+		size_t len = pos - current;
+		p -= len;
+		memcpy(p, pstr + current, len);
 		current = pos;
 	}
-ubrk_end:
 	ZSTR_VAL(ret)[ZSTR_LEN(ret)] = '\0';
 	RETVAL_NEW_STR(ret);
 	ubrk_close(bi);
