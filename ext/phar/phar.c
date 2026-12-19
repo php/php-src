@@ -338,7 +338,7 @@ static int phar_tmpclose_apply(zval *zv) /* {{{ */
 		return ZEND_HASH_APPLY_KEEP;
 	}
 
-	if (entry->fp && !entry->fp_refcount) {
+	if (entry->fp && !entry->fp_refcount && !phar_fp_in_use(entry->phar, entry->fp)) {
 		php_stream_close(entry->fp);
 		entry->fp = NULL;
 	}
@@ -382,7 +382,10 @@ void destroy_phar_manifest_entry_int(phar_entry_info *entry) /* {{{ */
 	}
 
 	if (entry->fp) {
-		php_stream_close(entry->fp);
+		/* open handles close the stream when the last of them is released */
+		if (!phar_fp_in_use(entry->phar, entry->fp)) {
+			php_stream_close(entry->fp);
+		}
 		entry->fp = 0;
 	}
 
@@ -435,7 +438,27 @@ bool phar_fp_in_use(const phar_archive_data *phar, const php_stream *fp) /* {{{ 
 }
 /* }}} */
 
-static void phar_entry_data_release_fp(phar_entry_data *idata) /* {{{ */
+/* whether an entry in the manifest still owns the stream and will close it itself */
+static bool phar_fp_has_owner(const phar_entry_data *idata, const php_stream *fp) /* {{{ */
+{
+	phar_entry_info *entry;
+
+	if (idata->internal_file->fp == fp) {
+		return true;
+	}
+
+	/* the stream of an entry opened through a symlink belongs to another entry */
+	ZEND_HASH_MAP_FOREACH_PTR(&idata->phar->manifest, entry) {
+		if (entry->fp == fp) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	return false;
+}
+/* }}} */
+
+void phar_entry_data_release_fp(phar_entry_data *idata) /* {{{ */
 {
 	phar_archive_data *phar = idata->phar;
 	php_stream *fp = idata->fp;
@@ -451,13 +474,9 @@ static void phar_entry_data_release_fp(phar_entry_data *idata) /* {{{ */
 			return;
 		}
 		zend_hash_index_del(phar->fp_refs, (zend_ulong) (uintptr_t) fp);
-		if (fp != phar->fp && fp != phar->ufp) {
-			php_stream_close(fp);
-		}
-		return;
 	}
 
-	if (fp != phar->fp && fp != phar->ufp && fp != idata->internal_file->fp) {
+	if (fp != phar->fp && fp != phar->ufp && !phar_fp_has_owner(idata, fp)) {
 		php_stream_close(fp);
 	}
 }
@@ -3099,7 +3118,7 @@ int phar_flush_ex(phar_archive_data *phar, zend_string *user_stub, bool is_defau
 
 		if (entry->fp_type == PHAR_MOD) {
 			/* this fp is in use by a phar_entry_data returned by phar_get_entry_data, it will be closed when the phar_entry_data is phar_entry_delref'ed */
-			if (entry->fp_refcount == 0 && entry->fp != phar->fp && entry->fp != phar->ufp) {
+			if (entry->fp && !phar_fp_in_use(phar, entry->fp) && entry->fp != phar->fp && entry->fp != phar->ufp) {
 				php_stream_close(entry->fp);
 			}
 

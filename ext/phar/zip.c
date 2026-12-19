@@ -944,7 +944,9 @@ static int phar_zip_changed_apply_int(phar_entry_info *entry, void *arg) /* {{{ 
 		if (entry->is_dir) {
 			entry->is_modified = 0;
 			if (entry->fp_type == PHAR_MOD && entry->fp != entry->phar->fp && entry->fp != entry->phar->ufp) {
-				php_stream_close(entry->fp);
+				if (entry->fp && !phar_fp_in_use(entry->phar, entry->fp)) {
+					php_stream_close(entry->fp);
+				}
 				entry->fp = NULL;
 				entry->fp_type = PHAR_FP;
 			}
@@ -1133,7 +1135,7 @@ continue_dir:
 			}
 		}
 
-		if (entry->fp_type == PHAR_MOD && entry->fp != entry->phar->fp && entry->fp != entry->phar->ufp && entry->fp_refcount == 0) {
+		if (entry->fp_type == PHAR_MOD && entry->fp != entry->phar->fp && entry->fp != entry->phar->ufp && entry->fp && !phar_fp_in_use(entry->phar, entry->fp)) {
 			php_stream_close(entry->fp);
 		}
 
