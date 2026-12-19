@@ -380,6 +380,9 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
+  . chunk_split() now returns the input string without copying it when
+    $separator is empty. It also skips the splitting loop when $length
+    equals the input string length.
   . Improved performance of array_key_last().
   . Improved performance of array_splice() when inserting without removing
     elements.

@@ -313,6 +313,8 @@ PHP                                                                        NEWS
     password_needs_rehash() stricter. (Andrey Andreev)
   . Improved performance of array_chunk() when not preserving keys.
     (mehmetcansahin)
+  . Improved performance of chunk_split() when $separator is empty or
+    $length equals the input string length. (Weilin Du)
   . Improved performance of resolving the charset of HTML functions,
     especially UTF-8. (Nicolas Grekas)
   . Improved performance of htmlspecialchars() when nothing needs encoding.
