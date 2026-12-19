@@ -3794,6 +3794,18 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 		RETURN_THROWS();
 	}
 
+	if (instanceof_function(Z_OBJCE_P(object), reflection_enum_unit_case_ptr)) {
+		if (!(ZEND_CLASS_CONST_FLAGS(constant) & ZEND_CLASS_CONST_IS_CASE)) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS is not a case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+
+		if (instanceof_function(Z_OBJCE_P(object), reflection_enum_backed_case_ptr) && constant->ce->enum_backing_type == IS_UNDEF) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %pS::%pS is not a backed case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+	}
+
 	if (intern->ptr) {
 		zval_ptr_dtor(reflection_prop_name(Z_OBJ_P(object)));
 		zval_ptr_dtor(reflection_prop_class(Z_OBJ_P(object)));
@@ -7746,20 +7758,6 @@ ZEND_METHOD(ReflectionEnum, getBackingType)
 ZEND_METHOD(ReflectionEnumUnitCase, __construct)
 {
 	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (!(ZEND_CLASS_CONST_FLAGS(ref) & ZEND_CLASS_CONST_IS_CASE)) {
-		const zval *case_name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS is not a case", ref->ce->name, Z_STR_P(case_name));
-		RETURN_THROWS();
-	}
 }
 
 ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
@@ -7775,21 +7773,7 @@ ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
 
 ZEND_METHOD(ReflectionEnumBackedCase, __construct)
 {
-	ZEND_MN(ReflectionEnumUnitCase___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (ref->ce->enum_backing_type == IS_UNDEF) {
-		const zval *case_name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %pS::%pS is not a backed case", ref->ce->name, Z_STR_P(case_name));
-		RETURN_THROWS();
-	}
+	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
 ZEND_METHOD(ReflectionEnumBackedCase, getBackingValue)
