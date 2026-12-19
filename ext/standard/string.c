@@ -3788,6 +3788,9 @@ static void php_similar_str(const char *txt1, size_t len1, const char *txt2, siz
 				*count += 1;
 				*pos1 = p - txt1;
 				*pos2 = q - txt2;
+				if (l == MIN(len1, len2)) {
+					return;
+				}
 			}
 		}
 	}
@@ -3831,7 +3834,7 @@ PHP_FUNCTION(similar_text)
 		Z_PARAM_ZVAL(percent)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (ZSTR_LEN(t1) + ZSTR_LEN(t2) == 0) {
+	if (ZSTR_LEN(t1) == 0 || ZSTR_LEN(t2) == 0) {
 		if (compute_percentage) {
 			ZEND_TRY_ASSIGN_REF_DOUBLE(percent, 0);
 		}

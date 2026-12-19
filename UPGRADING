@@ -382,6 +382,8 @@ PHP 8.7 UPGRADE NOTES
     elements.
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length.
+  . similar_text() now stops searching as soon as a match spans the shorter
+    string. It returns immediately if either string is empty.
   . Improved performance of str_rot13().
   . Improved performance of pack() for large strings using the a, A and Z
     formats.
