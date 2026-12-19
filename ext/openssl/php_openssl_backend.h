@@ -338,6 +338,8 @@ EVP_PKEY *php_openssl_pkey_init_dh(zval *data, bool *is_private);
 EVP_PKEY *php_openssl_pkey_init_ec(zval *data, bool *is_private);
 #if PHP_OPENSSL_API_VERSION >= 0x30000
 void php_openssl_pkey_object_curve_25519_448(zval *return_value, const char *name, zval *data);
+bool php_openssl_pkey_encapsulate(EVP_PKEY *pkey, zend_string **ciphertext, zend_string **secret);
+zend_string *php_openssl_pkey_decapsulate(EVP_PKEY *pkey, const char *ciphertext, size_t ciphertext_len);
 #endif
 zend_long php_openssl_pkey_get_details(zval *return_value, EVP_PKEY *pkey);
 

@@ -59,6 +59,18 @@ namespace Openssl {
         public function __unserialize(array $data): void {}
     }
 
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+    /**
+     * @strict-properties
+     * @not-serializable
+     */
+    final readonly class EncapsulationResult
+    {
+        public string $ciphertext;
+        public string $sharedSecret;
+    }
+#endif
+
 }
 
 namespace {
@@ -755,6 +767,12 @@ function openssl_dh_compute_key(string $public_key, #[\SensitiveParameter] OpenS
  * @param OpenSSLAsymmetricKey|OpenSSLCertificate|array|string $private_key
  */
 function openssl_pkey_derive($public_key, #[\SensitiveParameter] $private_key, int $key_length = 0): string|false {}
+
+#if PHP_OPENSSL_API_VERSION >= 0x30000
+function openssl_pkey_encapsulate(OpenSSLAsymmetricKey $public_key): Openssl\EncapsulationResult|false {}
+
+function openssl_pkey_decapsulate(OpenSSLAsymmetricKey $private_key, string $ciphertext): string|false {}
+#endif
 
 /** @param bool $strong_result */
 function openssl_random_pseudo_bytes(int $length, &$strong_result = null): string {}
