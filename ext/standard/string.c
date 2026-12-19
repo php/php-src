@@ -2324,7 +2324,11 @@ PHP_FUNCTION(chunk_split)
 		RETURN_THROWS();
 	}
 
-	if ((size_t)chunklen > ZSTR_LEN(str)) {
+	if (endlen == 0) {
+		RETURN_STR_COPY(str);
+	}
+
+	if ((size_t)chunklen >= ZSTR_LEN(str)) {
 		/* to maintain BC, we must return original string + ending */
 		result = zend_string_safe_falloc(ZSTR_LEN(str), 1, endlen, 0, /* fallible */ true);
 		if (UNEXPECTED(!result)) {
@@ -2334,10 +2338,6 @@ PHP_FUNCTION(chunk_split)
 		memcpy(ZSTR_VAL(result) + ZSTR_LEN(str), end, endlen);
 		ZSTR_VAL(result)[ZSTR_LEN(result)] = '\0';
 		RETURN_NEW_STR(result);
-	}
-
-	if (!ZSTR_LEN(str)) {
-		RETURN_EMPTY_STRING();
 	}
 
 	result = php_chunk_split(ZSTR_VAL(str), ZSTR_LEN(str), end, endlen, (size_t)chunklen);
