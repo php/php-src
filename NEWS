@@ -164,6 +164,10 @@ PHP                                                                        NEWS
 - SAPI:
   . Fixed bug GH-23424 (LiteSpeed reported failed writes as successful).
     (Lazizbek Ergashev, Ilia Alshanetsky)
+  . Fixed CGI and FPM .user.ini handling when the script directory prefixes
+    DOCUMENT_ROOT or shares a prefix with it, when DOCUMENT_ROOT is empty,
+    and when the same script is served under different DOCUMENT_ROOTs.
+    (Ilia Alshanetsky)
 
 - Session:
   . Fixed upload progress cleanup creating a session and sending a session
