@@ -222,6 +222,9 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getParent() and locale_get_parent() to retrieve the parent
+    locale ID. ICU truncates the ID at the last underscore, so "zh_Hant_TW"
+    yields "zh_Hant". An ID without an underscore yields an empty string.
   . Added Locale::getName() and locale_get_name() to normalize a locale ID
     while retaining its keywords. Locale::getBaseName() and
     locale_get_base_name() return the normalized ID without keywords.

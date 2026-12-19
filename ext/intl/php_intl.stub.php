@@ -539,6 +539,8 @@ function locale_get_name(string $locale): string|false {}
 
 function locale_get_base_name(string $locale): string|false {}
 
+function locale_get_parent(string $locale): string|false {}
+
 /* msgformat */
 
 function msgfmt_create(string $locale, string $pattern): ?MessageFormatter {}
