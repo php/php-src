@@ -38,7 +38,7 @@ if test "$PHP_GMP" != "no"; then
   PHP_NEW_EXTENSION([gmp],
     [gmp.c],
     [$ext_shared],,
-    [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1])
+    [-DZEND_ENABLE_STATIC_TSRMLS_CACHE=1 $PHP_SHORTEN_64_TO_32_CFLAGS])
   PHP_SUBST([GMP_SHARED_LIBADD])
   AC_DEFINE([HAVE_GMP], [1],
     [Define to 1 if the PHP extension 'gmp' is available.])

@@ -145,6 +145,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
 - Unix build system changes:
   . Autoconf minimum required version upgraded to 2.71.
   . The --disable-zend-signals configure option has been removed.
+  . Sources can opt in to -Wshorten-64-to-32 (clang only) by adding
+    $PHP_SHORTEN_64_TO_32_CFLAGS to their compiler flags. To fix a warning,
+    range check the value first, then convert it explicitly.
 
 ========================
 3. Module changes
