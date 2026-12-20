@@ -8,16 +8,16 @@ Steve Seear <stevseea@php.net>
 
 try {
     new ReflectionMethod();
-} catch (ArgumentCountError $re) {
-    echo "Ok - ".$re->getMessage().PHP_EOL;
+} catch (Throwable $re) {
+    echo "Ok - ", $re::class, ': ', $re->getMessage(), "\n";
 }
 try {
     new ReflectionMethod('a', 'b', 'c');
-} catch (ArgumentCountError $re) {
-    echo "Ok - ".$re->getMessage().PHP_EOL;
+} catch (Throwable $re) {
+    echo "Ok - ", $re::class, ': ', $re->getMessage(), "\n";
 }
 
 ?>
 --EXPECT--
-Ok - ReflectionMethod::__construct() expects at least 1 argument, 0 given
-Ok - ReflectionMethod::__construct() expects at most 2 arguments, 3 given
+Ok - ArgumentCountError: ReflectionMethod::__construct() expects at least 1 argument, 0 given
+Ok - ArgumentCountError: ReflectionMethod::__construct() expects at most 2 arguments, 3 given
