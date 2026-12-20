@@ -10,6 +10,7 @@ opcache.jit_buffer_size=16M
 opcache.jit=function
 --SKIPIF--
 <?php
+if (ini_get('opcache.jit') === false) die('skip PHP is compiled without JIT');
 if (PHP_OS_FAMILY === 'Darwin' && php_uname('m') === 'arm64') {
     die('skip JIT code exceeds the branch range on macOS ARM64, see GH-17858');
 }
