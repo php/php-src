@@ -622,35 +622,11 @@ optimize_type_check:
 								++(*opt_count);
 								break;
 							case ZEND_IS_SMALLER:
-								if (opline->opcode == ZEND_BOOL_NOT) {
-									uint8_t tmp_type;
-									uint32_t tmp;
-
-									src->opcode = ZEND_IS_SMALLER_OR_EQUAL;
-									tmp_type = src->op1_type;
-									src->op1_type = src->op2_type;
-									src->op2_type = tmp_type;
-									tmp = src->op1.num;
-									src->op1.num = src->op2.num;
-									src->op2.num = tmp;
-								}
-								COPY_NODE(src->result, opline->result);
-								SET_VAR_SOURCE(src);
-								MAKE_NOP(opline);
-								++(*opt_count);
-								break;
 							case ZEND_IS_SMALLER_OR_EQUAL:
 								if (opline->opcode == ZEND_BOOL_NOT) {
-									uint8_t tmp_type;
-									uint32_t tmp;
-
-									src->opcode = ZEND_IS_SMALLER;
-									tmp_type = src->op1_type;
-									src->op1_type = src->op2_type;
-									src->op2_type = tmp_type;
-									tmp = src->op1.num;
-									src->op1.num = src->op2.num;
-									src->op2.num = tmp;
+									/* !(a < b) is not (b <= a), nor !(a <= b) (b < a), when the operands are
+									 * unordered: NAN, or arrays or objects that cannot be compared. */
+									break;
 								}
 								COPY_NODE(src->result, opline->result);
 								SET_VAR_SOURCE(src);
