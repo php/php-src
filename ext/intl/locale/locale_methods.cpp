@@ -1670,6 +1670,8 @@ U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
 	UErrorCode status = U_ZERO_ERROR;
 	size_t locale_len;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_PATH(locale, locale_len)
 	ZEND_PARSE_PARAMETERS_END();
@@ -1692,6 +1694,8 @@ U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
 	char *locale, minimized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
 	size_t locale_len;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_PATH(locale, locale_len)
