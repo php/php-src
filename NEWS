@@ -161,6 +161,9 @@ PHP                                                                        NEWS
     failed reconnection. (Kamil Tekiela)
   . Fixed memory leak when closing a prepared statement after its connection
     was killed. (Kamil Tekiela)
+  . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
+  . Fixed mysqli_execute_query() not reporting a missing index for statements
+    without a result set. (Kamil Tekiela)
 
 - MySQLnd:
   . Fixed field_count not resetting on OK packet. (Kamil Tekiela)
