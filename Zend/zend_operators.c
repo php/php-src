@@ -3614,9 +3614,10 @@ check_digits:
 				const char *e = ptr + 1;
 
 				if (*e == '-' || *e == '+') {
-					ptr = e++;
+					e++;
 				}
 				if (ZEND_IS_DIGIT(*e)) {
+					ptr = e - 1;
 					goto process_double;
 				}
 			}
