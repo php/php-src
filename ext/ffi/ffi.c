@@ -212,6 +212,7 @@ static void _zend_ffi_type_dtor(zend_ffi_type *type);
 static void zend_ffi_finalize_type(zend_ffi_dcl *dcl);
 static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_type *type2);
 static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type);
+static zend_always_inline zend_ffi_type *zend_ffi_remember_owned_ptr_type(zend_ffi_type **type_ptr);
 static char *zend_ffi_parse_directives(const char *filename, char *code_pos, char **scope_name, char **lib, bool preload);
 static ZEND_FUNCTION(ffi_trampoline);
 static ZEND_COLD void zend_ffi_return_unsupported(zend_ffi_type *type);
@@ -1281,15 +1282,8 @@ static zval *zend_ffi_cdata_read_field(zend_object *obj, zend_string *field_name
 #endif
 
 	if (EXPECTED(!field->bits)) {
-		zend_ffi_type *field_type = field->type;
+		zend_ffi_type *field_type = zend_ffi_remember_owned_ptr_type(&field->type);
 
-		if (ZEND_FFI_TYPE_IS_OWNED(field_type)) {
-			field_type = ZEND_FFI_TYPE(field_type);
-			if (!(field_type->attr & ZEND_FFI_ATTR_STORED)
-			 && field_type->kind == ZEND_FFI_TYPE_POINTER) {
-				field->type = field_type = zend_ffi_remember_type(field_type);
-			}
-		}
 		ptr = (void*)(((char*)ptr) + field->offset);
 		zend_ffi_cdata_to_zval(NULL, ptr, field_type, read_type, rv, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)field->is_const,
 				       false, false);
@@ -1391,14 +1385,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
 
-		dim_type = type->array.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_remember_owned_ptr_type(&type->array.type);
 #if 0
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
@@ -1408,14 +1395,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 		ptr = (void*)(((char*)cdata->ptr) + dim_type->size * dim);
 	} else if (EXPECTED(type->kind == ZEND_FFI_TYPE_POINTER)) {
 		is_const = (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST);
-		dim_type = type->pointer.type;
-		if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-			dim_type = ZEND_FFI_TYPE(dim_type);
-			if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-			 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-				type->pointer.type = dim_type = zend_ffi_remember_type(dim_type);
-			}
-		}
+		dim_type = zend_ffi_remember_owned_ptr_type(&type->pointer.type);
 		if (UNEXPECTED(!cdata->ptr)) {
 			zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 			return &EG(uninitialized_zval);
@@ -1961,14 +1941,7 @@ static zval *zend_ffi_cdata_it_get_current_data(zend_object_iterator *it) /* {{{
 		zend_throw_error(zend_ffi_exception_ce, "NULL pointer dereference");
 		return &EG(uninitialized_zval);
 	}
-	dim_type = type->array.type;
-	if (ZEND_FFI_TYPE_IS_OWNED(dim_type)) {
-		dim_type = ZEND_FFI_TYPE(dim_type);
-		if (!(dim_type->attr & ZEND_FFI_ATTR_STORED)
-		 && dim_type->kind == ZEND_FFI_TYPE_POINTER) {
-			type->array.type = dim_type = zend_ffi_remember_type(dim_type);
-		}
-	}
+	dim_type = zend_ffi_remember_owned_ptr_type(&type->array.type);
 	ptr = (void*)((char*)cdata->ptr + dim_type->size * iter->it.index);
 
 	zval_ptr_dtor(&iter->value);
@@ -3331,6 +3304,22 @@ static zend_ffi_type *zend_ffi_remember_type(zend_ffi_type *type) /* {{{ */
 }
 /* }}} */
 
+/* Gets the type stored in *type_ptr, remembering an owned pointer type first,
+ * so *type_ptr then refers to the stored one. */
+static zend_always_inline zend_ffi_type *zend_ffi_remember_owned_ptr_type(zend_ffi_type **type_ptr) /* {{{ */
+{
+	zend_ffi_type *type = *type_ptr;
+
+	if (ZEND_FFI_TYPE_IS_OWNED(type)) {
+		type = ZEND_FFI_TYPE(type);
+		if (!(type->attr & ZEND_FFI_ATTR_STORED) && type->kind == ZEND_FFI_TYPE_POINTER) {
+			*type_ptr = type = zend_ffi_remember_type(type);
+		}
+	}
+	return type;
+}
+/* }}} */
+
 static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 {
 	struct stat buf;
@@ -4499,11 +4488,11 @@ ZEND_METHOD(FFI, memcpy) /* {{{ */
 	if (type1->kind == ZEND_FFI_TYPE_POINTER) {
 		ptr1 = *(void**)cdata1->ptr;
 	} else {
-		ptr1 = cdata1->ptr;
-		if (type1->kind != ZEND_FFI_TYPE_POINTER && size > type1->size) {
+		if (UNEXPECTED(size > type1->size)) {
 			zend_throw_error(zend_ffi_exception_ce, "Attempt to write over data boundary");
 			RETURN_THROWS();
 		}
+		ptr1 = cdata1->ptr;
 	}
 
 	ZVAL_DEREF(zv2);
@@ -4519,11 +4508,11 @@ ZEND_METHOD(FFI, memcpy) /* {{{ */
 		if (type2->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr2 = *(void**)cdata2->ptr;
 		} else {
-			ptr2 = cdata2->ptr;
-			if (type2->kind != ZEND_FFI_TYPE_POINTER && size > type2->size) {
+			if (UNEXPECTED(size > type2->size)) {
 				zend_throw_error(zend_ffi_exception_ce, "Attempt to read over data boundary");
 				RETURN_THROWS();
 			}
+			ptr2 = cdata2->ptr;
 		}
 	} else {
 		zend_wrong_parameter_class_error(2, "FFI\\CData or string", zv2);
@@ -4568,11 +4557,11 @@ ZEND_METHOD(FFI, memcmp) /* {{{ */
 		if (type1->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr1 = *(void**)cdata1->ptr;
 		} else {
-			ptr1 = cdata1->ptr;
-			if (type1->kind != ZEND_FFI_TYPE_POINTER && size > type1->size) {
+			if (UNEXPECTED(size > type1->size)) {
 				zend_throw_error(zend_ffi_exception_ce, "attempt to read over data boundary");
 				RETURN_THROWS();
 			}
+			ptr1 = cdata1->ptr;
 		}
 	} else {
 		zend_wrong_parameter_class_error(1, "FFI\\CData or string", zv1);
@@ -4592,11 +4581,11 @@ ZEND_METHOD(FFI, memcmp) /* {{{ */
 		if (type2->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr2 = *(void**)cdata2->ptr;
 		} else {
-			ptr2 = cdata2->ptr;
-			if (type2->kind != ZEND_FFI_TYPE_POINTER && size > type2->size) {
+			if (UNEXPECTED(size > type2->size)) {
 				zend_throw_error(zend_ffi_exception_ce, "Attempt to read over data boundary");
 				RETURN_THROWS();
 			}
+			ptr2 = cdata2->ptr;
 		}
 	} else {
 		zend_wrong_parameter_class_error(2, "FFI\\CData or string", zv2);
@@ -4639,11 +4628,11 @@ ZEND_METHOD(FFI, memset) /* {{{ */
 	if (type->kind == ZEND_FFI_TYPE_POINTER) {
 		ptr = *(void**)cdata->ptr;
 	} else {
-		ptr = cdata->ptr;
-		if (type->kind != ZEND_FFI_TYPE_POINTER && size > type->size) {
+		if (UNEXPECTED(size > type->size)) {
 			zend_throw_error(zend_ffi_exception_ce, "attempt to write over data boundary");
 			RETURN_THROWS();
 		}
+		ptr = cdata->ptr;
 	}
 
 	memset(ptr, ch, size);
@@ -4676,11 +4665,11 @@ ZEND_METHOD(FFI, string) /* {{{ */
 		if (type->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr = *(void**)cdata->ptr;
 		} else {
-			ptr = cdata->ptr;
-			if (type->kind != ZEND_FFI_TYPE_POINTER && size > type->size) {
+			if (UNEXPECTED(size > type->size)) {
 				zend_throw_error(zend_ffi_exception_ce, "attempt to read over data boundary");
 				RETURN_THROWS();
 			}
+			ptr = cdata->ptr;
 		}
 		RETURN_STRINGL((char*)ptr, size);
 	} else {
