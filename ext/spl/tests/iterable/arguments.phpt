@@ -47,11 +47,11 @@ int(2)
 TypeError: iterable\count(): Argument #1 ($iterable) must be of type Traversable|array, int given
 TypeError: iterable\reduce(): Argument #2 ($callback) must be a valid callback, no array or string given
 -- return type
-map: Iterator true
-filter: Iterator true
-take: Iterator true
-skip: Iterator true
-chunk: Iterator true
-concat: Iterator true
-zip: Iterator true
-range: Iterator true
+map: Traversable|array true
+filter: Traversable|array true
+take: Traversable|array true
+skip: Traversable|array true
+chunk: Traversable|array true
+concat: Traversable|array true
+zip: Traversable|array true
+range: Traversable|array true

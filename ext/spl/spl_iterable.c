@@ -691,22 +691,18 @@ static const zend_native_generator_funcs spl_iterable_range_funcs = {
 
 PHP_FUNCTION(iterable_range)
 {
-	zend_long start = 0, end = 0, step = 1;
-	bool end_is_null = true;
+	zend_long start = 0, end = ZEND_LONG_MAX, step = 1;
 
 	ZEND_PARSE_PARAMETERS_START(0, 3)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG(start)
-		Z_PARAM_LONG_OR_NULL(end, end_is_null)
+		Z_PARAM_LONG(end)
 		Z_PARAM_LONG(step)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (step == 0) {
 		zend_argument_value_error(3, "cannot be 0");
 		RETURN_THROWS();
-	}
-	if (end_is_null) {
-		end = step > 0 ? ZEND_LONG_MAX : ZEND_LONG_MIN;
 	}
 
 	spl_iterable_range_state *state = emalloc(sizeof(*state));

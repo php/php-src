@@ -58,28 +58,28 @@ namespace {
 
 namespace iterable {
     /** @generator */
-    function map(iterable $iterable, callable $callback): \Iterator {}
+    function map(iterable $iterable, callable $callback): iterable {}
 
     /** @generator */
-    function filter(iterable $iterable, callable $callback): \Iterator {}
+    function filter(iterable $iterable, callable $callback): iterable {}
 
     /** @generator */
-    function take(iterable $iterable, int $length): \Iterator {}
+    function take(iterable $iterable, int $length): iterable {}
 
     /** @generator */
-    function skip(iterable $iterable, int $offset): \Iterator {}
+    function skip(iterable $iterable, int $offset): iterable {}
 
     /** @generator */
-    function chunk(iterable $iterable, int $size): \Iterator {}
+    function chunk(iterable $iterable, int $size): iterable {}
 
     /** @generator */
-    function concat(iterable ...$iterables): \Iterator {}
+    function concat(iterable ...$iterables): iterable {}
 
     /** @generator */
-    function zip(iterable ...$iterables): \Iterator {}
+    function zip(iterable ...$iterables): iterable {}
 
     /** @generator */
-    function range(int $start = 0, ?int $end = null, int $step = 1): \Iterator {}
+    function range(int $start = 0, int $end = PHP_INT_MAX, int $step = 1): iterable {}
 
     function reduce(iterable $iterable, callable $callback, mixed $initial = null): mixed {}
 
