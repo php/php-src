@@ -16,6 +16,10 @@ PHP                                                                        NEWS
     (Yudai Takada)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
 
+- Curl:
+  . Fixed curl_setopt() ignoring errors while building multipart POST fields.
+    (Ilia Alshanetsky)
+
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
     support for 64bit integers or 32bit environments). (marc-mabe)
