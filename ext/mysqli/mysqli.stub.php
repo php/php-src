@@ -599,16 +599,26 @@ const MYSQLI_IS_MARIADB = false;
 
 final class mysqli_driver
 {
-    /** @readonly */
+    /**
+     * @readonly
+     * @virtual
+     */
     public string $client_info;
 
-    /** @readonly */
+    /**
+     * @readonly
+     * @virtual
+     */
     public int $client_version;
 
-    /** @readonly */
+    /**
+     * @readonly
+     * @virtual
+     */
     public int $driver_version;
 
-    public int $report_mode = 0;
+    /** @virtual */
+    public int $report_mode;
 }
 
 class mysqli
@@ -616,108 +626,126 @@ class mysqli
     /**
      * @readonly
      * @link mysqli.affected-rows
+     * @virtual
      */
     public int|string $affected_rows;
 
     /**
      * @readonly
      * @link mysqli.get-client-info
+     * @virtual
      */
     public string $client_info;
 
     /**
      * @readonly
      * @link mysqli.get-client-version
+     * @virtual
      */
     public int $client_version;
 
     /**
      * @readonly
      * @link mysqli.connect-errno
+     * @virtual
      */
     public int $connect_errno;
 
     /**
      * @readonly
      * @link mysqli.connect-error
+     * @virtual
      */
     public ?string $connect_error;
 
     /**
      * @readonly
      * @link mysqli.errno
+     * @virtual
      */
     public int $errno;
 
     /**
      * @readonly
      * @link mysqli.error
+     * @virtual
      */
     public string $error;
 
     /**
      * @readonly
      * @link mysqli.error-list
+     * @virtual
      */
     public array $error_list;
 
     /**
      * @readonly
      * @link mysqli.field-count
+     * @virtual
      */
     public int $field_count;
 
     /**
      * @readonly
      * @link mysqli.get-host-info
+     * @virtual
      */
     public string $host_info;
 
     /**
      * @readonly
      * @link mysqli.info
+     * @virtual
      */
     public ?string $info;
 
     /**
      * @readonly
      * @link mysqli.insert-id
+     * @virtual
      */
     public int|string $insert_id;
 
     /**
      * @readonly
      * @link mysqli.get-server-info
+     * @virtual
      */
     public string $server_info;
 
     /**
      * @readonly
      * @link mysqli.get-server-version
+     * @virtual
      */
     public int $server_version;
 
     /**
      * @readonly
      * @link mysqli.sqlstate
+     * @virtual
      */
     public string $sqlstate;
 
     /**
      * @readonly
      * @link mysqli.get-proto-info
+     * @virtual
      */
     public int $protocol_version;
 
     /**
      * @readonly
      * @link mysqli.thread-id
+     * @virtual
      */
     public int $thread_id;
 
     /**
      * @readonly
      * @link mysqli.warning-count
+     * @virtual
      */
     public int $warning_count;
 
@@ -1030,27 +1058,32 @@ class mysqli_result implements IteratorAggregate
     /**
      * @readonly
      * @link mysqli-result.current-field
+     * @virtual
      */
     public int $current_field;
 
     /**
      * @readonly
      * @link mysqli-result.field-count
+     * @virtual
      */
     public int $field_count;
 
     /**
      * @readonly
      * @link mysqli-result.lengths
+     * @virtual
      */
     public ?array $lengths;
 
     /**
      * @readonly
      * @link mysqli-result.num-rows
+     * @virtual
      */
     public int|string $num_rows;
 
+    /** @virtual */
     public int $type;
 
     public function __construct(mysqli $mysql, int $result_mode = MYSQLI_STORE_RESULT) {}
@@ -1149,57 +1182,67 @@ class mysqli_stmt
     /**
      * @readonly
      * @link mysqli-stmt.affected-rows
+     * @virtual
      */
     public int|string $affected_rows;
 
     /**
      * @readonly
      * @link mysqli-stmt.insert-id
+     * @virtual
      */
     public int|string $insert_id;
 
     /**
      * @readonly
      * @link mysqli-stmt.num-rows
+     * @virtual
      */
     public int|string $num_rows;
 
     /**
      * @readonly
      * @link mysqli-stmt.param-count
+     * @virtual
      */
     public int $param_count;
 
     /**
      * @readonly
      * @link mysqli-stmt.field-count
+     * @virtual
      */
     public int $field_count;
 
     /**
      * @readonly
      * @link mysqli-stmt.errno
+     * @virtual
      */
     public int $errno;
 
     /**
      * @readonly
      * @link mysqli-stmt.error
+     * @virtual
      */
     public string $error;
 
     /**
      * @readonly
      * @link mysqli-stmt.error-list
+     * @virtual
      */
     public array $error_list;
 
     /**
      * @readonly
      * @link mysqli-stmt.sqlstate
+     * @virtual
      */
     public string $sqlstate;
 
+    /** @virtual */
     public int $id;
 
     public function __construct(mysqli $mysql, ?string $query = null) {}
@@ -1321,10 +1364,13 @@ class mysqli_stmt
 
 final class mysqli_warning
 {
+    /** @virtual */
     public string $message;
 
+    /** @virtual */
     public string $sqlstate;
 
+    /** @virtual */
     public int $errno;
 
     private function __construct() {}
