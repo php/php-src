@@ -2012,6 +2012,16 @@ PHP_METHOD(SQLite3Result, fetchArray)
 
 	SQLITE3_CHECK_INITIALIZED(result_obj->db_obj, result_obj->stmt_obj->initialised, SQLite3Result)
 
+	/* A statement with no result columns (e.g. INSERT/UPDATE/DELETE without
+	 * RETURNING) can never produce a row. Stepping it again here would just
+	 * re-run the statement's side effects after SQLite3::query()'s own
+	 * probe step already reset it, see GH-8942/bug #64531. This is a static
+	 * property of the prepared statement, known since it was compiled, so no
+	 * per-call state is needed to detect it. */
+	if (sqlite3_column_count(result_obj->stmt_obj->stmt) == 0) {
+		RETURN_FALSE;
+	}
+
 	ret = sqlite3_step(result_obj->stmt_obj->stmt);
 	switch (ret) {
 		case SQLITE_ROW:
