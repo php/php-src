@@ -127,12 +127,7 @@ static zend_result phar_zip_process_extra(php_stream *fp, phar_entry_info *entry
 		/* set permissions */
 		entry->flags &= PHAR_ENT_COMPRESSION_MASK;
 
-		if (entry->is_dir) {
-			entry->flags |= PHAR_GET_16(h.unix3.perms) & PHAR_ENT_PERM_MASK;
-		} else {
-			entry->flags |= PHAR_GET_16(h.unix3.perms) & PHAR_ENT_PERM_MASK;
-		}
-
+		entry->flags |= PHAR_GET_16(h.unix3.perms) & PHAR_ENT_PERM_MASK;
 	}
 
 	return SUCCESS;
