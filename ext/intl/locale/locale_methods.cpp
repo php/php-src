@@ -2023,7 +2023,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 	RETURN_BOOL(uloc_isRightToLeft(locale));
 }
 
-U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_add_likely_subtags)
 {
 	char *locale, maximized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -2046,7 +2046,7 @@ U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
 	RETURN_STRINGL(maximized_locale, maximized_locale_len);
 }
 
-U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_minimize_subtags)
 {
 	char *locale, minimized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
