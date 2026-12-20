@@ -267,7 +267,7 @@ PHP 8.7 UPGRADE NOTES
 - SPL:
   . Added functions for arrays and Traversables in the iterable namespace.
     iterable\map(), filter(), take(), skip(), chunk(), concat(), zip() and
-    range() return an Iterator that is evaluated lazily. iterable\reduce(),
+    range() return an iterable that is evaluated lazily. iterable\reduce(),
     any(), all(), first(), first_key(), count() and collect() consume their
     input. Callbacks are called with ($value, $key).
     RFC: https://wiki.php.net/rfc/iterator_functions
