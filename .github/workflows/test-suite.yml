@@ -457,11 +457,10 @@ jobs:
       - name: ./configure
         uses: ./.github/actions/configure-x64
         with:
-          # CFLAGS removes O2, so we have to add it again...
           configurationParameters: >-
             --enable-zts
             ${{ matrix.type == 'asan' && '--enable-debug CFLAGS="-fsanitize=undefined,address -fno-sanitize-recover -DZEND_TRACK_ARENA_ALLOC" LDFLAGS="-fsanitize=undefined,address"' || '' }}
-            ${{ matrix.type == 'verify_type_inference' && 'CFLAGS="-DZEND_VERIFY_TYPE_INFERENCE -O2"' || '' }}
+            ${{ matrix.type == 'verify_type_inference' && 'CPPFLAGS="-DZEND_VERIFY_TYPE_INFERENCE"' || '' }}
       - name: make
         run: make -j$(/usr/bin/nproc) >/dev/null
       - name: make install
