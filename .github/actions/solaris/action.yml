@@ -31,7 +31,6 @@ runs:
             --enable-werror \
             --enable-option-checking=fatal \
             --enable-fpm \
-            --without-pear \
             --with-bz2 \
             --with-jpeg \
             --with-webp \
