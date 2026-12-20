@@ -127,6 +127,8 @@ PHP                                                                        NEWS
     on ZTS builds). (lazerg, deba12)
   . Fixed tracing JIT crash on array access in functions using compact(),
     extract() or variable variables. (Jorg Sowa)
+  . Fixed tracing JIT result cleanup when a destructor throws while freeing
+    a temporary array. (tilaven)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a

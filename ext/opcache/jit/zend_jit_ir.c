@@ -12922,7 +12922,11 @@ static int zend_jit_fetch_dim_read(zend_jit_ctx       *jit,
 		}
 
 		if (may_throw) {
-			zend_jit_check_exception(jit);
+			if (Z_MODE(res_addr) == IS_REG) {
+				zend_jit_check_exception_undef_result(jit, opline);
+			} else {
+				zend_jit_check_exception(jit);
+			}
 		}
 	} else if (op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) {
 		ir_BEGIN(IR_UNUSED); /* unreachable tail */
