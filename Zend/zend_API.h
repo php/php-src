@@ -547,7 +547,9 @@ static zend_always_inline void array_init_singleton(zval *arg)
  * IS_NULL, so arg stays safe to destroy. */
 static zend_always_inline bool _array_finit(zval *arg, size_t size)
 {
-	zend_array *ht = zend_fnew_array(size);
+	/* zend_fnew_array() takes a uint32_t: pass sizes above HT_MAX_SIZE as
+	 * HT_MAX_SIZE + 1, so they fail as too large instead of wrapping around. */
+	zend_array *ht = zend_fnew_array(UNEXPECTED(size > HT_MAX_SIZE) ? HT_MAX_SIZE + 1 : (uint32_t) size);
 	if (UNEXPECTED(ht == NULL)) {
 		ZVAL_NULL(arg);
 		return false;
@@ -558,7 +560,9 @@ static zend_always_inline bool _array_finit(zval *arg, size_t size)
 
 static zend_always_inline bool _array_finit_ex(zval *arg, size_t size, bool packed)
 {
-	zend_array *ht = zend_fnew_array(size);
+	/* zend_fnew_array() takes a uint32_t: pass sizes above HT_MAX_SIZE as
+	 * HT_MAX_SIZE + 1, so they fail as too large instead of wrapping around. */
+	zend_array *ht = zend_fnew_array(UNEXPECTED(size > HT_MAX_SIZE) ? HT_MAX_SIZE + 1 : (uint32_t) size);
 	if (UNEXPECTED(ht == NULL)) {
 		ZVAL_NULL(arg);
 		return false;
