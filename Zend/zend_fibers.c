@@ -190,14 +190,11 @@ ZEND_TLS uint32_t zend_fiber_switch_blocking = 0;
 
 static size_t zend_fiber_get_page_size(void)
 {
-	static size_t page_size = 0;
+	size_t page_size = zend_get_page_size();
 
-	if (!page_size) {
-		page_size = zend_get_page_size();
-		if (!page_size || (page_size & (page_size - 1))) {
-			/* anyway, we have to return a valid result */
-			page_size = ZEND_FIBER_DEFAULT_PAGE_SIZE;
-		}
+	if (!page_size || (page_size & (page_size - 1))) {
+		/* anyway, we have to return a valid result */
+		page_size = ZEND_FIBER_DEFAULT_PAGE_SIZE;
 	}
 
 	return page_size;
