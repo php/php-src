@@ -746,7 +746,7 @@ static zend_string *date_format(const char *format, size_t format_len, timelib_t
 			case 'a': length = slprintf(buffer, sizeof(buffer), "%s", t->h >= 12 ? "pm" : "am"); break;
 			case 'A': length = slprintf(buffer, sizeof(buffer), "%s", t->h >= 12 ? "PM" : "AM"); break;
 			case 'B': {
-				int retval = ((((long)t->sse)-(((long)t->sse) - ((((long)t->sse) % 86400) + 3600))) * 10);
+				int retval = (int) (((t->sse % 86400) + 3600) * 10);
 				if (retval < 0) {
 					retval += 864000;
 				}
@@ -972,7 +972,7 @@ PHPAPI int php_idate(char format, time_t ts, bool localtime)
 
 		/* Swatch Beat a.k.a. Internet Time */
 		case 'B':
-			retval = ((((long)t->sse)-(((long)t->sse) - ((((long)t->sse) % 86400) + 3600))) * 10);
+			retval = (int) (((t->sse % 86400) + 3600) * 10);
 			if (retval < 0) {
 				retval += 864000;
 			}
