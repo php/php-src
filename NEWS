@@ -72,6 +72,8 @@ PHP                                                                        NEWS
     (Xuyang Zhang)
   . Fixed IntlTimeZone::fromDateTimeZone() and IntlCalendar::fromDateTime()
     discarding seconds in fixed time zone offsets. (Weilin Du)
+  . Fixed NumberFormatter::getAttribute() and numfmt_get_attribute() returning
+    false when the multiplier is -1. (Xuyang Zhang)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@7f9812f of the master branch, fixing memory
