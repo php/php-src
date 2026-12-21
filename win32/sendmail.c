@@ -612,6 +612,17 @@ static int SendText(char *RPath, const char *Subject, const char *mailTo, const 
 		data_cln = ZSTR_EMPTY_ALLOC();
 	}
 
+	/* The header block above already ended with an empty line, so the first
+	 * line of the body is not preceded by the "\n" the pattern above looks
+	 * for. Dot-stuff it too, otherwise a body starting with ".\r\n" would end
+	 * the DATA section early (RFC 5321, section 4.5.2). */
+	if (ZSTR_LEN(data_cln) > 0 && ZSTR_VAL(data_cln)[0] == '.') {
+		if (!Post(".")) {
+			zend_string_free(data_cln);
+			return FAILED_TO_SEND;
+		}
+	}
+
 	/* send message contents in 1024 chunks */
 	{
 		char c, *e2, *e = ZSTR_VAL(data_cln) + ZSTR_LEN(data_cln);
