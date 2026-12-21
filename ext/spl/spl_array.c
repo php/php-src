@@ -282,9 +282,9 @@ try_again:
 		}
 		return SUCCESS;
 	case IS_RESOURCE:
-		zend_use_resource_as_offset(offset);
 		key->key = NULL;
 		key->h = Z_RES_P(offset)->handle;
+		zend_use_resource_as_offset(offset);
 		break;
 	case IS_DOUBLE:
 		key->key = NULL;
@@ -337,6 +337,9 @@ static zval *spl_array_get_dimension_ptr(bool check_inherited, spl_array_object 
 		return (type == BP_VAR_W || type == BP_VAR_RW) ?
 			&EG(error_zval) : &EG(uninitialized_zval);
 	}
+
+	/* The offset conversion may have run an error handler that replaced the storage */
+	ht = spl_array_get_hash_table(intern);
 
 	if (key.key) {
 		retval = zend_hash_find(ht, key.key);
@@ -529,8 +532,11 @@ static void spl_array_unset_dimension_ex(int check_inherited, zend_object *objec
 		return;
 	}
 
+	/* The offset conversion may run an error handler that releases the object */
+	GC_ADDREF(object);
 	if (get_hash_key(&key, intern, offset) == FAILURE) {
 		zend_illegal_container_offset(object->ce->name, offset, BP_VAR_UNSET);
+		OBJ_RELEASE(object);
 		return;
 	}
 
@@ -559,6 +565,7 @@ static void spl_array_unset_dimension_ex(int check_inherited, zend_object *objec
 	} else {
 		zend_hash_index_del(ht, key.h);
 	}
+	OBJ_RELEASE(object);
 } /* }}} */
 
 static void spl_array_unset_dimension(zend_object *object, zval *offset) /* {{{ */
@@ -591,15 +598,19 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 		}
 	}
 
+	/* The offset conversion may run an error handler that releases the object */
+	GC_ADDREF(object);
+
+	bool result = false;
 	if (!value) {
-		HashTable *ht = spl_array_get_hash_table(intern);
 		spl_hash_key key;
 
 		if (get_hash_key(&key, intern, offset) == FAILURE) {
 			zend_illegal_container_offset(object->ce->name, offset, BP_VAR_IS);
-			return false;
+			goto out;
 		}
 
+		HashTable *ht = spl_array_get_hash_table(intern);
 		if (key.key) {
 			tmp = zend_hash_find(ht, key.key);
 			spl_hash_key_release(&key);
@@ -608,13 +619,14 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 		}
 
 		if (!tmp) {
-			return false;
+			goto out;
 		}
 
 		/* check_empty is only equal to 2 if it is called from offsetExists on this class,
 		 * where it needs to report an offset exists even if the value is null */
 		if (check_empty == 2) {
-			return true;
+			result = true;
+			goto out;
 		}
 
 		if (check_empty && check_inherited && intern->fptr_offset_get) {
@@ -625,12 +637,14 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 	}
 
 	/* empty() check the value is not falsy, isset() only check it is not null */
-	bool result = check_empty ? zend_is_true(value) : Z_TYPE_P(value) != IS_NULL;
+	result = check_empty ? zend_is_true(value) : Z_TYPE_P(value) != IS_NULL;
 
 	if (value == &rv) {
 		zval_ptr_dtor(&rv);
 	}
 
+out:
+	OBJ_RELEASE(object);
 	return result;
 } /* }}} */
 
