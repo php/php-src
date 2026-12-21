@@ -17,6 +17,8 @@
 #endif
 
 #include <unicode/unum.h>
+#include <unicode/compactdecimalformat.h>
+#include <unicode/decimfmt.h>
 #include "../intl_convertcpp.h"
 #include "formatter_class.h"
 
@@ -26,6 +28,19 @@ extern "C" {
 }
 
 #define FORMATTER_UNUM(nfo) reinterpret_cast<UNumberFormat*>(FORMATTER_OBJECT(nfo))
+
+using icu::CompactDecimalFormat;
+using icu::DecimalFormat;
+
+static DecimalFormat *formatter_decimal_format(NumberFormat *nf)
+{
+	UClassID id = nf->getDynamicClassID();
+
+	if (id == DecimalFormat::getStaticClassID() || id == CompactDecimalFormat::getStaticClassID()) {
+		return static_cast<DecimalFormat *>(nf);
+	}
+	return nullptr;
+}
 
 /* {{{ Get formatter attribute value. */
 U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
@@ -55,7 +70,6 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 		case UNUM_MAX_FRACTION_DIGITS:
 		case UNUM_MIN_FRACTION_DIGITS:
 		case UNUM_FRACTION_DIGITS:
-		case UNUM_MULTIPLIER:
 		case UNUM_GROUPING_SIZE:
 		case UNUM_ROUNDING_MODE:
 		case UNUM_FORMAT_WIDTH:
@@ -72,6 +86,17 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 				RETVAL_LONG(value);
 			}
 			break;
+		case UNUM_MULTIPLIER:
+		{
+			/* -1 is a valid multiplier. */
+			const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+			if (df == nullptr) {
+				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+			} else {
+				RETVAL_LONG(df->getMultiplier());
+			}
+			break;
+		}
 		case UNUM_ROUNDING_INCREMENT:
 		{
 			const double value_double = unum_getDoubleAttribute(FORMATTER_UNUM(nfo), attribute);

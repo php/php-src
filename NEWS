@@ -68,6 +68,8 @@ PHP                                                                        NEWS
     discarding seconds in fixed time zone offsets. (Weilin Du)
   . Locale::addLikelySubtags() and Locale::minimizeSubtags() now reset the
     global intl error on success. (Xuyang Zhang)
+  . Fixed NumberFormatter::getAttribute() and numfmt_get_attribute() returning
+    false when the multiplier is -1. (Xuyang Zhang)
 
 - Lexbor:
   . Updated Lexbor to lexbor/lexbor@c78ea52 of the master branch, fixing memory
