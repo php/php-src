@@ -18,7 +18,8 @@ runs:
         export MYSQL_TEST_USER=root
         export MYSQL_TEST_PASSWD=root
         if [[ -z "$PDO_MYSQL_TEST_DSN" ]]; then
-          export PDO_MYSQL_TEST_DSN="mysql:host=localhost;dbname=test"
+          export PDO_MYSQL_TEST_DSN="mysql:host=127.0.0.1;dbname=test"
+          export PDO_MYSQL_TEST_HOST=127.0.0.1
         fi
         export PDO_MYSQL_TEST_USER=root
         export PDO_MYSQL_TEST_PASS=root
