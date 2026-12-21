@@ -172,6 +172,8 @@ const mbfl_encoding *_php_mb_encoding_handler_ex(const php_mb_encoding_handler_i
 		goto out;
 	}
 
+	zend_long max_input_vars = REQUEST_PARSE_BODY_OPTION_GET(max_input_vars, PG(max_input_vars));
+
 	/* count variables contained in `res`.
 	 * separator may contain multiple separator chars; ANY of them demarcate variables */
 	for (char *s1 = res; *s1; s1++) {
@@ -180,6 +182,11 @@ const mbfl_encoding *_php_mb_encoding_handler_ex(const php_mb_encoding_handler_i
 				num++;
 			}
 		}
+	}
+	/* Separators are attacker-controlled and may outnumber the variables by far:
+	 * never allocate for more variables than we are going to accept. */
+	if (ZEND_SIZE_T_GT_ZEND_LONG(num, max_input_vars)) {
+		num = MAX(max_input_vars, 0);
 	}
 	num *= 2; /* need space for variable name and value */
 
@@ -197,6 +204,11 @@ const mbfl_encoding *_php_mb_encoding_handler_ex(const php_mb_encoding_handler_i
 	n = 0;
 	var = php_strtok_r(res, info->separator, &strtok_buf);
 	while (var)  {
+		if (n == num) {
+			php_error_docref(NULL, E_WARNING, "Input variables exceeded " ZEND_LONG_FMT ". To increase the limit change max_input_vars in php.ini.", max_input_vars);
+			goto out;
+		}
+
 		val = strchr(var, '=');
 		if (val) { /* have a value */
 			len_list[n] = php_url_decode(var, val-var);
@@ -216,12 +228,6 @@ const mbfl_encoding *_php_mb_encoding_handler_ex(const php_mb_encoding_handler_i
 		}
 		n++;
 		var = php_strtok_r(NULL, info->separator, &strtok_buf);
-	}
-
-	zend_long max_input_vars = REQUEST_PARSE_BODY_OPTION_GET(max_input_vars, PG(max_input_vars));
-	if (ZEND_SIZE_T_GT_ZEND_LONG(n, max_input_vars * 2)) {
-		php_error_docref(NULL, E_WARNING, "Input variables exceeded " ZEND_LONG_FMT ". To increase the limit change max_input_vars in php.ini.", max_input_vars);
-		goto out;
 	}
 
 	num = n; /* make sure to process initialized vars only */
