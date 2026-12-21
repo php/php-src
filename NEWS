@@ -19,6 +19,10 @@ PHP                                                                        NEWS
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
     (Ilia Alshanetsky)
 
+- Date:
+  . Fixed DateTime::setDate() leaving an inconsistent object when the time of
+    day falls in a DST gap. (lacatoire)
+
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
     childNodes. (Ilia Alshanetsky)
