@@ -44,6 +44,10 @@ PHP                                                                        NEWS
   . Fixed Dom\HTMLDocument::createFromFile() corrupting a multibyte UTF-8
     character split across three or more reads. (hohphu8)
 
+- Embed:
+  . Fixed bug GH-23423 (php_embed_ub_write() loops forever when a write fails
+    and ignore_user_abort is on). (Lazizbek Ergashev, romainhedouin)
+
 - Enchant:
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
