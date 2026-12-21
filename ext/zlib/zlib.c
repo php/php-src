@@ -419,7 +419,7 @@ static zend_string *php_zlib_encode(const char *in_buf, size_t in_len, int encod
 /* }}} */
 
 /* {{{ php_zlib_inflate_rounds() */
-static inline int php_zlib_inflate_rounds(z_stream *Z, size_t max, char **buf, size_t *len)
+static inline int php_zlib_inflate_rounds(z_stream *Z, size_t max, char **buf, size_t *len, bool multi_member)
 {
 	int status, round = 0;
 	php_zlib_buffer buffer = {NULL, NULL, 0, 0, 0};
@@ -443,10 +443,18 @@ static inline int php_zlib_inflate_rounds(z_stream *Z, size_t max, char **buf, s
 
 			buffer.used += buffer.free - Z->avail_out;
 			buffer.free = Z->avail_out;
+			/* A gzip stream can be a series of members: decode the following ones too */
+			if (status == Z_STREAM_END && multi_member && Z->avail_in > 2
+					&& !memcmp(Z->next_in, "\x1f\x8b", 2) && inflateReset(Z) == Z_OK) {
+				status = Z_OK;
+				round = 0;
+			}
 #if 0
 			fprintf(stderr, "%3d: %3d AFTER: size=%7lu,\tfree=%7lu,\tused=%7lu,\tavail_in=%7lu,\tavail_out=%7lu\n", round, status, buffer.size, buffer.free, buffer.used, Z->avail_in, Z->avail_out);
 #endif
-			buffer.size += (buffer.size >> 3) + 1;
+			if (!buffer.free) {
+				buffer.size += (buffer.size >> 3) + 1;
+			}
 		}
 	} while ((Z_BUF_ERROR == status || (Z_OK == status && Z->avail_in)) && ++round < 100);
 
@@ -484,7 +492,8 @@ retry_raw_inflate:
 			Z.next_in = (Bytef *) in_buf;
 			Z.avail_in = in_len + 1; /* NOTE: data must be zero terminated */
 
-			switch (status = php_zlib_inflate_rounds(&Z, max_len, out_buf, out_len)) {
+			switch (status = php_zlib_inflate_rounds(&Z, max_len, out_buf, out_len,
+					encoding != PHP_ZLIB_ENCODING_RAW && !memcmp(in_buf, "\x1f\x8b", 2))) {
 				case Z_STREAM_END:
 					inflateEnd(&Z);
 					return SUCCESS;
