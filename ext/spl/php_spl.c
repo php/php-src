@@ -303,6 +303,34 @@ static bool spl_autoload(zend_string *lc_name, const char *ext, size_t ext_len) 
 	return ret;
 } /* }}} */
 
+/* Reject class names that cannot safely become part of the file path
+ * spl_autoload() builds and passes to the include/require machinery.
+ * This mirrors the character restrictions zend_is_valid_class_name()
+ * already applies on the implicit (engine-triggered) autoload path,
+ * and additionally refuses a second leading (back)slash, since a
+ * single leading backslash is stripped below as a namespace prefix
+ * and must not be allowed to uncover another path-root marker. */
+static bool spl_autoload_class_name_is_safe(zend_string *class_name)
+{
+	size_t start = 0;
+	if (ZSTR_LEN(class_name) && ZSTR_VAL(class_name)[0] == '\\') {
+		start = 1;
+	}
+	if (ZSTR_LEN(class_name) <= start) {
+		return false;
+	}
+	if (ZSTR_VAL(class_name)[start] == '\\' || ZSTR_VAL(class_name)[start] == '/') {
+		return false;
+	}
+	for (size_t i = start; i < ZSTR_LEN(class_name); i++) {
+		unsigned char c = (unsigned char) ZSTR_VAL(class_name)[i];
+		if (c == '.' || c == '/' || c == '\0') {
+			return false;
+		}
+	}
+	return true;
+}
+
 /* {{{ Default autoloader implementation */
 PHP_FUNCTION(spl_autoload)
 {
@@ -312,6 +340,10 @@ PHP_FUNCTION(spl_autoload)
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "S|S!", &class_name, &file_exts) == FAILURE) {
 		RETURN_THROWS();
+	}
+
+	if (!spl_autoload_class_name_is_safe(class_name)) {
+		return;
 	}
 
 	if (!file_exts) {
