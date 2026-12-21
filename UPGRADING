@@ -181,6 +181,10 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- Phar:
+  . realpath() and SplFileInfo::getRealPath() now return canonical phar://
+    URLs for existing archive entries.
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.

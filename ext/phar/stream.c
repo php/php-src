@@ -43,7 +43,8 @@ static const php_stream_wrapper_ops phar_stream_wops = {
 	phar_wrapper_rename,   /* rename */
 	phar_wrapper_mkdir,    /* create directory */
 	phar_wrapper_rmdir,    /* remove directory */
-	NULL
+	NULL,
+	phar_wrapper_realpath
 };
 
 const php_stream_wrapper php_stream_phar_wrapper = {
@@ -563,6 +564,51 @@ static int phar_stream_stat(php_stream *stream, php_stream_statbuf *ssb) /* {{{ 
 	return 0;
 }
 /* }}} */
+
+static zend_string *phar_wrapper_realpath(php_stream_wrapper *wrapper, const char *url)
+{
+	php_url *resource;
+	if (!strpbrk(url + sizeof("phar://") - 1, "/\\")) {
+		zend_string *root = zend_strpprintf(0, "%s/", url);
+		resource = phar_parse_url(wrapper, NULL, ZSTR_VAL(root), "r", PHP_STREAM_URL_STAT_QUIET);
+		zend_string_release(root);
+	} else {
+		resource = phar_parse_url(wrapper, NULL, url, "r", PHP_STREAM_URL_STAT_QUIET);
+	}
+	if (!resource) {
+		return NULL;
+	}
+
+	zend_string *result = NULL;
+	phar_archive_data *phar = phar_get_archive(ZSTR_VAL(resource->host), ZSTR_LEN(resource->host), NULL, 0, NULL);
+	if (!phar || php_check_open_basedir(ZSTR_VAL(phar->fname))) {
+		goto out;
+	}
+
+	char *path = ZSTR_VAL(resource->path);
+	while (*path == '/') {
+		path++;
+	}
+	if (!*path) {
+		result = zend_strpprintf(0, "phar://%pS/", phar->fname);
+		goto out;
+	}
+
+	phar_entry_info *entry = phar_get_entry_info_dir(phar, path, strlen(path), 1, NULL, true);
+	if (entry) {
+		phar_entry_info *target = phar_get_link_source(entry);
+		if (target && !target->is_deleted) {
+			result = zend_strpprintf(0, "phar://%pS/%pS", phar->fname, target->filename);
+		}
+		if (entry->is_temp_dir) {
+			zend_string_release(entry->filename);
+			efree(entry);
+		}
+	}
+out:
+	php_url_free(resource);
+	return result;
+}
 
 /**
  * Stream wrapper stat implementation of stat()
