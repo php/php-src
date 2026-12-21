@@ -5684,7 +5684,7 @@ static void mb_wchar_to_sjismac(uint32_t *in, size_t len, mb_convert_buf *buf, b
 
 	if (buf->state) {
 		w = buf->state & 0xFFFF;
-		if (buf->state & 0xFF000000L) {
+		if (buf->state & 0xFFFF0000L) {
 			goto resume_transcoding_hint;
 		} else {
 			buf->state = 0;
