@@ -688,6 +688,24 @@ static int stream_array_to_fd_set(const HashTable *stream_array, php_growable_fd
 	return cnt ? 1 : 0;
 }
 
+/* Replace the array held by a by-reference stream_select() argument.
+ * The new array is stored before the old value is released, the same way the
+ * engine assigns to typed references: releasing the old value can run user code
+ * (e.g. a stream wrapper's stream_close()) that rebinds the reference to a typed
+ * property, and the new array must not slip past that property's type check. */
+static void stream_array_assign(zval *zv, zend_array *arr)
+{
+	ZEND_ASSERT(Z_ISREF_P(zv));
+	zend_reference *ref = Z_REF_P(zv);
+	if (UNEXPECTED(ZEND_REF_HAS_TYPE_SOURCES(ref))) {
+		zend_try_assign_typed_ref_arr(ref, arr);
+		return;
+	}
+	zval tmp;
+	ZVAL_ARR(&tmp, arr);
+	zend_safe_assign_to_variable_noref(&ref->val, &tmp);
+}
+
 static int stream_array_from_fd_set(zval *stream_array, const HashTable *orig, const php_growable_fd_set *fds)
 {
 	HashTable *ht = zend_new_array(zend_hash_num_elements(orig));
@@ -726,7 +744,7 @@ static int stream_array_from_fd_set(zval *stream_array, const HashTable *orig, c
 	} ZEND_HASH_FOREACH_END();
 
 	/* replace the old array, respecting typed references */
-	ZEND_TRY_ASSIGN_ARR(stream_array, ht);
+	stream_array_assign(stream_array, ht);
 
 	return ret;
 }
@@ -767,7 +785,7 @@ static int stream_array_emulate_read_fd_set(zval *stream_array, const HashTable 
 
 	if (ret > 0) {
 		/* replace the old array, respecting typed references */
-		ZEND_TRY_ASSIGN_ARR(stream_array, ht);
+		stream_array_assign(stream_array, ht);
 	} else {
 		zend_array_destroy(ht);
 	}
@@ -878,10 +896,10 @@ PHP_FUNCTION(stream_select)
 		if (retval > 0) {
 			php_stream_error_operation_end(context);
 			if (w_ht != NULL) {
-				ZEND_TRY_ASSIGN_ARR(w_ref, zend_new_array(0));
+				stream_array_assign(w_ref, zend_new_array(0));
 			}
 			if (e_ht != NULL) {
-				ZEND_TRY_ASSIGN_ARR(e_ref, zend_new_array(0));
+				stream_array_assign(e_ref, zend_new_array(0));
 			}
 			RETVAL_LONG(retval);
 			goto cleanup;

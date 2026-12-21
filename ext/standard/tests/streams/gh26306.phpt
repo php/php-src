@@ -14,6 +14,7 @@ class SelectMutatingWrapper {
     public $context;
     public static $castStream;
     public static $onCast;
+    public static $onClose;
 
     public function stream_open(string $path, string $mode, int $options, ?string &$openedPath): bool {
         return true;
@@ -26,6 +27,14 @@ class SelectMutatingWrapper {
             $fn();
         }
         return self::$castStream ?? false;
+    }
+
+    public function stream_close(): void {
+        if (self::$onClose !== null) {
+            $fn = self::$onClose;
+            self::$onClose = null;
+            $fn();
+        }
     }
 }
 
@@ -66,6 +75,15 @@ try {
     echo $ex->getMessage(), "\n";
 }
 var_dump($box->slot, count($r));
+
+echo "Binding \$read to a typed property while the old array is released:\n";
+$box = new TypedIntBox();
+$r = [fopen('selmut://d', 'rb')];
+$w = null;
+SelectMutatingWrapper::$onCast = function () use (&$r) { $r = [fopen('selmut://close_hook', 'rb')]; };
+SelectMutatingWrapper::$onClose = function () use (&$r, $box) { $r = 42; $box->slot = &$r; };
+var_dump(stream_select($r, $w, $e, 0));
+var_dump($box->slot);
 ?>
 --EXPECT--
 Overwriting $read with a scalar during the cast:
@@ -79,3 +97,6 @@ Binding $write to a typed property, buffered read path:
 Cannot assign array to reference held by property TypedIntBox::$slot of type int
 int(2)
 int(1)
+Binding $read to a typed property while the old array is released:
+int(0)
+int(42)
