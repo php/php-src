@@ -19,8 +19,8 @@ function test(string $label, Closure $partial, array $params): void {
             try {
                 $p = $r->getParameter($param);
                 echo $p->getPosition(), " $", $p->getName(), "\n";
-            } catch (ReflectionException $e) {
-                echo $e->getMessage(), "\n";
+            } catch (Throwable $e) {
+                echo $e::class, ': ', $e->getMessage(), "\n";
             }
         }
     }
@@ -38,21 +38,21 @@ test('No parameters left', strlen('x', ...), ['string', 0]);
 --EXPECTF--
 Bound parameter is removed
   ReflectionFunction
-    'a': false, Function {closure:pfa:%s:%d}() has no parameter $a
+    'a': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter $a
     'b': true, 0 $b
     'c': true, 1 $c
     'rest': true, 2 $rest
     0: true, 0 $b
     2: true, 2 $rest
-    3: false, Function {closure:pfa:%s:%d}() has no parameter at offset 3
+    3: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter at offset 3
   ReflectionMethod
-    'a': false, Method Closure::__invoke() has no parameter $a
+    'a': false, ReflectionException: Method Closure::__invoke() has no parameter $a
     'b': true, 0 $b
     'c': true, 1 $c
     'rest': true, 2 $rest
     0: true, 0 $b
     2: true, 2 $rest
-    3: false, Method Closure::__invoke() has no parameter at offset 3
+    3: false, ReflectionException: Method Closure::__invoke() has no parameter at offset 3
 Named placeholders are reordered
   ReflectionFunction
     'a': true, 1 $a
@@ -66,54 +66,54 @@ Named placeholders are reordered
     1: true, 1 $a
 Placeholders for a variadic
   ReflectionFunction
-    'rest': false, Function {closure:pfa:%s:%d}() has no parameter $rest
+    'rest': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter $rest
     'rest0': true, 0 $rest0
     'rest1': true, 1 $rest1
     1: true, 1 $rest1
-    2: false, Function {closure:pfa:%s:%d}() has no parameter at offset 2
+    2: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter at offset 2
   ReflectionMethod
-    'rest': false, Method Closure::__invoke() has no parameter $rest
+    'rest': false, ReflectionException: Method Closure::__invoke() has no parameter $rest
     'rest0': true, 0 $rest0
     'rest1': true, 1 $rest1
     1: true, 1 $rest1
-    2: false, Method Closure::__invoke() has no parameter at offset 2
+    2: false, ReflectionException: Method Closure::__invoke() has no parameter at offset 2
 Instance method
   ReflectionFunction
-    'a': false, Function {closure:pfa:%s:%d}() has no parameter $a
+    'a': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter $a
     'b': true, 0 $b
     0: true, 0 $b
-    1: false, Function {closure:pfa:%s:%d}() has no parameter at offset 1
+    1: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter at offset 1
   ReflectionMethod
-    'a': false, Method Closure::__invoke() has no parameter $a
+    'a': false, ReflectionException: Method Closure::__invoke() has no parameter $a
     'b': true, 0 $b
     0: true, 0 $b
-    1: false, Method Closure::__invoke() has no parameter at offset 1
+    1: false, ReflectionException: Method Closure::__invoke() has no parameter at offset 1
 Static method
   ReflectionFunction
     'a': true, 0 $a
-    'b': false, Function {closure:pfa:%s:%d}() has no parameter $b
+    'b': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter $b
     0: true, 0 $a
-    1: false, Function {closure:pfa:%s:%d}() has no parameter at offset 1
+    1: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter at offset 1
   ReflectionMethod
     'a': true, 0 $a
-    'b': false, Method Closure::__invoke() has no parameter $b
+    'b': false, ReflectionException: Method Closure::__invoke() has no parameter $b
     0: true, 0 $a
-    1: false, Method Closure::__invoke() has no parameter at offset 1
+    1: false, ReflectionException: Method Closure::__invoke() has no parameter at offset 1
 Internal function
   ReflectionFunction
-    'search': false, Function {closure:pfa:%s:%d}() has no parameter $search
+    'search': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter $search
     'subject': true, 1 $subject
     0: true, 0 $replace
-    2: false, Function {closure:pfa:%s:%d}() has no parameter at offset 2
+    2: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameter at offset 2
   ReflectionMethod
-    'search': false, Method Closure::__invoke() has no parameter $search
+    'search': false, ReflectionException: Method Closure::__invoke() has no parameter $search
     'subject': true, 1 $subject
     0: true, 0 $replace
-    2: false, Method Closure::__invoke() has no parameter at offset 2
+    2: false, ReflectionException: Method Closure::__invoke() has no parameter at offset 2
 No parameters left
   ReflectionFunction
-    'string': false, Function {closure:pfa:%s:%d}() has no parameters
-    0: false, Function {closure:pfa:%s:%d}() has no parameters
+    'string': false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameters
+    0: false, ReflectionException: Function {closure:pfa:%s:%d}() has no parameters
   ReflectionMethod
-    'string': false, Method Closure::__invoke() has no parameters
-    0: false, Method Closure::__invoke() has no parameters
+    'string': false, ReflectionException: Method Closure::__invoke() has no parameters
+    0: false, ReflectionException: Method Closure::__invoke() has no parameters

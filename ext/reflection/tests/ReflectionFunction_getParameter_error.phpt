@@ -8,56 +8,56 @@ function noParams() {}
 
 try {
     var_dump($function->getParameter('Array'));
-} catch(ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($function->getParameter(-1));
-} catch(ValueError $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($function->getParameter(3));
-} catch(ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 $function = new ReflectionFunction('foo');
 
 try {
     var_dump($function->getParameter('Bar'));
-} catch(ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($function->getParameter(-1));
-} catch(ValueError $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($function->getParameter(1));
-} catch(ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 $function = new ReflectionFunction('noParams');
 
 try {
     var_dump($function->getParameter(1));
-} catch(ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 ?>
 --EXPECT--
-Function sort() has no parameter $Array
-ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
-Function sort() has no parameter at offset 3
-Function foo() has no parameter $Bar
-ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
-Function foo() has no parameter at offset 1
-Function noParams() has no parameters
+ReflectionException: Function sort() has no parameter $Array
+ValueError: ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
+ReflectionException: Function sort() has no parameter at offset 3
+ReflectionException: Function foo() has no parameter $Bar
+ValueError: ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
+ReflectionException: Function foo() has no parameter at offset 1
+ReflectionException: Function noParams() has no parameters

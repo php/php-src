@@ -20,18 +20,18 @@ foreach ($functions as $function) {
     foreach (['b', 1] as $param) {
         try {
             $function->getParameter($param);
-        } catch (ReflectionException $e) {
-            echo $e->getMessage(), PHP_EOL;
+        } catch (Throwable $e) {
+            echo $e::class, ': ', $e->getMessage(), "\n";
         }
     }
 }
 ?>
 --EXPECT--
-Function {closure:C::closure():4}() has no parameter $b
-Function {closure:C::closure():4}() has no parameter at offset 1
-Function {closure:C::noParams():5}() has no parameters
-Function {closure:C::noParams():5}() has no parameters
-Method C::method() has no parameter $b
-Method C::method() has no parameter at offset 1
-Method Closure::__invoke() has no parameter $b
-Method Closure::__invoke() has no parameter at offset 1
+ReflectionException: Function {closure:C::closure():4}() has no parameter $b
+ReflectionException: Function {closure:C::closure():4}() has no parameter at offset 1
+ReflectionException: Function {closure:C::noParams():5}() has no parameters
+ReflectionException: Function {closure:C::noParams():5}() has no parameters
+ReflectionException: Method C::method() has no parameter $b
+ReflectionException: Method C::method() has no parameter at offset 1
+ReflectionException: Method Closure::__invoke() has no parameter $b
+ReflectionException: Method Closure::__invoke() has no parameter at offset 1

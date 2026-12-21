@@ -10,18 +10,18 @@ var_dump($function->hasParameter('0'));
 
 try {
     $function->getParameter('0');
-} catch (ReflectionException $e) {
-    echo $e->getMessage(), PHP_EOL;
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     new ReflectionParameter('foo', '0');
-} catch (ReflectionException $e) {
-    echo $e->getMessage(), PHP_EOL;
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 ?>
 --EXPECT--
 bool(true)
 bool(false)
-Function foo() has no parameter $0
-The parameter specified by its name could not be found
+ReflectionException: Function foo() has no parameter $0
+ReflectionException: The parameter specified by its name could not be found

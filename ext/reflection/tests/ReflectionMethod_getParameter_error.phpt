@@ -6,20 +6,20 @@ $method = new ReflectionMethod('WeakReference', 'create');
 
 try {
     var_dump($method->getParameter('Object'));
-} catch (ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($method->getParameter(-1));
-} catch (ValueError $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($method->getParameter(3));
-} catch (ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 class C {
@@ -30,35 +30,35 @@ $method = new ReflectionMethod('C', 'foo');
 
 try {
     var_dump($method->getParameter('Bar'));
-} catch (ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($method->getParameter(-1));
-} catch (ValueError $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 try {
     var_dump($method->getParameter(1));
-} catch (ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 
 $method = new ReflectionMethod('WeakReference', 'get');
 
 try {
     var_dump($method->getParameter(1));
-} catch (ReflectionException $e) {
-    print($e->getMessage() . PHP_EOL);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), "\n";
 }
 ?>
 --EXPECT--
-Method WeakReference::create() has no parameter $Object
-ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
-Method WeakReference::create() has no parameter at offset 3
-Method C::foo() has no parameter $Bar
-ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
-Method C::foo() has no parameter at offset 1
-Method WeakReference::get() has no parameters
+ReflectionException: Method WeakReference::create() has no parameter $Object
+ValueError: ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
+ReflectionException: Method WeakReference::create() has no parameter at offset 3
+ReflectionException: Method C::foo() has no parameter $Bar
+ValueError: ReflectionFunctionAbstract::getParameter(): Argument #1 ($param) must be greater than or equal to 0
+ReflectionException: Method C::foo() has no parameter at offset 1
+ReflectionException: Method WeakReference::get() has no parameters
