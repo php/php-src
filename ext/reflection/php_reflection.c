@@ -2161,6 +2161,8 @@ ZEND_METHOD(ReflectionFunctionAbstract, getNumberOfRequiredParameters)
  * no such parameter, with an exception set if the argument itself is invalid. */
 static zend_long find_parameter_offset(const zend_function *fptr, const zend_string *arg_name, zend_long position)
 {
+	ZEND_ASSERT(arg_name == NULL || position == 0);
+
 	uint32_t num_args = fptr->common.num_args;
 	if (fptr->common.fn_flags & ZEND_ACC_VARIADIC) {
 		num_args++;
@@ -2191,11 +2193,11 @@ static zend_long find_parameter_offset(const zend_function *fptr, const zend_str
 	return -1;
 }
 
-/* {{{ Returns whether a parameter exists, by name or 0-based position */
+/* Returns whether a parameter exists, by name or 0-based position */
 ZEND_METHOD(ReflectionFunctionAbstract, hasParameter)
 {
-	reflection_object *intern;
-	zend_function *fptr;
+	const reflection_object *intern;
+	const zend_function *fptr;
 	zend_string *arg_name = NULL;
 	zend_long position = 0;
 
@@ -2211,12 +2213,11 @@ ZEND_METHOD(ReflectionFunctionAbstract, hasParameter)
 	}
 	RETURN_BOOL(offset >= 0);
 }
-/* }}} */
 
-/* {{{ Returns a parameter by name or 0-based position */
+/* Returns a parameter by name or 0-based position */
 ZEND_METHOD(ReflectionFunctionAbstract, getParameter)
 {
-	reflection_object *intern;
+	const reflection_object *intern;
 	zend_function *fptr;
 	zend_string *arg_name = NULL;
 	zend_long position = 0;
@@ -2262,7 +2263,6 @@ ZEND_METHOD(ReflectionFunctionAbstract, getParameter)
 		return_value
 	);
 }
-/* }}} */
 
 /* {{{ Returns an array of parameter objects for this function */
 ZEND_METHOD(ReflectionFunctionAbstract, getParameters)
