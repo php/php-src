@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: e522ed675b89a61b3c5fcea817d326cf0241e6b8 */
+ * Stub hash: 7607c693ccd04b80a3061864660d62e6b0cecdfe */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -1141,8 +1141,8 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(collator_get_sort_key, arginfo_collator_get_sort_key)
 	ZEND_FE(intl_get_error_code, arginfo_intl_get_error_code)
 	ZEND_FE(intl_get_error_message, arginfo_intl_get_error_message)
-	ZEND_FE(intl_is_failure, arginfo_intl_is_failure)
-	ZEND_FE(intl_error_name, arginfo_intl_error_name)
+	ZEND_RAW_FENTRY("intl_is_failure", zif_intl_is_failure, arginfo_intl_is_failure, ZEND_ACC_COMPILE_TIME_EVAL, NULL, NULL)
+	ZEND_RAW_FENTRY("intl_error_name", zif_intl_error_name, arginfo_intl_error_name, ZEND_ACC_COMPILE_TIME_EVAL, NULL, NULL)
 	ZEND_FE(datefmt_create, arginfo_datefmt_create)
 	ZEND_FE(datefmt_get_datetype, arginfo_datefmt_get_datetype)
 	ZEND_FE(datefmt_get_timetype, arginfo_datefmt_get_timetype)

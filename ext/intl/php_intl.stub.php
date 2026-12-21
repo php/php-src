@@ -326,8 +326,10 @@ function intl_get_error_code(): int {}
 
 function intl_get_error_message(): string {}
 
+/** @compile-time-eval */
 function intl_is_failure(int $errorCode): bool {}
 
+/** @compile-time-eval */
 function intl_error_name(int $errorCode): string {}
 
 /* dateformat */
