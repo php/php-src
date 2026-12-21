@@ -190,6 +190,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-25956 (quoted-printable stream filter leaves trailing
     whitespace unencoded with custom line breaks). (Sebastian Turner,
     Ilia Alshanetsky)
+  . Fixed proc_open() pipe handling when extensions store non-stream
+    resources in proc->pipes. (Levi Morrison)
 
 - Streams:
   . Fixed exceptions thrown by TLS PSK callbacks being wrapped in a
