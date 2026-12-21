@@ -270,6 +270,10 @@ static pid_t waitpid_cached(php_process_handle *proc, int *wait_status, int opti
 
 static bool proc_open_pipe_must_not_close(const zend_resource *pipe)
 {
+	/* Closed pipe (type -1) or not a stream (e.g. from an extension). */
+	if (pipe->type != php_file_le_stream() && pipe->type != php_file_le_pstream()) {
+		return false;
+	}
 	const php_stream *stream = (const php_stream*)pipe->ptr;
 	return stream != NULL && (stream->flags & PHP_STREAM_FLAG_NO_FCLOSE) != 0;
 }
