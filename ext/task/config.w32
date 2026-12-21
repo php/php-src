@@ -1,0 +1,7 @@
+ARG_ENABLE('task', 'task support', 'no');
+
+if (PHP_TASK != 'no') {
+	AC_DEFINE('HAVE_TASK', 1, "Define to 1 if the PHP extension 'task' is available.");
+
+	EXTENSION('task', 'task.c', null, '/DZEND_ENABLE_STATIC_TSRMLS_CACHE=1');
+}
