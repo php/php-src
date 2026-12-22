@@ -11,4 +11,4 @@ class Foo {
 
 ?>
 --EXPECTF--
-Fatal error: get-only virtual property Foo::$bar must not specify asymmetric visibility in %s on line %d
+Fatal error: Property Foo::$bar is virtual and get-only, so it cannot have asymmetric visibility in %s on line %d

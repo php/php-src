@@ -9,4 +9,4 @@ readonly class C {
 
 ?>
 --EXPECTF--
-Fatal error: Hooked properties cannot be readonly in %s on line %d
+Fatal error: Property C::$prop is readonly and cannot declare hooks in %s on line %d

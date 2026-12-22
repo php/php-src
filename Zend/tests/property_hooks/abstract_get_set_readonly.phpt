@@ -1,16 +1,13 @@
 --TEST--
-Readonly property cannot implement set hook of get/set abstract property
+readonly property does not satisfy get/set abstract property
 --FILE--
 <?php
-abstract class A {
+abstract class P {
     protected abstract int $prop { get; set; }
 }
-class C extends A {
-    protected readonly int $prop;
-    public function __construct(int $prop) {
-        $this->prop = $prop;
-    }
+class C extends P {
+    public function __construct(protected readonly int $prop) {}
 }
 ?>
 --EXPECTF--
-Fatal error: Readonly property C::$prop cannot implement set hook required by class A::$prop in %s on line %d
+Fatal error: Property C::$prop must be writable to satisfy P::$prop, but is readonly in %s on line %d

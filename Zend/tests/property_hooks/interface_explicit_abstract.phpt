@@ -9,4 +9,4 @@ interface I {
 
 ?>
 --EXPECTF--
-Fatal error: Property in interface cannot be explicitly abstract. All interface members are implicitly abstract in %s on line %d
+Fatal error: Property I::$prop is implicitly abstract and cannot be declared abstract in an interface in %s on line %d

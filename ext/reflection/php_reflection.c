@@ -5985,6 +5985,17 @@ static zend_property_info *reflection_property_get_effective_prop(
 	return prop;
 }
 
+static zend_function *reflection_property_get_raw_value_trampoline(
+		const zend_property_info *prop, zend_property_hook_kind kind, zend_string *name)
+{
+	const char *method = kind == ZEND_PROPERTY_HOOK_GET ? "getRawValue" : "setRawValue";
+	zend_function *func = zend_get_property_hook_trampoline(prop, kind, name);
+
+	func->internal_function.reserved[ZEND_PROPERTY_HOOK_TRAMPOLINE_METHOD_SLOT] = (void *) method;
+
+	return func;
+}
+
 ZEND_METHOD(ReflectionProperty, getRawValue)
 {
 	const reflection_object *intern;
@@ -6039,7 +6050,7 @@ ZEND_METHOD(ReflectionProperty, getRawValue)
 			RETURN_COPY_VALUE(member_p);
 		}
 	} else {
-		zend_function *func = zend_get_property_hook_trampoline(prop, ZEND_PROPERTY_HOOK_GET, ref->unmangled_name);
+		zend_function *func = reflection_property_get_raw_value_trampoline(prop, ZEND_PROPERTY_HOOK_GET, ref->unmangled_name);
 		zend_call_known_instance_method_with_0_params(func, Z_OBJ_P(object), return_value);
 	}
 }
@@ -6056,7 +6067,7 @@ static void zend_reflection_property_set_raw_value_ex(zend_property_info *prop,
 		object->handlers->write_property(object, unmangled_name, value, cache_slot);
 		EG(fake_scope) = old_scope;
 	} else {
-		zend_function *func = zend_get_property_hook_trampoline(prop, ZEND_PROPERTY_HOOK_SET, unmangled_name);
+		zend_function *func = reflection_property_get_raw_value_trampoline(prop, ZEND_PROPERTY_HOOK_SET, unmangled_name);
 		zend_call_known_instance_method_with_1_params(func, object, NULL, value);
 	}
 }
@@ -6125,10 +6136,11 @@ static zend_result reflection_property_check_lazy_compatible(
 	}
 
 	if (prop->flags & ZEND_ACC_VIRTUAL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Cannot use %s() on virtual property %pS::$%pS",
-				method, prop->ce->name,
-				unmangled_name);
+		zend_throw_property_no_backing_value_for_method(
+			reflection_exception_ptr,
+			prop->ce->name,
+			unmangled_name,
+			method);
 		return FAILURE;
 	}
 

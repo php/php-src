@@ -9,4 +9,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Cannot declare hooks for static property in %s on line %d
+Fatal error: Property Test::$prop is static and cannot declare hooks in %s on line %d

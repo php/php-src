@@ -14,4 +14,4 @@ class C implements I {
 
 ?>
 --EXPECTF--
-Fatal error: Set type of C::$prop must be supertype of string|int (as in interface I) in %s on line %d
+Fatal error: Property C::$prop must accept string|int or a supertype for writes (as in interface I) in %s on line %d

@@ -11,4 +11,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Abstract property Test::$prop must specify at least one abstract hook in %s on line %d
+Fatal error: Property Test::$prop must declare at least one abstract hook in %s on line %d

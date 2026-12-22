@@ -22,4 +22,4 @@ try {
 
 ?>
 --EXPECT--
-Error: Undefined property P::$prop
+Error: Property P::$prop is undefined

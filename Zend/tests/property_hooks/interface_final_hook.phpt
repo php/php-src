@@ -7,4 +7,4 @@ interface I {
 }
 ?>
 --EXPECTF--
-Fatal error: Property hook cannot be both abstract and final in %s on line %d
+Fatal error: Property I::$prop has conflicting modifiers abstract and final on its get hook in %s on line %d
