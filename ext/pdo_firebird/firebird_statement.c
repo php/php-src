@@ -208,6 +208,12 @@ static int pdo_firebird_stmt_execute(pdo_stmt_t *stmt) /* {{{ */
 			unsigned int i;
 			for (i = 0; i < S->out_sqlda.sqld; i++) {
 				XSQLVAR *var = &S->out_sqlda.sqlvar[i];
+				/* CHAR is read as VARCHAR (see GH-8576). This must happen before the
+				 * buffers are filled: EXECUTE PROCEDURE fills them in isc_dsql_execute2(),
+				 * before the columns are described (GH-26414). */
+				if ((var->sqltype & ~1) == SQL_TEXT) {
+					var->sqltype = SQL_VARYING | (var->sqltype & 1);
+				}
 				if (var->sqlind) {
 					efree(var->sqlind);
 				}
@@ -317,9 +323,6 @@ static int pdo_firebird_stmt_describe(pdo_stmt_t *stmt, int colno) /* {{{ */
 	int colname_len;
 	char *cp;
 
-	if ((var->sqltype & ~1) == SQL_TEXT) {
-		var->sqltype = SQL_VARYING | (var->sqltype & 1);
-	}
 	colname_len = (S->H->fetch_table_names && var->relname_length)
 					? (var->aliasname_length + var->relname_length + 1)
 					: (var->aliasname_length);
