@@ -1937,7 +1937,7 @@ ZEND_API void zend_fetch_debug_backtrace(zval *return_value, int skip_last, int 
 			 * which is observable by destructors. */
 			call = zend_generator_check_placeholder_frame(call);
 			if (UNEXPECTED(!call->func)) {
-				/* Trampolines like the FFI or __call() closure ones free their
+				/* Trampolines like the FFI or Closure::__invoke() ones free their
 				 * function and reset EX(func) before returning. VM interrupts
 				 * (timeouts, signals) are handled while this frame is still on
 				 * top of the stack, so skip it. */
