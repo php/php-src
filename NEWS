@@ -161,6 +161,9 @@ PHP                                                                        NEWS
     aggregates, or collations of a persistent connection shared by several
     PDO objects. (Ilia Alshanetsky)
 
+- PDO_Firebird:
+  . Fixed bind PHP booleans to columns that are not BOOLEAN. (mariuz)
+
 - PDO_ODBC:
   . Fixed bug GH-26180 (SQLGetCursorName() length is not clamped before
     ZVAL_STRINGL() (out-of-bounds stack read)) (Calvin Buckley)
