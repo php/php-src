@@ -350,7 +350,7 @@ PHP_FUNCTION(apache_get_version)
 PHP_FUNCTION(apache_get_modules)
 {
 	int n;
-	char *p;
+	const char *p;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
@@ -373,7 +373,7 @@ PHP_MINFO_FUNCTION(apache)
 	smart_str tmp1 = {0};
 	char tmp[1024];
 	int n, max_requests;
-	char *p;
+	const char *p;
 	server_rec *serv = ((php_struct *) SG(server_context))->r->server;
 #ifndef PHP_WIN32
 	AP_DECLARE_DATA extern unixd_config_rec ap_unixd_config;
