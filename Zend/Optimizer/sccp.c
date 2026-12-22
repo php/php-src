@@ -871,8 +871,8 @@ static inline zend_result ct_eval_func_call_ex(
 	}
 	EG(capture_warnings_during_sccp) = 0;
 
-	efree(execute_data);
 	EG(current_execute_data) = prev_execute_data;
+	efree(execute_data);
 	return retval;
 }
 
