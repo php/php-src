@@ -212,7 +212,8 @@ trailing_comma:
 					 * that it cannot shift. That includes PHP_JSON_T_ERROR, so
 					 * an error code from the scanner can already be set.
 					 * php_json_yyerror() keeps that code. It sets
-					 * PHP_JSON_ERROR_SYNTAX only if no error code is set. */
+					 * PHP_JSON_ERROR_SYNTAX only if no error code is set.
+					 * YYERROR alone sets no error code. */
 					php_json_yyerror(parser, NULL);
 					YYERROR;
 				}
