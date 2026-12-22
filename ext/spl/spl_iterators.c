@@ -1339,7 +1339,7 @@ static spl_dual_it_object* spl_dual_it_construct(INTERNAL_FUNCTION_PARAMETERS, z
 				return NULL;
 			}
 			intern->u.caching.flags |= flags & CIT_PUBLIC;
-			array_init(&intern->u.caching.zcache);
+			ZVAL_EMPTY_ARRAY(&intern->u.caching.zcache);
 			break;
 		}
 		case DIT_IteratorIterator: {
@@ -2299,6 +2299,7 @@ static inline void spl_caching_it_next(spl_dual_it_object *intern)
 			zval *data = &intern->current.data;
 
 			ZVAL_DEREF(data);
+			SEPARATE_ARRAY(&intern->u.caching.zcache);
 			array_set_zval_key(Z_ARRVAL(intern->u.caching.zcache), key, data);
 		}
 		/* Recursion ? */
@@ -2363,10 +2364,17 @@ static inline void spl_caching_it_next(spl_dual_it_object *intern)
 	}
 }
 
+static inline void spl_caching_it_clear_cache(spl_dual_it_object *intern)
+{
+	zval old_cache = intern->u.caching.zcache;
+	ZVAL_EMPTY_ARRAY(&intern->u.caching.zcache);
+	zval_ptr_dtor(&old_cache);
+}
+
 static inline void spl_caching_it_rewind(spl_dual_it_object *intern)
 {
 	spl_dual_it_rewind(intern);
-	zend_hash_clean(Z_ARRVAL(intern->u.caching.zcache));
+	spl_caching_it_clear_cache(intern);
 	spl_caching_it_next(intern);
 }
 
@@ -2472,6 +2480,7 @@ PHP_METHOD(CachingIterator, offsetSet)
 		RETURN_THROWS();
 	}
 
+	SEPARATE_ARRAY(&intern->u.caching.zcache);
 	Z_TRY_ADDREF_P(value);
 	zend_symtable_update(Z_ARRVAL(intern->u.caching.zcache), key, value);
 }
@@ -2521,7 +2530,10 @@ PHP_METHOD(CachingIterator, offsetUnset)
 		RETURN_THROWS();
 	}
 
-	zend_symtable_del(Z_ARRVAL(intern->u.caching.zcache), key);
+	if (zend_symtable_exists(Z_ARRVAL(intern->u.caching.zcache), key)) {
+		SEPARATE_ARRAY(&intern->u.caching.zcache);
+		zend_symtable_del(Z_ARRVAL(intern->u.caching.zcache), key);
+	}
 }
 /* }}} */
 
@@ -2603,11 +2615,12 @@ PHP_METHOD(CachingIterator, setFlags)
 		zend_throw_exception(spl_ce_InvalidArgumentException, "Unsetting flag TOSTRING_USE_INNER is not possible", 0);
 		RETURN_THROWS();
 	}
-	if ((flags & CIT_FULL_CACHE) != 0 && (intern->u.caching.flags & CIT_FULL_CACHE) == 0) {
-		/* clear on (re)enable */
-		zend_hash_clean(Z_ARRVAL(intern->u.caching.zcache));
-	}
+	bool clear_cache = (flags & CIT_FULL_CACHE) != 0 && (intern->u.caching.flags & CIT_FULL_CACHE) == 0;
 	intern->u.caching.flags = (intern->u.caching.flags & ~CIT_PUBLIC) | (flags & CIT_PUBLIC);
+	if (clear_cache) {
+		/* clear on (re)enable */
+		spl_caching_it_clear_cache(intern);
+	}
 }
 /* }}} */
 
