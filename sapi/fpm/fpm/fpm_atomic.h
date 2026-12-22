@@ -177,6 +177,8 @@ static inline int fpm_spinlock_with_max_retries(atomic_t *lock, unsigned int max
 
 #if defined(__ATOMIC_RELEASE)
 #define fpm_unlock(lock) __atomic_store_n(&(lock), 0, __ATOMIC_RELEASE)
+#elif defined(HAVE_BUILTIN_ATOMIC)
+#define fpm_unlock(lock) __sync_lock_release(&(lock))
 #else
 #define fpm_unlock(lock) do { __asm__ __volatile__("" : : : "memory"); (lock) = 0; } while (0)
 #endif
