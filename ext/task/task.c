@@ -6,6 +6,8 @@
 
 #include "php.h"
 #include "ext/standard/info.h"
+#include "ext/standard/php_var.h"
+#include "zend_smart_str.h"
 #include "php_task.h"
 #include "task_arginfo.h"
 #include "zend_closures.h"
@@ -18,6 +20,9 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <sys/mman.h>
+#include <pthread.h>
+#include <stdint.h>
 #include <errno.h>
 #include "zend_exceptions.h"
 
@@ -28,6 +33,7 @@
 #endif
 
 #define MAX_WORKERS 256
+#define MAX_TASK_BYTES (16 * 1024 * 1024)
 
 static zend_class_entry *task_manager_ce;
 static zend_object_handlers task_manager_handlers;
@@ -41,6 +47,7 @@ typedef struct {
     pid_t *workers;
     int created_count;
     int task_pipe;
+    pthread_mutex_t *read_lock;
 } TaskPool;
 
 
@@ -85,34 +92,96 @@ static zend_long task_get_worker_count(zend_object *obj)
 }
 
 
-/* Each child inherits the registered closure at fork time. The pipe is a
- * shared FIFO: a child reads another value only after its callback finishes. */
-static void task_worker(int task_pipe, zval *handler)
+/* Return 1 for a complete read, 0 for EOF, and -1 for an error. */
+static int task_read_all(int fd, void *buffer, size_t length)
 {
-    zend_long value;
+    size_t received = 0;
+    while (received < length) {
+        ssize_t n = read(fd, (char *)buffer + received, length - received);
+        if (n == 0) {
+            return received == 0 ? 0 : -1;
+        }
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return -1;
+        }
+        received += (size_t)n;
+    }
+    return 1;
+}
 
+static bool task_write_all(int fd, const void *buffer, size_t length)
+{
+    const char *bytes = (const char *)buffer;
+    size_t sent = 0;
+    while (sent < length) {
+        ssize_t n = write(fd, bytes + sent, length - sent);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    return true;
+}
+
+/* The lock keeps one worker responsible for both the length and payload.
+ * It is released before the PHP handler runs, so handlers run concurrently. */
+static void task_worker(int task_pipe, pthread_mutex_t *read_lock, zval *handler)
+{
     while (true) {
-        size_t received = 0;
-        while (received < sizeof(value)) {
-            ssize_t n = read(task_pipe, (char *)&value + received, sizeof(value) - received);
-            if (n == 0) {
-                close(task_pipe);
-                _exit(0);
-            }
-            if (n < 0) {
-                if (errno == EINTR) {
-                    continue;
-                }
-                close(task_pipe);
-                _exit(1);
-            }
-            received += (size_t)n;
+        uint32_t length;
+        int lock_result = pthread_mutex_lock(read_lock);
+        if (lock_result != 0) {
+            close(task_pipe);
+            _exit(1);
+        }
+        int read_result = task_read_all(task_pipe, &length, sizeof(length));
+        if (read_result != 1) {
+            pthread_mutex_unlock(read_lock);
+            close(task_pipe);
+            _exit(read_result == 0 ? 0 : 1);
+        }
+        if (length == 0 || length > MAX_TASK_BYTES) {
+            pthread_mutex_unlock(read_lock);
+            close(task_pipe);
+            _exit(1);
+        }
+        unsigned char *payload = emalloc(length);
+        read_result = task_read_all(task_pipe, payload, length);
+        pthread_mutex_unlock(read_lock);
+        if (read_result != 1) {
+            efree(payload);
+            close(task_pipe);
+            _exit(1);
         }
 
         zval argument, retval;
-        ZVAL_LONG(&argument, value);
+        const unsigned char *cursor = payload;
+        php_unserialize_data_t unserialize_data;
+        ZVAL_UNDEF(&argument);
+        PHP_VAR_UNSERIALIZE_INIT(unserialize_data);
+        bool valid = php_var_unserialize(&argument, &cursor, payload + length, &unserialize_data)
+            && cursor == payload + length;
+        PHP_VAR_UNSERIALIZE_DESTROY(unserialize_data);
+        efree(payload);
+        if (!valid || EG(exception)) {
+            if (Z_TYPE(argument) != IS_UNDEF) {
+                zval_ptr_dtor(&argument);
+            }
+            if (EG(exception)) {
+                zend_clear_exception();
+            }
+            fprintf(stderr, "TaskManager worker could not decode a task\n");
+            continue;
+        }
         ZVAL_UNDEF(&retval);
         zend_result result = call_user_function(NULL, nullptr, handler, &retval, 1, &argument);
+        zval_ptr_dtor(&argument);
         if (Z_TYPE(retval) != IS_UNDEF) {
             zval_ptr_dtor(&retval);
         }
@@ -137,6 +206,8 @@ static void task_pool_shutdown(TaskPool *pool)
         while (waitpid(pool->workers[i], &status, 0) < 0 && errno == EINTR) {
         }
     }
+    pthread_mutex_destroy(pool->read_lock);
+    munmap(pool->read_lock, sizeof(*pool->read_lock));
     free(pool->workers);
     free(pool);
 }
@@ -155,6 +226,36 @@ static TaskPool *task_pool_create(int count, zval *handler)
         return nullptr;
     }
 
+    pool->read_lock = mmap(NULL, sizeof(*pool->read_lock),
+        PROT_READ | PROT_WRITE, MAP_SHARED | MAP_ANONYMOUS, -1, 0);
+    if (pool->read_lock == MAP_FAILED) {
+        close(pipe_fds[0]);
+        close(pipe_fds[1]);
+        free(pool->workers);
+        free(pool);
+        return nullptr;
+    }
+    pthread_mutexattr_t attributes;
+    int lock_error = pthread_mutexattr_init(&attributes);
+    bool attributes_initialized = lock_error == 0;
+    if (lock_error == 0) {
+        lock_error = pthread_mutexattr_setpshared(&attributes, PTHREAD_PROCESS_SHARED);
+    }
+    if (lock_error == 0) {
+        lock_error = pthread_mutex_init(pool->read_lock, &attributes);
+    }
+    if (attributes_initialized) {
+        pthread_mutexattr_destroy(&attributes);
+    }
+    if (lock_error != 0) {
+        munmap(pool->read_lock, sizeof(*pool->read_lock));
+        close(pipe_fds[0]);
+        close(pipe_fds[1]);
+        free(pool->workers);
+        free(pool);
+        return nullptr;
+    }
+
     pool->task_pipe = pipe_fds[1];
     fflush(nullptr);
     for (int i = 0; i < count; i++) {
@@ -166,7 +267,7 @@ static TaskPool *task_pool_create(int count, zval *handler)
         }
         if (pid == 0) {
             close(pipe_fds[1]);
-            task_worker(pipe_fds[0], handler);
+            task_worker(pipe_fds[0], pool->read_lock, handler);
             _exit(1);
         }
         pool->workers[pool->created_count++] = pid;
@@ -175,21 +276,30 @@ static TaskPool *task_pool_create(int count, zval *handler)
     return pool;
 }
 
-static bool task_enqueue(TaskPool *pool, zend_long value)
+static bool task_enqueue(TaskPool *pool, zval *value)
 {
-    const char *bytes = (const char *)&value;
-    size_t sent = 0;
-    while (sent < sizeof(value)) {
-        ssize_t n = write(pool->task_pipe, bytes + sent, sizeof(value) - sent);
-        if (n < 0) {
-            if (errno == EINTR) {
-                continue;
-            }
-            return false;
-        }
-        sent += (size_t)n;
+    smart_str buffer = {0};
+    php_serialize_data_t serialize_data;
+    PHP_VAR_SERIALIZE_INIT(serialize_data);
+    php_var_serialize(&buffer, value, &serialize_data);
+    PHP_VAR_SERIALIZE_DESTROY(serialize_data);
+    if (EG(exception)) {
+        smart_str_free(&buffer);
+        return false;
     }
-    return true;
+
+    zend_string *payload = smart_str_extract(&buffer);
+    if (ZSTR_LEN(payload) == 0 || ZSTR_LEN(payload) > MAX_TASK_BYTES) {
+        zend_string_release(payload);
+        zend_value_error("Task payload must be at most %d bytes", MAX_TASK_BYTES);
+        return false;
+    }
+
+    uint32_t length = (uint32_t)ZSTR_LEN(payload);
+    bool sent = task_write_all(pool->task_pipe, &length, sizeof(length))
+        && task_write_all(pool->task_pipe, ZSTR_VAL(payload), length);
+    zend_string_release(payload);
+    return sent;
 }
 
 
@@ -455,10 +565,9 @@ PHP_METHOD(TaskManager, start)
 
 PHP_METHOD(TaskManager, run)
 {
-    zend_long data;
-
+    zval *data;
     ZEND_PARSE_PARAMETERS_START(1, 1)
-        Z_PARAM_LONG(data)
+        Z_PARAM_ZVAL(data)
     ZEND_PARSE_PARAMETERS_END();
 
     const TaskManagerObject *obj = task_get_object(
@@ -470,7 +579,11 @@ PHP_METHOD(TaskManager, run)
         RETURN_THROWS();
     }
 
-    RETURN_BOOL(task_enqueue(obj->pool, data));
+    bool queued = task_enqueue(obj->pool, data);
+    if (EG(exception)) {
+        RETURN_THROWS();
+    }
+    RETURN_BOOL(queued);
 }
 
 /* =========================================

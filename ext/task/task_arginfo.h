@@ -1,5 +1,5 @@
 /* This is a generated file, edit task.stub.php instead.
- * Stub hash: fd3cc5f222fbcf2899b7a0f3165db15e9743468d */
+ * Stub hash: 009ad494bb86279000476699a392a7ef92ff2f90 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_test1, 0, 0, IS_VOID, 0)
 ZEND_END_ARG_INFO()
@@ -27,7 +27,7 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_TaskManager_addFunction arginfo_class_TaskManager_executeFunction
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_run, 0, 1, _IS_BOOL, 0)
-	ZEND_ARG_TYPE_INFO(0, data, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO(0, data, IS_MIXED, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_FUNCTION(test1);

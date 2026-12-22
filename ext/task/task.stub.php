@@ -23,5 +23,5 @@ final class TaskManager
     public function shutdown() : bool {}
 
     public function addFunction(Closure $handler): void {}
-    public function run(int $data): bool {}
+    public function run(mixed $data): bool {}
 }
