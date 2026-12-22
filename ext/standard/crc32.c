@@ -128,18 +128,16 @@ PHPAPI uint32_t php_crc32_bulk_update(uint32_t crc, const char *p, size_t nr)
 
 PHPAPI zend_result php_crc32_stream_bulk_update(uint32_t *crc, php_stream *fp, size_t nr)
 {
-	size_t handled = 0, n;
+	size_t handled = 0;
 	char buf[1024];
 
 	while (handled < nr) {
-		n = nr - handled;
-		n = (n < sizeof(buf)) ? n : sizeof(buf); /* tweak to buf size */
-
-		n = php_stream_read(fp, buf, n);
+		size_t to_read = MIN(nr - handled, sizeof(buf));
+		ssize_t n = php_stream_read(fp, buf, to_read);
 		if (n > 0) {
-			*crc = php_crc32_bulk_update(*crc, buf, n);
-			handled += n;
-		} else { /* EOF */
+			*crc = php_crc32_bulk_update(*crc, buf, (size_t) n);
+			handled += (size_t) n;
+		} else { /* EOF or error */
 			return FAILURE;
 		}
 	}

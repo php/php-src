@@ -24,6 +24,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
     support for 64bit integers or 32bit environments). (marc-mabe)
 
+- DBA:
+  . Fixed crash in the flatfile handler when reading the database file fails.
+    (hohphu8)
+
 - DOM:
   . Fixed crash when replaceChild() replaces the doctype with a node that is
     not a doctype. (Ilia Alshanetsky)
@@ -152,6 +156,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
 
 - Phar:
+  . Fixed rewriting a phar silently dropping data when reading an entry fails.
+    (hohphu8)
   . Fixed bug GH-26181 (PharFileInfo could crash when opening a non-Phar
     file without an entry path). (br1p4v3s1, restimguay)
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
