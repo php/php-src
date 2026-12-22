@@ -7314,6 +7314,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 				jit->delay_var = -1;
 				jit->delay_refs = NULL;
 				zend_jit_def_reg(jit, res_addr, ir_PHI_N(IR_LONG, n, res_inputs->refs));
+				if (!zend_jit_store_var_if_necessary(jit, opline->result.var, res_addr, MAY_BE_LONG)) {
+					return 0;
+				}
 			} else if (opline->opcode == ZEND_SPACESHIP) {
 				jit_set_Z_TYPE_INFO(jit, res_addr, IS_LONG);
 			}
