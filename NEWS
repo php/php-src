@@ -189,7 +189,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26414 (CHAR output parameter of EXECUTE PROCEDURE is read as
     VARCHAR (heap over-read)). (mariuz)
   . Refuse string parameters longer than 32767 bytes. (mariuz)
-  . Fix NUMERIC/DECIMAL values at the lower BIGINT limit. (mariuz)
+  . Fixed NUMERIC/DECIMAL values at the lower BIGINT limit. (mariuz)
+  . Fixed exec() of statements that return values. (mariuz)
 
 - PDO_ODBC:
   . Fixed bug GH-26180 (SQLGetCursorName() length is not clamped before
