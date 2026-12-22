@@ -121,6 +121,8 @@ PHP                                                                        NEWS
     failed TLS setup. (adapik)
   . Fixed bug GH-26159 (stream_get_meta_data() keeps reporting timed_out on a
     TLS stream after a later read succeeded). (Graham Campbell)
+  . Fixed bug GH-21545 (openssl_x509_parse() validTo_time_t after the year
+    3000). (Jakub Zelenka)
 
 - PDO:
   . Fixed destroying a persistent PDO instance discarding SQLite functions,
