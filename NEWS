@@ -12,6 +12,8 @@ PHP                                                                        NEWS
   . Fixed uninitialized read of CG(in_compilation) when an INI handler raises
     an error at ZTS thread startup. (Kévin Dunglas)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
+  . Fixed bug GH-26406 (data race on the cached page size when starting
+    fibers from several threads in ZTS builds). (Thomas)
 
 - Curl:
   . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
