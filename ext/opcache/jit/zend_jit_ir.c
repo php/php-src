@@ -5874,11 +5874,6 @@ static int zend_jit_long_math_helper(zend_jit_ctx   *jit,
 				ref = ir_PHI_2(IR_LONG, ref, ir_CONST_LONG(0));
 			}
 		}
-	} else if (opcode == ZEND_SPACESHIP) {
-		ir_ref lhs = jit_Z_LVAL(jit, op1_addr);
-		ir_ref rhs = same_ops ? lhs : jit_Z_LVAL(jit, op2_addr);
-
-		ref = ir_SUB_L(ir_ZEXT_L(ir_GT(lhs, rhs)), ir_ZEXT_L(ir_LT(lhs, rhs)));
 	} else {
 		ir_op op;
 		ir_ref op1, op2;
@@ -5999,8 +5994,6 @@ static int zend_jit_long_math_helper(zend_jit_ctx   *jit,
 			func = ir_CONST_FC_FUNC(shift_right_function);
 		} else if (opcode == ZEND_MOD) {
 			func = ir_CONST_FC_FUNC(mod_function);
-		} else if (opcode == ZEND_SPACESHIP) {
-			func = ir_CONST_FC_FUNC(compare_function);
 		} else {
 			ZEND_UNREACHABLE();
 		}
@@ -6871,6 +6864,8 @@ static ir_op zend_jit_cmp_op(const zend_op *opline)
 	return op;
 }
 
+static ir_ref zend_jit_cmp_numeric(zend_jit_ctx *jit, const zend_op *opline, ir_ref op1, ir_ref op2, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr);
+
 static ir_ref zend_jit_cmp_long_long(zend_jit_ctx   *jit,
                                      const zend_op  *opline,
                                      zend_ssa_range *op1_range,
@@ -6884,10 +6879,10 @@ static ir_ref zend_jit_cmp_long_long(zend_jit_ctx   *jit,
                                      const void     *exit_addr,
                                      bool       skip_comparison)
 {
-	ir_ref ref;
 	bool result;
 
-	if (zend_jit_is_constant_cmp_long_long(opline, op1_range, op1_addr, op2_range, op2_addr, &result)) {
+	if (opline->opcode != ZEND_SPACESHIP
+	 && zend_jit_is_constant_cmp_long_long(opline, op1_range, op1_addr, op2_range, op2_addr, &result)) {
 		if (!smart_branch_opcode ||
 		    smart_branch_opcode == ZEND_JMPZ_EX ||
 		    smart_branch_opcode == ZEND_JMPNZ_EX) {
@@ -6913,7 +6908,26 @@ static ir_ref zend_jit_cmp_long_long(zend_jit_ctx   *jit,
 		}
 	}
 
-	ref = ir_CMP_OP(zend_jit_cmp_op(opline), jit_Z_LVAL(jit, op1_addr), jit_Z_LVAL(jit, op2_addr));
+	ir_ref op1 = jit_Z_LVAL(jit, op1_addr);
+	ir_ref op2 = jit_Z_LVAL(jit, op2_addr);
+	return zend_jit_cmp_numeric(jit, opline, op1, op2,
+		res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
+}
+
+static ir_ref zend_jit_cmp_numeric(zend_jit_ctx *jit, const zend_op *opline, ir_ref op1, ir_ref op2, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
+{
+	ir_ref ref;
+
+	if (opline->opcode == ZEND_SPACESHIP) {
+		ir_ref lt = ir_ZEXT_L(ir_LT(op1, op2));
+		/* ZEND_THREEWAY_COMPARE returns 1 for unordered operands. */
+		ir_ref gt = ir_ZEXT_L(jit->ctx.ir_base[op1].type == IR_DOUBLE ? ir_UGT(op1, op2) : ir_GT(op1, op2));
+
+		jit_set_Z_LVAL(jit, res_addr, ir_SUB_L(gt, lt));
+		return ir_END();
+	}
+
+	ref = ir_CMP_OP(zend_jit_cmp_op(opline), op1, op2);
 
 	if (!smart_branch_opcode || smart_branch_opcode == ZEND_JMPNZ_EX || smart_branch_opcode == ZEND_JMPZ_EX) {
 		jit_set_Z_TYPE_INFO_ref(jit, jit_ZVAL_ADDR(jit, res_addr),
@@ -6949,83 +6963,31 @@ static ir_ref zend_jit_cmp_long_long(zend_jit_ctx   *jit,
 
 static ir_ref zend_jit_cmp_long_double(zend_jit_ctx *jit, const zend_op *opline, zend_jit_addr op1_addr, zend_jit_addr op2_addr, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
 {
-	ir_ref ref = ir_CMP_OP(zend_jit_cmp_op(opline), ir_INT2D(jit_Z_LVAL(jit, op1_addr)), jit_Z_DVAL(jit, op2_addr));
-
-	if (!smart_branch_opcode || smart_branch_opcode == ZEND_JMPNZ_EX || smart_branch_opcode == ZEND_JMPZ_EX) {
-		jit_set_Z_TYPE_INFO_ref(jit, jit_ZVAL_ADDR(jit, res_addr),
-			ir_ADD_U32(ir_ZEXT_U32(ref), ir_CONST_U32(IS_FALSE)));
-	}
-	if (exit_addr) {
-		if (smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) {
-			ir_GUARD(ref, ir_CONST_ADDR(exit_addr));
-		} else {
-			ir_GUARD_NOT(ref, ir_CONST_ADDR(exit_addr));
-		}
-	} else if (smart_branch_opcode) {
-		return jit_IF_ex(jit, ref,
-			(smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) ? target_label2 : target_label);
-	}
-	return ir_END();
+	return zend_jit_cmp_numeric(jit, opline, ir_INT2D(jit_Z_LVAL(jit, op1_addr)), jit_Z_DVAL(jit, op2_addr),
+		res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
 }
 
 static ir_ref zend_jit_cmp_double_long(zend_jit_ctx *jit, const zend_op *opline, zend_jit_addr op1_addr, zend_jit_addr op2_addr, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
 {
-	ir_ref ref = ir_CMP_OP(zend_jit_cmp_op(opline), jit_Z_DVAL(jit, op1_addr), ir_INT2D(jit_Z_LVAL(jit, op2_addr)));
-
-	if (!smart_branch_opcode || smart_branch_opcode == ZEND_JMPNZ_EX || smart_branch_opcode == ZEND_JMPZ_EX) {
-		jit_set_Z_TYPE_INFO_ref(jit, jit_ZVAL_ADDR(jit, res_addr),
-			ir_ADD_U32(ir_ZEXT_U32(ref), ir_CONST_U32(IS_FALSE)));
-	}
-	if (exit_addr) {
-		if (smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) {
-			ir_GUARD(ref, ir_CONST_ADDR(exit_addr));
-		} else {
-			ir_GUARD_NOT(ref, ir_CONST_ADDR(exit_addr));
-		}
-	} else if (smart_branch_opcode) {
-		return jit_IF_ex(jit, ref,
-			(smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) ? target_label2 : target_label);
-	}
-	return ir_END();
+	return zend_jit_cmp_numeric(jit, opline, jit_Z_DVAL(jit, op1_addr), ir_INT2D(jit_Z_LVAL(jit, op2_addr)),
+		res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
 }
 
 static ir_ref zend_jit_cmp_double_double(zend_jit_ctx *jit, const zend_op *opline, zend_jit_addr op1_addr, zend_jit_addr op2_addr, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
 {
-	ir_ref ref = ir_CMP_OP(zend_jit_cmp_op(opline), jit_Z_DVAL(jit, op1_addr), jit_Z_DVAL(jit, op2_addr));
-
-	if (!smart_branch_opcode || smart_branch_opcode == ZEND_JMPNZ_EX || smart_branch_opcode == ZEND_JMPZ_EX) {
-		jit_set_Z_TYPE_INFO_ref(jit, jit_ZVAL_ADDR(jit, res_addr),
-			ir_ADD_U32(ir_ZEXT_U32(ref), ir_CONST_U32(IS_FALSE)));
-	}
-	if (exit_addr) {
-		if (smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) {
-			if (opline->opcode != ZEND_IS_NOT_IDENTICAL) {
-				ir_GUARD(ref, ir_CONST_ADDR(exit_addr));
-			} else {
-				ir_GUARD_NOT(ref, ir_CONST_ADDR(exit_addr));
-			}
-		} else {
-			if (opline->opcode != ZEND_IS_NOT_IDENTICAL) {
-				ir_GUARD_NOT(ref, ir_CONST_ADDR(exit_addr));
-			} else {
-				ir_GUARD(ref, ir_CONST_ADDR(exit_addr));
-			}
-		}
-	} else if (smart_branch_opcode) {
-		return jit_IF_ex(jit, ref,
-			(smart_branch_opcode == ZEND_JMPZ || smart_branch_opcode == ZEND_JMPZ_EX) ? target_label2 : target_label);
-	}
-	if (opline->opcode != ZEND_IS_IDENTICAL
-	 && opline->opcode != ZEND_IS_NOT_IDENTICAL
-	 && opline->opcode != ZEND_CASE_STRICT) {
-		return ir_END();
-	} else {
-		return IR_NULL; /* success */
-	}
+	return zend_jit_cmp_numeric(jit, opline, jit_Z_DVAL(jit, op1_addr), jit_Z_DVAL(jit, op2_addr),
+		res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
 }
 
 static ir_ref zend_jit_cmp_slow(zend_jit_ctx *jit, ir_ref ref, const zend_op *opline, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
 {
+	if (opline->opcode == ZEND_SPACESHIP) {
+		if (sizeof(zend_long) == 8) {
+			ref = ir_SEXT_L(ref);
+		}
+		jit_set_Z_LVAL(jit, res_addr, ref);
+		return ir_END();
+	}
 	ref = ir_CMP_OP(zend_jit_cmp_op(opline), ref, ir_CONST_I32(0));
 
 	if (!smart_branch_opcode || smart_branch_opcode == ZEND_JMPNZ_EX || smart_branch_opcode == ZEND_JMPZ_EX) {
@@ -7077,9 +7039,14 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 		(op2_info & (MAY_BE_LONG|MAY_BE_DOUBLE)) &&
 		((op1_info & ((MAY_BE_ANY|MAY_BE_UNDEF)-(MAY_BE_LONG|MAY_BE_DOUBLE))) ||
 		 (op2_info & ((MAY_BE_ANY|MAY_BE_UNDEF)-(MAY_BE_LONG|MAY_BE_DOUBLE))));
-	ir_refs *end_inputs;
+	ir_refs *end_inputs, *res_inputs = NULL;
 
 	ir_refs_init(end_inputs, 8);
+	if (opline->opcode == ZEND_SPACESHIP && Z_MODE(res_addr) == IS_REG) {
+		ir_refs_init(res_inputs, 5);
+		jit->delay_var = Z_SSA_VAR(res_addr);
+		jit->delay_refs = res_inputs;
+	}
 
 	if (Z_MODE(op1_addr) == IS_REG) {
 		if (!has_concrete_type(op2_info & MAY_BE_ANY) && jit->ra[Z_SSA_VAR(op1_addr)].ref == IR_NULL) {
@@ -7342,6 +7309,14 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 			jit->b = -1;
 		} else {
 			ir_MERGE_N(n, end_inputs->refs);
+			if (res_inputs) {
+				ZEND_ASSERT(res_inputs->count == n);
+				jit->delay_var = -1;
+				jit->delay_refs = NULL;
+				zend_jit_def_reg(jit, res_addr, ir_PHI_N(IR_LONG, n, res_inputs->refs));
+			} else if (opline->opcode == ZEND_SPACESHIP) {
+				jit_set_Z_TYPE_INFO(jit, res_addr, IS_LONG);
+			}
 		}
 	} else if (smart_branch_opcode && !exit_addr) {
 		/* dead code */
@@ -17893,6 +17868,7 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 		case ZEND_QM_ASSIGN:
 		case ZEND_IS_SMALLER:
 		case ZEND_IS_SMALLER_OR_EQUAL:
+		case ZEND_SPACESHIP:
 		case ZEND_IS_EQUAL:
 		case ZEND_IS_NOT_EQUAL:
 		case ZEND_IS_IDENTICAL:
@@ -17934,7 +17910,6 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 		case ZEND_SL:
 		case ZEND_SR:
 		case ZEND_MOD:
-		case ZEND_SPACESHIP:
 			op1_info = OP1_INFO();
 			op2_info = OP2_INFO();
 			if (trace && trace->op1_type != IS_UNKNOWN) {
