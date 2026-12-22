@@ -17,9 +17,11 @@ final class TaskManager
     public function __construct(int $workers = 2) {}
 
     public function getWorkerCount(): int {}
+    public function executeFunction(Closure $handler): void{}
 
-    public function start() : void {}
-    public function shutdown() : void {}
+    public function start() : bool {}
+    public function shutdown() : bool {}
 
     public function addFunction(Closure $handler): void {}
+    public function run(int $data): bool {}
 }

@@ -1,5 +1,5 @@
 /* This is a generated file, edit task.stub.php instead.
- * Stub hash: c613dec75a09abd38af180f8bf7701c142d31e6d */
+ * Stub hash: fd3cc5f222fbcf2899b7a0f3165db15e9743468d */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_test1, 0, 0, IS_VOID, 0)
 ZEND_END_ARG_INFO()
@@ -15,21 +15,30 @@ ZEND_END_ARG_INFO()
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_getWorkerCount, 0, 0, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
-#define arginfo_class_TaskManager_start arginfo_test1
-
-#define arginfo_class_TaskManager_shutdown arginfo_test1
-
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_addFunction, 0, 1, IS_VOID, 0)
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_executeFunction, 0, 1, IS_VOID, 0)
 	ZEND_ARG_OBJ_INFO(0, handler, Closure, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_start, 0, 0, _IS_BOOL, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_class_TaskManager_shutdown arginfo_class_TaskManager_start
+
+#define arginfo_class_TaskManager_addFunction arginfo_class_TaskManager_executeFunction
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_TaskManager_run, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_INFO(0, data, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
 ZEND_FUNCTION(test1);
 ZEND_FUNCTION(test2);
 ZEND_METHOD(TaskManager, __construct);
 ZEND_METHOD(TaskManager, getWorkerCount);
+ZEND_METHOD(TaskManager, executeFunction);
 ZEND_METHOD(TaskManager, start);
 ZEND_METHOD(TaskManager, shutdown);
 ZEND_METHOD(TaskManager, addFunction);
+ZEND_METHOD(TaskManager, run);
 
 static const zend_function_entry ext_functions[] = {
 	ZEND_FE(test1, arginfo_test1)
@@ -40,9 +49,11 @@ static const zend_function_entry ext_functions[] = {
 static const zend_function_entry class_TaskManager_methods[] = {
 	ZEND_ME(TaskManager, __construct, arginfo_class_TaskManager___construct, ZEND_ACC_PUBLIC)
 	ZEND_ME(TaskManager, getWorkerCount, arginfo_class_TaskManager_getWorkerCount, ZEND_ACC_PUBLIC)
+	ZEND_ME(TaskManager, executeFunction, arginfo_class_TaskManager_executeFunction, ZEND_ACC_PUBLIC)
 	ZEND_ME(TaskManager, start, arginfo_class_TaskManager_start, ZEND_ACC_PUBLIC)
 	ZEND_ME(TaskManager, shutdown, arginfo_class_TaskManager_shutdown, ZEND_ACC_PUBLIC)
 	ZEND_ME(TaskManager, addFunction, arginfo_class_TaskManager_addFunction, ZEND_ACC_PUBLIC)
+	ZEND_ME(TaskManager, run, arginfo_class_TaskManager_run, ZEND_ACC_PUBLIC)
 	ZEND_FE_END
 };
 

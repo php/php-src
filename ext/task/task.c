@@ -9,15 +9,17 @@
 #include "php_task.h"
 #include "task_arginfo.h"
 #include "zend_closures.h"
-
 /* Native C libraries */
-#include <pthread.h>
 #include <stdbool.h>
 #include <stddef.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
+#include <sys/types.h>
+#include <sys/wait.h>
+#include <errno.h>
+#include "zend_exceptions.h"
 
 #ifndef ZEND_PARSE_PARAMETERS_NONE
 #define ZEND_PARSE_PARAMETERS_NONE() \
@@ -25,7 +27,6 @@
     ZEND_PARSE_PARAMETERS_END()
 #endif
 
-#define MAX_TASKS 100
 #define MAX_WORKERS 256
 
 static zend_class_entry *task_manager_ce;
@@ -37,44 +38,15 @@ static zend_object_handlers task_manager_handlers;
  * ========================================= */
 
 typedef struct {
-    void (*handler)(void *);
-    void *arg;
-} Task;
-
-
-typedef struct ThreadPool ThreadPool;
-
-
-typedef struct {
-    int id;
-    ThreadPool *pool;
-} Worker;
-
-
-struct ThreadPool {
-
-    pthread_t *threads;
-    Worker *workers;
-
-    int worker_count;
+    pid_t *workers;
     int created_count;
-
-    Task tasks[MAX_TASKS];
-
-    int head;
-    int tail;
-    int task_count;
-
-    bool running;
-
-    pthread_mutex_t mutex;
-    pthread_cond_t condition;
-};
+    int task_pipe;
+} TaskPool;
 
 
 typedef struct {
 
-    ThreadPool *pool;
+    TaskPool *pool;
 
     zend_object std;
 
@@ -113,232 +85,111 @@ static zend_long task_get_worker_count(zend_object *obj)
 }
 
 
-/* =========================================
- * Worker thread
- * ========================================= */
-
-static void *worker(void *arg)
+/* Each child inherits the registered closure at fork time. The pipe is a
+ * shared FIFO: a child reads another value only after its callback finishes. */
+static void task_worker(int task_pipe, zval *handler)
 {
-    Worker *current = (Worker *)arg;
-
-    ThreadPool *pool = current->pool;
-
-    printf("Worker %d started\n", current->id);
+    zend_long value;
 
     while (true) {
-
-        pthread_mutex_lock(&pool->mutex);
-
-        /* Sleep until a task becomes available */
-        while (pool->task_count == 0 && pool->running) {
-
-            pthread_cond_wait(
-                &pool->condition,
-                &pool->mutex
-            );
+        size_t received = 0;
+        while (received < sizeof(value)) {
+            ssize_t n = read(task_pipe, (char *)&value + received, sizeof(value) - received);
+            if (n == 0) {
+                close(task_pipe);
+                _exit(0);
+            }
+            if (n < 0) {
+                if (errno == EINTR) {
+                    continue;
+                }
+                close(task_pipe);
+                _exit(1);
+            }
+            received += (size_t)n;
         }
 
-        /* Stop after all remaining tasks finish */
-        if (!pool->running && pool->task_count == 0) {
-
-            pthread_mutex_unlock(&pool->mutex);
-
-            break;
+        zval argument, retval;
+        ZVAL_LONG(&argument, value);
+        ZVAL_UNDEF(&retval);
+        zend_result result = call_user_function(NULL, nullptr, handler, &retval, 1, &argument);
+        if (Z_TYPE(retval) != IS_UNDEF) {
+            zval_ptr_dtor(&retval);
         }
-
-        /* Retrieve task from the queue */
-        Task task = pool->tasks[pool->head];
-
-        pool->head = (pool->head + 1) % MAX_TASKS;
-
-        pool->task_count--;
-
-        /* Release lock before execution */
-        pthread_mutex_unlock(&pool->mutex);
-
-        printf(
-            "Worker %d executing task\n",
-            current->id
-        );
-
-        /* Execute native function */
-        task.handler(task.arg);
+        if (result == FAILURE || EG(exception)) {
+            fprintf(stderr, "TaskManager worker callback failed\n");
+            if (EG(exception)) {
+                zend_clear_exception();
+            }
+        }
     }
-
-    printf("Worker %d stopped\n", current->id);
-
-    return nullptr;
 }
 
-
-/* =========================================
- * Submit native task
- * ========================================= */
-
-static bool task_enqueue(
-    ThreadPool *pool,
-    void (*handler)(void *),
-    void *arg
-)
-{
-    if (pool == NULL || handler == NULL) {
-        return false;
-    }
-
-    pthread_mutex_lock(&pool->mutex);
-
-    if (!pool->running ||
-        pool->task_count == MAX_TASKS) {
-
-        pthread_mutex_unlock(&pool->mutex);
-
-        return false;
-    }
-
-    pool->tasks[pool->tail].handler = handler;
-
-    pool->tasks[pool->tail].arg = arg;
-
-    pool->tail = (pool->tail + 1) % MAX_TASKS;
-
-    pool->task_count++;
-
-    /* Wake up a sleeping worker */
-    pthread_cond_signal(&pool->condition);
-
-    pthread_mutex_unlock(&pool->mutex);
-
-    return true;
-}
-
-
-/* =========================================
- * Native thread pool shutdown
- * ========================================= */
-
-static void task_pool_shutdown(ThreadPool *pool)
+static void task_pool_shutdown(TaskPool *pool)
 {
     if (pool == NULL) {
         return;
     }
 
-    pthread_mutex_lock(&pool->mutex);
-
-    pool->running = false;
-
-    /* Wake up all sleeping workers */
-    pthread_cond_broadcast(&pool->condition);
-
-    pthread_mutex_unlock(&pool->mutex);
-
-    /* Wait for every created thread */
+    close(pool->task_pipe);
     for (int i = 0; i < pool->created_count; i++) {
-
-        pthread_join(pool->threads[i], nullptr);
+        int status;
+        while (waitpid(pool->workers[i], &status, 0) < 0 && errno == EINTR) {
+        }
     }
-
-    pthread_mutex_destroy(&pool->mutex);
-
-    pthread_cond_destroy(&pool->condition);
-
-    free(pool->threads);
-
     free(pool->workers);
-
     free(pool);
 }
 
-
-/* =========================================
- * Native thread pool creation
- * ========================================= */
-
-static ThreadPool *task_pool_create(int count)
+static TaskPool *task_pool_create(int count, zval *handler)
 {
-    ThreadPool *pool = calloc(
-        1,
-        sizeof(ThreadPool)
-    );
-
+    int pipe_fds[2];
+    TaskPool *pool = calloc(1, sizeof(*pool));
     if (pool == NULL) {
         return nullptr;
     }
-
-    pool->worker_count = count;
-
-    pool->running = true;
-
-    pool->threads = calloc(
-        count,
-        sizeof(pthread_t)
-    );
-
-    pool->workers = calloc(
-        count,
-        sizeof(Worker)
-    );
-
-    if (pool->threads == NULL ||
-        pool->workers == NULL) {
-
-        free(pool->threads);
+    pool->workers = calloc((size_t)count, sizeof(pid_t));
+    if (pool->workers == NULL || pipe(pipe_fds) != 0) {
         free(pool->workers);
         free(pool);
-
         return nullptr;
     }
 
-    if (pthread_mutex_init(
-        &pool->mutex,
-        NULL
-    ) != 0) {
-
-        free(pool->threads);
-        free(pool->workers);
-        free(pool);
-
-        return nullptr;
-    }
-
-    if (pthread_cond_init(
-        &pool->condition,
-        NULL
-    ) != 0) {
-
-        pthread_mutex_destroy(&pool->mutex);
-
-        free(pool->threads);
-        free(pool->workers);
-        free(pool);
-
-        return nullptr;
-    }
-
-    /* Create workers */
+    pool->task_pipe = pipe_fds[1];
+    fflush(nullptr);
     for (int i = 0; i < count; i++) {
-
-        pool->workers[i].id = i + 1;
-
-        pool->workers[i].pool = pool;
-
-        int result = pthread_create(
-            &pool->threads[i],
-            NULL,
-            worker,
-            &pool->workers[i]
-        );
-
-        if (result != 0) {
-
+        pid_t pid = fork();
+        if (pid < 0) {
+            close(pipe_fds[0]);
             task_pool_shutdown(pool);
-
             return nullptr;
         }
-
-        pool->created_count++;
+        if (pid == 0) {
+            close(pipe_fds[1]);
+            task_worker(pipe_fds[0], handler);
+            _exit(1);
+        }
+        pool->workers[pool->created_count++] = pid;
     }
-
+    close(pipe_fds[0]);
     return pool;
+}
+
+static bool task_enqueue(TaskPool *pool, zend_long value)
+{
+    const char *bytes = (const char *)&value;
+    size_t sent = 0;
+    while (sent < sizeof(value)) {
+        ssize_t n = write(pool->task_pipe, bytes + sent, sizeof(value) - sent);
+        if (n < 0) {
+            if (errno == EINTR) {
+                continue;
+            }
+            return false;
+        }
+        sent += (size_t)n;
+    }
+    return true;
 }
 
 
@@ -393,17 +244,18 @@ static void task_free_object(zend_object *object)
  * Temporary native test handler
  * ========================================= */
 
-static void test_handler(void *arg)
-{
-    (void)arg;
-
-    printf("Executing native task...\n");
-
-    sleep(2);
-
-    printf("Native task completed\n");
-}
-
+// static void test_handler(void *arg)
+// {
+//     const zend_long data = *(zend_long *)arg;
+//
+//     free(arg);
+//
+//     printf("Processing task: " ZEND_LONG_FMT "\n", data);
+//
+//     sleep(2);
+//
+//     printf("Completed task: " ZEND_LONG_FMT "\n", data);
+// }
 
 /* =========================================
  * PHP: TaskManager::__construct()
@@ -482,7 +334,33 @@ PHP_METHOD(TaskManager, addFunction)
 
     php_printf("Handler registered successfully\n");
 }
+/* =========================================
+ * PHP: TaskManager::addFunction()
+ * ========================================= */
 
+PHP_METHOD(TaskManager, executeFunction)
+{
+    zval *handler;
+
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_OBJECT_OF_CLASS(
+            handler,
+            zend_ce_closure
+        )
+    ZEND_PARSE_PARAMETERS_END();
+
+    zval arg, retval;
+    ZVAL_LONG(&arg, 123);
+    ZVAL_UNDEF(&retval);
+
+    zend_result result = call_user_function(NULL, nullptr, handler, &retval, 1, &arg);
+    if (Z_TYPE(retval) != IS_UNDEF) {
+        zval_ptr_dtor(&retval);
+    }
+    if (result == FAILURE && !EG(exception)) {
+        zend_throw_error(nullptr, "Unable to invoke handler");
+    }
+}
 
 /* =========================================
  * PHP: TaskManager::start()
@@ -557,34 +435,43 @@ PHP_METHOD(TaskManager, start)
         count
     );
 
-    /* Create native thread pool */
-    obj->pool = task_pool_create((int)count);
+    /* Fork workers with a copy of the current PHP request and handler. */
+    obj->pool = task_pool_create((int)count, handler);
 
     if (obj->pool == NULL) {
 
         zend_throw_error(
             nullptr,
-            "Unable to create thread pool"
+            "Unable to create worker pool"
         );
 
         RETURN_THROWS();
     }
 
-    /* Temporary native task demonstration */
-    for (int i = 0; i < 6; i++) {
-
-        task_enqueue(
-            obj->pool,
-            test_handler,
-            nullptr
-        );
-    }
-
-    php_printf("Thread pool started successfully\n");
+    php_printf("Worker pool started successfully\n");
 
     RETURN_TRUE;
 }
 
+PHP_METHOD(TaskManager, run)
+{
+    zend_long data;
+
+    ZEND_PARSE_PARAMETERS_START(1, 1)
+        Z_PARAM_LONG(data)
+    ZEND_PARSE_PARAMETERS_END();
+
+    const TaskManagerObject *obj = task_get_object(
+        Z_OBJ_P(ZEND_THIS)
+    );
+
+    if (obj->pool == NULL) {
+        zend_throw_error(nullptr, "TaskManager is not running");
+        RETURN_THROWS();
+    }
+
+    RETURN_BOOL(task_enqueue(obj->pool, data));
+}
 
 /* =========================================
  * PHP: TaskManager::shutdown()
@@ -720,11 +607,11 @@ zend_module_entry task_module_entry = {
 
     PHP_MINIT(task),
 
-    NULL,
+    nullptr,
 
     PHP_RINIT(task),
 
-    NULL,
+    nullptr,
 
     PHP_MINFO(task),
 
