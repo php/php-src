@@ -1679,6 +1679,7 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 					case ZEND_SL:
 					case ZEND_SR:
 					case ZEND_MOD:
+					case ZEND_SPACESHIP:
 						if (PROFITABILITY_CHECKS && (!ssa->ops || !ssa->var_info)) {
 							break;
 						}

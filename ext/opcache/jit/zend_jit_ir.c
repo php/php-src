@@ -5874,6 +5874,11 @@ static int zend_jit_long_math_helper(zend_jit_ctx   *jit,
 				ref = ir_PHI_2(IR_LONG, ref, ir_CONST_LONG(0));
 			}
 		}
+	} else if (opcode == ZEND_SPACESHIP) {
+		ir_ref lhs = jit_Z_LVAL(jit, op1_addr);
+		ir_ref rhs = same_ops ? lhs : jit_Z_LVAL(jit, op2_addr);
+
+		ref = ir_SUB_L(ir_ZEXT_L(ir_GT(lhs, rhs)), ir_ZEXT_L(ir_LT(lhs, rhs)));
 	} else {
 		ir_op op;
 		ir_ref op1, op2;
@@ -5994,6 +5999,8 @@ static int zend_jit_long_math_helper(zend_jit_ctx   *jit,
 			func = ir_CONST_FC_FUNC(shift_right_function);
 		} else if (opcode == ZEND_MOD) {
 			func = ir_CONST_FC_FUNC(mod_function);
+		} else if (opcode == ZEND_SPACESHIP) {
+			func = ir_CONST_FC_FUNC(compare_function);
 		} else {
 			ZEND_UNREACHABLE();
 		}
@@ -17927,6 +17934,7 @@ static bool zend_jit_opline_supports_reg(const zend_op_array *op_array, zend_ssa
 		case ZEND_SL:
 		case ZEND_SR:
 		case ZEND_MOD:
+		case ZEND_SPACESHIP:
 			op1_info = OP1_INFO();
 			op2_info = OP2_INFO();
 			if (trace && trace->op1_type != IS_UNKNOWN) {
