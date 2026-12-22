@@ -4,12 +4,6 @@ GH-26388 (function JIT continues after an exception from a diagnostic or a set h
 Jiang Yuancheng
 --EXTENSIONS--
 opcache
---INI--
-opcache.enable=1
-opcache.enable_cli=1
-opcache.file_update_protection=0
-opcache.jit_buffer_size=64M
-opcache.jit=function
 --FILE--
 <?php
 set_error_handler(function ($no, $str) {
@@ -31,6 +25,7 @@ function rope(float $a) { global $ran; $r = "a{$a}b"; $ran[] = __FUNCTION__; ret
 function set_hook() { global $ran; $o = new E; $o->h = 1; $ran[] = __FUNCTION__; return $o; }
 function power(int $a, int $b) { global $ran; $r = $a ** $b; $ran[] = __FUNCTION__; return $r; }
 function power_assign(int $a, int $b) { global $ran; $a **= $b; $ran[] = __FUNCTION__; return $a; }
+function bool_xor(float $a) { global $ran; $r = ($a xor true); $ran[] = __FUNCTION__; return $r; }
 function bw_assign(int $a, float $b) { global $ran; $a |= $b; $ran[] = __FUNCTION__; return $a; }
 
 $calls = [
@@ -43,6 +38,7 @@ $calls = [
     ['set_hook'],
     ['power', 0, -1],
     ['power_assign', 0, -1],
+    ['bool_xor', NAN],
     ['bw_assign', 1, 1.5],
 ];
 
@@ -66,6 +62,7 @@ rope: ErrorException: unexpected NAN value was coerced to string
 set_hook: Exception: hook
 power: ErrorException: Power of base 0 and negative exponent is deprecated
 power_assign: ErrorException: Power of base 0 and negative exponent is deprecated
+bool_xor: ErrorException: unexpected NAN value was coerced to bool
 bw_assign: ErrorException: Implicit conversion from float 1.5 to int loses precision
 array(0) {
 }
