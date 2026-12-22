@@ -1612,8 +1612,6 @@ static ZEND_FUNCTION(zend_test_raise_and_throw)
 	zend_throw_exception(NULL, "Exception after raise()", 0);
 }
 
-static volatile uintptr_t zend_test_observe_sink = 0;
-
 static void observe_execute_data(zend_execute_data *ex)
 {
 	if (!ex || !ex->func) {
@@ -1637,7 +1635,8 @@ static void observe_execute_data(zend_execute_data *ex)
 			acc ^= ex->opline->lineno;
 		}
 	}
-	zend_test_observe_sink = acc;
+	volatile uintptr_t sink = acc;
+	(void)sink;
 }
 
 void * zend_test_custom_malloc(size_t len ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC)
