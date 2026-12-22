@@ -139,6 +139,10 @@ struct _zend_module_entry {
 	void *handle;
 	int module_number;
 	const char *build_id;
+#ifdef ZTS
+	/* For statically linked modules only. */
+	void *(*globals_tls_addr)(void);
+#endif
 };
 
 C23_ENUM(zend_module_dependency_type, uint8_t) {

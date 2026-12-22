@@ -230,6 +230,10 @@ static void date_register_classes(void);
 /* }}} */
 
 ZEND_DECLARE_MODULE_GLOBALS(date)
+#ifdef ZTS
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_date_globals date_globals;
+static void *date_globals_tls_addr(void) { return &date_globals; }
+#endif
 static PHP_GINIT_FUNCTION(date);
 
 /* True global */
@@ -375,7 +379,10 @@ zend_module_entry date_module_entry = {
 	PHP_GINIT(date),            /* globals ctor */
 	NULL,                       /* globals dtor */
 	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(date), /* post deactivate */
-	STANDARD_MODULE_PROPERTIES_EX
+	STANDARD_MODULE_PROPERTIES_EX,
+#ifdef ZTS
+	.globals_tls_addr = date_globals_tls_addr,
+#endif
 };
 /* }}} */
 

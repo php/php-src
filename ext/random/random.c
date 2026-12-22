@@ -46,6 +46,10 @@
 #include "random_arginfo.h"
 
 PHPAPI ZEND_DECLARE_MODULE_GLOBALS(random)
+#ifdef ZTS
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_random_globals random_globals;
+static void *random_globals_tls_addr(void) { return &random_globals; }
+#endif
 
 PHPAPI zend_class_entry *random_ce_Random_Engine;
 PHPAPI zend_class_entry *random_ce_Random_CryptoSafeEngine;
@@ -456,10 +460,10 @@ PHPAPI zend_long php_mt_rand_common(zend_long min, zend_long max)
 	php_random_status_state_mt19937 *s = php_random_default_status();
 
 	if (s->mode == MT_RAND_MT19937) {
-		return php_mt_rand_range(min, max);
+		return php_random_algo_mt19937.range(s, min, max);
 	}
 
-	uint64_t r = php_random_algo_mt19937.generate(php_random_default_status()).result >> 1;
+	uint64_t r = php_random_algo_mt19937.generate(s).result >> 1;
 
 	/* This is an inlined version of the RAND_RANGE_BADSCALING macro that does not invoke UB when encountering
 	 * (max - min) > ZEND_LONG_MAX.
@@ -822,6 +826,9 @@ zend_module_entry random_module_entry = {
 	PHP_GINIT(random),			/* PHP_GINIT - Global initialization */
 	NULL,						/* PHP_GSHUTDOWN - Global shutdown */
 	NULL,						/* Post deactivate */
-	STANDARD_MODULE_PROPERTIES_EX
+	STANDARD_MODULE_PROPERTIES_EX,
+#ifdef ZTS
+	.globals_tls_addr = random_globals_tls_addr,
+#endif
 };
 /* }}} */

@@ -89,11 +89,13 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Removed HAVE_NORETURN and HAVE_NORETURN_ALIAS. ZEND_NORETURN is guaranteed
     to work.
   . CG(), EG(), PG(), SG(), CWDG(), ZCG(), JIT_G(), INI_SCNG(), PCRE_G(), BG(),
-    OG(), FG() and ARRAYG() use native TLS in ZTS builds.
-    The compiler_globals_offset, executor_globals_offset,
+    OG(), FG(), ARRAYG(), DATEG(), JSON_G() and RANDOM_G() use native TLS in
+    ZTS builds. The compiler_globals_offset, executor_globals_offset,
     core_globals_offset, sapi_globals_offset, cwd_globals_offset,
     zend_signal_globals_offset, accel_globals_offset, jit_globals_offset and
     ini_scanner_globals_offset symbols have been removed.
+    Statically linked modules can register native TLS globals via
+    zend_module_entry.globals_tls_addr callback.
   . php_reserve_tsrm_memory() has been removed.
   . The REGISTER_INI_DISPLAYER() and REGISTER_INI_BOOLEAN() macros, which were
     unused, have been removed.
