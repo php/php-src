@@ -86,6 +86,8 @@ PHP                                                                        NEWS
     discarding seconds in fixed time zone offsets. (Weilin Du)
   . Fixed NumberFormatter::getAttribute() and numfmt_get_attribute() returning
     false when the multiplier is -1. (Xuyang Zhang)
+  . Fixed IntlTimeZone::getWindowsID() and getIDForWindowsID() keeping the
+    error message of an earlier call after they succeed. (Anthony14FR)
 
 - LDAP:
   . Fixed use-after-free when using an LDAP\ResultEntry after its result was
