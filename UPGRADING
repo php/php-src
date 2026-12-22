@@ -348,6 +348,9 @@ PHP 8.7 UPGRADE NOTES
     sprintf(), number_format(), json_encode(), serialize(), var_export() and
     others) and of converting long numeric strings to float ((float) casts,
     json_decode(), unserialize() and others).
+  . When OPcache determines that one operand is an int and the other is a
+    float, the VM skips runtime type checks for addition, subtraction and
+    multiplication.
 
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for

@@ -3082,6 +3082,9 @@ function gen_vm($def, $skel) {
                     if (isset($dsc["spec"]["COMMUTATIVE"])) {
                         out($f, "\t\t\tif (op->op1_type < op->op2_type) {\n");
                         out($f, "\t\t\t\tzend_swap_operands(op);\n");
+                        out($f, "\t\t\t\tuint32_t tmp_info = op1_info;\n");
+                        out($f, "\t\t\t\top1_info = op2_info;\n");
+                        out($f, "\t\t\t\top2_info = tmp_info;\n");
                         out($f, "\t\t\t}\n");
                     }
                     $first = true;
