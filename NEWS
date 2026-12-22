@@ -183,6 +183,9 @@ PHP                                                                        NEWS
   . Fixed OSS-Fuzz #545352966 (default value AST of an SHM-persisted partial).
     (ndossche)
   . Fixed JIT ignoring exceptions from typed property set hooks. (David Carlier)
+  . Fixed bug GH-26388 (JIT and optimizer ignoring exceptions and diagnostics
+    from NAN coercion, untyped property set hooks, 0 ** -1 and bitwise compound
+    assignments). (David Carlier, Jiang Yuancheng)
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
