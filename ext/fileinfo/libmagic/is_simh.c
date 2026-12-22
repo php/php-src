@@ -33,7 +33,7 @@
 #include "file.h"
 
 #ifndef lint
-FILE_RCSID("@(#)$File: is_simh.c,v 1.11 2025/05/31 23:31:45 christos Exp $")
+FILE_RCSID("@(#)$File: is_simh.c,v 1.12 2026/12/10 22:32:29 christos Exp $")
 #endif
 
 #include <string.h>
@@ -134,7 +134,14 @@ simh_parse(const unsigned char *uc, const unsigned char *ue)
 #endif
 			continue;
 		}
-		/* handle a data record */
+		/*
+		 * Handle a data record. The length comes from the file, so
+		 * it has to be checked before the cursor moves: uc + nbytes
+		 * is a pointer we may form, and compare against ue, only
+		 * while it stays inside the buffer.
+		 */
+		if (CAST(size_t, ue - uc) < nbytes)
+			break;
 		uc += nbytes;
 		if (ue - uc < CAST(ptrdiff_t, sizeof(nbytes)))
 			break;

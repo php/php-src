@@ -1771,6 +1771,7 @@ mget(struct magic_set *ms, struct magic *m, const struct buffer *b,
 			case FILE_OCTAL:
 				if (offset_oob(nbytes, offset, m->vallen))
 					return 0;
+				p->s[sizeof(p->s) - 1] = '\0';
 				off = SEXT(sgn,64,strtoull(p->s, NULL, 8));
 				break;
 			default:
@@ -1853,6 +1854,7 @@ mget(struct magic_set *ms, struct magic *m, const struct buffer *b,
 		case FILE_OCTAL:
 			if (offset_oob(nbytes, offset, m->vallen))
 				return 0;
+			p->s[sizeof(p->s) - 1] = '\0';
 			if(do_ops(ms, m, &offset,
 			    SEXT(sgn,64,strtoull(p->s, NULL, 8)), off))
 				return 0;
@@ -2076,7 +2078,8 @@ file_strncmp(const char *s1, const char *s2, size_t len, size_t maxlen,
 	const unsigned char *b = RCAST(const unsigned char *, s2);
 	uint32_t ws = flags & (STRING_COMPACT_WHITESPACE |
 	    STRING_COMPACT_OPTIONAL_WHITESPACE);
-	const unsigned char *eb = b + (ws ? maxlen : len);
+	const unsigned char *be = b + maxlen;
+	const unsigned char *eb = ws ? be : b + len;
 	uint64_t v;
 
 	/*
@@ -2134,7 +2137,7 @@ file_strncmp(const char *s1, const char *s2, size_t len, size_t maxlen,
 			}
 		}
 		if (len == 0 && v == 0 && (flags & STRING_FULL_WORD)) {
-			if (*b && !isspace(*b))
+			if (b < be && *b && !isspace(*b))
 				v = 1;
 		}
 	}
