@@ -176,19 +176,20 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stripos)
 
 	if ( is_ascii ) {
 		char *haystack_dup, *needle_dup;
-		int32_t noffset = offset >= 0 ? offset : (int32_t)haystack_len + offset;
+		size_t noffset = offset >= 0 ? (size_t)offset : haystack_len - (size_t)-(zend_long)offset;
 		needle_dup = estrndup(needle, needle_len);
 		zend_str_tolower(needle_dup, needle_len);
 		haystack_dup = estrndup(haystack, haystack_len);
 		zend_str_tolower(haystack_dup, haystack_len);
 
 		found = php_memnstr(haystack_dup + noffset, needle_dup, needle_len, haystack_dup + haystack_len);
+		ret_pos = found ? found - haystack_dup : -1;
 
 		efree(haystack_dup);
 		efree(needle_dup);
 
-		if (found) {
-			RETURN_LONG(found - haystack_dup);
+		if (ret_pos >= 0) {
+			RETURN_LONG(ret_pos);
 		}
 
 		/* if needle was ascii too, we are all done, otherwise we need to try using Unicode to see what we get */
