@@ -19,6 +19,10 @@ PHP                                                                        NEWS
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
     (Ilia Alshanetsky)
 
+- Date:
+  . Fix leap year formatting for years outside the signed 32-bit range.
+    (tilaven)
+
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
     childNodes. (Ilia Alshanetsky)
