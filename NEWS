@@ -119,6 +119,8 @@ PHP                                                                        NEWS
     on ZTS builds). (lazerg, deba12)
   . Fixed tracing JIT crash on array access in functions using compact(),
     extract() or variable variables. (Jorg Sowa)
+  . Fixed bug GH-26442 (Out-of-bounds write past the end of shared memory on
+    AArch64). (romainhedouin)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
