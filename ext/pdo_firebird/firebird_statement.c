@@ -520,8 +520,9 @@ static int pdo_firebird_stmt_get_col(
 				str = zend_strpprintf(0, "%" LL_MASK "d.%0*" LL_MASK "d",
 					n / f, -var->sqlscale, n % f);
 			} else if (n <= -f) {
+				/* -(n % f), not -n % f: -n overflows for the smallest ISC_INT64 */
 				str = zend_strpprintf(0, "%" LL_MASK "d.%0*" LL_MASK "d",
-					n / f, -var->sqlscale, -n % f);
+					n / f, -var->sqlscale, -(n % f));
 			 } else {
 				str = zend_strpprintf(0, "-0.%0*" LL_MASK "d", -var->sqlscale, -n % f);
 			}
