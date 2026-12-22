@@ -315,11 +315,11 @@ static int zend_jit_needs_call_chain(zend_call_info *call_info, uint32_t b, cons
 						/* skip */
 						break;
 					default:
-						if (zend_may_throw(opline, ssa_op, op_array, ssa)) {
+						if (zend_may_throw(p->opline, ssa_op, op_array, ssa)) {
 							return 1;
 						}
 				}
-				ADVANCE_SSA_OP(ssa_op, zend_jit_trace_op_len(opline));
+				ADVANCE_SSA_OP(ssa_op, zend_jit_trace_op_len(p->opline));
 			} else if (p->op == ZEND_JIT_TRACE_ENTER ||
 			           p->op == ZEND_JIT_TRACE_BACK ||
 			           p->op == ZEND_JIT_TRACE_END) {
