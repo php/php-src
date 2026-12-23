@@ -2162,6 +2162,29 @@ _lxb_html_tokenizer_state_char_ref(lxb_html_tokenizer_t *tkz,
     return data;
 }
 
+lxb_inline const lxb_html_entity_t *
+lxb_html_tokenizer_state_entity_find(const lxb_html_entity_t *root,
+                                     const lxb_char_t key)
+{
+    const lxb_html_entity_t *strt;
+
+    strt = lxb_html_tokenizer_res_entities_sbst;
+
+    while (root != strt) {
+        if (root->key == key) {
+            return root;
+        }
+        else if (key > root->key) {
+            root = &strt[root->right];
+        }
+        else {
+            root = &strt[root->left];
+        }
+    }
+
+    return NULL;
+}
+
 /*
  * 12.2.5.73 Named character reference state
  *
@@ -2177,19 +2200,18 @@ lxb_html_tokenizer_state_char_ref_named(lxb_html_tokenizer_t *tkz,
 {
     size_t size, tail_size;
     lxb_char_t *start;
-    const lexbor_sbst_entry_static_t *entry = tkz->entity;
+    const lxb_html_entity_t *entry = tkz->entity;
 
     const lxb_char_t *begin = data;
 
     while (data < end) {
-        entry = lexbor_sbst_entry_static_find(lxb_html_tokenizer_res_entities_sbst,
-                                              entry, *data);
+        entry = lxb_html_tokenizer_state_entity_find(entry, *data);
         if (entry == NULL) {
             lxb_html_tokenizer_state_append_m(tkz, begin, (data - begin));
             goto done;
         }
 
-        if (entry->value[0] != 0) {
+        if (entry->value[0] != '\0') {
             tkz->entity_end = (tkz->pos + (data - begin)) - tkz->start;
             tkz->entity_match = entry;
         }

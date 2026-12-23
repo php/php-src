@@ -96,6 +96,9 @@ struct lxb_selectors_nested {
     size_t                   index;
 
     bool                     forward;
+
+    lxb_selectors_state_cb_f begin_state;
+    const lxb_dom_node_t     *scope;
 };
 
 struct lxb_selectors {
@@ -170,6 +173,9 @@ lxb_selectors_destroy(lxb_selectors_t *selectors, bool self_destroy);
  *
  * To change the search behavior, see lxb_selectors_opt_set().
  *
+ * The root node is the scoping root, that is, :scope represents it.
+ * For another scoping root, see lxb_selectors_find_scoped().
+ *
  * @param[in] lxb_selectors_t *.
  * @param[in] lxb_dom_node_t *.  The node from which the search will begin.
  * @param[in] const lxb_css_selector_list_t *.  Selectors List.
@@ -183,6 +189,33 @@ LXB_API lxb_status_t
 lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
                    const lxb_css_selector_list_t *list,
                    lxb_selectors_cb_f cb, void *ctx);
+
+/*
+ * Same as lxb_selectors_find(), but with the given scoping root.
+ *
+ * If the scoping root is a document fragment, :scope only represents the
+ * parent of its topmost elements, for example ":scope > p", and is never found
+ * itself.
+ *
+ * Without a scoping root, or if it is a document, :scope represents the same
+ * element as :root.
+ *
+ * https://drafts.csswg.org/selectors-4/#the-scope-pseudo
+ *
+ * @param[in] lxb_selectors_t *.
+ * @param[in] lxb_dom_node_t *.  The node from which the search will begin.
+ * @param[in] const lxb_dom_node_t *.  The scoping root.  Can be NULL.
+ * @param[in] const lxb_css_selector_list_t *.  Selectors List.
+ * @param[in] lxb_selectors_cb_f.  Callback for a found node.
+ * @param[in] void *.  Context for the callback.
+ *
+ * @return LXB_STATUS_OK if successful, otherwise an error status value.
+ */
+LXB_API lxb_status_t
+lxb_selectors_find_scoped(lxb_selectors_t *selectors, lxb_dom_node_t *root,
+                          const lxb_dom_node_t *scope,
+                          const lxb_css_selector_list_t *list,
+                          lxb_selectors_cb_f cb, void *ctx);
 
 /*
  * Match a node to a Selectors List.
@@ -201,6 +234,9 @@ lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
  *
  * To change the search behavior, see lxb_selectors_opt_set().
  *
+ * There is no scoping root, that is, :scope represents the same element as
+ * :root.  For a scoping root, see lxb_selectors_match_node_scoped().
+ *
  * @param[in] lxb_selectors_t *.
  * @param[in] lxb_dom_node_t *.  The node from which the search will begin.
  * @param[in] const lxb_css_selector_list_t *.  Selectors List.
@@ -214,6 +250,28 @@ LXB_API lxb_status_t
 lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
                          const lxb_css_selector_list_t *list,
                          lxb_selectors_cb_f cb, void *ctx);
+
+/*
+ * Same as lxb_selectors_match_node(), but with the given scoping root.
+ *
+ * For matches() of an element, the scoping root is the element itself.
+ * For closest() of an element, it is the element for each of its ancestors.
+ *
+ * @param[in] lxb_selectors_t *.
+ * @param[in] lxb_dom_node_t *.  The node to match.
+ * @param[in] const lxb_dom_node_t *.  The scoping root.  Can be NULL.
+ * @param[in] const lxb_css_selector_list_t *.  Selectors List.
+ * @param[in] lxb_selectors_cb_f.  Callback for a found node.
+ * @param[in] void *.  Context for the callback.
+ *
+ * @return LXB_STATUS_OK if successful, otherwise an error status value.
+ */
+LXB_API lxb_status_t
+lxb_selectors_match_node_scoped(lxb_selectors_t *selectors,
+                                lxb_dom_node_t *node,
+                                const lxb_dom_node_t *scope,
+                                const lxb_css_selector_list_t *list,
+                                lxb_selectors_cb_f cb, void *ctx);
 
 /*
  * Deprecated!

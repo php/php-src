@@ -14,6 +14,11 @@
 #include "lexbor/dom/interfaces/processing_instruction.h"
 
 
+const lxb_tag_data_t *
+lxb_tag_append_lower(lexbor_hash_t *hash,
+                     const lxb_char_t *name, size_t length);
+
+
 static const lxb_dom_document_mutation_cb_t lxb_dom_document_mutation_cbs =
 {
     .inserted = NULL, .removed = NULL, .moved = NULL,.destroy = NULL,
@@ -57,7 +62,6 @@ lxb_dom_document_interface_clone(lxb_dom_document_t *document,
         return NULL;
     }
 
-    new->doctype = doc->doctype;
     new->compat_mode = doc->compat_mode;
     new->type = doc->type;
     new->user = doc->user;
@@ -282,8 +286,16 @@ lxb_dom_document_create_element(lxb_dom_document_t *document,
 
     const lxb_char_t *ns_link;
     size_t ns_len;
+    const lxb_tag_data_t *tag_data;
 
     if (document->type == LXB_DOM_DOCUMENT_DTYPE_HTML) {
+        tag_data = lxb_tag_append_lower(document->tags, local_name, lname_len);
+        if (tag_data == NULL) {
+            return NULL;
+        }
+
+        local_name = lexbor_hash_entry_str(&tag_data->entry);
+
         ns_link = (const lxb_char_t *) "http://www.w3.org/1999/xhtml";
 
         /* FIXME: he will get len at the compilation stage?!? */

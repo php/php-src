@@ -68,6 +68,7 @@ lxb_dom_character_data_interface_copy(lxb_dom_character_data_t *dst,
                                       const lxb_dom_character_data_t *src)
 {
     lxb_status_t status;
+    lexbor_mraw_t *text;
 
     status = lxb_dom_node_interface_copy(&dst->node, &src->node, false);
     if (status != LXB_STATUS_OK) {
@@ -76,8 +77,10 @@ lxb_dom_character_data_interface_copy(lxb_dom_character_data_t *dst,
 
     dst->data.length = 0;
 
-    if (lexbor_str_copy(&dst->data, &src->data,
-                        lxb_dom_interface_node(dst)->owner_document->text) == NULL)
+    text = lxb_dom_interface_node(dst)->owner_document->text;
+
+    if (src->data.data != NULL
+        && lexbor_str_copy(&dst->data, &src->data, text) == NULL)
     {
         return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
     }

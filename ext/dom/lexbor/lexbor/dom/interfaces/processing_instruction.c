@@ -68,10 +68,14 @@ lxb_status_t
 lxb_dom_processing_instruction_copy(lxb_dom_processing_instruction_t *dst,
                                     const lxb_dom_processing_instruction_t *src)
 {
+    lexbor_mraw_t *text;
+
     dst->target.length = 0;
 
-    if (lexbor_str_copy(&dst->target, &src->target,
-                        lxb_dom_interface_node(dst)->owner_document->text) == NULL)
+    text = lxb_dom_interface_node(dst)->owner_document->text;
+
+    if (src->target.data != NULL
+        && lexbor_str_copy(&dst->target, &src->target, text) == NULL)
     {
         return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
     }

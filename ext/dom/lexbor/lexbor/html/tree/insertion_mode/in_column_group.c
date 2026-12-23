@@ -29,10 +29,63 @@ lxb_html_tree_insertion_mode_in_column_group_anything_else(lxb_html_tree_t *tree
 }
 
 lxb_inline bool
+lxb_html_tree_insertion_mode_in_column_group_text_ws(lxb_html_tree_t *tree,
+                                                     lxb_html_token_t *token)
+{
+    size_t length;
+    lexbor_str_t str;
+    lxb_char_t *data;
+    const lxb_char_t *p;
+
+    length = token->text_end - token->text_start;
+
+    data = lexbor_str_init(&str, tree->document->dom_document.text, length);
+    if (data == NULL) {
+        tree->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+
+        return lxb_html_tree_process_abort(tree);
+    }
+
+    for (p = token->text_start; p < token->text_end; p++) {
+        if (lexbor_utils_whitespace(*p, ==, ||)) {
+            data[str.length++] = *p;
+        }
+    }
+
+    data[str.length] = 0x00;
+
+    if (str.length != length) {
+        lxb_html_tree_parse_error(tree, token,
+                                  LXB_HTML_RULES_ERROR_MIELINOPELST);
+    }
+
+    if (str.length == 0) {
+        lexbor_str_destroy(&str, tree->document->dom_document.text, false);
+
+        return true;
+    }
+
+    tree->status = lxb_html_tree_insert_character_for_data(tree, &str, NULL);
+    if (tree->status != LXB_STATUS_OK) {
+        return lxb_html_tree_process_abort(tree);
+    }
+
+    return true;
+}
+
+lxb_inline bool
 lxb_html_tree_insertion_mode_in_column_group_text(lxb_html_tree_t *tree,
                                                   lxb_html_token_t *token)
 {
+    lxb_dom_node_t *node;
     lxb_html_token_t ws_token = {0};
+
+    node = lxb_html_tree_current_node(tree);
+
+    if (lxb_html_tree_node_is(node, LXB_TAG_COLGROUP) == false) {
+        return lxb_html_tree_insertion_mode_in_column_group_text_ws(tree,
+                                                                    token);
+    }
 
     tree->status = lxb_html_token_data_split_ws_begin(token, &ws_token);
     if (tree->status != LXB_STATUS_OK) {
