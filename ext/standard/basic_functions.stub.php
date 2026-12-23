@@ -1733,6 +1733,11 @@ function array_last(array $array): mixed {}
 function array_values(array $array): array {}
 
 /**
+ * @return array<int, mixed|ref>
+ */
+function array_flatten(array $array, int $depth = PHP_INT_MAX): array {}
+
+/**
  * @return array<int|string, int>
  * @compile-time-eval
  * @refcount 1
