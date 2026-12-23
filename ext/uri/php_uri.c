@@ -1082,6 +1082,22 @@ PHPAPI zend_object *php_uri_object_handler_clone(zend_object *object)
 	return &new_uri_object->std;
 }
 
+static int php_uri_object_handler_compare(zval *op1, zval *op2)
+{
+	if (Z_TYPE_P(op1) != IS_OBJECT || Z_TYPE_P(op2) != IS_OBJECT || Z_OBJCE_P(op1) != Z_OBJCE_P(op2)) {
+		return zend_std_compare_objects(op1, op2);
+	}
+
+	/* Reject any attempts to compare URI objects with comparison operators. Comparison operators are deliberately not
+	 * implemented as per the RFC, but the default implementation would return `true` for every equality comparison since
+	 * the objects don’t have any properties. Both treating all URLs as equal as well as treating them as non-equal (which
+	 * a simple UNCOMPARABLE would do) is incredibly dangerous. */
+	zend_throw_error(NULL, "Cannot compare %s objects using comparison operators, use %s::equals() instead",
+		ZSTR_VAL(Z_OBJCE_P(op1)->name), ZSTR_VAL(Z_OBJCE_P(op1)->name));
+
+	return ZEND_UNCOMPARABLE;
+}
+
 PHPAPI zend_result php_uri_parser_register(const php_uri_parser *uri_parser)
 {
 	zend_string *key = zend_string_init_interned(uri_parser->name, strlen(uri_parser->name), true);
@@ -1108,6 +1124,7 @@ static PHP_MINIT_FUNCTION(uri)
 	object_handlers_rfc3986_uri.offset = XtOffsetOf(php_uri_object, std);
 	object_handlers_rfc3986_uri.free_obj = php_uri_object_handler_free;
 	object_handlers_rfc3986_uri.clone_obj = php_uri_object_handler_clone;
+	object_handlers_rfc3986_uri.compare = php_uri_object_handler_compare;
 
 	php_uri_ce_whatwg_url = register_class_Uri_WhatWg_Url();
 	php_uri_ce_whatwg_url->create_object = php_uri_object_create_whatwg;
@@ -1116,6 +1133,7 @@ static PHP_MINIT_FUNCTION(uri)
 	object_handlers_whatwg_uri.offset = XtOffsetOf(php_uri_object, std);
 	object_handlers_whatwg_uri.free_obj = php_uri_object_handler_free;
 	object_handlers_whatwg_uri.clone_obj = php_uri_object_handler_clone;
+	object_handlers_whatwg_uri.compare = php_uri_object_handler_compare;
 
 	php_uri_ce_comparison_mode = register_class_Uri_UriComparisonMode();
 	php_uri_ce_exception = register_class_Uri_UriException(zend_ce_exception);
