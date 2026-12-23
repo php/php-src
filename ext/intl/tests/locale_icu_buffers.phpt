@@ -1,0 +1,30 @@
+--TEST--
+Locale preserves script subtags and complete display names on older ICU versions
+--EXTENSIONS--
+intl
+--FILE--
+<?php
+var_dump(Locale::getScript('zh-Hant'));
+var_dump(Locale::parseLocale('zh-Hant-TW')['script']);
+var_dump(Locale::getDisplayScript('sr-Latn', 'en'));
+var_dump(Locale::getDisplayName('de_DE', 'en'));
+
+// Exercise display names that fill or exceed UnicodeString's inline buffer.
+var_dump(Locale::getDisplayName('en_GQ', 'en'));
+var_dump(Locale::getDisplayName('zh-Hant-TW', 'en'));
+
+// Exercise locale IDs that fill or exceed the initial byte buffer.
+$locale = str_pad('en_US_', INTL_MAX_LOCALE_LEN + 1, 'A');
+var_dump(Locale::getName($locale) === $locale);
+$locale .= 'B';
+var_dump(Locale::getName($locale) === $locale);
+?>
+--EXPECT--
+string(4) "Hant"
+string(4) "Hant"
+string(5) "Latin"
+string(16) "German (Germany)"
+string(27) "English (Equatorial Guinea)"
+string(29) "Chinese (Traditional, Taiwan)"
+bool(true)
+bool(true)

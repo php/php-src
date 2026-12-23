@@ -193,12 +193,19 @@ struct char_deleter {
 	}
 };
 
+/* Older ICU versions can return incorrect lengths for uloc_getScript() and
+ * uloc_getDisplayScript() when called with a zero-capacity buffer. */
 template <typename F>
 static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_FAILURE(status) ? nullptr : ZSTR_EMPTY_ALLOC();
+	char buf[ULOC_FULLNAME_CAPACITY];
+	int32_t len = f(buf, ULOC_FULLNAME_CAPACITY, &status);
+	if (status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+		return U_FAILURE(status) ? nullptr : zend_string_init_fast(buf, len);
+	}
+	if (UNEXPECTED(len == INT32_MAX)) {
+		status = U_BUFFER_OVERFLOW_ERROR;
+		return nullptr;
 	}
 
 	status = U_ZERO_ERROR;
@@ -216,20 +223,30 @@ static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 template <typename F>
 static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_SUCCESS(status);
-	}
+	int32_t capacity = out.getCapacity();
+	for (;;) {
+		UChar *buf = out.getBuffer(capacity);
+		if (buf == nullptr) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+			return false;
+		}
 
-	status = U_ZERO_ERROR;
-	UChar *buf = out.getBuffer(len);
-	if (buf == nullptr) {
-		status = U_MEMORY_ALLOCATION_ERROR;
-		return false;
+		int32_t len = f(buf, capacity, &status);
+		if (status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+			out.releaseBuffer(U_SUCCESS(status) ? len : 0);
+			return U_SUCCESS(status);
+		}
+		out.releaseBuffer(0);
+
+		/* Older uloc_getDisplayName() overwrites the last character with NUL
+		 * when the result exactly fills the buffer. */
+		if (UNEXPECTED(len < capacity || len == INT32_MAX)) {
+			status = U_BUFFER_OVERFLOW_ERROR;
+			return false;
+		}
+		capacity = len + 1;
+		status = U_ZERO_ERROR;
 	}
-	len = f(buf, len, &status);
-	out.releaseBuffer(U_SUCCESS(status) ? len : 0);
-	return U_SUCCESS(status);
 }
 
 /* returns true if a is an ID separator, false otherwise */
