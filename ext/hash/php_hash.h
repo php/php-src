@@ -169,9 +169,10 @@ static inline void *php_hash_alloc_context(const php_hash_ops *ops) {
 
 static inline void php_hash_free_context(const php_hash_ops *ops, void *ctx) {
 	/* A context that was not finalized may still hold key material */
-	if (ops->is_crypto) {
-		ZEND_SECURE_ZERO(ctx, ops->context_size);
-	}
+	/* Always zeroize: a context may hold key material or buffered
+	 * plaintext even for non-crypto algorithms (e.g. the xxh3/xxh128
+	 * secret). is_crypto gates HMAC eligibility, not wiping. */
+	ZEND_SECURE_ZERO(ctx, ops->context_size);
 	if (ops->context_align > 0) {
 		unsigned char offset = ((unsigned char *)ctx)[-1];
 		efree((char *)ctx - offset);
