@@ -2466,9 +2466,7 @@ ZEND_API zend_result zend_startup_module_ex(zend_module_entry *module) /* {{{ */
 	/* Initialize module globals */
 	if (module->globals_size) {
 #ifdef ZTS
-		bool has_tls_globals = module->size > offsetof(zend_module_entry, globals_tls_addr)
-			&& module->globals_tls_addr;
-		if (has_tls_globals) {
+		if (module->globals_tls_addr) {
 			if (module->handle) {
 				zend_error_noreturn(E_CORE_ERROR, "Module \"%s\" cannot use native TLS globals when built as a shared extension", module->name);
 			}
