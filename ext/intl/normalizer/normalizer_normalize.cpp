@@ -115,12 +115,11 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 	int32_t			size_needed;
 
 
-	/* Parse parameters. */
-	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "S|l",
-				&input, &form ) == FAILURE )
-	{
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STR(input)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(form)
+	ZEND_PARSE_PARAMETERS_END();
 
 	expansion_factor = 1;
 
