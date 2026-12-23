@@ -98,10 +98,9 @@ static UBool intl_is_normalized(zend_long form, const UChar *uinput, int32_t uin
 /* {{{ Normalize a string. */
 PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 {
-	char*			input = NULL;
+	zend_string *input;
 	/* form is optional, defaults to FORM_C */
 	zend_long	    form = NORMALIZER_DEFAULT;
-	size_t			input_len = 0;
 
 	UChar*			uinput = NULL;
 	int32_t		    uinput_len = 0;
@@ -117,8 +116,8 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 
 
 	/* Parse parameters. */
-	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "s|l",
-				&input, &input_len, &form ) == FAILURE )
+	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "S|l",
+				&input, &form ) == FAILURE )
 	{
 		RETURN_THROWS();
 	}
@@ -141,8 +140,9 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 			RETURN_THROWS();
 	}
 
-	if (form != NORMALIZER_FORM_KC_CF && input_len <= INT32_MAX && intl_normalizer_is_ascii(input, input_len)) {
-		RETURN_STRINGL(input, input_len);
+	if (form != NORMALIZER_FORM_KC_CF && ZSTR_LEN(input) <= INT32_MAX
+			&& intl_normalizer_is_ascii(ZSTR_VAL(input), ZSTR_LEN(input))) {
+		RETURN_STR_COPY(input);
 	}
 
 	/*
@@ -150,7 +150,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 	 */
 
 	/* First convert the string to UTF-16. */
-	intl_convert_utf8_to_utf16(&uinput, &uinput_len, input, input_len, &status );
+	intl_convert_utf8_to_utf16(&uinput, &uinput_len, ZSTR_VAL(input), ZSTR_LEN(input), &status );
 
 	if( U_FAILURE( status ) )
 	{
