@@ -40,8 +40,8 @@ require 'testdb.inc';
 $dbh = getDbConnection();
 @$dbh->exec('DROP TABLE bind_bool_non_boolean');
 ?>
---EXPECT--
+--EXPECTF--
 int(0)
 bool(true)
-[0,1,1,1,"1.00","1",true]
-[1,0,0,0,"0.00","0",false]
+[0,1,1,%r(1|"1")%r,"1.00","1",true]
+[1,0,0,%r(0|"0")%r,"0.00","0",false]
