@@ -207,6 +207,9 @@ PHPAPI double _php_math_round(double value, int places, int mode) {
 
 	if ((places > 0 ? tmp_value2 / exponent : tmp_value2 * exponent) == value) {
 		tmp_value = tmp_value2;
+	} else if (fabs(places > 0 ? tmp_value / exponent : tmp_value * exponent) > fabs(value)) {
+		/* The multiplication or division was rounded up to the next integer. */
+		tmp_value -= copysign(1.0, value);
 	}
 
 	/* This value is beyond our precision, so rounding it is pointless */
