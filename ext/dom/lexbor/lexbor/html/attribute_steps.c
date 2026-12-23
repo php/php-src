@@ -5,7 +5,9 @@
  */
 
 #include "lexbor/html/attribute_steps.h"
+#include "lexbor/html/interfaces/opt_group_element.h"
 #include "lexbor/html/interfaces/option_element.h"
+#include "lexbor/html/interfaces/select_element.h"
 #include "lexbor/dom/interfaces/document.h"
 #include "lexbor/dom/interfaces/element.h"
 

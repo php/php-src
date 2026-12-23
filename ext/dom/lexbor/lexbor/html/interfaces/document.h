@@ -128,13 +128,50 @@ lxb_html_document_import_node(lxb_html_document_t *doc, lxb_dom_node_t *node,
 lxb_inline lxb_html_head_element_t *
 lxb_html_document_head_element(lxb_html_document_t *document)
 {
-    return document->head;
+    lxb_dom_node_t *node;
+    lxb_dom_element_t *html;
+
+    html = lxb_dom_document_element(&document->dom_document);
+
+    if (html == NULL || html->node.local_name != LXB_TAG_HTML
+        || html->node.ns != LXB_NS_HTML)
+    {
+        return NULL;
+    }
+
+    for (node = html->node.first_child; node != NULL; node = node->next) {
+        if (node->local_name == LXB_TAG_HEAD && node->ns == LXB_NS_HTML) {
+            return lxb_html_interface_head(node);
+        }
+    }
+
+    return NULL;
 }
 
 lxb_inline lxb_html_body_element_t *
 lxb_html_document_body_element(lxb_html_document_t *document)
 {
-    return document->body;
+    lxb_dom_node_t *node;
+    lxb_dom_element_t *html;
+
+    html = lxb_dom_document_element(&document->dom_document);
+
+    if (html == NULL || html->node.local_name != LXB_TAG_HTML
+        || html->node.ns != LXB_NS_HTML)
+    {
+        return NULL;
+    }
+
+    for (node = html->node.first_child; node != NULL; node = node->next) {
+        if ((node->local_name == LXB_TAG_BODY
+             || node->local_name == LXB_TAG_FRAMESET)
+            && node->ns == LXB_NS_HTML)
+        {
+            return lxb_html_interface_body(node);
+        }
+    }
+
+    return NULL;
 }
 
 lxb_inline lxb_dom_document_t *

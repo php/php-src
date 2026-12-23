@@ -230,7 +230,6 @@ lxb_html_parse_fragment_chunk_begin(lxb_html_parser_t *parser,
 
     lxb_dom_node_insert_child_wo_events(lxb_dom_interface_node(new_doc),
                                         parser->root);
-    lxb_dom_document_attach_element(doc, lxb_dom_interface_element(parser->root));
 
     parser->tree->fragment = lxb_html_interface_create(new_doc, tag_id, ns);
     if (parser->tree->fragment == NULL) {

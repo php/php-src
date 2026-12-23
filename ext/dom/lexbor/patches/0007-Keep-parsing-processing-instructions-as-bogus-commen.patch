@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Alexandre Daubois <alex.daubois@gmail.com>
 Date: Mon, 14 Dec 2026 11:48:36 +0100
-Subject: [PATCH] Keep parsing processing instructions as bogus comments
+Subject: [PATCH 7/8] Keep parsing processing instructions as bogus comments
 
 Processing instruction nodes change what PHP's stable branches return for "<?" markup, so keep the bogus comment of the previous HTML Standard there.
 ---
@@ -9,7 +9,7 @@ Processing instruction nodes change what PHP's stable branches return for "<?" m
  1 file changed, 9 insertions(+), 2 deletions(-)
 
 diff --git a/source/lexbor/html/tokenizer/state.c b/source/lexbor/html/tokenizer/state.c
-index 20b6da7..7d09af3 100644
+index 471aca0..b074a0c 100644
 --- a/source/lexbor/html/tokenizer/state.c
 +++ b/source/lexbor/html/tokenizer/state.c
 @@ -138,6 +138,7 @@ lxb_html_tokenizer_state_cdata_section_end(lxb_html_tokenizer_t *tkz,

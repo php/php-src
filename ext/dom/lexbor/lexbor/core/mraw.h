@@ -90,6 +90,34 @@ lexbor_mraw_dup(lexbor_mraw_t *mraw, const void *src, size_t size)
     return data;
 }
 
+/*
+ * Joins two allocated blocks if the second one directly follows the first one.
+ *
+ * @param[in] lexbor_mraw_t *. Not NULL.
+ * @param[in] void *. Not NULL. Data of the first block.
+ * @param[in] void *. Not NULL. Data of the second block.
+ *
+ * @return true if the first block now includes the second one, or false if
+ * the blocks are not neighbors; in that case nothing is changed.
+ */
+lxb_inline bool
+lexbor_mraw_join(lexbor_mraw_t *mraw, void *data, void *next)
+{
+    size_t size;
+
+    size = lexbor_mraw_data_size(data) + lexbor_mraw_meta_size();
+
+    if ((uint8_t *) data + size != (uint8_t *) next) {
+        return false;
+    }
+
+    lexbor_mraw_data_size_set(data, size + lexbor_mraw_data_size(next));
+
+    mraw->ref_count--;
+
+    return true;
+}
+
 lxb_inline size_t
 lexbor_mraw_reference_count(lexbor_mraw_t *mraw)
 {
@@ -108,6 +136,9 @@ lexbor_mraw_data_size_set_noi(void *data, size_t size);
 
 LXB_API void *
 lexbor_mraw_dup_noi(lexbor_mraw_t *mraw, const void *src, size_t size);
+
+LXB_API bool
+lexbor_mraw_join_noi(lexbor_mraw_t *mraw, void *data, void *next);
 
 
 #ifdef __cplusplus

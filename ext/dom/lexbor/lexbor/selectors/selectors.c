@@ -20,6 +20,10 @@ lxb_selectors_state_find(lxb_selectors_t *selectors,
                          lxb_selectors_entry_t *entry);
 
 static lxb_selectors_entry_t *
+lxb_selectors_state_find_scope(lxb_selectors_t *selectors,
+                               lxb_selectors_entry_t *entry);
+
+static lxb_selectors_entry_t *
 lxb_selectors_state_find_forward(lxb_selectors_t *selectors,
                                  lxb_selectors_entry_t *entry);
 
@@ -98,12 +102,18 @@ static bool
 lxb_selectors_match_attribute(const lxb_css_selector_t *selector,
                               lxb_dom_node_t *node, lxb_selectors_entry_t *entry);
 
+static lxb_dom_attr_t *
+lxb_selectors_attr_by_name(lxb_dom_node_t *node,
+                           const lxb_css_selector_t *selector,
+                           lxb_dom_attr_id_t attr_id);
+
 static bool
 lxb_selectors_match_attribute_html_case_insensitive(lxb_dom_node_t *node,
                                                    lxb_dom_attr_id_t attr_id);
 
 static bool
-lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
+lxb_selectors_pseudo_class(const lxb_selectors_t *selectors,
+                           const lxb_css_selector_t *selector,
                            const lxb_dom_node_t *node);
 
 static bool
@@ -117,6 +127,12 @@ lxb_selectors_pseudo_element(const lxb_css_selector_t *selector,
 
 static bool
 lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node);
+
+static bool
+lxb_selectors_pseudo_class_empty(const lxb_dom_node_t *node);
+
+static bool
+lxb_selectors_pseudo_class_enabled(const lxb_dom_node_t *node);
 
 static bool
 lxb_selectors_pseudo_class_first_child(const lxb_dom_node_t *node);
@@ -309,6 +325,16 @@ lxb_selectors_entry_make_first(lxb_selectors_t *selectors,
     return entry;
 }
 
+lxb_inline bool
+lxb_selectors_match_scope(lxb_selectors_t *selectors,
+                          lxb_selectors_entry_t *entry, lxb_dom_node_t *node)
+{
+    return entry->selector->type >= LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS
+           && node == selectors->current->scope
+           && lxb_css_selector_compound_featureless(entry->selector)
+           && lxb_selectors_match(selectors, entry, node);
+}
+
 lxb_inline lxb_dom_node_t *
 lxb_selectors_descendant(lxb_selectors_t *selectors,
                          lxb_selectors_entry_t *entry,
@@ -317,9 +343,12 @@ lxb_selectors_descendant(lxb_selectors_t *selectors,
     node = node->parent;
 
     while (node != NULL) {
-        if (node->type == LXB_DOM_NODE_TYPE_ELEMENT
-            && lxb_selectors_match(selectors, entry, node))
-        {
+        if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
+            if (lxb_selectors_match(selectors, entry, node)) {
+                return node;
+            }
+        }
+        else if (lxb_selectors_match_scope(selectors, entry, node)) {
             return node;
         }
 
@@ -404,9 +433,16 @@ lxb_selectors_child(lxb_selectors_t *selectors, lxb_selectors_entry_t *entry,
 {
     root = root->parent;
 
-    if (root != NULL && root->type == LXB_DOM_NODE_TYPE_ELEMENT
-        && lxb_selectors_match(selectors, entry, root))
-    {
+    if (root == NULL) {
+        return NULL;
+    }
+
+    if (root->type == LXB_DOM_NODE_TYPE_ELEMENT) {
+        if (lxb_selectors_match(selectors, entry, root)) {
+            return root;
+        }
+    }
+    else if (lxb_selectors_match_scope(selectors, entry, root)) {
         return root;
     }
 
@@ -526,6 +562,16 @@ lxb_selectors_following_forward(lxb_selectors_t *selectors,
     return NULL;
 }
 
+lxb_inline lxb_selectors_state_cb_f
+lxb_selectors_state_begin(const lxb_dom_node_t *node)
+{
+    if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
+        return lxb_selectors_state_find;
+    }
+
+    return lxb_selectors_state_find_scope;
+}
+
 lxb_inline void
 lxb_selectors_switch_to_found_check(lxb_selectors_t *selectors,
                                     lxb_selectors_nested_t *current)
@@ -580,10 +626,29 @@ lxb_selectors_state_failed(lxb_selectors_t *selectors,
     return NULL;
 }
 
+lxb_inline const lxb_dom_node_t *
+lxb_selectors_scope_root(const lxb_dom_node_t *scope)
+{
+    if (scope != NULL && scope->type == LXB_DOM_NODE_TYPE_DOCUMENT) {
+        return NULL;
+    }
+
+    return scope;
+}
+
 lxb_status_t
 lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
                    const lxb_css_selector_list_t *list,
                    lxb_selectors_cb_f cb, void *ctx)
+{
+    return lxb_selectors_find_scoped(selectors, root, root, list, cb, ctx);
+}
+
+lxb_status_t
+lxb_selectors_find_scoped(lxb_selectors_t *selectors, lxb_dom_node_t *root,
+                          const lxb_dom_node_t *scope,
+                          const lxb_css_selector_list_t *list,
+                          lxb_selectors_cb_f cb, void *ctx)
 {
     lxb_selectors_entry_t *entry;
     lxb_selectors_nested_t nested;
@@ -600,6 +665,8 @@ lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
     nested.cb = cb;
     nested.ctx = ctx;
     nested.forward = false;
+    nested.begin_state = lxb_selectors_state_find;
+    nested.scope = lxb_selectors_scope_root(scope);
 
     selectors->current = &nested;
     selectors->status = LXB_STATUS_OK;
@@ -607,10 +674,11 @@ lxb_selectors_find(lxb_selectors_t *selectors, lxb_dom_node_t *root,
     return lxb_selectors_tree(selectors, root);
 }
 
-lxb_status_t
-lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
-                         const lxb_css_selector_list_t *list,
-                         lxb_selectors_cb_f cb, void *ctx)
+static lxb_status_t
+lxb_selectors_match_in(lxb_selectors_t *selectors, lxb_dom_node_t *node,
+                       const lxb_css_selector_list_t *list,
+                       lxb_selectors_cb_f cb, void *ctx,
+                       const lxb_dom_node_t *scope)
 {
     lxb_status_t status;
     lxb_selectors_entry_t *entry;
@@ -632,6 +700,8 @@ lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
     nested.cb = cb;
     nested.ctx = ctx;
     nested.forward = false;
+    nested.begin_state = lxb_selectors_state_find;
+    nested.scope = scope;
 
     selectors->current = &nested;
     selectors->status = LXB_STATUS_OK;
@@ -641,6 +711,25 @@ lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
     lxb_selectors_clean(selectors);
 
     return status;
+}
+
+lxb_status_t
+lxb_selectors_match_node(lxb_selectors_t *selectors, lxb_dom_node_t *node,
+                         const lxb_css_selector_list_t *list,
+                         lxb_selectors_cb_f cb, void *ctx)
+{
+    return lxb_selectors_match_in(selectors, node, list, cb, ctx, NULL);
+}
+
+lxb_status_t
+lxb_selectors_match_node_scoped(lxb_selectors_t *selectors,
+                                lxb_dom_node_t *node,
+                                const lxb_dom_node_t *scope,
+                                const lxb_css_selector_list_t *list,
+                                lxb_selectors_cb_f cb, void *ctx)
+{
+    return lxb_selectors_match_in(selectors, node, list, cb, ctx,
+                                  lxb_selectors_scope_root(scope));
 }
 
 lxb_status_t
@@ -660,7 +749,7 @@ lxb_selectors_tree(lxb_selectors_t *selectors, lxb_dom_node_t *root)
     if (selectors->options & LXB_SELECTORS_OPT_MATCH_ROOT) {
         node = root;
 
-        if (node->type == LXB_DOM_NODE_TYPE_DOCUMENT) {
+        if (node->type != LXB_DOM_NODE_TYPE_ELEMENT) {
             node = root->first_child;
         }
     }
@@ -794,6 +883,25 @@ lxb_selectors_state_find(lxb_selectors_t *selectors,
     }
     else {
         selectors->current->entry->node = node;
+    }
+
+    return selectors->current->entry;
+}
+
+static lxb_selectors_entry_t *
+lxb_selectors_state_find_scope(lxb_selectors_t *selectors,
+                               lxb_selectors_entry_t *entry)
+{
+    lxb_dom_node_t *node;
+
+    node = entry->node;
+    selectors->state = lxb_selectors_state_found_check;
+
+    if (lxb_selectors_match_scope(selectors, entry, node)) {
+        selectors->current->entry->node = node;
+    }
+    else {
+        selectors->state = lxb_selectors_state_not_found;
     }
 
     return selectors->current->entry;
@@ -1071,26 +1179,14 @@ static lxb_selectors_entry_t *
 lxb_selectors_state_not_found_forward(lxb_selectors_t *selectors,
                                       lxb_selectors_entry_t *entry)
 {
-try_next:
-
-    if (entry->prev == NULL) {
-        return lxb_selectors_next_list_forward(selectors, entry);
-    }
-
-    while (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
+    while (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_CLOSE
+           || entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_SIBLING)
+    {
         if (entry->prev == NULL) {
-            goto try_next;
+            return lxb_selectors_next_list_forward(selectors, entry);
         }
 
         entry = entry->prev;
-    }
-
-    if (entry->combinator == LXB_CSS_SELECTOR_COMBINATOR_SIBLING) {
-        if (entry->prev != NULL) {
-            entry = entry->prev;
-        }
-
-        goto try_next;
     }
 
     selectors->current->entry = entry;
@@ -1107,7 +1203,7 @@ lxb_selectors_next_list(lxb_selectors_t *selectors,
         return lxb_selectors_exit(selectors);
     }
 
-    selectors->state = lxb_selectors_state_find;
+    selectors->state = selectors->current->begin_state;
 
     /*
      * Try the following selectors from the selector list.
@@ -1371,7 +1467,7 @@ lxb_selectors_match(lxb_selectors_t *selectors, lxb_selectors_entry_t *entry,
             return lxb_selectors_match_attribute(entry->selector, node, entry);
 
         case LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS:
-            return lxb_selectors_pseudo_class(entry->selector, node);
+            return lxb_selectors_pseudo_class(selectors, entry->selector, node);
 
         case LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS_FUNCTION:
             return lxb_selectors_pseudo_class_function(selectors,
@@ -1393,7 +1489,11 @@ static bool
 lxb_selectors_match_element(const lxb_css_selector_t *selector,
                             lxb_dom_node_t *node, lxb_selectors_entry_t *entry)
 {
+    size_t length;
     lxb_tag_id_t tag_id;
+    const lxb_char_t *name, *need;
+    const lxb_tag_data_t *data;
+    lxb_dom_element_t *element;
 
     if (entry->id == 0) {
         tag_id = lxb_tag_id_by_name(node->owner_document->tags,
@@ -1405,7 +1505,34 @@ lxb_selectors_match_element(const lxb_css_selector_t *selector,
         entry->id = tag_id;
     }
 
-    return node->local_name == entry->id;
+    if (node->local_name != entry->id) {
+        return false;
+    }
+
+    element = lxb_dom_interface_element(node);
+
+    if (node->ns == LXB_NS_HTML
+        && node->owner_document->type == LXB_DOM_DOCUMENT_DTYPE_HTML)
+    {
+        if (element->qualified_name == 0) {
+            return true;
+        }
+
+        data = lxb_tag_data_by_id(node->local_name);
+        if (data == NULL) {
+            return false;
+        }
+
+        need = lexbor_hash_entry_str(&data->entry);
+    }
+    else {
+        need = selector->name.data;
+    }
+
+    name = lxb_dom_element_local_name(element, &length);
+
+    return length == selector->name.length
+           && lexbor_str_data_ncmp(name, need, length);
 }
 
 static bool
@@ -1488,13 +1615,58 @@ lxb_selectors_match_class(const lexbor_str_t *target, const lexbor_str_t *src,
     return is_it;
 }
 
+static lxb_dom_attr_t *
+lxb_selectors_attr_by_name(lxb_dom_node_t *node,
+                           const lxb_css_selector_t *selector,
+                           lxb_dom_attr_id_t attr_id)
+{
+    bool html;
+    size_t length;
+    const lxb_char_t *name, *need;
+    lxb_dom_attr_t *attr;
+    const lxb_dom_attr_data_t *data;
+
+    html = node->ns == LXB_NS_HTML
+           && node->owner_document->type == LXB_DOM_DOCUMENT_DTYPE_HTML;
+
+    attr = lxb_dom_interface_element(node)->first_attr;
+
+    while (attr != NULL) {
+        if (attr->node.local_name == attr_id) {
+            if (html) {
+                if (attr->qualified_name == 0) {
+                    return attr;
+                }
+
+                data = lxb_dom_attr_data_by_id(node->owner_document->attrs,
+                                               attr_id);
+                need = lexbor_hash_entry_str(&data->entry);
+            }
+            else {
+                need = selector->name.data;
+            }
+
+            name = lxb_dom_attr_local_name(attr, &length);
+
+            if (length == selector->name.length
+                && lexbor_str_data_ncmp(name, need, length))
+            {
+                return attr;
+            }
+        }
+
+        attr = attr->next;
+    }
+
+    return NULL;
+}
+
 static bool
 lxb_selectors_match_attribute(const lxb_css_selector_t *selector,
                               lxb_dom_node_t *node, lxb_selectors_entry_t *entry)
 {
     bool res, ins;
     lxb_dom_attr_t *dom_attr;
-    lxb_dom_element_t *element;
     const lexbor_str_t *trg, *src;
     const lxb_dom_attr_data_t *attr_data;
     const lxb_css_selector_attribute_t *attr;
@@ -1504,7 +1676,6 @@ lxb_selectors_match_attribute(const lxb_css_selector_t *selector,
         .length = 0
     };
 
-    element = lxb_dom_interface_element(node);
     attr = &selector->u.attribute;
 
     if (entry->id == 0) {
@@ -1517,7 +1688,7 @@ lxb_selectors_match_attribute(const lxb_css_selector_t *selector,
         entry->id = attr_data->attr_id;
     }
 
-    dom_attr = lxb_dom_element_attr_by_id(element, entry->id);
+    dom_attr = lxb_selectors_attr_by_name(node, selector, entry->id);
     if (dom_attr == NULL) {
         return false;
     }
@@ -1705,12 +1876,12 @@ lxb_selectors_match_attribute_html_case_insensitive(lxb_dom_node_t *node,
 }
 
 static bool
-lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
+lxb_selectors_pseudo_class(const lxb_selectors_t *selectors,
+                           const lxb_css_selector_t *selector,
                            const lxb_dom_node_t *node)
 {
     lexbor_str_t *str;
     lxb_dom_attr_t *attr;
-    const lxb_dom_node_t *root;
     const lxb_css_selector_pseudo_t *pseudo = &selector->u.pseudo;
 
     static const lxb_char_t checkbox[] = "checkbox";
@@ -1796,34 +1967,10 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             return lxb_selectors_pseudo_class_disabled(node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_EMPTY:
-            root = node;
-            node = node->first_child;
-
-            while (node != NULL) {
-                if (node->local_name != LXB_TAG__EM_COMMENT) {
-                    return false;
-                }
-
-                if (node->first_child != NULL) {
-                    node = node->first_child;
-                }
-                else {
-                    while (node != root && node->next == NULL) {
-                        node = node->parent;
-                    }
-
-                    if (node == root) {
-                        break;
-                    }
-
-                    node = node->next;
-                }
-            }
-
-            return true;
+            return lxb_selectors_pseudo_class_empty(node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_ENABLED:
-            return !lxb_selectors_pseudo_class_disabled(node);
+            return lxb_selectors_pseudo_class_enabled(node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FIRST_CHILD:
             return lxb_selectors_pseudo_class_first_child(node);
@@ -1921,7 +2068,8 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             return false;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_READ_ONLY:
-            return !lxb_selectors_pseudo_class_read_write(node);
+            return node->ns == LXB_NS_HTML
+                && !lxb_selectors_pseudo_class_read_write(node);
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_READ_WRITE:
             return lxb_selectors_pseudo_class_read_write(node);
@@ -1942,7 +2090,11 @@ lxb_selectors_pseudo_class(const lxb_css_selector_t *selector,
             return lxb_dom_document_root(node->owner_document) == node;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_SCOPE:
-            break;
+            if (selectors->current->scope != NULL) {
+                return node == selectors->current->scope;
+            }
+
+            return lxb_dom_document_root(node->owner_document) == node;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_TARGET:
             break;
@@ -2003,6 +2155,7 @@ lxb_selectors_nested_make(lxb_selectors_t *selectors, lxb_dom_node_t *node,
 
         entry->nested->top = next;
         entry->nested->parent = selectors->current;
+        entry->nested->scope = selectors->current->scope;
         entry->nested->forward = forward;
     }
 
@@ -2012,6 +2165,7 @@ lxb_selectors_nested_make(lxb_selectors_t *selectors, lxb_dom_node_t *node,
 
     selectors->current->root = node;
     selectors->current->ctx = selectors;
+    selectors->current->begin_state = lxb_selectors_state_begin(node);
 
     return selectors->current;
 }
@@ -2063,7 +2217,7 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
 
             current->cb = lxb_selectors_cb_ok;
             current->return_state = lxb_selectors_state_after_find;
-            selectors->state = lxb_selectors_state_find;
+            selectors->state = current->begin_state;
 
             break;
 
@@ -2078,7 +2232,7 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
 
             current->cb = lxb_selectors_cb_not;
             current->return_state = lxb_selectors_state_after_not;
-            selectors->state = lxb_selectors_state_find;
+            selectors->state = current->begin_state;
 
             break;
 
@@ -2105,9 +2259,7 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
 
             if (pseudo->type == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD) {
                 while (node != NULL) {
-                    if (node->local_name != LXB_TAG__TEXT
-                        && node->local_name != LXB_TAG__EM_COMMENT)
-                    {
+                    if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
                         index++;
                     }
 
@@ -2116,9 +2268,7 @@ lxb_selectors_pseudo_class_function(lxb_selectors_t *selectors,
             }
             else {
                 while (node != NULL) {
-                    if (node->local_name != LXB_TAG__TEXT
-                        && node->local_name != LXB_TAG__EM_COMMENT)
-                    {
+                    if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
                         index++;
                     }
 
@@ -2232,31 +2382,73 @@ lxb_selectors_pseudo_element(const lxb_css_selector_t *selector,
 }
 
 static bool
-lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node)
+lxb_selectors_attr_disabled(const lxb_dom_node_t *node)
 {
-    lxb_dom_attr_t *attr;
-    uintptr_t tag_id = node->local_name;
+    return lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
+                                      LXB_DOM_ATTR_DISABLED) != NULL;
+}
 
-    attr = lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
-                                      LXB_DOM_ATTR_DISABLED);
-    if (attr == NULL) {
+static bool
+lxb_selectors_is_first_legend(const lxb_dom_node_t *node)
+{
+    if (node->local_name != LXB_TAG_LEGEND || node->ns != LXB_NS_HTML) {
         return false;
     }
 
-    if (tag_id == LXB_TAG_BUTTON || tag_id == LXB_TAG_INPUT ||
-        tag_id == LXB_TAG_SELECT || tag_id == LXB_TAG_TEXTAREA ||
-        tag_id >= LXB_TAG__LAST_ENTRY)
-    {
-        return true;
+    node = node->prev;
+
+    while (node != NULL) {
+        if (node->local_name == LXB_TAG_LEGEND && node->ns == LXB_NS_HTML) {
+            return false;
+        }
+
+        node = node->prev;
     }
 
+    return true;
+}
+
+static bool
+lxb_selectors_in_disabled_fieldset(const lxb_dom_node_t *node)
+{
+    const lxb_dom_node_t *parent = node->parent;
+
+    while (parent != NULL) {
+        if (parent->local_name == LXB_TAG_FIELDSET
+            && parent->ns == LXB_NS_HTML
+            && lxb_selectors_attr_disabled(parent)
+            && !lxb_selectors_is_first_legend(node))
+        {
+            return true;
+        }
+
+        node = parent;
+        parent = node->parent;
+    }
+
+    return false;
+}
+
+static bool
+lxb_selectors_in_disabled_optgroup(const lxb_dom_node_t *node)
+{
     node = node->parent;
 
     while (node != NULL) {
-        if (node->local_name == LXB_TAG_FIELDSET
-            && node->first_child->local_name != LXB_TAG_LEGEND)
-        {
-            return true;
+        if (node->ns == LXB_NS_HTML) {
+            switch (node->local_name) {
+                case LXB_TAG_OPTGROUP:
+                    return lxb_selectors_attr_disabled(node);
+
+                case LXB_TAG_DATALIST:
+                case LXB_TAG_HR:
+                case LXB_TAG_OPTION:
+                case LXB_TAG_SELECT:
+                    return false;
+
+                default:
+                    break;
+            }
         }
 
         node = node->parent;
@@ -2266,14 +2458,142 @@ lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node)
 }
 
 static bool
+lxb_selectors_in_disabled_select(const lxb_dom_node_t *node)
+{
+    bool optgroup = false;
+
+    node = node->parent;
+
+    while (node != NULL) {
+        if (node->ns == LXB_NS_HTML) {
+            switch (node->local_name) {
+                case LXB_TAG_SELECT:
+                    return lxb_selectors_attr_disabled(node)
+                        || lxb_selectors_in_disabled_fieldset(node);
+
+                case LXB_TAG_OPTGROUP:
+                    if (optgroup) {
+                        return false;
+                    }
+
+                    optgroup = true;
+                    break;
+
+                case LXB_TAG_DATALIST:
+                case LXB_TAG_HR:
+                case LXB_TAG_OPTION:
+                case LXB_TAG_SELECTEDCONTENT:
+                    return false;
+
+                default:
+                    break;
+            }
+        }
+
+        node = node->parent;
+    }
+
+    return false;
+}
+
+static bool
+lxb_selectors_pseudo_class_disabled(const lxb_dom_node_t *node)
+{
+    if (node->ns != LXB_NS_HTML) {
+        return false;
+    }
+
+    switch (node->local_name) {
+        case LXB_TAG_BUTTON:
+        case LXB_TAG_FIELDSET:
+        case LXB_TAG_INPUT:
+        case LXB_TAG_SELECT:
+        case LXB_TAG_TEXTAREA:
+            return lxb_selectors_attr_disabled(node)
+                || lxb_selectors_in_disabled_fieldset(node);
+
+        case LXB_TAG_OPTGROUP:
+            return lxb_selectors_attr_disabled(node)
+                || lxb_selectors_in_disabled_select(node);
+
+        case LXB_TAG_OPTION:
+            return lxb_selectors_attr_disabled(node)
+                || lxb_selectors_in_disabled_optgroup(node)
+                || lxb_selectors_in_disabled_select(node);
+
+        default:
+            return false;
+    }
+}
+
+static bool
+lxb_selectors_pseudo_class_empty(const lxb_dom_node_t *node)
+{
+    lxb_char_t chr;
+    const lexbor_str_t *str;
+
+    node = node->first_child;
+
+    while (node != NULL) {
+        switch (node->type) {
+            case LXB_DOM_NODE_TYPE_ELEMENT:
+                return false;
+
+            case LXB_DOM_NODE_TYPE_TEXT:
+            case LXB_DOM_NODE_TYPE_CDATA_SECTION:
+                str = &lxb_dom_interface_character_data(node)->data;
+
+                for (size_t i = 0; i < str->length; i++) {
+                    chr = str->data[i];
+
+                    if (chr != ' ' && chr != '\t'
+                        && chr != '\n' && chr != '\r')
+                    {
+                        return false;
+                    }
+                }
+
+                break;
+
+            default:
+                break;
+        }
+
+        node = node->next;
+    }
+
+    return true;
+}
+
+static bool
+lxb_selectors_pseudo_class_enabled(const lxb_dom_node_t *node)
+{
+    if (node->ns != LXB_NS_HTML) {
+        return false;
+    }
+
+    switch (node->local_name) {
+        case LXB_TAG_BUTTON:
+        case LXB_TAG_FIELDSET:
+        case LXB_TAG_INPUT:
+        case LXB_TAG_OPTGROUP:
+        case LXB_TAG_OPTION:
+        case LXB_TAG_SELECT:
+        case LXB_TAG_TEXTAREA:
+            return !lxb_selectors_pseudo_class_disabled(node);
+
+        default:
+            return false;
+    }
+}
+
+static bool
 lxb_selectors_pseudo_class_first_child(const lxb_dom_node_t *node)
 {
     node = node->prev;
 
     while (node != NULL) {
-        if (node->local_name != LXB_TAG__TEXT
-            && node->local_name != LXB_TAG__EM_COMMENT)
-        {
+        if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
             return false;
         }
 
@@ -2308,9 +2628,7 @@ lxb_selectors_pseudo_class_last_child(const lxb_dom_node_t *node)
     node = node->next;
 
     while (node != NULL) {
-        if (node->local_name != LXB_TAG__TEXT
-            && node->local_name != LXB_TAG__EM_COMMENT)
-        {
+        if (node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
             return false;
         }
 
@@ -2340,12 +2658,87 @@ lxb_selectors_pseudo_class_last_of_type(const lxb_dom_node_t *node)
 }
 
 static bool
+lxb_selectors_attr_value_equal(const lxb_dom_attr_t *attr,
+                               const lexbor_str_t *str)
+{
+    return attr->value != NULL && attr->value->length == str->length
+        && lexbor_str_data_ncasecmp(attr->value->data, str->data, str->length);
+}
+
+static bool
+lxb_selectors_input_readonly_applies(const lxb_dom_node_t *node)
+{
+    const lxb_dom_attr_t *attr;
+
+    static const lexbor_str_t types[] = {
+        lexbor_str("button"), lexbor_str("checkbox"), lexbor_str("color"),
+        lexbor_str("file"), lexbor_str("hidden"), lexbor_str("image"),
+        lexbor_str("radio"), lexbor_str("range"), lexbor_str("reset"),
+        lexbor_str("submit")
+    };
+
+    attr = lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
+                                      LXB_DOM_ATTR_TYPE);
+    if (attr == NULL) {
+        return true;
+    }
+
+    for (size_t i = 0; i < sizeof(types) / sizeof(lexbor_str_t); i++) {
+        if (lxb_selectors_attr_value_equal(attr, &types[i])) {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+static bool
+lxb_selectors_is_editable(const lxb_dom_node_t *node)
+{
+    const lxb_dom_attr_t *attr;
+
+    static const lexbor_str_t str_true = lexbor_str("true");
+    static const lexbor_str_t str_false = lexbor_str("false");
+    static const lexbor_str_t str_plain = lexbor_str("plaintext-only");
+
+    while (node != NULL && node->type == LXB_DOM_NODE_TYPE_ELEMENT) {
+        attr = lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
+                                          LXB_DOM_ATTR_CONTENTEDITABLE);
+        if (attr != NULL) {
+            if (lxb_selectors_attr_value_equal(attr, &str_false)) {
+                return false;
+            }
+
+            if (node->ns == LXB_NS_HTML
+                && (attr->value == NULL || attr->value->length == 0
+                    || lxb_selectors_attr_value_equal(attr, &str_true)
+                    || lxb_selectors_attr_value_equal(attr, &str_plain)))
+            {
+                return true;
+            }
+        }
+
+        if (node->ns != LXB_NS_HTML
+            && (node->ns != LXB_NS_SVG || node->local_name != LXB_TAG_SVG)
+            && (node->ns != LXB_NS_MATH || node->local_name != LXB_TAG_MATH))
+        {
+            return false;
+        }
+
+        node = node->parent;
+    }
+
+    return false;
+}
+
+static bool
 lxb_selectors_pseudo_class_read_write(const lxb_dom_node_t *node)
 {
     lxb_dom_attr_t *attr;
 
-    if (node->local_name == LXB_TAG_INPUT
-        || node->local_name == LXB_TAG_TEXTAREA)
+    if (node->ns == LXB_NS_HTML
+        && (node->local_name == LXB_TAG_INPUT
+            || node->local_name == LXB_TAG_TEXTAREA))
     {
         attr = lxb_dom_element_attr_by_id(lxb_dom_interface_element(node),
                                           LXB_DOM_ATTR_READONLY);
@@ -2353,10 +2746,16 @@ lxb_selectors_pseudo_class_read_write(const lxb_dom_node_t *node)
             return false;
         }
 
+        if (node->local_name == LXB_TAG_INPUT
+            && !lxb_selectors_input_readonly_applies(node))
+        {
+            return false;
+        }
+
         return !lxb_selectors_pseudo_class_disabled(node);
     }
 
-    return false;
+    return lxb_selectors_is_editable(node);
 }
 
 static bool

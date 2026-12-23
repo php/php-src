@@ -1004,7 +1004,7 @@ lxb_encoding_encode_utf_8(lxb_encoding_encode_t *ctx, const lxb_codepoint_t **cp
             out[used++] = (lxb_char_t) (0xC0 | (cp >> 6  ));
             out[used++] = (lxb_char_t) (0x80 | (cp & 0x3F));
         }
-        else if (cp < 0x10000) {
+        else if (cp < 0xD800 || (cp > 0xDFFF && cp < 0x10000)) {
             if ((used + 3) > length) {
                 LXB_ENCODING_ENCODE_RETURN(ctx, LXB_STATUS_SMALL_BUFFER);
             }
@@ -1014,7 +1014,7 @@ lxb_encoding_encode_utf_8(lxb_encoding_encode_t *ctx, const lxb_codepoint_t **cp
             out[used++] = (lxb_char_t) (0x80 | ((cp >> 6 ) & 0x3F));
             out[used++] = (lxb_char_t) (0x80 | ( cp        & 0x3F));
         }
-        else if (cp < 0x110000) {
+        else if (cp >= 0x10000 && cp < 0x110000) {
             if ((used + 4) > length) {
                 LXB_ENCODING_ENCODE_RETURN(ctx, LXB_STATUS_SMALL_BUFFER);
             }
@@ -1119,6 +1119,13 @@ lxb_encoding_encode_gb18030(lxb_encoding_encode_t *ctx, const lxb_codepoint_t **
                 out[used++] = (index % 190) + 0x41;
             }
 
+            continue;
+        }
+
+        if ((cp >= 0xD800 && cp <= 0xDFFF)
+            || cp > LXB_ENCODING_MAX_CODEPOINT)
+        {
+            LXB_ENCODING_ENCODE_ERROR(ctx);
             continue;
         }
 
@@ -1999,52 +2006,66 @@ int8_t
 lxb_encoding_encode_utf_8_single(lxb_encoding_encode_t *ctx, lxb_char_t **data,
                                  const lxb_char_t *end, lxb_codepoint_t cp)
 {
+    lxb_char_t *p = *data;
+
     if (cp < 0x80) {
-        if (*data >= end) {
+        if (p >= end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
         /* 0xxxxxxx */
-        *(*data)++ = (lxb_char_t) cp;
+        p[0] = (lxb_char_t) cp;
+
+        *data = p + 1;
 
         return 1;
     }
 
     if (cp < 0x800) {
-        if ((*data + 2) > end) {
+        if ((p + 2) > end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
         /* 110xxxxx 10xxxxxx */
-        *(*data)++ = (lxb_char_t) (0xC0 | (cp >> 6  ));
-        *(*data)++ = (lxb_char_t) (0x80 | (cp & 0x3F));
+        p[0] = (lxb_char_t) (0xC0 | (cp >> 6  ));
+        p[1] = (lxb_char_t) (0x80 | (cp & 0x3F));
+
+        *data = p + 2;
 
         return 2;
     }
 
     if (cp < 0x10000) {
-        if ((*data + 3) > end) {
+        if (cp >= 0xD800 && cp <= 0xDFFF) {
+            return LXB_ENCODING_ENCODE_ERROR;
+        }
+
+        if ((p + 3) > end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
         /* 1110xxxx 10xxxxxx 10xxxxxx */
-        *(*data)++ = (lxb_char_t) (0xE0 | ((cp >> 12)));
-        *(*data)++ = (lxb_char_t) (0x80 | ((cp >> 6 ) & 0x3F));
-        *(*data)++ = (lxb_char_t) (0x80 | ( cp        & 0x3F));
+        p[0] = (lxb_char_t) (0xE0 | ((cp >> 12)));
+        p[1] = (lxb_char_t) (0x80 | ((cp >> 6 ) & 0x3F));
+        p[2] = (lxb_char_t) (0x80 | ( cp        & 0x3F));
+
+        *data = p + 3;
 
         return 3;
     }
 
     if (cp < 0x110000) {
-        if ((*data + 4) > end) {
+        if ((p + 4) > end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
         /* 11110xxx 10xxxxxx 10xxxxxx 10xxxxxx */
-        *(*data)++ = (lxb_char_t) (0xF0 | ( cp >> 18));
-        *(*data)++ = (lxb_char_t) (0x80 | ((cp >> 12) & 0x3F));
-        *(*data)++ = (lxb_char_t) (0x80 | ((cp >> 6 ) & 0x3F));
-        *(*data)++ = (lxb_char_t) (0x80 | ( cp        & 0x3F));
+        p[0] = (lxb_char_t) (0xF0 | ( cp >> 18));
+        p[1] = (lxb_char_t) (0x80 | ((cp >> 12) & 0x3F));
+        p[2] = (lxb_char_t) (0x80 | ((cp >> 6 ) & 0x3F));
+        p[3] = (lxb_char_t) (0x80 | ( cp        & 0x3F));
+
+        *data = p + 4;
 
         return 4;
     }
@@ -2062,7 +2083,7 @@ lxb_encoding_encode_utf_8_length(lxb_codepoint_t cp)
         return 2;
     }
     else if (cp < 0x10000) {
-        return 3;
+        return (cp >= 0xD800 && cp <= 0xDFFF) ? 0 : 3;
     }
     else if (cp < 0x110000) {
         return 4;
@@ -2076,13 +2097,16 @@ lxb_encoding_encode_gb18030_single(lxb_encoding_encode_t *ctx, lxb_char_t **data
                                    const lxb_char_t *end, lxb_codepoint_t cp)
 {
     uint32_t index;
+    lxb_char_t *p = *data;
 
     if (cp < 0x80) {
-        if (*data >= end) {
+        if (p >= end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
-        *(*data)++ = (lxb_char_t) cp;
+        p[0] = (lxb_char_t) cp;
+
+        *data = p + 1;
 
         return 1;
     }
@@ -2093,35 +2117,45 @@ lxb_encoding_encode_gb18030_single(lxb_encoding_encode_t *ctx, lxb_char_t **data
 
     index = lxb_encoding_multi_gb18030_index(cp);
     if (index != UINT16_MAX) {
-        if ((*data + 2) > end) {
+        if ((p + 2) > end) {
             return LXB_ENCODING_ENCODE_SMALL_BUFFER;
         }
 
-        *(*data)++ = index / 190 + 0x81;
+        p[0] = index / 190 + 0x81;
 
         if ((index % 190) < 0x3F) {
-            *(*data)++ = (index % 190) + 0x40;
+            p[1] = (index % 190) + 0x40;
         }
         else {
-            *(*data)++ = (index % 190) + 0x41;
+            p[1] = (index % 190) + 0x41;
         }
+
+        *data = p + 2;
 
         return 2;
     }
 
-    if ((*data + 4) > end) {
+    if ((cp >= 0xD800 && cp <= 0xDFFF)
+        || cp > LXB_ENCODING_MAX_CODEPOINT)
+    {
+        return LXB_ENCODING_ENCODE_ERROR;
+    }
+
+    if ((p + 4) > end) {
         return LXB_ENCODING_ENCODE_SMALL_BUFFER;
     }
 
     index = lxb_encoding_encode_gb18030_range(cp);
 
-    *(*data)++ = (index / (10 * 126 * 10)) + 0x81;
-    *(*data)++ = ((index % (10 * 126 * 10)) / (10 * 126)) + 0x30;
+    p[0] = (index / (10 * 126 * 10)) + 0x81;
+    p[1] = ((index % (10 * 126 * 10)) / (10 * 126)) + 0x30;
 
     index = (index % (10 * 126 * 10)) % (10 * 126);
 
-    *(*data)++ = (index / 10) + 0x81;
-    *(*data)++ = (index % 10) + 0x30;
+    p[2] = (index / 10) + 0x81;
+    p[3] = (index % 10) + 0x30;
+
+    *data = p + 4;
 
     return 4;
 }

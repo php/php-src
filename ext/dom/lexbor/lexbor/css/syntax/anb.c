@@ -276,7 +276,6 @@ lxb_css_syntax_anb_state_ident_data(lxb_css_parser_t *parser,
 {
     unsigned sign;
     lxb_char_t c;
-    const lxb_char_t *p;
 
     sign = 0;
 
@@ -334,10 +333,13 @@ lxb_css_syntax_anb_state_ident_data(lxb_css_parser_t *parser,
     }
 
     if (data < end) {
-        p = data;
+        if (*data < '0' || *data > '9') {
+            return LXB_STATUS_ERROR_UNEXPECTED_DATA;
+        }
+
         anb->b = -lexbor_conv_data_to_long(&data, end - data);
 
-        if (anb->b > 0 || data == p || data < end) {
+        if (data < end) {
             return LXB_STATUS_ERROR_UNEXPECTED_DATA;
         }
 
@@ -385,58 +387,43 @@ lxb_css_syntax_anb_serialize(lxb_css_syntax_anb_t *anb,
         return LXB_STATUS_OK;
     }
 
-    static const lxb_char_t odd[] = "odd";
-    static const lxb_char_t even[] = "even";
-
-    if (anb->a == 2) {
-        if (anb->b == 1) {
-            return cb(odd, sizeof(odd) - 1, ctx);
-        }
-
-        if (anb->b == 0) {
-            return cb(even, sizeof(even) - 1, ctx);
-        }
-    }
-
     p = buf;
     end = p + sizeof(buf);
 
-    if (anb->a == 1) {
-        *p = '+';
-        p++;
-    }
-    else if (anb->a == -1) {
-        *p = '-';
-        p++;
-    }
-    else {
-        p += lexbor_conv_float_to_data((double) anb->a, p, end - p);
-        if (p >= end) {
-            return LXB_STATUS_ERROR_SMALL_BUFFER;
+    if (anb->a != 0) {
+        if (anb->a == -1) {
+            *p = '-';
+            p++;
         }
-    }
+        else if (anb->a != 1) {
+            p += lexbor_conv_long_to_data(anb->a, p, end - p);
+            if (p >= end) {
+                return LXB_STATUS_ERROR_SMALL_BUFFER;
+            }
+        }
 
-    *p = 'n';
-    p++;
-
-    if (p >= end) {
-        return cb(buf, p - buf, ctx);
-    }
-
-    if (anb->b == 0) {
-        return cb(buf, p - buf, ctx);
-    }
-
-    if (anb->b > 0) {
-        *p = '+';
+        *p = 'n';
         p++;
+
+        if (anb->b == 0) {
+            return cb(buf, p - buf, ctx);
+        }
 
         if (p >= end) {
             return LXB_STATUS_ERROR_SMALL_BUFFER;
         }
+
+        if (anb->b > 0) {
+            *p = '+';
+            p++;
+
+            if (p >= end) {
+                return LXB_STATUS_ERROR_SMALL_BUFFER;
+            }
+        }
     }
 
-    p += lexbor_conv_float_to_data((double) anb->b, p, end - p);
+    p += lexbor_conv_long_to_data(anb->b, p, end - p);
 
     return cb(buf, p - buf, ctx);
 }
