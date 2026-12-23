@@ -3276,7 +3276,9 @@ class EnumCaseInfo {
     public function __construct(
         public readonly EnumCaseName $name,
         private readonly ?Expr $value,
-        private readonly ?string $valueString
+        private readonly ?string $valueString,
+        private readonly ?SimpleType $backingType,
+        private readonly ?string $cValue,
     ) {}
 
     /** @param array<string, ConstInfo> $allConstInfos */
@@ -3287,7 +3289,7 @@ class EnumCaseInfo {
         if ($this->value === null) {
             return "\n\tzend_enum_add_case_cstr(class_entry, \"$escapedName\", NULL);\n";
         }
-        $value = EvaluatedValue::createFromExpression($this->value, null, null, $allConstInfos);
+        $value = EvaluatedValue::createFromExpression($this->value, $this->backingType, $this->cValue, $allConstInfos);
 
         $zvalName = "enum_case_{$escapedName}_value";
         $code = "\n" . $value->initializeZval($zvalName);
@@ -4560,10 +4562,25 @@ class FileInfo {
                             $this->getMinimumPhpVersionIdCompatibility()
                         );
                     } elseif ($classStmt instanceof Stmt\EnumCase) {
+                        $tags = DocCommentTag::parseDocComments($classStmt->getComments());
+                        $tagMap = DocCommentTag::makeTagMap($tags);
+                        $cValue = $tagMap['cvalue'] ?? null;
+                        $backingType = null;
+                        if (array_key_exists('cvalue', $tagMap)) {
+                            if ($cValue === null) {
+                                throw new Exception("@cvalue requires a C expression for enum case $className::{$classStmt->name}");
+                            }
+                            if (!$stmt instanceof Stmt\Enum_ || $stmt->scalarType === null || $classStmt->expr === null) {
+                                throw new Exception("@cvalue is only allowed on backed enum cases: $className::{$classStmt->name}");
+                            }
+                            $backingType = SimpleType::fromNode($stmt->scalarType);
+                        }
                         $enumCaseInfos[] = new EnumCaseInfo(
                             new EnumCaseName($className, $classStmt->name->toString()),
                             $classStmt->expr,
                             $classStmt->expr ? $prettyPrinter->prettyPrintExpr($classStmt->expr) : null,
+                            $backingType,
+                            $cValue,
                         );
                     } elseif ($classStmt instanceof TraitUse) {
                         if ($classStmt->adaptations) {
