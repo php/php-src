@@ -55,6 +55,53 @@ try {
     echo $e::class, ': ', $e->getMessage(), PHP_EOL;
 }
 
+echo "====", PHP_EOL;
+
+// The product of the seconds is 2 ** 64 - 1.
+$d = Time\Duration::fromSeconds(3, 0);
+
+try {
+    $d->multiplyBy(0x5555_5555_5555_5555);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
+// The product of the seconds is 2 ** 64.
+$d = Time\Duration::fromSeconds(4, 0);
+
+try {
+    $d->multiplyBy(2 ** 62);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
+// The product of the seconds and the nanoseconds carry result in 2 ** 64 - 1.
+$d = Time\Duration::fromSeconds(2, 500_000_000);
+
+try {
+    $d->multiplyBy(0x6666_6666_6666_6666);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
+// The product of the seconds and the nanoseconds carry result in 2 ** 64.
+$d = Time\Duration::fromSeconds(3, 200_000_000);
+
+try {
+    $d->multiplyBy(5 * 2 ** 60);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
+// The product of the seconds is PHP_INT_MAX, with the largest possible nanoseconds carry.
+$d = Time\Duration::fromSeconds(1, 999_999_999);
+
+try {
+    $d->multiplyBy(PHP_INT_MAX);
+} catch (Throwable $e) {
+    echo $e::class, ': ', $e->getMessage(), PHP_EOL;
+}
+
 ?>
 --EXPECT--
 +9223372035.999999999
@@ -67,4 +114,10 @@ Time\TimeException: The maximum representable range is 9_223_372_035 seconds (ro
 Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
 ====
 +9223372035.999999999
+Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
+====
+Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
+Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
+Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
+Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)
 Time\TimeException: The maximum representable range is 9_223_372_035 seconds (roughly 292 years)

@@ -437,6 +437,15 @@ PHP_METHOD(Time_Duration, multiplyBy)
 		Z_PARAM_ULONG(factor);
 	ZEND_PARSE_PARAMETERS_END();
 
+	/* Reject values that are obviously too large to avoid hitting a generic TIMELIB_ERROR_OVERFLOW that
+	 * is closer to a programmer error than to a runtime error. Each of the “seconds” product and the
+	 * nanoseconds carry can be at most ZEND_LONG_MAX after this check, thus the sum is guaranteed to fit
+	 * uint64_t. */
+	if (original->duration.seconds > 0 && factor > ((uint64_t)ZEND_LONG_MAX) / original->duration.seconds) {
+		throw_out_of_range_exception();
+		RETURN_THROWS();
+	}
+
 	php_date_time_duration *new = create_duration_shell(return_value);
 
 	int error = timelib_duration_mul_static(&new->duration, &original->duration, factor);
