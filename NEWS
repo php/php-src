@@ -172,6 +172,10 @@ PHP                                                                        NEWS
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
     (Ho Hoang Phu)
 
+- Random:
+  . Fixed crash when unserializing a Randomizer when the $engine property is
+    missing in the serialization data. (timwolla)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
