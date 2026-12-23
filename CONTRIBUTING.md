@@ -64,7 +64,7 @@ If you are fixing a bug, then please submit your PR against the lowest actively
 supported branch of PHP that the bug affects (only green branches on
 [the supported version page](https://www.php.net/supported-versions.php) are
 supported). For example, at the time of writing, the lowest supported version is
-PHP 8.2, which corresponds to the `PHP-8.2` branch in Git. Please also make sure
+PHP 8.5, which corresponds to the `PHP-8.5` branch in Git. Please also make sure
 you add a link to the PR in the bug on [the bug tracker](https://github.com/php/php-src/issues)
 or [the old bug tracker](https://bugs.php.net/).
 
