@@ -68,6 +68,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
     %{...} placeholder is unterminated). (Woody)
 
+- FTP:
+  . Fixed sign extension of the SSL_CTX options of ftp_ssl_connect()
+    connections on platforms with a 32-bit long. (Kevin Monroe)
+
 - Intl:
   . Fixed stale global intl error code and message in grapheme and Locale
     functions (GH-26146). (ChrisAbner)
