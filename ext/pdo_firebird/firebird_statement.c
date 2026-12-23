@@ -804,6 +804,19 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			switch (Z_TYPE_P(parameter)) {
 				int force_null;
 
+				case IS_TRUE:
+				case IS_FALSE: {
+					/* PDO::PARAM_BOOL keeps PHP booleans; send them to a column that is not
+					 * BOOLEAN as the SMALLINT 1 or 0, as PDO::PARAM_INT would */
+					static const ISC_SHORT fb_true = 1, fb_false = 0;
+
+					/* keep the allow-NULL flag */
+					var->sqltype = SQL_SHORT | (var->sqltype & 1);
+					var->sqldata = (void*)(Z_TYPE_P(parameter) == IS_TRUE ? &fb_true : &fb_false);
+					var->sqllen = sizeof(ISC_SHORT);
+					var->sqlscale = 0;
+					break;
+				}
 				case IS_LONG:
 					/* keep the allow-NULL flag */
 					var->sqltype = (sizeof(zend_long) == 8 ? SQL_INT64 : SQL_LONG) | (var->sqltype & 1);
