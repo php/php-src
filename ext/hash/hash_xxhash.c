@@ -238,10 +238,10 @@ PHP_HASH_API void PHP_XXH3_64_Final(unsigned char digest[8], PHP_XXH3_64_CTX *ct
 static zend_result php_xxh3_copy(const PHP_XXH3_CTX *orig_context, PHP_XXH3_CTX *copy_context)
 {
 	copy_context->s = orig_context->s;
-	memcpy((unsigned char *) copy_context->secret, orig_context->secret, sizeof(copy_context->secret));
 	uintptr_t ext_secret = (uintptr_t) orig_context->s.extSecret;
 	uintptr_t secret_base = (uintptr_t) orig_context->secret;
 	if (ext_secret >= secret_base && ext_secret - secret_base < sizeof(orig_context->secret)) {
+		memcpy((unsigned char *) copy_context->secret, orig_context->secret, sizeof(copy_context->secret));
 		copy_context->s.extSecret = copy_context->secret + (ext_secret - secret_base);
 	}
 	return SUCCESS;
