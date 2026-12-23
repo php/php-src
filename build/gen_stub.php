@@ -1459,6 +1459,16 @@ class FuncInfo {
         return $this->name->getArgInfoName();
     }
 
+    public function toEscapedName(): string {
+        return addcslashes($this->name->getNameForAttributes(), "\\");
+    }
+
+    public function toVarEscapedName(): string {
+        return $this->name instanceof FunctionName
+            ? $this->name->getDeclarationName()
+            : $this->name->getNameForAttributes();
+    }
+
     public function getDeclarationKey(): string
     {
         $name = $this->alias ?? $this->name;
@@ -5444,8 +5454,8 @@ function generateFunctionAttributeInitialization(iterable $funcInfos, array $all
 
             foreach ($funcInfo->attributes as $key => $attribute) {
                 $code .= $attribute->generateCode(
-                    "zend_add_function_attribute(zend_hash_str_find_ptr($functionTable, \"" . $funcInfo->name->getNameForAttributes() . "\", sizeof(\"" . $funcInfo->name->getNameForAttributes() . "\") - 1)",
-                    "func_" . $funcInfo->name->getNameForAttributes() . "_$key",
+                    "zend_add_function_attribute(zend_hash_str_find_ptr($functionTable, \"{$funcInfo->toEscapedName()}\", sizeof(\"{$funcInfo->toEscapedName()}\") - 1)",
+                    "func_{$funcInfo->toVarEscapedName()}_$key",
                     $allConstInfos,
                     $phpVersionIdMinimumCompatibility,
                     $useDeclared
@@ -5455,8 +5465,8 @@ function generateFunctionAttributeInitialization(iterable $funcInfos, array $all
             foreach ($funcInfo->args as $index => $arg) {
                 foreach ($arg->attributes as $key => $attribute) {
                     $code .= $attribute->generateCode(
-                        "zend_add_parameter_attribute(zend_hash_str_find_ptr($functionTable, \"" . $funcInfo->name->getNameForAttributes() . "\", sizeof(\"" . $funcInfo->name->getNameForAttributes() . "\") - 1), $index",
-                        "func_{$funcInfo->name->getNameForAttributes()}_arg{$index}_$key",
+                        "zend_add_parameter_attribute(zend_hash_str_find_ptr($functionTable, \"{$funcInfo->toEscapedName()}\", sizeof(\"{$funcInfo->toEscapedName()}\") - 1), $index",
+                        "func_{$funcInfo->toVarEscapedName()}_arg{$index}_$key",
                         $allConstInfos,
                         $phpVersionIdMinimumCompatibility,
                         $useDeclared
