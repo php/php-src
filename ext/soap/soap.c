@@ -1592,8 +1592,10 @@ PHP_METHOD(SoapServer, handle)
 		/* If new session or something weird happened */
 		if (soap_obj == NULL) {
 			if (UNEXPECTED(object_init_ex(&tmp_soap, service->soap_class.ce) != SUCCESS)) {
-				php_output_discard();
-				_soap_server_exception(service, function, ZEND_THIS);
+				if (!zend_is_unwind_exit(EG(exception))) {
+					php_output_discard();
+					_soap_server_exception(service, function, ZEND_THIS);
+				}
 				goto fail;
 			}
 
@@ -1603,8 +1605,10 @@ PHP_METHOD(SoapServer, handle)
 					service->soap_class.ce->constructor, Z_OBJ(tmp_soap), NULL,
 					service->soap_class.argc, service->soap_class.argv);
 				if (EG(exception)) {
-					php_output_discard();
-					_soap_server_exception(service, function, ZEND_THIS);
+					if (!zend_is_unwind_exit(EG(exception))) {
+						php_output_discard();
+						_soap_server_exception(service, function, ZEND_THIS);
+					}
 					zval_ptr_dtor(&tmp_soap);
 					goto fail;
 				}
@@ -1688,8 +1692,10 @@ PHP_METHOD(SoapServer, handle)
 				soap_free_server_object(service, soap_obj);
 				goto fail;
 			} else if (EG(exception)) {
-				php_output_discard();
-				_soap_server_exception(service, function, ZEND_THIS);
+				if (!zend_is_unwind_exit(EG(exception))) {
+					php_output_discard();
+					_soap_server_exception(service, function, ZEND_THIS);
+				}
 				soap_free_server_object(service, soap_obj);
 				goto fail;
 			}
@@ -1767,8 +1773,10 @@ PHP_METHOD(SoapServer, handle)
 	}
 
 	if (EG(exception)) {
-		php_output_discard();
-		_soap_server_exception(service, function, ZEND_THIS);
+		if (!zend_is_unwind_exit(EG(exception))) {
+			php_output_discard();
+			_soap_server_exception(service, function, ZEND_THIS);
+		}
 		soap_free_server_object(service, soap_obj);
 		goto fail;
 	}
