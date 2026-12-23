@@ -1001,36 +1001,101 @@ static inline int fcgi_make_header(fcgi_header *hdr, fcgi_request_type type, int
 	return pad;
 }
 
-static int fcgi_get_params(fcgi_request *req, unsigned char *p, unsigned char *end)
+/* Adds the complete name-value pairs to the environment. Returns the start of
+ * the incomplete pair at the end of the data, or end if there is none. */
+static unsigned char *fcgi_get_params(fcgi_request *req, unsigned char *p, unsigned char *end)
 {
 	unsigned int name_len, val_len;
 
 	while (p < end) {
+		unsigned char *pair = p;
+
 		name_len = *p++;
 		if (UNEXPECTED(name_len >= 128)) {
-			if (UNEXPECTED(p + 3 >= end)) return 0;
+			if (UNEXPECTED(p + 3 >= end)) return pair;
 			name_len = ((name_len & 0x7f) << 24);
 			name_len |= (*p++ << 16);
 			name_len |= (*p++ << 8);
 			name_len |= *p++;
 		}
-		if (UNEXPECTED(p >= end)) return 0;
+		if (UNEXPECTED(p >= end)) return pair;
 		val_len = *p++;
 		if (UNEXPECTED(val_len >= 128)) {
-			if (UNEXPECTED(p + 3 >= end)) return 0;
+			if (UNEXPECTED(p + 3 >= end)) return pair;
 			val_len = ((val_len & 0x7f) << 24);
 			val_len |= (*p++ << 16);
 			val_len |= (*p++ << 8);
 			val_len |= *p++;
 		}
 		if (UNEXPECTED(name_len + val_len > (unsigned int) (end - p))) {
-			/* Malformed request */
-			return 0;
+			return pair;
 		}
 		fcgi_hash_set(&req->env, FCGI_HASH_FUNC(p, name_len), (char*)p, name_len, (char*)p + name_len, val_len);
 		p += name_len + val_len;
 	}
-	return 1;
+	return end;
+}
+
+/* Reads the FCGI_PARAMS stream including the empty record that ends it. A
+ * name-value pair may be split over several records, so an incomplete pair is
+ * kept in rest until the following records complete it. */
+static int fcgi_read_params(fcgi_request *req, unsigned char *buf)
+{
+	fcgi_header hdr;
+	unsigned char *rest = NULL;
+	int rest_len = 0;
+	int ret = 0;
+
+	while (safe_read(req, &hdr, sizeof(fcgi_header)) == sizeof(fcgi_header) &&
+	       hdr.version >= FCGI_VERSION_1) {
+		int len = (hdr.contentLengthB1 << 8) | hdr.contentLengthB0;
+		int padding = hdr.paddingLength;
+		unsigned char *p = buf;
+		unsigned char *end = buf + len;
+
+		if (hdr.type != FCGI_PARAMS || len == 0) {
+			/* A pair that is still incomplete here is malformed */
+			ret = rest_len == 0;
+			break;
+		}
+
+		if (len + padding > FCGI_MAX_LENGTH ||
+		    safe_read(req, buf, len+padding) != len+padding) {
+			break;
+		}
+
+		if (UNEXPECTED(rest_len > 0)) {
+			unsigned char *tmp;
+
+			if (len > INT_MAX - rest_len) {
+				break;
+			}
+			tmp = realloc(rest, rest_len + len);
+			if (tmp == NULL) {
+				break;
+			}
+			rest = tmp;
+			memcpy(rest + rest_len, buf, len);
+			p = rest;
+			end = rest + rest_len + len;
+		}
+
+		p = fcgi_get_params(req, p, end);
+		rest_len = (int)(end - p);
+		if (UNEXPECTED(rest_len > 0) && p != rest) {
+			unsigned char *tmp = malloc(rest_len);
+
+			if (tmp == NULL) {
+				break;
+			}
+			memcpy(tmp, p, rest_len);
+			free(rest);
+			rest = tmp;
+		}
+	}
+
+	free(rest);
+	return ret;
 }
 
 static int fcgi_read_request(fcgi_request *req)
@@ -1114,36 +1179,9 @@ static int fcgi_read_request(fcgi_request *req)
 				return 0;
 		}
 
-		if (safe_read(req, &hdr, sizeof(fcgi_header)) != sizeof(fcgi_header) ||
-		    hdr.version < FCGI_VERSION_1) {
+		if (!fcgi_read_params(req, buf)) {
+			req->keep = 0;
 			return 0;
-		}
-
-		len = (hdr.contentLengthB1 << 8) | hdr.contentLengthB0;
-		padding = hdr.paddingLength;
-
-		while (hdr.type == FCGI_PARAMS && len > 0) {
-			if (len + padding > FCGI_MAX_LENGTH) {
-				return 0;
-			}
-
-			if (safe_read(req, buf, len+padding) != len+padding) {
-				req->keep = 0;
-				return 0;
-			}
-
-			if (!fcgi_get_params(req, buf, buf+len)) {
-				req->keep = 0;
-				return 0;
-			}
-
-			if (safe_read(req, &hdr, sizeof(fcgi_header)) != sizeof(fcgi_header) ||
-			    hdr.version < FCGI_VERSION_1) {
-				req->keep = 0;
-				return 0;
-			}
-			len = (hdr.contentLengthB1 << 8) | hdr.contentLengthB0;
-			padding = hdr.paddingLength;
 		}
 	} else if (hdr.type == FCGI_GET_VALUES) {
 		unsigned char *p = buf + sizeof(fcgi_header);
@@ -1156,7 +1194,7 @@ static int fcgi_read_request(fcgi_request *req)
 			return 0;
 		}
 
-		if (!fcgi_get_params(req, buf, buf+len)) {
+		if (fcgi_get_params(req, buf, buf+len) != buf+len) {
 			req->keep = 0;
 			return 0;
 		}
