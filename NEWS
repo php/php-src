@@ -15,6 +15,10 @@ PHP                                                                        NEWS
   . Fixed segfault when building a backtrace in a VM interrupt handled right
     after an FFI call. (Daniil Gentili)
 
+- CLI:
+  . Fixed build on systems that change argv[0] to set the process title.
+    (Samuel Thibault)
+
 - Curl:
   . Fixed bug GH-26300 (CURLOPT_SHARE failing during an active transfer leaks
     the previous CurlShareHandle). (Yun Dou)
