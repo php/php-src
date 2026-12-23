@@ -248,6 +248,33 @@ static zval *var_access(php_unserialize_data_t *var_hashx, zend_long id)
 	return var_hash->data[id];
 }
 
+/* Allows __unserialize() to overwrite the default values of readonly properties.
+ *
+ * In case of backreferences a nested object might have access to the outer object in its own __unserialize()
+ * callback. The callback of the nested object is called first, thus the outer object did not yet get a chance
+ * to fully initialize itself. The nested object might perform this initialization, writing to readonly properties
+ * without a default value. When using zend_object_set_properties_reinitable() rather than this specialized function,
+ * these properties would then be unlocked again, allowing a second assignment, which breaks the expected semantics.
+ *
+ * Since properties with a default value are already initialized, the nested object will be unable to assign them,
+ * making them safe to unlock.
+ */
+static void var_set_default_properties_reinitable(zend_object *object)
+{
+	zend_class_entry *ce = object->ce;
+
+	if (!ZEND_CLASS_HAS_READONLY_PROPS(ce)) {
+		return;
+	}
+
+	const zval *default_properties = CE_DEFAULT_PROPERTIES_TABLE(ce);
+	for (uint32_t i = 0; i < ce->default_properties_count; i++) {
+		if (!Z_ISUNDEF(default_properties[i])) {
+			Z_PROP_FLAG_P(OBJ_PROP_NUM(object, i)) |= IS_PROP_REINITABLE;
+		}
+	}
+}
+
 PHPAPI void var_destroy(php_unserialize_data_t *var_hashx)
 {
 	void *next;
@@ -300,7 +327,7 @@ PHPAPI void var_destroy(php_unserialize_data_t *var_hashx)
 					zval param;
 					ZVAL_COPY(&param, &var_dtor_hash->data[i + 1]);
 
-					zend_object_set_properties_reinitable(Z_OBJ_P(zv), /* reinitable */ true);
+					var_set_default_properties_reinitable(Z_OBJ_P(zv));
 					BG(serialize_lock)++;
 					zend_call_known_instance_method_with_1_params(
 						Z_OBJCE_P(zv)->__unserialize, Z_OBJ_P(zv), NULL, &param);
