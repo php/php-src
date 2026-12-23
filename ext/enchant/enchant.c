@@ -20,7 +20,6 @@
 #include "php.h"
 #include "php_ini.h"
 #include "ext/standard/info.h"
-#include "Zend/zend_attributes.h"
 #include "Zend/zend_exceptions.h"
 #include <enchant.h>
 #include "php_enchant.h"
@@ -348,6 +347,11 @@ PHP_FUNCTION(enchant_broker_set_dict_path)
 		default:
 			RETURN_FALSE;
 	}
+#else
+	/* enchant_broker_set_param() was removed in libenchant 2, so this build has
+	 * no dictionary path support. Report the failure instead of falling off the
+	 * end of the function, which would return null and violate the return type. */
+	RETURN_FALSE;
 #endif
 }
 /* }}} */
@@ -387,6 +391,9 @@ PHP_FUNCTION(enchant_broker_get_dict_path)
 	}
 
 	RETURN_STRING(value);
+#else
+	/* See enchant_broker_set_dict_path(). */
+	RETURN_FALSE;
 #endif
 }
 /* }}} */

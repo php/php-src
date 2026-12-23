@@ -17,14 +17,13 @@
 #endif
 
 #include <unicode/ustring.h>
+#include <unicode/msgfmt.h>
 
-extern "C" {
 #include "php_intl.h"
 #include "msgformat_class.h"
 #include "msgformat_data.h"
 #include "msgformat_helpers.h"
 #include "intl_convert.h"
-}
 
 /* {{{ */
 static void msgfmt_do_parse(MessageFormatter_object *mfo, const char *source, size_t src_len, zval *return_value)
@@ -37,6 +36,12 @@ static void msgfmt_do_parse(MessageFormatter_object *mfo, const char *source, si
 
 	intl_convert_utf8_to_utf16(&usource, &usrc_len, source, src_len, &INTL_DATA_ERROR_CODE(mfo));
 	INTL_METHOD_CHECK_STATUS(mfo, "Converting parse string failed");
+
+	umsg_set_timezone(mfo, INTL_DATA_ERROR(mfo), false);
+	if (UNEXPECTED(EG(exception))) {
+		efree(usource);
+		RETURN_THROWS();
+	}
 
 	umsg_parse_helper(MSG_FORMAT_OBJECT(mfo), &count, &fargs, usource, usrc_len, &INTL_DATA_ERROR_CODE(mfo));
 	if (usource) {
@@ -89,6 +94,8 @@ U_CFUNC PHP_FUNCTION( msgfmt_parse_message )
 	MessageFormatter_object mf;
 	MessageFormatter_object *mfo = &mf;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(3, 3)
 		Z_PARAM_STRING(slocale, slocale_len)
 		Z_PARAM_STRING(pattern, pattern_len)
@@ -125,7 +132,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_parse_message )
 #endif
 
 	/* Create an ICU message formatter. */
-	MSG_FORMAT_OBJECT(mfo) = umsg_open(spattern, spattern_len, slocale, NULL, &INTL_DATA_ERROR_CODE(mfo));
+	MSG_FORMAT_OBJECT(mfo) = umsg_open_helper(spattern, spattern_len, slocale, NULL, &INTL_DATA_ERROR_CODE(mfo));
 	if(spattern && spattern_len) {
 		efree(spattern);
 	}

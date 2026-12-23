@@ -20,31 +20,12 @@
 #include <unicode/ucnv.h>
 #include <unicode/ustring.h>
 
-#include "../intl_icu_compat.h"
+#include "converter_class.h"
 
-extern "C" {
 #include "converter.h"
 #include "php_intl.h"
 #include "../intl_error.h"
 #include "../intl_common.h"
-}
-#include "converter_arginfo.h"
-
-typedef struct _php_converter_object {
-	UConverter *src, *dest;
-	zend_fcall_info_cache to_cache, from_cache;
-	intl_error error;
-	zend_object obj;
-} php_converter_object;
-
-
-static inline php_converter_object *php_converter_fetch_object(zend_object *obj) {
-	return (php_converter_object *)((char*)(obj) - offsetof(php_converter_object, obj));
-}
-#define Z_INTL_CONVERTER_P(zv) php_converter_fetch_object(Z_OBJ_P(zv))
-
-static zend_class_entry     *php_converter_ce;
-static zend_object_handlers  php_converter_object_handlers;
 
 #define CONV_GET(pzv)  (Z_INTL_CONVERTER_P((pzv)))
 #define THROW_UFAILURE(obj, error) php_converter_throw_failure(obj, error, \
@@ -332,7 +313,7 @@ static void php_converter_from_u_callback(const void *context,
 /* }}} */
 
 /* {{{ php_converter_set_callbacks */
-static inline bool php_converter_set_callbacks(php_converter_object *objval, UConverter *cnv) {
+bool php_converter_set_callbacks(php_converter_object *objval, UConverter *cnv) {
 	bool ret = true;
 	UErrorCode error = U_ZERO_ERROR;
 
@@ -366,7 +347,15 @@ static bool php_converter_set_encoding(php_converter_object *objval,
                                        UConverter **pcnv,
                                        const char *enc, size_t enc_len) {
 	UErrorCode error = U_ZERO_ERROR;
-	UConverter *cnv = ucnv_open(enc, &error);
+	UConverter *cnv;
+
+	if (objval && objval->convert_depth > 0) {
+		php_converter_throw_failure(objval, U_INVALID_STATE_ERROR,
+		                            "Cannot change encoding while conversion is in progress");
+		return false;
+	}
+
+	cnv = ucnv_open(enc, &error);
 
 	if (error == U_AMBIGUOUS_ALIAS_WARNING) {
 		UErrorCode getname_error = U_ZERO_ERROR;
@@ -396,9 +385,12 @@ static bool php_converter_set_encoding(php_converter_object *objval,
 	}
 
 	if (*pcnv) {
-		ucnv_close(*pcnv);
+		UConverter *old = *pcnv;
+		*pcnv = cnv;
+		ucnv_close(old);
+	} else {
+		*pcnv = cnv;
 	}
-	*pcnv = cnv;
 	return true;
 }
 /* }}} */
@@ -504,24 +496,6 @@ PHP_METHOD(UConverter, getDestinationType) {
 }
 /* }}} */
 
-/* {{{ php_converter_resolve_callback */
-static void php_converter_resolve_callback(
-	zend_fcall_info_cache *fcc,
-	zend_object *obj,
-	const char *callback_name,
-	size_t callback_name_len
-) {
-	zend_function *fn = reinterpret_cast<zend_function *>(zend_hash_str_find_ptr_lc(&obj->ce->function_table, callback_name, callback_name_len));
-	ZEND_ASSERT(fn != nullptr);
-
-	fcc->function_handler = fn;
-	fcc->object = obj;
-	fcc->called_scope = obj->ce;
-	fcc->calling_scope = nullptr;
-	fcc->closure = nullptr;
-}
-/* }}} */
-
 /* {{{ */
 PHP_METHOD(UConverter, __construct) {
 	php_converter_object *objval = CONV_GET(ZEND_THIS);
@@ -538,6 +512,12 @@ PHP_METHOD(UConverter, __construct) {
 		Z_PARAM_STRING_OR_NULL(src, src_len)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (objval->convert_depth > 0) {
+		php_converter_throw_failure(objval, U_INVALID_STATE_ERROR,
+		                            "Cannot reinitialize converter while conversion is in progress");
+		return;
+	}
+
 	const bool old_use_exception = INTL_G(use_exceptions);
 	const zend_long old_error_level = INTL_G(error_level);
 	INTL_G(use_exceptions) = true;
@@ -550,30 +530,37 @@ PHP_METHOD(UConverter, __construct) {
 		ZEND_ASSERT(EG(exception));
 		goto cleanup;
 	}
-	php_converter_resolve_callback(&objval->to_cache, Z_OBJ_P(ZEND_THIS), ZEND_STRL("toUCallback"));
-	php_converter_resolve_callback(&objval->from_cache, Z_OBJ_P(ZEND_THIS), ZEND_STRL("fromUCallback"));
 cleanup:
 	INTL_G(use_exceptions) = old_use_exception;
 	INTL_G(error_level) = old_error_level;
 }
 /* }}} */
 
+static void php_converter_set_subst_chars(UConverter *cnv, const zend_string *subst, UErrorCode *error)
+{
+	if (UNEXPECTED(ZSTR_LEN(subst) > SCHAR_MAX)) {
+		*error = U_ILLEGAL_ARGUMENT_ERROR;
+		return;
+	}
+
+	ucnv_setSubstChars(cnv, ZSTR_VAL(subst), (int8_t) ZSTR_LEN(subst), error);
+}
+
 /* {{{ */
 PHP_METHOD(UConverter, setSubstChars) {
 	php_converter_object *objval = CONV_GET(ZEND_THIS);
-	char *chars;
-	size_t chars_len;
+	zend_string *chars;
 	int ret = 1;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_STRING(chars, chars_len)
+		Z_PARAM_STR(chars)
 	ZEND_PARSE_PARAMETERS_END();
 
 	intl_errors_reset(&objval->error);
 
 	if (objval->src) {
 		UErrorCode error = U_ZERO_ERROR;
-		ucnv_setSubstChars(objval->src, chars, chars_len, &error);
+		php_converter_set_subst_chars(objval->src, chars, &error);
 		if (U_FAILURE(error)) {
 			THROW_UFAILURE(objval, error);
 			ret = 0;
@@ -585,7 +572,7 @@ PHP_METHOD(UConverter, setSubstChars) {
 
 	if (objval->dest) {
 		UErrorCode error = U_ZERO_ERROR;
-		ucnv_setSubstChars(objval->dest, chars, chars_len, &error);
+		php_converter_set_subst_chars(objval->dest, chars, &error);
 		if (U_FAILURE(error)) {
 			THROW_UFAILURE(objval, error);
 			ret = 0;
@@ -648,7 +635,10 @@ static zend_string* php_converter_do_convert(UConverter *dest_cnv,
 		THROW_UFAILURE(objval, error);
 		return nullptr;
 	}
-	temp = reinterpret_cast<UChar *>(safe_emalloc(sizeof(UChar), temp_len, sizeof(UChar)));
+	temp = reinterpret_cast<UChar *>(safe_femalloc(temp_len, sizeof(UChar), sizeof(UChar), /* fallible */ true));
+	if (!temp) {
+		return NULL;
+	}
 
 	/* Convert to intermediate UChar* array */
 	error = U_ZERO_ERROR;
@@ -668,7 +658,11 @@ static zend_string* php_converter_do_convert(UConverter *dest_cnv,
 		return nullptr;
 	}
 
-	ret = zend_string_alloc(ret_len, 0);
+	ret = zend_string_falloc(ret_len, /* persistent */ false, /* fallible */ true);
+	if (!ret) {
+		efree(temp);
+		return NULL;
+	}
 
 	/* Convert to final encoding */
 	error = U_ZERO_ERROR;
@@ -683,16 +677,6 @@ static zend_string* php_converter_do_convert(UConverter *dest_cnv,
 	return ret;
 }
 /* }}} */
-
-static void php_converter_set_subst_chars(UConverter *cnv, const zend_string *subst, UErrorCode *error)
-{
-	if (UNEXPECTED(ZSTR_LEN(subst) > SCHAR_MAX)) {
-		*error = U_ILLEGAL_ARGUMENT_ERROR;
-		return;
-	}
-
-	ucnv_setSubstChars(cnv, ZSTR_VAL(subst), (int8_t) ZSTR_LEN(subst), error);
-}
 
 /* {{{ */
 #define UCNV_REASON_CASE(v) case (UCNV_ ## v) : RETURN_STRINGL( "REASON_" #v , sizeof( "REASON_" #v ) - 1);
@@ -733,10 +717,12 @@ PHP_METHOD(UConverter, convert) {
 	ZEND_PARSE_PARAMETERS_END();
 	intl_errors_reset(&objval->error);
 
+	objval->convert_depth++;
 	ret = php_converter_do_convert(reverse ? objval->src : objval->dest,
 	                               reverse ? objval->dest : objval->src,
 	                               str,   str_len,
 	                               objval);
+	objval->convert_depth--;
 	if (ret) {
 		RETURN_NEW_STR(ret);
 	} else {
@@ -903,87 +889,5 @@ PHP_METHOD(UConverter, getStandards) {
 		}
 		add_next_index_string(return_value, name);
 	}
-}
-/* }}} */
-
-/* {{{ Converter create/clone/destroy */
-static void php_converter_free_object(zend_object *obj) {
-	php_converter_object *objval = php_converter_fetch_object(obj);
-
-	if (objval->src) {
-		ucnv_close(objval->src);
-	}
-
-	if (objval->dest) {
-		ucnv_close(objval->dest);
-	}
-
-	intl_error_reset(&objval->error);
-	zend_object_std_dtor(obj);
-}
-
-static zend_object *php_converter_object_ctor(zend_class_entry *ce, php_converter_object **pobjval) {
-	php_converter_object *objval;
-
-	objval = reinterpret_cast<php_converter_object *>(zend_object_alloc(sizeof(php_converter_object), ce));
-
-	zend_object_std_init(&objval->obj, ce);
-	object_properties_init(&objval->obj, ce);
-	intl_error_init(&(objval->error));
-
-	*pobjval = objval;
-
-	return &objval->obj;
-}
-
-static zend_object *php_converter_create_object(zend_class_entry *ce) {
-	php_converter_object *objval = nullptr;
-	zend_object *retval = php_converter_object_ctor(ce, &objval);
-
-	object_properties_init(&(objval->obj), ce);
-
-	return retval;
-}
-
-static zend_object *php_converter_clone_object(zend_object *object) {
-	const php_converter_object *oldobj = php_converter_fetch_object(object);
-	php_converter_object *objval;
-	zend_object *retval = php_converter_object_ctor(object->ce, &objval);
-	UErrorCode error = U_ZERO_ERROR;
-
-	objval->src = intl_icu_compat_ucnv_clone(oldobj->src, &error);
-	if (U_SUCCESS(error)) {
-		error = U_ZERO_ERROR;
-		objval->dest = intl_icu_compat_ucnv_clone(oldobj->dest, &error);
-	}
-
-	if (U_FAILURE(error)) {
-		zend_throw_error(NULL, "Failed to clone UConverter");
-		return retval;
-	}
-
-	/* Update contexts for converter error handlers */
-	php_converter_set_callbacks(objval, objval->src );
-	php_converter_set_callbacks(objval, objval->dest);
-
-	zend_objects_clone_members(&(objval->obj), &(oldobj->obj));
-
-	/* Newly cloned object deliberately does not inherit error state from original object */
-
-	return retval;
-}
-/* }}} */
-
-/* {{{ php_converter_minit */
-U_CFUNC int php_converter_minit(INIT_FUNC_ARGS) {
-	php_converter_ce = register_class_UConverter();
-	php_converter_ce->create_object = php_converter_create_object;
-	php_converter_ce->default_object_handlers = &php_converter_object_handlers;
-	memcpy(&php_converter_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
-	php_converter_object_handlers.offset = offsetof(php_converter_object, obj);
-	php_converter_object_handlers.clone_obj = php_converter_clone_object;
-	php_converter_object_handlers.free_obj = php_converter_free_object;
-
-	return SUCCESS;
 }
 /* }}} */

@@ -803,6 +803,47 @@ bool ftp_pasv(ftpbuf_t *ftp, int pasv)
 	return true;
 }
 
+static void ftp_write_failed(ftpbuf_t *ftp)
+{
+	data_close(ftp);
+	ftp_getresp(ftp);
+	ftp->inbuf[0] = '\0';
+	php_error_docref(NULL, E_WARNING, "Failed to write to the output stream");
+}
+
+static bool ftp_write_ascii_chunk(php_stream *stream, char *buf, size_t len, bool *pending_cr)
+{
+	const char *src = buf;
+	const char *end = buf + len;
+	const char *cr;
+	char *dst = buf;
+
+	ZEND_ASSERT(len != 0);
+
+	if (*pending_cr && *src != '\n' && php_stream_putc(stream, '\r') == EOF) {
+		return false;
+	}
+
+	*pending_cr = end[-1] == '\r';
+	if (*pending_cr) {
+		end--;
+	}
+
+	while ((cr = memchr(src, '\r', end - src))) {
+		bool is_crlf = cr[1] == '\n';
+		size_t chunk_len = cr - src + !is_crlf;
+
+		memmove(dst, src, chunk_len);
+		dst += chunk_len;
+		src = cr + 1;
+	}
+
+	memmove(dst, src, end - src);
+	dst += end - src;
+
+	return php_stream_write(stream, buf, dst - buf) == dst - buf;
+}
+
 bool ftp_get(ftpbuf_t *ftp, php_stream *outstream, const char *path, const size_t path_len, ftptype_t type, zend_long resumepos)
 {
 	databuf_t		*data = NULL;
@@ -856,55 +897,23 @@ bool ftp_get(ftpbuf_t *ftp, php_stream *outstream, const char *path, const size_
 			goto bail;
 		}
 
-		if (type == FTPTYPE_ASCII) {
+		/* logic depends on the OS EOL
+		 * Win32 -> \r\n
+		 * Everything Else \n
+		 */
 #ifndef PHP_WIN32
-			char *s;
+		if (type == FTPTYPE_ASCII) {
+			if (!ftp_write_ascii_chunk(outstream, data->buf, rcvd, &pending_cr)) {
+				goto write_fail;
+			}
+		} else
 #endif
-			char *ptr = data->buf;
-			char *e = ptr + rcvd;
-			/* logic depends on the OS EOL
-			 * Win32 -> \r\n
-			 * Everything Else \n
-			 */
-#ifdef PHP_WIN32
-			php_stream_write(outstream, ptr, (e - ptr));
-			ptr = e;
-#else
-			if (pending_cr) {
-				pending_cr = false;
-				if (*ptr == '\n') {
-					php_stream_putc(outstream, '\n');
-					ptr++;
-				} else {
-					php_stream_putc(outstream, '\r');
-				}
-			}
-			while (e > ptr && (s = memchr(ptr, '\r', (e - ptr)))) {
-				if (s + 1 < e) {
-					if (*(s + 1) == '\n') {
-						php_stream_write(outstream, ptr, (s - ptr));
-						php_stream_putc(outstream, '\n');
-						ptr = s + 2;
-					} else {
-						php_stream_write(outstream, ptr, (s - ptr) + 1);
-						ptr = s + 1;
-					}
-				} else {
-					php_stream_write(outstream, ptr, (s - ptr));
-					pending_cr = true;
-					ptr = s + 1;
-				}
-			}
-#endif
-			if (ptr < e) {
-				php_stream_write(outstream, ptr, (e - ptr));
-			}
-		} else if (rcvd != php_stream_write(outstream, data->buf, rcvd)) {
-			goto bail;
+		if (rcvd != php_stream_write(outstream, data->buf, rcvd)) {
+			goto write_fail;
 		}
 	}
-	if (pending_cr) {
-		php_stream_putc(outstream, '\r');
+	if (pending_cr && php_stream_putc(outstream, '\r') == EOF) {
+		goto write_fail;
 	}
 
 	data_close(ftp);
@@ -915,6 +924,8 @@ bool ftp_get(ftpbuf_t *ftp, php_stream *outstream, const char *path, const size_
 
 	ftp->in_use = false;
 	return true;
+write_fail:
+	ftp_write_failed(ftp);
 bail:
 	data_close(ftp);
 	ftp->in_use = false;
@@ -1349,13 +1360,14 @@ static ssize_t my_recv_wrapper_with_restart(php_socket_t fd, void *buf, size_t s
 	return n;
 }
 
-static int single_send(ftpbuf_t *ftp, php_socket_t s, void *buf, size_t size) {
+static ssize_t single_send(ftpbuf_t *ftp, php_socket_t s, void *buf, size_t size) {
 #ifdef HAVE_FTP_SSL
 	int err;
 	bool retry = false;
 	SSL *handle = NULL;
 	php_socket_t fd;
 	size_t sent;
+	int ret;
 
 	if (ftp->use_ssl && ftp->fd == s && ftp->ssl_active) {
 		handle = ftp->ssl_handle;
@@ -1368,8 +1380,9 @@ static int single_send(ftpbuf_t *ftp, php_socket_t s, void *buf, size_t size) {
 	}
 
 	do {
-		sent = SSL_write(handle, buf, size);
-		err = SSL_get_error(handle, sent);
+		sent = 0;
+		ret = SSL_write_ex(handle, buf, size, &sent);
+		err = SSL_get_error(handle, ret);
 
 		switch (err) {
 			case SSL_ERROR_NONE:
@@ -1750,7 +1763,7 @@ static databuf_t* data_accept(databuf_t *data, ftpbuf_t *ftp)
 	data->listener = -1;
 
 	if (data->fd == -1) {
-		efree(data);
+		/* data is still owned by ftp->data, the caller's data_close() frees it */
 		return NULL;
 	}
 
@@ -1780,7 +1793,10 @@ data_accepted:
 		/* get the session from the control connection so we can re-use it */
 		session = ftp->last_ssl_session;
 		if (session == NULL) {
-			php_error_docref(NULL, E_WARNING, "data_accept: failed to retrieve the existing SSL session");
+			php_error_docref(NULL, E_WARNING, "data_accept: failed to retrieve the existing SSL session from the control connection. "
+											  "The server does not support TLS session resumption on the data connection, "
+											  "which is necessary to protect against session data stealing. "
+											  "PHP does not support such configuration.");
 			SSL_free(data->ssl_handle);
 			return 0;
 		}
@@ -2091,7 +2107,7 @@ int ftp_nb_get(ftpbuf_t *ftp, php_stream *outstream, const char *path, const siz
 
 	ftp->data = data;
 	ftp->stream = outstream;
-	ftp->lastch = 0;
+	ftp->pending_cr = false;
 	ftp->nb = true;
 
 	return (ftp_nb_continue_read(ftp));
@@ -2104,8 +2120,6 @@ bail:
 int ftp_nb_continue_read(ftpbuf_t *ftp)
 {
 	databuf_t	*data = NULL;
-	char		*ptr;
-	char		lastch;
 	size_t		rcvd;
 	ftptype_t	type;
 
@@ -2124,33 +2138,25 @@ int ftp_nb_continue_read(ftpbuf_t *ftp)
 	ftp->in_use = true;
 	type = ftp->type;
 
-	lastch = ftp->lastch;
 	if ((rcvd = my_recv(ftp, data->fd, data->buf, FTP_BUFSIZE))) {
 		if (rcvd == (size_t)-1) {
 			goto bail;
 		}
 
 		if (type == FTPTYPE_ASCII) {
-			for (ptr = data->buf; rcvd; rcvd--, ptr++) {
-				if (lastch == '\r' && *ptr != '\n') {
-					php_stream_putc(ftp->stream, '\r');
-				}
-				if (*ptr != '\r') {
-					php_stream_putc(ftp->stream, *ptr);
-				}
-				lastch = *ptr;
+			if (!ftp_write_ascii_chunk(ftp->stream, data->buf, rcvd, &ftp->pending_cr)) {
+				goto write_fail;
 			}
 		} else if (rcvd != php_stream_write(ftp->stream, data->buf, rcvd)) {
-			goto bail;
+			goto write_fail;
 		}
 
-		ftp->lastch = lastch;
 		ftp->in_use = false;
 		return PHP_FTP_MOREDATA;
 	}
 
-	if (type == FTPTYPE_ASCII && lastch == '\r') {
-		php_stream_putc(ftp->stream, '\r');
+	if (type == FTPTYPE_ASCII && ftp->pending_cr && php_stream_putc(ftp->stream, '\r') == EOF) {
+		goto write_fail;
 	}
 
 	data_close(ftp);
@@ -2162,6 +2168,8 @@ int ftp_nb_continue_read(ftpbuf_t *ftp)
 	ftp->nb = false;
 	ftp->in_use = false;
 	return PHP_FTP_FINISHED;
+write_fail:
+	ftp_write_failed(ftp);
 bail:
 	ftp->nb = false;
 	ftp->in_use = false;
@@ -2212,7 +2220,6 @@ int ftp_nb_put(ftpbuf_t *ftp, const char *path, const size_t path_len, php_strea
 	}
 	ftp->data = data;
 	ftp->stream = instream;
-	ftp->lastch = 0;
 	ftp->nb = true;
 
 	return (ftp_nb_continue_write(ftp));

@@ -17,10 +17,8 @@
 #include <config.h>
 #endif
 
-extern "C" {
 #include "php_intl.h"
 #include "intl_error.h"
-}
 
 /* {{{ Get code of the last occurred error. */
 U_CFUNC PHP_FUNCTION( intl_get_error_code )
@@ -66,6 +64,10 @@ U_CFUNC PHP_FUNCTION( intl_error_name )
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_LONG(err_code)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (err_code < INT32_MIN || err_code > INT32_MAX) {
+		err_code = INT32_MAX;
+	}
 
 	RETURN_STRING( (char*)u_errorName( static_cast<UErrorCode>(err_code) ) );
 }

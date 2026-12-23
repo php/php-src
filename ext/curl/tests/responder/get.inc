@@ -49,7 +49,16 @@
     case 'redirect':
       // A 307 preserves the method and body, so libcurl must rewind the upload
       // (via CURLOPT_SEEKFUNCTION) before resending it to the new location.
-      header('Location: /get.inc?test=input', true, 307);
+      $target = $_GET['target'] ?? 'input';
+      $code = $_GET['code'] ?? 307;
+      header('Location: /get.inc?test=' . $target, true, $code);
+    case 'bigbody':
+      $mib = isset($_GET['mib']) ? (int) $_GET['mib'] : 12;
+      header('Content-Type: application/octet-stream');
+      $chunk = str_repeat('x', 1024 * 1024);
+      for ($i = 0; $i < $mib; $i++) {
+        echo $chunk;
+      }
       break;
     default:
       echo "Hello World!\n";

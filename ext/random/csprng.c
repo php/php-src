@@ -24,7 +24,6 @@
 #include "php.h"
 
 #include "Zend/zend_exceptions.h"
-#include "Zend/zend_atomic.h"
 
 #include "php_random.h"
 #include "php_random_csprng.h"
@@ -52,8 +51,12 @@
 #endif
 
 #ifdef HAVE_COMMONCRYPTO_COMMONRANDOM_H
-# include <CommonCrypto/CommonCryptoError.h>
-# include <CommonCrypto/CommonRandom.h>
+# include <Availability.h>
+# if !defined(__MAC_OS_X_VERSION_MIN_REQUIRED) || __MAC_OS_X_VERSION_MIN_REQUIRED >= 101200
+#  define PHP_USE_CCRANDOMGENERATEBYTES 1
+#  include <CommonCrypto/CommonCryptoError.h>
+#  include <CommonCrypto/CommonRandom.h>
+# endif
 #endif
 
 #if __has_feature(memory_sanitizer)
@@ -61,7 +64,7 @@
 #endif
 
 #ifndef PHP_WIN32
-static zend_atomic_int random_fd = ZEND_ATOMIC_INT_INITIALIZER(-1);
+static atomic_int random_fd = -1;
 #endif
 
 ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_t size, char *errstr, size_t errstr_size)
@@ -72,7 +75,7 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 		snprintf(errstr, errstr_size, "Failed to retrieve randomness from the operating system (BCryptGenRandom)");
 		return FAILURE;
 	}
-#elif defined(HAVE_COMMONCRYPTO_COMMONRANDOM_H)
+#elif defined(PHP_USE_CCRANDOMGENERATEBYTES)
 	/*
 	 * Purposely prioritized upon arc4random_buf for modern macOs releases
 	 * arc4random api on this platform uses `ccrng_generate` which returns
@@ -84,15 +87,13 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 		return FAILURE;
 	}
 #elif defined(HAVE_ARC4RANDOM_BUF) && ((defined(__OpenBSD__) && OpenBSD >= 201405) || (defined(__NetBSD__) && __NetBSD_Version__ >= 700000001 && __NetBSD_Version__ < 1000000000) || \
-  defined(__APPLE__) || defined(__HAIKU__))
+  defined(__HAIKU__))
 	/*
 	 * OpenBSD until there is a valid equivalent
 	 * or NetBSD before the 10.x release
 	 * falls back to arc4random_buf
 	 * giving a decent output, the main benefit
 	 * is being (relatively) failsafe.
-	 * Older macOs releases fall also into this
-	 * category for reasons explained above.
 	 */
 	arc4random_buf(bytes, size);
 #else
@@ -146,7 +147,7 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 	}
 # endif
 	if (read_bytes < size) {
-		int    fd = zend_atomic_int_load_ex(&random_fd);
+		int    fd = atomic_load(&random_fd);
 		struct stat st;
 
 		if (fd < 0) {
@@ -179,7 +180,7 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_bytes_ex(void *bytes, size_
 				return FAILURE;
 			}
 			int expected = -1;
-			if (!zend_atomic_int_compare_exchange_ex(&random_fd, &expected, fd)) {
+			if (!atomic_compare_exchange_strong(&random_fd, &expected, fd)) {
 				close(fd);
 				/* expected is now the actual value of random_fd */
 				fd = expected;
@@ -265,7 +266,7 @@ ZEND_ATTRIBUTE_NONNULL PHPAPI zend_result php_random_int(zend_long min, zend_lon
 PHPAPI void php_random_csprng_shutdown(void)
 {
 #ifndef PHP_WIN32
-	int fd = zend_atomic_int_exchange(&random_fd, -1);
+	int fd = atomic_exchange(&random_fd, -1);
 	if (fd != -1) {
 		close(fd);
 	}

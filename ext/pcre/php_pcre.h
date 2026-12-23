@@ -50,13 +50,13 @@ PHPAPI pcre_cache_entry* pcre_get_compiled_regex_cache_ex(zend_string *regex, bo
 PHPAPI void  php_pcre_match_impl(pcre_cache_entry *pce, zend_string *subject_str, zval *return_value,
 	zval *subpats, bool global, zend_long flags, zend_off_t start_offset);
 
-PHPAPI zend_string *php_pcre_replace_impl(pcre_cache_entry *pce, zend_string *subject_str, const char *subject, size_t subject_len, zend_string *replace_str,
+PHPAPI zend_string *php_pcre_replace_impl(const pcre_cache_entry *pce, zend_string *subject_str, const char *subject, size_t subject_len, zend_string *replace_str,
 	size_t limit, size_t *replace_count);
 
-PHPAPI void  php_pcre_split_impl(  pcre_cache_entry *pce, zend_string *subject_str, zval *return_value,
+PHPAPI void  php_pcre_split_impl(const pcre_cache_entry *pce, zend_string *subject_str, zval *return_value,
 	zend_long limit_val, zend_long flags);
 
-PHPAPI void  php_pcre_grep_impl(   pcre_cache_entry *pce, zval *input, zval *return_value,
+PHPAPI void  php_pcre_grep_impl(const pcre_cache_entry *pce, zval *input, zval *return_value,
 	zend_long flags);
 
 PHPAPI pcre2_match_context *php_pcre_mctx(void);
@@ -85,7 +85,12 @@ ZEND_BEGIN_MODULE_GLOBALS(pcre)
 ZEND_END_MODULE_GLOBALS(pcre)
 
 PHPAPI ZEND_EXTERN_MODULE_GLOBALS(pcre)
-#define PCRE_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(pcre, v)
+#ifdef ZEND_TLS_DIRECT
+# define PCRE_G(v) (pcre_globals.v)
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_pcre_globals pcre_globals;
+#else
+# define PCRE_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(pcre, v)
+#endif
 
 #define phpext_pcre_ptr pcre_module_ptr
 

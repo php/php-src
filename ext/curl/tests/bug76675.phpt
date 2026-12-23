@@ -13,6 +13,8 @@ if ($curl_version['version_number'] < 0x080100) {
 ?>
 --FILE--
 <?php
+
+include __DIR__ . "/caddy.inc";
 $transfers = 1;
 $callback = function($parent, $passed) use (&$transfers) {
     curl_setopt($passed, CURLOPT_WRITEFUNCTION, function ($ch, $data) {
@@ -26,7 +28,7 @@ $mh = curl_multi_init();
 curl_multi_setopt($mh, CURLMOPT_PIPELINING, CURLPIPE_MULTIPLEX);
 curl_multi_setopt($mh, CURLMOPT_PUSHFUNCTION, $callback);
 $ch = curl_init();
-curl_setopt($ch, CURLOPT_URL, 'https://localhost/serverpush');
+curl_setopt($ch, CURLOPT_URL, caddy_url("/serverpush"));
 curl_setopt($ch, CURLOPT_HTTP_VERSION, 3);
 curl_setopt($ch, CURLOPT_SSL_VERIFYHOST, 0);
 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, 0);

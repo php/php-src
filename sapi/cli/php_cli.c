@@ -214,7 +214,7 @@ static inline bool sapi_cli_select(php_socket_t fd)
 {
 	struct timeval tv;
 
-	tv.tv_sec = (long)FG(default_socket_timeout);
+	tv.tv_sec = (long)PG(default_socket_timeout);
 	tv.tv_usec = 0;
 
 	return php_pollfd_for(fd, POLLOUT, &tv) != -1;
@@ -338,6 +338,15 @@ static void sapi_cli_log_message(const char *message, int syslog_type_int) /* {{
 }
 /* }}} */
 
+static int sapi_cli_activate(void) /* {{{ */
+{
+#if defined(PHP_WIN32) && defined(ZTS)
+	ZEND_TSRMLS_CACHE_UPDATE();
+#endif
+	return SUCCESS;
+}
+/* }}} */
+
 static int sapi_cli_deactivate(void) /* {{{ */
 {
 	fflush(stdout);
@@ -402,7 +411,7 @@ static sapi_module_struct cli_sapi_module = {
 	php_cli_startup,				/* startup */
 	php_module_shutdown_wrapper,	/* shutdown */
 
-	NULL,							/* activate */
+	sapi_cli_activate,				/* activate */
 	sapi_cli_deactivate,			/* deactivate */
 
 	sapi_cli_ub_write,		    	/* unbuffered write */
@@ -422,7 +431,6 @@ static sapi_module_struct cli_sapi_module = {
 	sapi_cli_register_variables,	/* register server variables */
 	sapi_cli_log_message,			/* Log message */
 	NULL,							/* Get request time */
-	NULL,							/* Child terminate */
 
 	STANDARD_SAPI_MODULE_PROPERTIES
 };
@@ -457,6 +465,7 @@ static void php_cli_usage(char *argv0)
 				"\n"
 				"  -a               Run as interactive shell (requires readline extension)\n"
 				"  -c <path>|<file> Look for php.ini file in this directory\n"
+				"  -C               Do not chdir to the script's directory (no-op in CLI)\n"
 				"  -n               No configuration (ini) files will be used\n"
 				"  -d foo[=bar]     Define INI entry foo with value 'bar'\n"
 				"  -e               Generate extended information for debugger/profiler\n"
@@ -465,6 +474,7 @@ static void php_cli_usage(char *argv0)
 				"  -i               PHP information\n"
 				"  -l               Syntax check only (lint)\n"
 				"  -m               Show compiled in modules\n"
+				"  -q               Do not output HTTP headers (no-op in CLI)\n"
 				"  -r <code>        Run PHP <code> without using script tags <?..?>\n"
 				"  -B <begin_code>  Run PHP <begin_code> before processing input lines\n"
 				"  -R <code>        Run PHP <code> for every input line\n"
@@ -1242,8 +1252,6 @@ PHP_CLI_API int do_php_cli(int argc, char *argv[])
 # endif
 #endif
 
-	zend_signal_startup();
-
 #ifdef PHP_WIN32
 	_fmode = _O_BINARY;			/*sets default for file streams to binary */
 	_setmode(_fileno(stdin), O_BINARY);		/* make the stdio mode be binary */
@@ -1324,12 +1332,16 @@ exit_loop:
 #if defined(PHP_WIN32)
 	php_win32_cp_cli_setup();
 	orig_cp = (php_win32_cp_get_orig())->id;
-	/* Ignore the delivered argv and argc, read from W API. This place
-		might be too late though, but this is the earliest place ATW
-		we can access the internal charset information from PHP. */
-	argv_wide = CommandLineToArgvW(GetCommandLineW(), &num_args);
-	PHP_WIN32_CP_W_TO_ANY_ARRAY(argv_wide, num_args, argv, argc)
-	using_wide_argv = 1;
+	/* Embedders supply their own arguments, we mustn't replace them with
+	 * the ones by the host process command line. */
+	if (argv_save == __argv) {
+		/* Ignore the delivered argv and argc, read from W API. This place
+			might be too late though, but this is the earliest place ATW
+			we can access the internal charset information from PHP. */
+		argv_wide = CommandLineToArgvW(GetCommandLineW(), &num_args);
+		PHP_WIN32_CP_W_TO_ANY_ARRAY(argv_wide, num_args, argv, argc)
+		using_wide_argv = 1;
+	}
 
 	SetConsoleCtrlHandler(php_cli_win32_ctrl_handler, TRUE);
 #endif

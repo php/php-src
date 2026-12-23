@@ -17,14 +17,13 @@
 #endif
 
 #include <unicode/ustring.h>
+#include <unicode/msgfmt.h>
 
-extern "C" {
 #include "php_intl.h"
 #include "msgformat_class.h"
 #include "msgformat_data.h"
 #include "msgformat_helpers.h"
 #include "intl_convert.h"
-}
 
 #ifndef Z_ADDREF_P
 #define Z_ADDREF_P(z) ((z)->refcount++)
@@ -37,6 +36,13 @@ static void msgfmt_do_format(MessageFormatter_object *mfo, zval *args, zval *ret
 	int32_t formatted_len = 0;
 
 	umsg_format_helper(mfo, Z_ARRVAL_P(args), &formatted, &formatted_len);
+
+	if (UNEXPECTED(EG(exception))) {
+		if (formatted) {
+			efree(formatted);
+		}
+		RETURN_THROWS();
+	}
 
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(mfo))) {
 		if (formatted) {
@@ -84,6 +90,8 @@ U_CFUNC PHP_FUNCTION( msgfmt_format_message )
 	MessageFormatter_object *mfo = &mf;
 	UParseError parse_error;
 
+	intl_error_reset(NULL);
+
 	/* Parse parameters. */
 	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "ssa",
 		  &slocale, &slocale_len, &pattern, &pattern_len, &args ) == FAILURE )
@@ -122,7 +130,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_format_message )
 #endif
 
 	/* Create an ICU message formatter. */
-	MSG_FORMAT_OBJECT(mfo) = umsg_open(spattern, spattern_len, slocale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
+	MSG_FORMAT_OBJECT(mfo) = umsg_open_helper(spattern, spattern_len, slocale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
 	if(spattern && spattern_len) {
 		efree(spattern);
 	}
@@ -142,9 +150,10 @@ U_CFUNC PHP_FUNCTION( msgfmt_format_message )
 
 			efree( msg );
 		} else {
+			intl_error_set_code(/* intl_error* */ NULL, INTL_DATA_ERROR_CODE( mfo ) );
 			intl_errors_set_custom_msg(/* intl_error* */ NULL, "Creating message formatter failed");
 		}
-		umsg_close(MSG_FORMAT_OBJECT(mfo));
+		delete MSG_FORMAT_OBJECT(mfo);
 		RETURN_FALSE;
     }
 

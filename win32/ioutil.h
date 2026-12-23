@@ -108,6 +108,15 @@ typedef enum {
 	PHP_WIN32_IOUTIL_NORM_FAIL,
 } php_win32_ioutil_normalization_result;
 
+typedef enum {
+	PHP_WIN32_IOUTIL_PATH_OK,
+	PHP_WIN32_IOUTIL_PATH_DEVICE,
+	PHP_WIN32_IOUTIL_PATH_RESERVED,
+} php_win32_ioutil_path_kind;
+
+PW32IO php_win32_ioutil_path_kind php_win32_ioutil_path_kind_w(const wchar_t *path, size_t path_len);
+PW32IO php_win32_ioutil_path_kind php_win32_ioutil_path_kind_a(const char *path, size_t path_len);
+
 #define PHP_WIN32_IOUTIL_FW_SLASHW L'/'
 #define PHP_WIN32_IOUTIL_FW_SLASH '/'
 #define PHP_WIN32_IOUTIL_BW_SLASHW L'\\'
@@ -153,7 +162,8 @@ typedef enum {
 
 #define PHP_WIN32_IOUTIL_PATH_IS_OK_W(pathw, len) \
 	(!((len) >= 1 && L' ' == pathw[(len)-1] || \
-	(len) > 1 && !PHP_WIN32_IOUTIL_IS_SLASHW(pathw[(len)-2]) && L'.' != pathw[(len)-2] && L'.' == pathw[(len)-1]))
+	(len) > 1 && !PHP_WIN32_IOUTIL_IS_SLASHW(pathw[(len)-2]) && L'.' != pathw[(len)-2] && L'.' == pathw[(len)-1]) \
+	&& PHP_WIN32_IOUTIL_PATH_RESERVED != php_win32_ioutil_path_kind_w(pathw, len))
 
 #define PHP_WIN32_IOUTIL_CHECK_PATH_W(pathw, ret, dealloc) do { \
 		size_t _len = wcslen(pathw); \
@@ -182,7 +192,7 @@ zend_always_inline static wchar_t *php_win32_ioutil_conv_any_to_w(const char* in
 	}
 
 #ifndef ZTS
-	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_UNC_PATHW(mb, mb_len)) {
+	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_UNC(mb, mb_len)) {
 		dir_len = GetCurrentDirectoryW(0, NULL);
 		if (dir_len == 0) {
 			free(mb);

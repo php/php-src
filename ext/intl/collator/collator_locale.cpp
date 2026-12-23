@@ -21,10 +21,11 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
+#include <unicode/locid.h>
+#include <unicode/tblcoll.h>
 
-extern "C" {
 #include "php_intl.h"
-}
 #include "collator_class.h"
 #include "intl_convert.h"
 
@@ -34,7 +35,6 @@ extern "C" {
 U_CFUNC PHP_FUNCTION( collator_get_locale )
 {
 	zend_long   type        = 0;
-	char*  locale_name = nullptr;
 
 	COLLATOR_METHOD_INIT_VARS
 
@@ -48,20 +48,47 @@ U_CFUNC PHP_FUNCTION( collator_get_locale )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
-	if (!co || !co->ucoll) {
-		intl_error_set_code( nullptr, COLLATOR_ERROR_CODE( co ) );
-		intl_errors_set_custom_msg( COLLATOR_ERROR_P( co ), "Object not initialized");
-		zend_throw_error(nullptr, "Object not initialized");
-
+	if (collator_check_initialized(co) == FAILURE) {
 		RETURN_THROWS();
 	}
 
 	/* Get locale by specified type. */
-	locale_name = (char*) ucol_getLocaleByType(
-		co->ucoll, static_cast<ULocDataLocaleType>(type), COLLATOR_ERROR_CODE_P( co ) );
+	icu::Locale locale = co->ucoll->getLocale(
+		static_cast<ULocDataLocaleType>(type), COLLATOR_ERROR_CODE( co ) );
 	COLLATOR_CHECK_STATUS( co, "Error getting locale by type" );
 
 	/* Return it. */
+	const char *locale_name = locale.getName();
+	if (locale_name[0] == '\0') {
+		locale_name = "root";
+	}
 	RETVAL_STRINGL( locale_name, strlen(locale_name) );
+}
+/* }}} */
+
+/* {{{ Gets the collation tailoring rules. */
+U_CFUNC PHP_FUNCTION(collator_get_rules)
+{
+	COLLATOR_METHOD_INIT_VARS
+
+	if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O",
+			&object, Collator_ce_ptr) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	COLLATOR_METHOD_FETCH_OBJECT;
+
+	if (collator_check_initialized(co) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	icu::UnicodeString rules;
+	if (co->ucoll->getDynamicClassID() == icu::RuleBasedCollator::getStaticClassID()) {
+		rules = static_cast<const icu::RuleBasedCollator *>(co->ucoll)->getRules();
+	}
+	zend_string *result = intl_convert_utf16_to_utf8(rules.getBuffer(), rules.length(), COLLATOR_ERROR_CODE_P(co));
+	COLLATOR_CHECK_STATUS(co, "Error converting collation rules to UTF-8");
+
+	RETURN_STR(result);
 }
 /* }}} */

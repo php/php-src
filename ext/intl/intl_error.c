@@ -49,17 +49,6 @@ static void intl_free_custom_error_msg( intl_error* err )
 }
 /* }}} */
 
-/* {{{ Create and initialize  internals of 'intl_error'. */
-intl_error* intl_error_create( void )
-{
-	intl_error* err = ecalloc( 1, sizeof( intl_error ) );
-
-	intl_error_init( err );
-
-	return err;
-}
-/* }}} */
-
 /* {{{ Initialize internals of 'intl_error'. */
 void intl_error_init( intl_error* err )
 {
@@ -91,22 +80,29 @@ void intl_error_set_custom_msg( intl_error* err, const char* msg)
 		return;
 	}
 
-	zend_string *method_or_func = get_active_function_or_method_name();
-	zend_string *prefixed_message = zend_string_concat3(
-		ZSTR_VAL(method_or_func), ZSTR_LEN(method_or_func),
-		ZEND_STRL("(): "),
-		msg, strlen(msg)
-	);
-	zend_string_release_ex(method_or_func, false);
+	zend_string *prefixed_message;
+	if (zend_is_executing()) {
+		zend_string *method_or_func = get_active_function_or_method_name();
+		prefixed_message = zend_string_concat3(
+				ZSTR_VAL(method_or_func), ZSTR_LEN(method_or_func),
+				ZEND_STRL("(): "),
+				msg, strlen(msg)
+		);
+		zend_string_release_ex(method_or_func, false);
+	} else {
+		prefixed_message = zend_string_init(msg, strlen(msg), false);
+	}
 
 	if( !err ) {
+		/* A user error handler called by php_error_docref() may reset the global error */
+		const UErrorCode code = intl_error_get_code(NULL);
 		if (INTL_G(error_level)) {
 			/* Docref will prefix the function/method for us, so use original message */
 			php_error_docref( NULL, INTL_G( error_level ), "%s", msg );
 		}
 		if (INTL_G(use_exceptions)) {
 			/* Use this variant as we have a zend_string already */
-			zend_throw_error_exception(IntlException_ce_ptr, prefixed_message, 0, 0);
+			zend_throw_error_exception(IntlException_ce_ptr, prefixed_message, code, 0);
 		}
 	}
 	if (!err && !(err = intl_g_error_get() )) {

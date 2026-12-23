@@ -148,6 +148,14 @@ PHPAPI int php_check_specific_open_basedir(const char *basedir, const char *path
 	size_t path_len;
 	int nesting_level = 0;
 
+#ifdef PHP_WIN32
+	/* Preserve the working-directory permission check for bare NUL. */
+	if ((strcasecmp(path, "NUL") == 0 || strcasecmp(path, "NUL:") == 0)
+			&& php_check_specific_open_basedir(basedir, ".") == 0) {
+		return 0;
+	}
+#endif
+
 	/* Special case basedir==".": Use script-directory */
 	if (strcmp(basedir, ".") || !VCWD_GETCWD(local_open_basedir, MAXPATHLEN)) {
 		/* Else use the unmodified path */
@@ -344,10 +352,13 @@ static FILE *php_fopen_and_set_opened_path(const char *path, const char *mode, z
 	if (fp && opened_path) {
 		//TODO :avoid reallocation
 		char *tmp = expand_filepath_with_mode(path, NULL, NULL, 0, CWD_EXPAND);
-		if (tmp) {
-			*opened_path = zend_string_init(tmp, strlen(tmp), 0);
-			efree(tmp);
+		if (!tmp) {
+			/* Reject the file, like ZTS where VCWD_FOPEN() already fails */
+			fclose(fp);
+			return NULL;
 		}
+		*opened_path = zend_string_init(tmp, strlen(tmp), 0);
+		efree(tmp);
 	}
 	return fp;
 }

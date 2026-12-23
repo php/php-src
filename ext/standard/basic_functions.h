@@ -108,8 +108,13 @@ typedef struct _php_basic_globals {
 } php_basic_globals;
 
 #ifdef ZTS
-#define BG(v) ZEND_TSRMG(basic_globals_id, php_basic_globals *, v)
 PHPAPI extern int basic_globals_id;
+# ifdef ZEND_TLS_DIRECT
+#  define BG(v) (basic_globals.v)
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR php_basic_globals basic_globals;
+# else
+#  define BG(v) ZEND_TSRMG(basic_globals_id, php_basic_globals *, v)
+# endif
 #else
 #define BG(v) (basic_globals.v)
 PHPAPI extern php_basic_globals basic_globals;
@@ -130,6 +135,7 @@ PHPAPI extern bool register_user_shutdown_function(const char *function_name, si
 PHPAPI extern bool remove_user_shutdown_function(const char *function_name, size_t function_len);
 PHPAPI extern bool append_user_shutdown_function(php_shutdown_function_entry *shutdown_function_entry);
 
+PHPAPI void php_basic_early_rinit(void);
 PHPAPI void php_call_shutdown_functions(void);
 PHPAPI void php_free_shutdown_functions(void);
 

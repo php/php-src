@@ -26,7 +26,6 @@
 
 #include "php.h"
 #include "php_ini.h"
-#include "Zend/zend_attributes.h"
 
 #include <stddef.h>
 
@@ -225,6 +224,12 @@ static void ldap_result_entry_free_obj(zend_object *obj)
 		zend_throw_error(NULL, "LDAP result has already been closed"); \
 		RETURN_THROWS(); \
 	} \
+}
+
+#define VERIFY_LDAP_RESULT_ENTRY_OPEN(re) \
+{ \
+	ldap_resultdata *ldap_entry_result = Z_LDAP_RESULT_P(&re->res); \
+	VERIFY_LDAP_RESULT_OPEN(ldap_entry_result); \
 }
 
 static bool php_ldap_is_numerically_indexed_array(const zend_array *arr)
@@ -515,7 +520,7 @@ static int php_ldap_control_from_array(LDAP *ld, LDAPControl** ctrl, const HashT
 					}
 					if (ldap_put_vrFilter(ber, ZSTR_VAL(tmpstring)) == -1) {
 						rc = -1;
-						php_error_docref(NULL, E_WARNING, "Failed to create control value: Bad ValuesReturnFilter: %s", ZSTR_VAL(tmpstring));
+						php_error_docref(NULL, E_WARNING, "Failed to create control value: Bad ValuesReturnFilter: %pS", tmpstring);
 					} else if (ber_flatten2(ber, &control_value, control_value_alloc) == -1) {
 						rc = -1;
 					}
@@ -701,7 +706,7 @@ static int php_ldap_control_from_array(LDAP *ld, LDAPControl** ctrl, const HashT
 				zend_string_release_ex(context_str, false);
 			}
 		} else {
-			zend_type_error("%s(): Control OID %s cannot be of type array", get_active_function_name(), ZSTR_VAL(control_oid));
+			zend_type_error("%s(): Control OID %pS cannot be of type array", get_active_function_name(), control_oid);
 			rc = -1;
 		}
 	}
@@ -1894,6 +1899,7 @@ PHP_FUNCTION(ldap_next_entry)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if ((entry_next = ldap_next_entry(ld->link, resultentry->data)) == NULL) {
 		RETVAL_FALSE;
@@ -2022,6 +2028,7 @@ PHP_FUNCTION(ldap_first_attribute)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if ((attribute = ldap_first_attribute(ld->link, resultentry->data, &resultentry->ber)) == NULL) {
 		RETURN_FALSE;
@@ -2050,6 +2057,7 @@ PHP_FUNCTION(ldap_next_attribute)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if (resultentry->ber == NULL) {
 		php_error_docref(NULL, E_WARNING, "Called before calling ldap_first_attribute() or no attributes found in result entry");
@@ -2091,6 +2099,7 @@ PHP_FUNCTION(ldap_get_attributes)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	array_init(return_value);
 	num_attrib = 0;
@@ -2146,6 +2155,7 @@ PHP_FUNCTION(ldap_get_values_len)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if ((ldap_value_len = ldap_get_values_len(ld->link, resultentry->data, attr)) == NULL) {
 		php_error_docref(NULL, E_WARNING, "Cannot get the value(s) of attribute %s", ldap_err2string(_get_lderrno(ld->link)));
@@ -2181,6 +2191,7 @@ PHP_FUNCTION(ldap_get_dn)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	text = ldap_get_dn(ld->link, resultentry->data);
 	if (text != NULL) {
@@ -2340,7 +2351,7 @@ static void php_ldap_do_modify(INTERNAL_FUNCTION_PARAMETERS, int oper, bool ext)
 			uint32_t num_values = zend_hash_num_elements(Z_ARRVAL_P(attribute_values));
 			if (num_values == 0) {
 				if (UNEXPECTED(oper == LDAP_MOD_ADD)) {
-					zend_argument_value_error(3, "attribute \"%s\" must be a non-empty list of attribute values", ZSTR_VAL(attribute));
+					zend_argument_value_error(3, "attribute \"%pS\" must be a non-empty list of attribute values", attribute);
 					RETVAL_FALSE;
 					goto cleanup;
 				}
@@ -2349,7 +2360,7 @@ static void php_ldap_do_modify(INTERNAL_FUNCTION_PARAMETERS, int oper, bool ext)
 				continue;
 			}
 			if (!php_ldap_is_numerically_indexed_array(Z_ARRVAL_P(attribute_values))) {
-				zend_argument_value_error(3, "attribute \"%s\" must be an array of attribute values with numeric keys", ZSTR_VAL(attribute));
+				zend_argument_value_error(3, "attribute \"%pS\" must be an array of attribute values with numeric keys", attribute);
 				RETVAL_FALSE;
 				goto cleanup;
 			}
@@ -2689,7 +2700,7 @@ PHP_FUNCTION(ldap_modify_batch)
 
 		ZVAL_DEREF(modtype_zv);
 		if (UNEXPECTED(Z_TYPE_P(modtype_zv) != IS_LONG)) {
-			zend_argument_type_error(3, "the value for option \"" LDAP_MODIFY_BATCH_MODTYPE "\" must be of type int, %s given", zend_zval_value_name(attrib));
+			zend_argument_type_error(3, "the value for option \"" LDAP_MODIFY_BATCH_MODTYPE "\" must be of type int, %s given", zend_zval_value_name(modtype_zv));
 			RETURN_THROWS();
 		}
 		zend_long modtype = Z_LVAL_P(modtype_zv);
@@ -2725,7 +2736,7 @@ PHP_FUNCTION(ldap_modify_batch)
 
 		ZVAL_DEREF(modification_values_zv);
 		if (Z_TYPE_P(modification_values_zv) != IS_ARRAY) {
-			zend_argument_type_error(3, "the value for option \"" LDAP_MODIFY_BATCH_VALUES "\" must be of type array, %s given", zend_zval_value_name(attrib));
+			zend_argument_type_error(3, "the value for option \"" LDAP_MODIFY_BATCH_VALUES "\" must be of type array, %s given", zend_zval_value_name(modification_values_zv));
 			RETURN_THROWS();
 		}
 
@@ -3216,7 +3227,7 @@ PHP_FUNCTION(ldap_set_option)
 				RETURN_THROWS();
 			}
 
-			if (ZEND_LONG_EXCEEDS_INT(lval)) {
+			if (!ZEND_IN_RANGE_OF(lval, int)) {
 				zend_argument_value_error(3, "is too large");
 				RETURN_THROWS();
 			}
@@ -3339,7 +3350,9 @@ PHP_FUNCTION(ldap_set_option)
 			LDAPControl **ctrls;
 
 			if (Z_TYPE_P(newval) != IS_ARRAY) {
-				zend_argument_type_error(3, "must be of type array for the LDAP_OPT_CLIENT_CONTROLS option, %s given", zend_zval_value_name(newval));
+				zend_argument_type_error(3, "must be of type array for the %s option, %s given",
+					option == LDAP_OPT_SERVER_CONTROLS ? "LDAP_OPT_SERVER_CONTROLS" : "LDAP_OPT_CLIENT_CONTROLS",
+					zend_zval_value_name(newval));
 				RETURN_THROWS();
 			}
 
@@ -3561,6 +3574,7 @@ PHP_FUNCTION(ldap_next_reference)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if ((entry_next = ldap_next_reference(ld->link, resultentry->data)) == NULL) {
 		RETVAL_FALSE;
@@ -3591,6 +3605,7 @@ PHP_FUNCTION(ldap_parse_reference)
 	VERIFY_LDAP_LINK_CONNECTED(ld);
 
 	resultentry = Z_LDAP_RESULT_ENTRY_P(result_entry);
+	VERIFY_LDAP_RESULT_ENTRY_OPEN(resultentry);
 
 	if (ldap_parse_reference(ld->link, resultentry->data, &lreferrals, NULL /* &serverctrls */, 0) != LDAP_SUCCESS) {
 		RETURN_FALSE;
@@ -4086,7 +4101,7 @@ static void php_ldap_exop(INTERNAL_FUNCTION_PARAMETERS, bool force_sync) {
 			retoid ? &lretoid : NULL,
 			&lretdata );
 		if (rc != LDAP_SUCCESS ) {
-			php_error_docref(NULL, E_WARNING, "Extended operation %s failed: %s (%d)", ZSTR_VAL(reqoid), ldap_err2string(rc), rc);
+			php_error_docref(NULL, E_WARNING, "Extended operation %pS failed: %s (%d)", reqoid, ldap_err2string(rc), rc);
 			RETVAL_FALSE;
 			goto cleanup;
 		}
@@ -4101,10 +4116,12 @@ static void php_ldap_exop(INTERNAL_FUNCTION_PARAMETERS, bool force_sync) {
 		}
 
 		if (lretdata) {
-			ZEND_TRY_ASSIGN_REF_STRINGL(retdata, lretdata->bv_val, lretdata->bv_len);
+			if (retdata) {
+				ZEND_TRY_ASSIGN_REF_STRINGL(retdata, lretdata->bv_val, lretdata->bv_len);
+			}
 			ldap_memfree(lretdata->bv_val);
 			ldap_memfree(lretdata);
-		} else {
+		} else if (retdata) {
 			ZEND_TRY_ASSIGN_REF_EMPTY_STRING(retdata);
 		}
 
@@ -4119,14 +4136,14 @@ static void php_ldap_exop(INTERNAL_FUNCTION_PARAMETERS, bool force_sync) {
 		NULL,
 		&msgid);
 	if (rc != LDAP_SUCCESS ) {
-		php_error_docref(NULL, E_WARNING, "Extended operation %s failed: %s (%d)", ZSTR_VAL(reqoid), ldap_err2string(rc), rc);
+		php_error_docref(NULL, E_WARNING, "Extended operation %pS failed: %s (%d)", reqoid, ldap_err2string(rc), rc);
 		RETVAL_FALSE;
 		goto cleanup;
 	}
 
 	rc = ldap_result(ld->link, msgid, 1 /* LDAP_MSG_ALL */, NULL, &ldap_res);
 	if (rc == -1) {
-		php_error_docref(NULL, E_WARNING, "Extended operation %s failed", ZSTR_VAL(reqoid));
+		php_error_docref(NULL, E_WARNING, "Extended operation %pS failed", reqoid);
 		RETVAL_FALSE;
 		goto cleanup;
 	}

@@ -27,8 +27,10 @@
 
 #include "php.h"
 #include "ext/standard/info.h"
+#include "ext/standard/php_filestat.h"
 #include "php_signal.h"
 #include "php_ticks.h"
+#include "zend_exceptions.h"
 #include "zend_fibers.h"
 #include "main/php_main.h"
 
@@ -190,6 +192,27 @@ static void pcntl_signal_dispatch(void);
 static void pcntl_signal_dispatch_tick_function(int dummy_int, void *dummy_pointer);
 static void pcntl_interrupt_function(zend_execute_data *execute_data);
 
+static void pcntl_original_handler_dtor(zval *zv)
+{
+	efree(Z_PTR_P(zv));
+}
+
+/* Keeps the handler installed before the request (by the SAPI or host) for RSHUTDOWN to restore */
+static void pcntl_save_original_handler(int signo)
+{
+	struct sigaction oact;
+
+	if (zend_hash_index_exists(&PCNTL_G(original_handlers), signo)) {
+		return;
+	}
+
+	memset(&oact, 0, sizeof(oact));
+	if (sigaction(signo, NULL, &oact) != 0) {
+		return;
+	}
+	zend_hash_index_add_mem(&PCNTL_G(original_handlers), signo, &oact, sizeof(oact));
+}
+
 static PHP_GINIT_FUNCTION(pcntl)
 {
 #if defined(COMPILE_DL_PCNTL) && defined(ZTS)
@@ -202,6 +225,7 @@ PHP_RINIT_FUNCTION(pcntl)
 {
 	php_add_tick_function(pcntl_signal_dispatch_tick_function, NULL);
 	zend_hash_init(&PCNTL_G(php_signal_table), 16, NULL, ZVAL_PTR_DTOR, 0);
+	zend_hash_init(&PCNTL_G(original_handlers), 0, NULL, pcntl_original_handler_dtor, 0);
 	PCNTL_G(head) = PCNTL_G(tail) = PCNTL_G(spares) = NULL;
 	PCNTL_G(async_signals) = 0;
 	PCNTL_G(last_error) = 0;
@@ -229,16 +253,12 @@ PHP_MINIT_FUNCTION(pcntl)
 PHP_RSHUTDOWN_FUNCTION(pcntl)
 {
 	struct php_pcntl_pending_signal *sig;
-	zend_long signo;
-	zval *handle;
 
-	/* Reset all signals to their default disposition */
-	ZEND_HASH_FOREACH_NUM_KEY_VAL(&PCNTL_G(php_signal_table), signo, handle) {
-		if (Z_TYPE_P(handle) != IS_LONG || Z_LVAL_P(handle) != (zend_long)SIG_DFL) {
-			php_signal(signo, (Sigfunc *)(zend_long)SIG_DFL, false);
-		}
+	ZEND_HASH_FOREACH_NUM_KEY_PTR(&PCNTL_G(original_handlers), zend_ulong signo, struct sigaction *oact) {
+		sigaction((int) signo, oact, NULL);
 	} ZEND_HASH_FOREACH_END();
 
+	zend_hash_destroy(&PCNTL_G(original_handlers));
 	zend_hash_destroy(&PCNTL_G(php_signal_table));
 
 	while (PCNTL_G(head)) {
@@ -309,7 +329,7 @@ PHP_FUNCTION(pcntl_alarm)
 		Z_PARAM_LONG(seconds);
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (seconds < 0 || seconds > UINT_MAX) {
+	if (!ZEND_IN_RANGE_OF(seconds, unsigned int)) {
 		zend_argument_value_error(1, "must be between 0 and %u", UINT_MAX);
 		RETURN_THROWS();
 	}
@@ -806,6 +826,24 @@ PHP_FUNCTION(pcntl_signal)
 		RETURN_THROWS();
 	}
 
+	if (Z_TYPE_P(handle) == IS_LONG) {
+		if (Z_LVAL_P(handle) != (zend_long) SIG_DFL && Z_LVAL_P(handle) != (zend_long) SIG_IGN) {
+			zend_argument_value_error(2, "must be either SIG_DFL or SIG_IGN when an integer value is given");
+			RETURN_THROWS();
+		}
+	} else if (!zend_is_callable(handle, NULL, NULL)) {
+		PCNTL_G(last_error) = EINVAL;
+
+		zend_argument_type_error(2, "must be of type callable|int, %s given", zend_zval_value_name(handle));
+		RETURN_THROWS();
+	}
+
+	if (signo == SIGKILL || signo == SIGSTOP) {
+		PCNTL_G(last_error) = EINVAL;
+		php_error_docref(NULL, E_WARNING, "Error assigning signal");
+		RETURN_FALSE;
+	}
+
 	if (!PCNTL_G(spares)) {
 		/* since calling malloc() from within a signal handler is not portable,
 		 * pre-allocate a few records for recording signals */
@@ -825,12 +863,10 @@ PHP_FUNCTION(pcntl_signal)
 		restart_syscalls = 0;
 	}
 
+	pcntl_save_original_handler((int) signo);
+
 	/* Special long value case for SIG_DFL and SIG_IGN */
 	if (Z_TYPE_P(handle) == IS_LONG) {
-		if (Z_LVAL_P(handle) != (zend_long) SIG_DFL && Z_LVAL_P(handle) != (zend_long) SIG_IGN) {
-			zend_argument_value_error(2, "must be either SIG_DFL or SIG_IGN when an integer value is given");
-			RETURN_THROWS();
-		}
 		if (php_signal(signo, (Sigfunc *) Z_LVAL_P(handle), restart_syscalls) == (void *)SIG_ERR) {
 			PCNTL_G(last_error) = errno;
 			php_error_docref(NULL, E_WARNING, "Error assigning signal");
@@ -838,13 +874,6 @@ PHP_FUNCTION(pcntl_signal)
 		}
 		zend_hash_index_update(&PCNTL_G(php_signal_table), signo, handle);
 		RETURN_TRUE;
-	}
-
-	if (!zend_is_callable_ex(handle, NULL, 0, NULL, NULL, NULL)) {
-		PCNTL_G(last_error) = EINVAL;
-
-		zend_argument_type_error(2, "must be of type callable|int, %s given", zend_zval_value_name(handle));
-		RETURN_THROWS();
 	}
 
 	/* Register with the OS first so that on failure we don't record a handler that was never installed */
@@ -1322,7 +1351,16 @@ PHP_FUNCTION(pcntl_strerror)
 /* Our custom signal handler that calls the appropriate php_function */
 static void pcntl_signal_handler(int signo, siginfo_t *siginfo, void *context)
 {
-	struct php_pcntl_pending_signal *psig = PCNTL_G(spares);
+	struct php_pcntl_pending_signal *psig;
+
+#ifdef ZTS
+	/* A thread that never ran PHP has no globals to queue the signal in */
+	if (tsrm_is_shutdown() || !tsrm_is_managed_thread()) {
+		return;
+	}
+#endif
+
+	psig = PCNTL_G(spares);
 	if (!psig) {
 		/* oops, too many signals for us to track, so we'll forget about this one */
 		return;
@@ -1344,7 +1382,7 @@ static void pcntl_signal_handler(int signo, siginfo_t *siginfo, void *context)
 	PCNTL_G(tail) = psig;
 	PCNTL_G(pending_signals) = true;
 	if (PCNTL_G(async_signals)) {
-		zend_atomic_bool_store_ex(&EG(vm_interrupt), true);
+		atomic_store(&EG(vm_interrupt), true);
 	}
 }
 
@@ -1352,6 +1390,9 @@ void pcntl_signal_dispatch(void)
 {
 	zval params[2], *handle, retval;
 	struct php_pcntl_pending_signal *queue, *next;
+	zend_object *old_exception;
+	const zend_op *old_opline_before_exception = NULL;
+	const zend_op *old_opline = NULL;
 	sigset_t mask;
 	sigset_t old_mask;
 
@@ -1379,8 +1420,24 @@ void pcntl_signal_dispatch(void)
 	PCNTL_G(head) = NULL; /* simple stores are atomic */
 	PCNTL_G(tail) = NULL;
 
+	/* Dispatching can happen with an exception pending, e.g. from the interrupt check that runs
+	 * right after an internal function threw. call_user_function() does nothing in that state,
+	 * so set the exception aside while the handlers run. The frame is left as found: depending
+	 * on the caller, the exception may not be registered on it yet, or may already be on its
+	 * way to a catch block, and the caller takes it from there once we return. */
+	old_exception = EG(exception);
+	if (old_exception) {
+		if (EG(current_execute_data)) {
+			old_opline = EG(current_execute_data)->opline;
+		}
+		old_opline_before_exception = EG(opline_before_exception);
+		EG(exception) = NULL;
+	}
+
 	/* Allocate */
 	while (queue) {
+		bool handler_threw = false;
+
 		if ((handle = zend_hash_index_find(&PCNTL_G(php_signal_table), queue->signo)) != NULL) {
 			if (Z_TYPE_P(handle) != IS_LONG) {
 				ZVAL_LONG(&params[0], queue->signo);
@@ -1392,9 +1449,7 @@ void pcntl_signal_dispatch(void)
 				zval_ptr_dtor(&retval);
 				zval_ptr_dtor(&params[1]);
 
-				if (EG(exception)) {
-					break;
-				}
+				handler_threw = NULL != EG(exception);
 			}
 		}
 
@@ -1402,17 +1457,44 @@ void pcntl_signal_dispatch(void)
 		queue->next = PCNTL_G(spares);
 		PCNTL_G(spares) = queue;
 		queue = next;
+
+		/* No other handler can be called while the exception propagates */
+		if (handler_threw) {
+			break;
+		}
 	}
 
-	/* drain the remaining in case of exception thrown */
-	while (queue) {
-		next = queue->next;
-		queue->next = PCNTL_G(spares);
-		PCNTL_G(spares) = queue;
-		queue = next;
+	if (old_exception) {
+		if (EG(current_execute_data)) {
+			EG(current_execute_data)->opline = old_opline;
+		}
+		EG(opline_before_exception) = old_opline_before_exception;
+		if (EG(exception)) {
+			zend_exception_set_previous(EG(exception), old_exception);
+		} else {
+			EG(exception) = old_exception;
+		}
 	}
 
-	PCNTL_G(pending_signals) = false;
+	if (UNEXPECTED(queue)) {
+		/* Put back what the throwing handler did not get to, instead of dropping it, and ask
+		 * the engine to come back once the exception has been handled. Signals are still
+		 * blocked here, so PCNTL_G(head) cannot have been repopulated in the meantime. */
+		next = queue;
+
+		while (next->next) {
+			next = next->next;
+		}
+
+		PCNTL_G(head) = queue;
+		PCNTL_G(tail) = next;
+
+		if (PCNTL_G(async_signals)) {
+			atomic_store(&EG(vm_interrupt), true);
+		}
+	} else {
+		PCNTL_G(pending_signals) = false;
+	}
 
 	/* Re-enable queue */
 	PCNTL_G(processing_signal_queue) = false;
@@ -1757,7 +1839,7 @@ PHP_FUNCTION(pcntl_setcpuaffinity)
 			if (Z_TYPE_P(ncpu) == IS_STRING) {
 				zend_ulong tmp;
 				if (!ZEND_HANDLE_NUMERIC(Z_STR_P(ncpu), tmp)) {
-					zend_argument_value_error(2, "cpu id invalid value (%s)", ZSTR_VAL(Z_STR_P(ncpu)));
+					zend_argument_value_error(2, "cpu id invalid value (%pS)", Z_STR_P(ncpu));
 					PCNTL_CPU_DESTROY(mask);
 					RETURN_THROWS();
 				}
@@ -1773,7 +1855,7 @@ PHP_FUNCTION(pcntl_setcpuaffinity)
 		}
 
 		if (cpu < 0 || cpu >= maxcpus) {
-			zend_argument_value_error(2, "cpu id must be between 0 and " ZEND_ULONG_FMT " (" ZEND_LONG_FMT ")", maxcpus, cpu);
+			zend_argument_value_error(2, "cpu id must be between 0 and " ZEND_LONG_FMT " (" ZEND_LONG_FMT ")", maxcpus - 1, cpu);
 			PCNTL_CPU_DESTROY(mask);
 			RETURN_THROWS();
 		}
@@ -1880,9 +1962,10 @@ PHP_FUNCTION(pcntl_getqos_class)
 
 PHP_FUNCTION(pcntl_setqos_class)
 {
-	zend_enum_Pcntl_QosClass qos;
+	zend_enum_Pcntl_QosClass qos = ZEND_ENUM_Pcntl_QosClass_Default;
 
-	ZEND_PARSE_PARAMETERS_START(1, 1)
+	ZEND_PARSE_PARAMETERS_START(0, 1)
+		Z_PARAM_OPTIONAL
 		Z_PARAM_ENUM(qos, QosClass_ce)
 	ZEND_PARSE_PARAMETERS_END();
 

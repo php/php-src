@@ -103,14 +103,14 @@ static ZEND_COLD void ZEND_FASTCALL zend_jit_invalid_method_call(zval *object)
 	if (Z_TYPE_P(object) == IS_UNDEF && opline->op1_type == IS_CV) {
 		zend_string *cv = EX(func)->op_array.vars[EX_VAR_TO_NUM(opline->op1.var)];
 
-		zend_error_unchecked(E_WARNING, "Undefined variable $%S", cv);
+		zend_error(E_WARNING, "Undefined variable $%pS", cv);
 		if (UNEXPECTED(EG(exception) != NULL)) {
 			return;
 		}
 		object = &EG(uninitialized_zval);
 	}
-	zend_throw_error(NULL, "Call to a member function %s() on %s",
-		Z_STRVAL_P(function_name), zend_zval_value_name(object));
+	zend_throw_error(NULL, "Call to a member function %pS() on %s",
+		Z_STR_P(function_name), zend_zval_value_name(object));
 }
 
 static ZEND_COLD void ZEND_FASTCALL zend_jit_invalid_method_call_tmp(zval *object)
@@ -309,24 +309,10 @@ static zend_execute_data* ZEND_FASTCALL zend_jit_int_extend_stack_helper(uint32_
 static zval* ZEND_FASTCALL zend_jit_symtable_find(HashTable *ht, zend_string *str)
 {
 	zend_ulong idx;
-	register const char *tmp = str->val;
 
-	do {
-		if (*tmp > '9') {
-			break;
-		} else if (*tmp < '0') {
-			if (*tmp != '-') {
-				break;
-			}
-			tmp++;
-			if (*tmp > '9' || *tmp < '0') {
-				break;
-			}
-		}
-		if (_zend_handle_numeric_str_ex(str->val, str->len, &idx)) {
-			return zend_hash_index_find(ht, idx);
-		}
-	} while (0);
+	if (ZEND_HANDLE_NUMERIC(str, idx)) {
+		return zend_hash_index_find(ht, idx);
+	}
 
 	return zend_hash_find(ht, str);
 }
@@ -367,29 +353,15 @@ static zval* ZEND_FASTCALL zend_jit_hash_lookup_rw(HashTable *ht, zend_string *s
 static zval* ZEND_FASTCALL zend_jit_symtable_lookup_rw(HashTable *ht, zend_string *str)
 {
 	zend_ulong idx;
-	register const char *tmp = str->val;
 	zval *retval;
 
-	do {
-		if (*tmp > '9') {
-			break;
-		} else if (*tmp < '0') {
-			if (*tmp != '-') {
-				break;
-			}
-			tmp++;
-			if (*tmp > '9' || *tmp < '0') {
-				break;
-			}
+	if (ZEND_HANDLE_NUMERIC(str, idx)) {
+		retval = zend_hash_index_find(ht, idx);
+		if (!retval) {
+			retval = zend_undefined_offset_write(ht, idx);
 		}
-		if (_zend_handle_numeric_str_ex(str->val, str->len, &idx)) {
-			retval = zend_hash_index_find(ht, idx);
-			if (!retval) {
-				retval = zend_undefined_offset_write(ht, idx);
-			}
-			return retval;
-		}
-	} while (0);
+		return retval;
+	}
 
 	retval = zend_hash_find(ht, str);
 	if (!retval) {
@@ -402,24 +374,10 @@ static zval* ZEND_FASTCALL zend_jit_symtable_lookup_rw(HashTable *ht, zend_strin
 static zval* ZEND_FASTCALL zend_jit_symtable_lookup_w(HashTable *ht, zend_string *str)
 {
 	zend_ulong idx;
-	register const char *tmp = str->val;
 
-	do {
-		if (*tmp > '9') {
-			break;
-		} else if (*tmp < '0') {
-			if (*tmp != '-') {
-				break;
-			}
-			tmp++;
-			if (*tmp > '9' || *tmp < '0') {
-				break;
-			}
-		}
-		if (_zend_handle_numeric_str_ex(str->val, str->len, &idx)) {
-			return zend_hash_index_lookup(ht, idx);
-		}
-	} while (0);
+	if (ZEND_HANDLE_NUMERIC(str, idx)) {
+		return zend_hash_index_lookup(ht, idx);
+	}
 
 	return zend_hash_lookup(ht, str);
 }
@@ -429,7 +387,7 @@ static int ZEND_FASTCALL zend_jit_undefined_op_helper(uint32_t var)
 	const zend_execute_data *execute_data = EG(current_execute_data);
 	zend_string *cv = EX(func)->op_array.vars[EX_VAR_TO_NUM(var)];
 
-	zend_error_unchecked(E_WARNING, "Undefined variable $%S", cv);
+	zend_error(E_WARNING, "Undefined variable $%pS", cv);
 	return EG(exception) == NULL;
 }
 
@@ -443,7 +401,7 @@ static int ZEND_FASTCALL zend_jit_undefined_op_helper_write(HashTable *ht, uint3
 	if (!(GC_FLAGS(ht) & IS_ARRAY_IMMUTABLE)) {
 		GC_ADDREF(ht);
 	}
-	zend_error_unchecked(E_WARNING, "Undefined variable $%S", cv);
+	zend_error(E_WARNING, "Undefined variable $%pS", cv);
 	if (!(GC_FLAGS(ht) & IS_ARRAY_IMMUTABLE) && GC_DELREF(ht) != 1) {
 		if (!GC_REFCOUNT(ht)) {
 			zend_array_destroy(ht);
@@ -584,7 +542,7 @@ str_index:
 	}
 	retval = zend_hash_find(ht, offset_key);
 	if (!retval) {
-		zend_error(E_WARNING, "Undefined array key \"%s\"", ZSTR_VAL(offset_key));
+		zend_error(E_WARNING, "Undefined array key \"%pS\"", offset_key);
 		ZVAL_NULL(result);
 		return;
 	}
@@ -1042,10 +1000,6 @@ static zval* ZEND_FASTCALL zend_jit_fetch_dim_w_helper(zend_array *ht, zval *dim
 						ZVAL_NULL(EX_VAR(opline->result.var));
 					}
 				}
-				if (opline->opcode == ZEND_ASSIGN_DIM
-				 && ((opline+1)->op1_type & (IS_VAR | IS_TMP_VAR))) {
-					zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
-				}
 				return NULL;
 			}
 			ZEND_FALLTHROUGH;
@@ -1150,13 +1104,6 @@ static zval* ZEND_FASTCALL zend_jit_fetch_dim_w_helper(zend_array *ht, zval *dim
 		default:
 			zend_illegal_container_offset(ZSTR_KNOWN(ZEND_STR_ARRAY), dim, BP_VAR_R);
 			undef_result_after_exception();
-			if (EG(opline_before_exception)
-			 && (EG(opline_before_exception)+1)->opcode == ZEND_OP_DATA
-			 && ((EG(opline_before_exception)+1)->op1_type & (IS_VAR|IS_TMP_VAR))) {
-				zend_execute_data *execute_data = EG(current_execute_data);
-
-				zval_ptr_dtor_nogc(EX_VAR((EG(opline_before_exception)+1)->op1.var));
-			}
 			return NULL;
 	}
 
@@ -1188,7 +1135,7 @@ try_again:
 					/* allow errors */ true, NULL, &trailing_data)) {
 				if (UNEXPECTED(trailing_data)
 				 && EG(current_execute_data)->opline->opcode != ZEND_FETCH_DIM_UNSET) {
-					zend_error(E_WARNING, "Illegal string offset \"%s\"", Z_STRVAL_P(dim));
+					zend_error(E_WARNING, "Illegal string offset \"%pS\"", Z_STR_P(dim));
 				}
 				return offset;
 			}
@@ -1273,16 +1220,41 @@ try_string_offset:
 		switch (Z_TYPE_P(dim)) {
 			/* case IS_LONG: */
 			case IS_STRING:
-				if (IS_LONG == is_numeric_string(Z_STRVAL_P(dim), Z_STRLEN_P(dim), &offset, NULL, false)) {
-					goto out;
+			{
+				bool trailing_data = false;
+				/* Allow errors to warn on leading-numeric strings, like the VM */
+				if (IS_LONG != is_numeric_string_ex(Z_STRVAL_P(dim), Z_STRLEN_P(dim), &offset,
+						NULL, /* allow errors */ true, NULL, &trailing_data)) {
+					ZVAL_NULL(result);
+					return;
 				}
-				ZVAL_NULL(result);
-				return;
+				if (UNEXPECTED(trailing_data)) {
+					if (!(GC_FLAGS(str) & IS_STR_INTERNED)) {
+						GC_ADDREF(str);
+					}
+					zend_error(E_WARNING, "Illegal string offset \"%pS\"", Z_STR_P(dim));
+					if (!(GC_FLAGS(str) & IS_STR_INTERNED) && UNEXPECTED(GC_DELREF(str) == 0)) {
+						zend_string_efree(str);
+						ZVAL_NULL(result);
+						return;
+					}
+				}
+				goto out;
+			}
 			case IS_DOUBLE:
 				offset = zend_dval_to_lval_silent(Z_DVAL_P(dim));
 				goto out;
 			case IS_UNDEF:
+				/* The string may be destroyed while throwing the notice */
+				if (!(GC_FLAGS(str) & IS_STR_INTERNED)) {
+					GC_ADDREF(str);
+				}
 				zend_jit_undefined_op_helper(EG(current_execute_data)->opline->op2.var);
+				if (!(GC_FLAGS(str) & IS_STR_INTERNED) && UNEXPECTED(GC_DELREF(str) == 0)) {
+					zend_string_efree(str);
+					ZVAL_NULL(result);
+					return;
+				}
 				ZEND_FALLTHROUGH;
 			case IS_NULL:
 			case IS_FALSE:
@@ -1538,7 +1510,7 @@ static zend_always_inline void ZEND_FASTCALL zend_jit_fetch_dim_obj_helper(zval 
 			zend_class_entry *ce = obj->ce;
 
 			ZVAL_NULL(result);
-			zend_error(E_NOTICE, "Indirect modification of overloaded element of %s has no effect", ZSTR_VAL(ce->name));
+			zend_error(E_NOTICE, "Indirect modification of overloaded element of %pS has no effect", ce->name);
 		} else if (EXPECTED(retval && Z_TYPE_P(retval) != IS_UNDEF)) {
 			if (!Z_ISREF_P(retval)) {
 				if (result != retval) {
@@ -1547,7 +1519,7 @@ static zend_always_inline void ZEND_FASTCALL zend_jit_fetch_dim_obj_helper(zval 
 				}
 				if (Z_TYPE_P(retval) != IS_OBJECT) {
 					zend_class_entry *ce = obj->ce;
-					zend_error(E_NOTICE, "Indirect modification of overloaded element of %s has no effect", ZSTR_VAL(ce->name));
+					zend_error(E_NOTICE, "Indirect modification of overloaded element of %pS has no effect", ce->name);
 				}
 			} else if (UNEXPECTED(Z_REFCOUNT_P(retval) == 1)) {
 				ZVAL_UNREF(retval);
@@ -1626,6 +1598,20 @@ static void ZEND_FASTCALL zend_jit_fetch_dim_obj_rw_helper(zval *object_ptr, zva
 //	zend_jit_fetch_dim_obj_helper(object_ptr, dim, result, BP_VAR_UNSET);
 //}
 
+static zval* ZEND_FASTCALL zend_jit_assign_dim_fetch_w_helper(zend_array *ht, zval *dim)
+{
+	zval *retval = zend_jit_fetch_dim_w_helper(ht, dim);
+
+	if (UNEXPECTED(!retval)) {
+		zend_execute_data *execute_data = EG(current_execute_data);
+		/* Throwing replaces EX(opline) with HANDLE_EXCEPTION */
+		const zend_op *opline = EG(exception) ? EG(opline_before_exception) : EX(opline);
+
+		zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
+	}
+	return retval;
+}
+
 static void ZEND_FASTCALL zend_jit_assign_dim_helper(zval *object_ptr, zval *dim, zval *value, zval *result)
 {
 	if (EXPECTED(Z_TYPE_P(object_ptr) == IS_OBJECT)) {
@@ -1664,13 +1650,6 @@ static void ZEND_FASTCALL zend_jit_assign_dim_helper(zval *object_ptr, zval *dim
 		return;
 	}
 
-	if (UNEXPECTED(Z_TYPE_P(value) == IS_UNDEF)) {
-		const zend_op *op_data = EG(current_execute_data)->opline + 1;
-		ZEND_ASSERT(op_data->opcode == ZEND_OP_DATA && op_data->op1_type == IS_CV);
-		zend_jit_undefined_op_helper(op_data->op1.var);
-		value = &EG(uninitialized_zval);
-	}
-
 	if (EXPECTED(Z_TYPE_P(object_ptr) == IS_STRING)) {
 		zend_throw_error(NULL, "[] operator not supported for strings");
 		if (result) {
@@ -1700,16 +1679,30 @@ static void ZEND_FASTCALL zend_jit_assign_dim_helper(zval *object_ptr, zval *dim
 			return;
 		}
 
+		if (UNEXPECTED(Z_TYPE_P(value) == IS_UNDEF)) {
+			/* EX(opline) no longer points to ASSIGN_DIM after a throw; the VM skips the warning too. */
+			if (EXPECTED(!EG(exception))) {
+				const zend_op *op_data = EG(current_execute_data)->opline + 1;
+				ZEND_ASSERT(op_data->opcode == ZEND_OP_DATA && op_data->op1_type == IS_CV);
+				if (!zend_jit_undefined_op_helper_write(arr, op_data->op1.var)) {
+					if (result) {
+						if (EG(exception)) {
+							ZVAL_UNDEF(result);
+						} else {
+							ZVAL_NULL(result);
+						}
+					}
+					return;
+				}
+			}
+			value = &EG(uninitialized_zval);
+		}
+
 		ZVAL_COPY_DEREF(var, value);
 		if (result) {
 			ZVAL_COPY(result, var);
 		}
 	} else {
-		if (dim && UNEXPECTED(Z_TYPE_P(dim) == IS_UNDEF)) {
-			const zend_op *opline = EG(current_execute_data)->opline;
-			zend_jit_undefined_op_helper(opline->op2.var);
-			dim = &EG(uninitialized_zval);
-		}
 		zend_throw_error(NULL, "Cannot use a scalar value as an array");
 		if (result) {
 			ZVAL_UNDEF(result);
@@ -2224,7 +2217,7 @@ static zend_always_inline bool promotes_to_array(zval *val) {
 
 static zend_always_inline bool check_type_array_assignable(zend_type type) {
 	if (!ZEND_TYPE_IS_SET(type)) {
-		return 1;
+		return true;
 	}
 	return (ZEND_TYPE_FULL_MASK(type) & MAY_BE_ARRAY) != 0;
 }
@@ -2232,10 +2225,10 @@ static zend_always_inline bool check_type_array_assignable(zend_type type) {
 static zend_never_inline ZEND_COLD void zend_throw_auto_init_in_prop_error(zend_property_info *prop, const char *type) {
 	zend_string *type_str = zend_type_to_string(prop->type);
 	zend_type_error(
-		"Cannot auto-initialize an %s inside property %s::$%s of type %s",
+		"Cannot auto-initialize an %s inside property %pS::$%s of type %pS",
 		type,
-		ZSTR_VAL(prop->ce->name), zend_get_unmangled_property_name(prop->name),
-		ZSTR_VAL(type_str)
+		prop->ce->name, zend_get_unmangled_property_name(prop->name),
+		type_str
 	);
 	zend_string_release(type_str);
 }
@@ -2243,8 +2236,8 @@ static zend_never_inline ZEND_COLD void zend_throw_auto_init_in_prop_error(zend_
 static zend_never_inline ZEND_COLD void zend_throw_access_uninit_prop_by_ref_error(
 		zend_property_info *prop) {
 	zend_throw_error(NULL,
-		"Cannot access uninitialized non-nullable property %s::$%s by reference",
-		ZSTR_VAL(prop->ce->name),
+		"Cannot access uninitialized non-nullable property %pS::$%s by reference",
+		prop->ce->name,
 		zend_get_unmangled_property_name(prop->name));
 }
 
@@ -2260,7 +2253,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 				if (!check_type_array_assignable(prop_info->type)) {
 					zend_throw_auto_init_in_prop_error(prop_info, "array");
 					if (result) ZVAL_ERROR(result);
-					return 0;
+					return false;
 				}
 			}
 			break;
@@ -2273,7 +2266,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 					if (!ZEND_TYPE_ALLOW_NULL(prop_info->type)) {
 						zend_throw_access_uninit_prop_by_ref_error(prop_info);
 						if (result) ZVAL_ERROR(result);
-						return 0;
+						return false;
 					}
 					ZVAL_NULL(ptr);
 				}
@@ -2285,7 +2278,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 			break;
 		default: ZEND_UNREACHABLE();
 	}
-	return 1;
+	return true;
 }
 
 static void ZEND_FASTCALL zend_jit_fetch_obj_w_slow(zend_object *zobj)
@@ -2351,9 +2344,9 @@ static void ZEND_FASTCALL zend_jit_check_array_promotion(zval *val, zend_propert
 		&& (ZEND_TYPE_FULL_MASK(prop->type) & MAY_BE_ARRAY) == 0) {
 		zend_string *type_str = zend_type_to_string(prop->type);
 		zend_type_error(
-			"Cannot auto-initialize an array inside property %s::$%s of type %s",
-			ZSTR_VAL(prop->ce->name), zend_get_unmangled_property_name(prop->name),
-			ZSTR_VAL(type_str)
+			"Cannot auto-initialize an array inside property %pS::$%s of type %pS",
+			prop->ce->name, zend_get_unmangled_property_name(prop->name),
+			type_str
 		);
 		zend_string_release(type_str);
 		ZVAL_ERROR(result);
@@ -2490,10 +2483,10 @@ static ZEND_COLD void zend_jit_throw_inc_ref_error(zend_reference *ref, zend_pro
 	zend_string *type_str = zend_type_to_string(error_prop->type);
 
 	zend_type_error(
-		"Cannot increment a reference held by property %s::$%s of type %s past its maximal value",
-		ZSTR_VAL(error_prop->ce->name),
+		"Cannot increment a reference held by property %pS::$%s of type %pS past its maximal value",
+		error_prop->ce->name,
 		zend_get_unmangled_property_name(error_prop->name),
-		ZSTR_VAL(type_str));
+		type_str);
 	zend_string_release(type_str);
 }
 
@@ -2502,10 +2495,10 @@ static ZEND_COLD void zend_jit_throw_dec_ref_error(zend_reference *ref, zend_pro
 	zend_string *type_str = zend_type_to_string(error_prop->type);
 
 	zend_type_error(
-		"Cannot decrement a reference held by property %s::$%s of type %s past its minimal value",
-		ZSTR_VAL(error_prop->ce->name),
+		"Cannot decrement a reference held by property %pS::$%s of type %pS past its minimal value",
+		error_prop->ce->name,
 		zend_get_unmangled_property_name(error_prop->name),
-		ZSTR_VAL(type_str));
+		type_str);
 	zend_string_release(type_str);
 }
 
@@ -2657,19 +2650,19 @@ static void ZEND_FASTCALL zend_jit_nan_coerced_to_type_warning(void)
 	zend_nan_coerced_to_type_warning(_IS_BOOL);
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, zend_string *property_name)
 {
-	zend_error(E_WARNING, "Attempt to read property \"%s\" on %s", property_name, zend_zval_value_name(container));
+	zend_error(E_WARNING, "Attempt to read property \"%pS\" on %s", property_name, zend_zval_value_name(container));
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_write(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_write(zval *container, zend_string *property_name)
 {
 	zend_throw_error(NULL,
-		"Attempt to modify property \"%s\" on %s",
+		"Attempt to modify property \"%pS\" on %s",
 		property_name, zend_zval_value_name(container));
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_incdec(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_incdec(zval *container, zend_string *property_name)
 {
 	zend_execute_data *execute_data = EG(current_execute_data);
 	const zend_op *opline = EX(opline);
@@ -2677,27 +2670,27 @@ static void ZEND_FASTCALL zend_jit_invalid_property_incdec(zval *container, cons
 	if (Z_TYPE_P(container) == IS_UNDEF && opline->op1_type == IS_CV) {
 		zend_string *cv = EX(func)->op_array.vars[EX_VAR_TO_NUM(opline->op1.var)];
 
-		zend_error_unchecked(E_WARNING, "Undefined variable $%S", cv);
+		zend_error(E_WARNING, "Undefined variable $%pS", cv);
 	}
 	if (opline->result_type & (IS_VAR|IS_TMP_VAR)) {
 		ZVAL_UNDEF(EX_VAR(opline->result.var));
 	}
 	zend_throw_error(NULL,
-		"Attempt to increment/decrement property \"%s\" on %s",
+		"Attempt to increment/decrement property \"%pS\" on %s",
 		property_name, zend_zval_value_name(container));
 	if (opline->op1_type == IS_VAR) {
 		zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	}
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_assign(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_assign(zval *container, zend_string *property_name)
 {
 	zend_throw_error(NULL,
-		"Attempt to assign property \"%s\" on %s",
+		"Attempt to assign property \"%pS\" on %s",
 		property_name, zend_zval_value_name(container));
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_assign_op(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_assign_op(zval *container, zend_string *property_name)
 {
 	if (Z_TYPE_P(container) == IS_UNDEF) {
 		const zend_execute_data *execute_data = EG(current_execute_data);
@@ -2837,8 +2830,7 @@ static void ZEND_FASTCALL zend_jit_assign_to_typed_prop(zval *property_val, zend
 		return;
 	}
 
-	ZVAL_DEREF(value);
-	ZVAL_COPY(&tmp, value);
+	ZVAL_COPY_DEREF(&tmp, value);
 
 	if (UNEXPECTED(!zend_verify_property_type(info, &tmp, EX_USES_STRICT_TYPES()))) {
 		zval_ptr_dtor(&tmp);
@@ -2962,10 +2954,10 @@ static void ZEND_FASTCALL zend_jit_assign_obj_op_helper(zend_object *zobj, zend_
 static ZEND_COLD zend_long _zend_jit_throw_inc_prop_error(zend_property_info *prop)
 {
 	zend_string *type_str = zend_type_to_string(prop->type);
-	zend_type_error("Cannot increment property %s::$%s of type %s past its maximal value",
-		ZSTR_VAL(prop->ce->name),
+	zend_type_error("Cannot increment property %pS::$%s of type %pS past its maximal value",
+		prop->ce->name,
 		zend_get_unmangled_property_name(prop->name),
-		ZSTR_VAL(type_str));
+		type_str);
 	zend_string_release(type_str);
 	return ZEND_LONG_MAX;
 }
@@ -2973,10 +2965,10 @@ static ZEND_COLD zend_long _zend_jit_throw_inc_prop_error(zend_property_info *pr
 static ZEND_COLD zend_long _zend_jit_throw_dec_prop_error(zend_property_info *prop)
 {
 	zend_string *type_str = zend_type_to_string(prop->type);
-	zend_type_error("Cannot decrement property %s::$%s of type %s past its minimal value",
-		ZSTR_VAL(prop->ce->name),
+	zend_type_error("Cannot decrement property %pS::$%s of type %pS past its minimal value",
+		prop->ce->name,
 		zend_get_unmangled_property_name(prop->name),
-		ZSTR_VAL(type_str));
+		type_str);
 	zend_string_release(type_str);
 	return ZEND_LONG_MIN;
 }
@@ -3408,8 +3400,8 @@ static void ZEND_FASTCALL zend_jit_uninit_static_prop(void)
 	uint32_t cache_slot = opline->extended_value & ~ZEND_FETCH_OBJ_FLAGS;
 	const zend_property_info *property_info = CACHED_PTR(cache_slot + sizeof(void *) * 2);
 
-	zend_throw_error(NULL, "Typed static property %s::$%s must not be accessed before initialization",
-		ZSTR_VAL(property_info->ce->name),
+	zend_throw_error(NULL, "Typed static property %pS::$%s must not be accessed before initialization",
+		property_info->ce->name,
 		zend_get_unmangled_property_name(property_info->name));
 }
 

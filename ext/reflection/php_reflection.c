@@ -64,16 +64,16 @@ ZEND_DECLARE_MODULE_GLOBALS(reflection)
 
 #define REFLECTION_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(reflection, v)
 
-static zend_always_inline zval *reflection_prop_name(zval *object) {
+static zend_always_inline zval *reflection_prop_name(zend_object *object) {
 	/* $name is always in the first property slot. */
-	ZEND_ASSERT(Z_OBJCE_P(object)->default_properties_count >= 1);
-	return &Z_OBJ_P(object)->properties_table[0];
+	ZEND_ASSERT(object->ce->default_properties_count >= 1);
+	return &object->properties_table[0];
 }
 
-static zend_always_inline zval *reflection_prop_class(zval *object) {
+static zend_always_inline zval *reflection_prop_class(zend_object *object) {
 	/* $class is always in the second property slot. */
-	ZEND_ASSERT(Z_OBJCE_P(object)->default_properties_count >= 2);
-	return &Z_OBJ_P(object)->properties_table[1];
+	ZEND_ASSERT(object->ce->default_properties_count >= 2);
+	return &object->properties_table[1];
 }
 
 /* Class entry pointers */
@@ -185,9 +185,9 @@ static zend_always_inline uint32_t prop_get_flags(const property_reference *ref)
 	return ref->prop ? ref->prop->flags : ZEND_ACC_PUBLIC;
 }
 
-static inline bool is_closure_invoke(const zend_class_entry *ce, const zend_string *lcname) {
+static inline bool is_closure_invoke(const zend_class_entry *ce, const zend_string *name) {
 	return ce == zend_ce_closure
-		&& zend_string_equals(lcname, ZSTR_KNOWN(ZEND_STR_MAGIC_INVOKE));
+		&& zend_string_equals_ci(name, ZSTR_KNOWN(ZEND_STR_MAGIC_INVOKE));
 }
 
 static zend_function *_copy_function(zend_function *fptr) /* {{{ */
@@ -296,12 +296,11 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 static void _property_string(smart_str *str, const zend_property_info *prop, const zend_string *prop_name, const char *indent);
 static void _class_const_string(smart_str *str, const zend_string *name, zend_class_constant *c, const char *indent);
 static void _enum_case_string(smart_str *str, const zend_string *name, zend_class_constant *c, const char *indent);
-static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const char *indent);
 static void _extension_string(smart_str *str, const zend_module_entry *module);
 static void _zend_extension_string(smart_str *str, const zend_extension *extension);
 
 /* {{{ _class_string */
-static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const char *indent)
+static void _class_string(smart_str *str, zend_class_entry *ce, zend_object *obj, const char *indent)
 {
 	/* TBD: Repair indenting of doc comment (or is this to be done in the parser?) */
 	if (ce->doc_comment) {
@@ -310,7 +309,7 @@ static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const
 		smart_str_appendc(str, '\n');
 	}
 
-	if (obj && Z_TYPE_P(obj) == IS_OBJECT) {
+	if (obj) {
 		smart_str_append_printf(str, "%sObject of class [ ", indent);
 	} else {
 		const char *kind = "Class";
@@ -351,7 +350,7 @@ static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const
 	}
 	smart_str_append(str, ce->name);
 	if (ce->parent) {
-		smart_str_append_printf(str, " extends %s", ZSTR_VAL(ce->parent->name));
+		smart_str_append_printf(str, " extends %pS", ce->parent->name);
 	}
 
 	// Show backing type of enums
@@ -363,19 +362,19 @@ static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const
 	if (ce->num_interfaces) {
 		ZEND_ASSERT(ce->ce_flags & ZEND_ACC_LINKED);
 		if (ce->ce_flags & ZEND_ACC_INTERFACE) {
-			smart_str_append_printf(str, " extends %s", ZSTR_VAL(ce->interfaces[0]->name));
+			smart_str_append_printf(str, " extends %pS", ce->interfaces[0]->name);
 		} else {
-			smart_str_append_printf(str, " implements %s", ZSTR_VAL(ce->interfaces[0]->name));
+			smart_str_append_printf(str, " implements %pS", ce->interfaces[0]->name);
 		}
 		for (uint32_t i = 1; i < ce->num_interfaces; ++i) {
-			smart_str_append_printf(str, ", %s", ZSTR_VAL(ce->interfaces[i]->name));
+			smart_str_append_printf(str, ", %pS", ce->interfaces[i]->name);
 		}
 	}
 	smart_str_appends(str, " ] {\n");
 
 	/* The information where a class is declared is only available for user classes */
 	if (ce->type == ZEND_USER_CLASS) {
-		smart_str_append_printf(str, "%s  @@ %s %" PRIu32 "-%" PRIu32 "\n", indent, ZSTR_VAL(ce->info.user.filename),
+		smart_str_append_printf(str, "%s  @@ %pS %" PRIu32 "-%" PRIu32 "\n", indent, ce->info.user.filename,
 						ce->info.user.line_start, ce->info.user.line_end);
 	}
 
@@ -492,8 +491,8 @@ static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const
 	}
 	smart_str_append_printf(str, "%s  }\n", indent);
 
-	if (obj && Z_TYPE_P(obj) == IS_OBJECT) {
-		HashTable *properties = zend_get_properties_no_lazy_init(Z_OBJ_P(obj));
+	if (obj) {
+		HashTable *properties = zend_get_properties_no_lazy_init(obj);
 		smart_str prop_str = {0};
 
 		count = 0;
@@ -527,7 +526,7 @@ static void _class_string(smart_str *str, zend_class_entry *ce, zval *obj, const
 				zend_function *closure;
 				/* see if this is a closure */
 				if (obj && is_closure_invoke(ce, mptr->common.function_name)
-					&& (closure = zend_get_closure_invoke_method(Z_OBJ_P(obj))) != NULL)
+					&& (closure = zend_get_closure_invoke_method(obj)) != NULL)
 				{
 					mptr = closure;
 				} else {
@@ -594,7 +593,11 @@ static void _const_string(smart_str *str, const zend_string *name, const zval *v
 	} else if (Z_TYPE_P(value) == IS_STRING) {
 		smart_str_append(str, Z_STR_P(value));
 	} else if (Z_TYPE_P(value) == IS_DOUBLE) {
-		smart_str_append_double(str, Z_DVAL_P(value), (int) EG(precision), false);
+		smart_str_append_double(str, Z_DVAL_P(value), /* precision */ -1, /* zero_fraction */ true);
+	} else if (Z_TYPE_P(value) == IS_FALSE) {
+		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_FALSE));
+	} else if (Z_TYPE_P(value) == IS_TRUE) {
+		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_TRUE));
 	} else {
 		zend_string *tmp_value_str;
 		zend_string *value_str = zval_get_tmp_string(value, &tmp_value_str);
@@ -623,14 +626,18 @@ static void _class_const_string(smart_str *str, const zend_string *name, zend_cl
 	zend_string *type_str = ZEND_TYPE_IS_SET(c->type) ? zend_type_to_string(c->type) : NULL;
 	const char *type = type_str ? ZSTR_VAL(type_str) : zend_zval_type_name(&c->value);
 
-	smart_str_append_printf(str, "%sConstant [ %s%s %s %s ] { ",
-		indent, final, visibility, type, ZSTR_VAL(name));
+	smart_str_append_printf(str, "%sConstant [ %s%s %s %pS ] { ",
+		indent, final, visibility, type, name);
 	if (Z_TYPE(c->value) == IS_ARRAY) {
 		smart_str_appends(str, "Array");
 	} else if (Z_TYPE(c->value) == IS_OBJECT) {
 		smart_str_appends(str, "Object");
 	} else if (Z_TYPE(c->value) == IS_DOUBLE) {
-		smart_str_append_double(str, Z_DVAL(c->value), (int) EG(precision), false);
+		smart_str_append_double(str, Z_DVAL(c->value), /* precision */ -1, /* zero_fraction */ true);
+	} else if (Z_TYPE(c->value) == IS_FALSE) {
+		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_FALSE));
+	} else if (Z_TYPE(c->value) == IS_TRUE) {
+		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_TRUE));
 	} else {
 		zend_string *tmp_value_str;
 		zend_string *value_str = zval_get_tmp_string(&c->value, &tmp_value_str);
@@ -656,7 +663,7 @@ static void _enum_case_string(smart_str *str, const zend_string *name, zend_clas
 		smart_str_append(str, c->doc_comment);
 		smart_str_appendc(str, '\n');
 	}
-	smart_str_append_printf(str, "%sCase %s", indent, ZSTR_VAL(name));
+	smart_str_append_printf(str, "%sCase %pS", indent, name);
 	if (c->ce->enum_backing_type == IS_UNDEF) {
 		// No value
 		smart_str_appendc(str, '\n');
@@ -703,7 +710,9 @@ static zval *get_default_from_recv(const zend_op_array *op_array, uint32_t offse
 }
 
 static void format_default_value(smart_str *str, const zval *value) {
-	if (smart_str_append_zval(str, value, SIZE_MAX) == SUCCESS) {
+	if (Z_TYPE_P(value) == IS_DOUBLE) {
+		smart_str_append_double(str, Z_DVAL_P(value), /* precision */ -1, /* zero_fraction */ true);
+	} else if (smart_str_append_zval(str, value, SIZE_MAX) == SUCCESS) {
 		/* Nothing to do. */
 	} else if (Z_TYPE_P(value) == IS_ARRAY) {
 		bool is_list = zend_array_is_list(Z_ARRVAL_P(value));
@@ -767,7 +776,7 @@ static void _parameter_string(smart_str *str, const zend_function *fptr, const z
 	if (ZEND_ARG_IS_VARIADIC(arg_info)) {
 		smart_str_appends(str, "...");
 	}
-	smart_str_append_printf(str, "$%s", ZSTR_VAL(arg_info->name));
+	smart_str_append_printf(str, "$%pS", arg_info->name);
 
 	if (!required && !ZEND_ARG_IS_VARIADIC(arg_info)) {
 		if (fptr->type == ZEND_INTERNAL_FUNCTION) {
@@ -835,7 +844,7 @@ static void _function_closure_string(smart_str *str, const zend_function *fptr, 
 	smart_str_append_printf(str, "%s- Bound Variables [%" PRIu32 "] {\n", indent, count);
 	uint32_t i = 0;
 	ZEND_HASH_MAP_FOREACH_STR_KEY(static_variables, const zend_string *key) {
-		smart_str_append_printf(str, "%s    Variable #%" PRIu32 " [ $%s ]\n", indent, i++, ZSTR_VAL(key));
+		smart_str_append_printf(str, "%s    Variable #%" PRIu32 " [ $%pS ]\n", indent, i++, key);
 	} ZEND_HASH_FOREACH_END();
 	smart_str_append_printf(str, "%s}\n", indent);
 }
@@ -870,7 +879,7 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 
 	if (scope && fptr->common.scope) {
 		if (fptr->common.scope != scope) {
-			smart_str_append_printf(str, ", inherits %s", ZSTR_VAL(fptr->common.scope->name));
+			smart_str_append_printf(str, ", inherits %pS", fptr->common.scope->name);
 		} else if (fptr->common.scope->parent) {
 			zend_function *overwrites = zend_hash_find_ptr_lc(
 				&fptr->common.scope->parent->function_table,
@@ -880,12 +889,12 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 				&& fptr->common.scope != overwrites->common.scope
 				&& !(overwrites->common.fn_flags & ZEND_ACC_PRIVATE)
 			) {
-				smart_str_append_printf(str, ", overwrites %s", ZSTR_VAL(overwrites->common.scope->name));
+				smart_str_append_printf(str, ", overwrites %pS", overwrites->common.scope->name);
 			}
 		}
 	}
 	if (fptr->common.prototype && fptr->common.prototype->common.scope) {
-		smart_str_append_printf(str, ", prototype %s", ZSTR_VAL(fptr->common.prototype->common.scope->name));
+		smart_str_append_printf(str, ", prototype %pS", fptr->common.prototype->common.scope->name);
 	}
 	if (fptr->common.fn_flags & ZEND_ACC_CTOR) {
 		smart_str_appends(str, ", ctor");
@@ -930,8 +939,8 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 	smart_str_appends(str, " ] {\n");
 	/* The information where a function is declared is only available for user classes */
 	if (fptr->type == ZEND_USER_FUNCTION) {
-		smart_str_append_printf(str, "%s  @@ %s %" PRIu32 " - %" PRIu32 "\n", indent,
-						ZSTR_VAL(fptr->op_array.filename),
+		smart_str_append_printf(str, "%s  @@ %pS %" PRIu32 " - %" PRIu32 "\n", indent,
+						fptr->op_array.filename,
 						fptr->op_array.line_start,
 						fptr->op_array.line_end);
 	}
@@ -947,7 +956,7 @@ static void _function_string(smart_str *str, const zend_function *fptr, const ze
 		smart_str_append_printf(str, "  %s- %s [ ", indent, ZEND_ARG_TYPE_IS_TENTATIVE(&fptr->common.arg_info[-1]) ? "Tentative return" : "Return");
 		if (ZEND_TYPE_IS_SET(fptr->common.arg_info[-1].type)) {
 			zend_string *type_str = zend_type_to_string(fptr->common.arg_info[-1].type);
-			smart_str_append_printf(str, "%s ", ZSTR_VAL(type_str));
+			smart_str_append_printf(str, "%pS ", type_str);
 			zend_string_release(type_str);
 		}
 		smart_str_appends(str, "]\n");
@@ -1075,7 +1084,7 @@ static void _extension_ini_string(const zend_ini_entry *ini_entry, smart_str *st
 	if (number != ini_entry->module_number) {
 		return;
 	}
-	smart_str_append_printf(str, "    Entry [ %s <", ZSTR_VAL(ini_entry->name));
+	smart_str_append_printf(str, "    Entry [ %pS <", ini_entry->name);
 	if (ini_entry->modifiable == ZEND_INI_ALL) {
 		smart_str_appends(str, "ALL");
 	} else {
@@ -1249,7 +1258,7 @@ static void _extension_string(smart_str *str, const zend_module_entry *module) /
 
 /* {{{ reflection_attribute_factory */
 static void reflection_attribute_factory(zval *object, HashTable *attributes, zend_attribute *data,
-		zend_class_entry *scope, uint32_t target, zend_string *filename)
+		zend_class_entry *scope, uint32_t target, zend_string *filename, const zval *closure_object)
 {
 	object_init_ex(object, reflection_attribute_ptr);
 	reflection_object *intern = Z_REFLECTION_P(object);
@@ -1261,12 +1270,17 @@ static void reflection_attribute_factory(zval *object, HashTable *attributes, ze
 	reference->target = target;
 	intern->ptr = reference;
 	intern->ref_type = REF_TYPE_ATTRIBUTE;
-	ZVAL_STR_COPY(reflection_prop_name(object), data->name);
+	/* The attributes of a closure are freed together with its op_array. */
+	if (closure_object) {
+		ZVAL_OBJ_COPY(&intern->obj, Z_OBJ_P(closure_object));
+	}
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), data->name);
 }
 /* }}} */
 
 static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_entry *scope,
-		uint32_t offset, uint32_t target, zend_string *name, const zend_class_entry *base, zend_string *filename) /* {{{ */
+		uint32_t offset, uint32_t target, zend_string *name, const zend_class_entry *base, zend_string *filename,
+		const zval *closure_object) /* {{{ */
 {
 	ZEND_ASSERT(attributes != NULL);
 	zval tmp;
@@ -1277,7 +1291,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 
 		ZEND_HASH_PACKED_FOREACH_PTR(attributes, zend_attribute *attr) {
 			if (attr->offset == offset && zend_string_equals(attr->lcname, filter)) {
-				reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename);
+				reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename, closure_object);
 				add_next_index_zval(ret, &tmp);
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -1309,7 +1323,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 			}
 		}
 
-		reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename);
+		reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename, closure_object);
 		add_next_index_zval(ret, &tmp);
 	} ZEND_HASH_FOREACH_END();
 
@@ -1318,7 +1332,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 /* }}} */
 
 static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attributes,
-		uint32_t offset, zend_class_entry *scope, uint32_t target, zend_string *filename) /* {{{ */
+		uint32_t offset, zend_class_entry *scope, uint32_t target, zend_string *filename, const zval *closure_object) /* {{{ */
 {
 	zend_string *name = NULL;
 	zend_long flags = 0;
@@ -1336,7 +1350,7 @@ static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attribut
 	if (name && (flags & REFLECTION_ATTRIBUTE_IS_INSTANCEOF)) {
 		if (NULL == (base = zend_lookup_class(name))) {
 			if (!EG(exception)) {
-				zend_throw_error(NULL, "Class \"%s\" not found", ZSTR_VAL(name));
+				zend_throw_error(NULL, "Class \"%pS\" not found", name);
 			}
 
 			RETURN_THROWS();
@@ -1351,7 +1365,7 @@ static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attribut
 
 	array_init(return_value);
 
-	if (FAILURE == read_attributes(return_value, attributes, scope, offset, target, name, base, filename)) {
+	if (FAILURE == read_attributes(return_value, attributes, scope, offset, target, name, base, filename, closure_object)) {
 		RETURN_THROWS();
 	}
 }
@@ -1400,7 +1414,7 @@ PHPAPI void zend_reflection_class_factory(zend_class_entry *ce, zval *object)
 	intern->ptr = ce;
 	intern->ref_type = REF_TYPE_OTHER;
 	intern->ce = ce;
-	ZVAL_STR_COPY(reflection_prop_name(object), ce->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), ce->name);
 }
 /* }}} */
 
@@ -1412,12 +1426,11 @@ static void reflection_extension_factory(zval *object, zend_module_entry *module
 	intern->ptr = module;
 	intern->ref_type = REF_TYPE_OTHER;
 	intern->ce = NULL;
-	ZVAL_STRING(reflection_prop_name(object), module->name);
+	ZVAL_STRING(reflection_prop_name(Z_OBJ_P(object)), module->name);
 }
 /* }}} */
 
-/* {{{ reflection_parameter_factory */
-static void reflection_parameter_factory(zend_function *fptr, zval *closure_object, const zend_arg_info *arg_info, uint32_t offset, bool required, zval *object)
+static void reflection_parameter_factory(zend_function *fptr, zend_object *closure_object, const zend_arg_info *arg_info, uint32_t offset, bool required, zval *object)
 {
 	object_init_ex(object, reflection_parameter_ptr);
 	reflection_object *intern = Z_REFLECTION_P(object);
@@ -1430,13 +1443,12 @@ static void reflection_parameter_factory(zend_function *fptr, zval *closure_obje
 	intern->ref_type = REF_TYPE_PARAMETER;
 	intern->ce = fptr->common.scope;
 	if (closure_object) {
-		ZVAL_OBJ_COPY(&intern->obj, Z_OBJ_P(closure_object));
+		ZVAL_OBJ_COPY(&intern->obj, closure_object);
 	}
 
-	zval *prop_name = reflection_prop_name(object);
+	zval *prop_name = reflection_prop_name(Z_OBJ_P(object));
 	ZVAL_STR_COPY(prop_name, arg_info->name);
 }
-/* }}} */
 
 typedef enum {
 	NAMED_TYPE = 0,
@@ -1517,8 +1529,7 @@ static void reflection_type_factory(zend_type type, zval *object, bool legacy_be
 }
 /* }}} */
 
-/* {{{ reflection_function_factory */
-static void reflection_function_factory(zend_function *function, zval *closure_object, zval *object)
+static void reflection_function_factory(zend_function *function, zend_object *closure_object, zval *object)
 {
 	object_init_ex(object, reflection_function_ptr);
 	reflection_object *intern = Z_REFLECTION_P(object);
@@ -1526,14 +1537,12 @@ static void reflection_function_factory(zend_function *function, zval *closure_o
 	intern->ref_type = REF_TYPE_FUNCTION;
 	intern->ce = NULL;
 	if (closure_object) {
-		ZVAL_OBJ_COPY(&intern->obj, Z_OBJ_P(closure_object));
+		ZVAL_OBJ_COPY(&intern->obj, closure_object);
 	}
-	ZVAL_STR_COPY(reflection_prop_name(object), function->common.function_name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), function->common.function_name);
 }
-/* }}} */
 
-/* {{{ reflection_method_factory */
-static void reflection_method_factory(zend_class_entry *ce, zend_function *method, zval *closure_object, zval *object)
+static void reflection_method_factory(zend_class_entry *ce, zend_function *method, zend_object *closure_object, zval *object)
 {
 	object_init_ex(object, reflection_method_ptr);
 	reflection_object *intern = Z_REFLECTION_P(object);
@@ -1541,13 +1550,12 @@ static void reflection_method_factory(zend_class_entry *ce, zend_function *metho
 	intern->ref_type = REF_TYPE_FUNCTION;
 	intern->ce = ce;
 	if (closure_object) {
-		ZVAL_OBJ_COPY(&intern->obj, Z_OBJ_P(closure_object));
+		ZVAL_OBJ_COPY(&intern->obj, closure_object);
 	}
 
-	ZVAL_STR_COPY(reflection_prop_name(object), method->common.function_name);
-	ZVAL_STR_COPY(reflection_prop_class(object), method->common.scope->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), method->common.function_name);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), method->common.scope->name);
 }
-/* }}} */
 
 /* {{{ reflection_property_factory */
 static void reflection_property_factory(zend_class_entry *ce, zend_string *name, zend_property_info *prop, zval *object)
@@ -1561,8 +1569,8 @@ static void reflection_property_factory(zend_class_entry *ce, zend_string *name,
 	intern->ptr = reference;
 	intern->ref_type = REF_TYPE_PROPERTY;
 	intern->ce = ce;
-	ZVAL_STR_COPY(reflection_prop_name(object), name);
-	ZVAL_STR_COPY(reflection_prop_class(object), prop ? prop->ce->name : ce->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), name);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), prop ? prop->ce->name : ce->name);
 }
 /* }}} */
 
@@ -1582,8 +1590,8 @@ static void reflection_class_constant_factory(zend_string *name_str, zend_class_
 	intern->ref_type = REF_TYPE_CLASS_CONSTANT;
 	intern->ce = constant->ce;
 
-	ZVAL_STR_COPY(reflection_prop_name(object), name_str);
-	ZVAL_STR_COPY(reflection_prop_class(object), constant->ce->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), name_str);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), constant->ce->name);
 }
 /* }}} */
 
@@ -1598,8 +1606,8 @@ static void reflection_enum_case_factory(const zend_class_entry *ce, zend_string
 	intern->ref_type = REF_TYPE_CLASS_CONSTANT;
 	intern->ce = constant->ce;
 
-	ZVAL_STR_COPY(reflection_prop_name(object), name_str);
-	ZVAL_STR_COPY(reflection_prop_class(object), constant->ce->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), name_str);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), constant->ce->name);
 }
 
 static zend_result get_parameter_default(zval *result, const parameter_reference *param) {
@@ -1701,17 +1709,17 @@ ZEND_METHOD(ReflectionFunction, __construct)
 
 		if (fptr == NULL) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Function %s() does not exist", ZSTR_VAL(fname));
+				"Function %pS() does not exist", fname);
 			RETURN_THROWS();
 		}
 	}
 
 	if (intern->ptr) {
 		zval_ptr_dtor(&intern->obj);
-		zval_ptr_dtor(reflection_prop_name(object));
+		zval_ptr_dtor(reflection_prop_name(Z_OBJ_P(object)));
 	}
 
-	ZVAL_STR_COPY(reflection_prop_name(object), fptr->common.function_name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), fptr->common.function_name);
 	intern->ptr = fptr;
 	intern->ref_type = REF_TYPE_FUNCTION;
 	if (closure_obj) {
@@ -1772,9 +1780,9 @@ ZEND_METHOD(ReflectionFunctionAbstract, getClosureThis)
 
 	GET_REFLECTION_OBJECT();
 	if (!Z_ISUNDEF(intern->obj)) {
-		zval *closure_this = zend_get_closure_this_ptr(&intern->obj);
-		if (!Z_ISUNDEF_P(closure_this)) {
-			RETURN_OBJ_COPY(Z_OBJ_P(closure_this));
+		zend_object *closure_this = zend_get_closure_this_ptr(Z_OBJ(intern->obj));
+		if (closure_this) {
+			RETURN_OBJ_COPY(closure_this);
 		}
 	}
 }
@@ -1806,11 +1814,12 @@ ZEND_METHOD(ReflectionFunctionAbstract, getClosureCalledClass)
 	if (!Z_ISUNDEF(intern->obj)) {
 		zend_class_entry *called_scope;
 		zend_function *closure_func;
-		zend_object *object;
-		if (Z_OBJ_HANDLER(intern->obj, get_closure)
-			&& Z_OBJ_HANDLER(intern->obj, get_closure)(Z_OBJ(intern->obj), &called_scope, &closure_func, &object, true) == SUCCESS
-			&& closure_func && (called_scope || closure_func->common.scope)
-		) {
+		zend_object *this_ptr;
+
+		if (zend_get_closure(Z_OBJ(intern->obj), &called_scope, &closure_func, &this_ptr, true)
+			/* if zend_get_closure succeeds we have a non-NULL closure_func */
+			&& (called_scope || closure_func->common.scope)) {
+			ZEND_ASSERT(closure_func);
 			zend_reflection_class_factory(called_scope ? called_scope : closure_func->common.scope, return_value);
 		}
 	}
@@ -2004,7 +2013,7 @@ ZEND_METHOD(ReflectionFunctionAbstract, getAttributes)
 	const zend_function *fptr;
 
 	GET_REFLECTION_OBJECT_PTR(fptr);
-	
+
 	uint32_t target;
 	if (fptr->common.scope && (fptr->common.fn_flags & (ZEND_ACC_CLOSURE|ZEND_ACC_FAKE_CLOSURE)) != ZEND_ACC_CLOSURE) {
 		target = ZEND_ATTRIBUTE_TARGET_METHOD;
@@ -2014,7 +2023,8 @@ ZEND_METHOD(ReflectionFunctionAbstract, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		fptr->common.attributes, 0, fptr->common.scope, target,
-		fptr->type == ZEND_USER_FUNCTION ? fptr->op_array.filename : NULL);
+		fptr->type == ZEND_USER_FUNCTION ? fptr->op_array.filename : NULL,
+		Z_ISUNDEF(intern->obj) ? NULL : &intern->obj);
 }
 /* }}} */
 
@@ -2063,8 +2073,7 @@ ZEND_METHOD(ReflectionFunction, invoke)
 	fcc.object = NULL;
 
 	if (!Z_ISUNDEF(intern->obj)) {
-		Z_OBJ_HT(intern->obj)->get_closure(
-			Z_OBJ(intern->obj), &fcc.called_scope, &fcc.function_handler, &fcc.object, false);
+		zend_get_closure(Z_OBJ(intern->obj), &fcc.called_scope, &fcc.function_handler, &fcc.object, false);
 	}
 
 	zval retval;
@@ -2096,8 +2105,7 @@ ZEND_METHOD(ReflectionFunction, invokeArgs)
 	fcc.object = NULL;
 
 	if (!Z_ISUNDEF(intern->obj)) {
-		Z_OBJ_HT(intern->obj)->get_closure(
-			Z_OBJ(intern->obj), &fcc.called_scope, &fcc.function_handler, &fcc.object, false);
+		zend_get_closure(Z_OBJ(intern->obj), &fcc.called_scope, &fcc.function_handler, &fcc.object, false);
 	}
 
 	zval retval;
@@ -2183,7 +2191,7 @@ ZEND_METHOD(ReflectionFunctionAbstract, getParameters)
 
 		reflection_parameter_factory(
 			_copy_function(fptr),
-			Z_ISUNDEF(intern->obj) ? NULL : &intern->obj,
+			Z_ISUNDEF(intern->obj) ? NULL : Z_OBJ(intern->obj),
 			arg_info,
 			i,
 			i < fptr->common.required_num_args,
@@ -2297,7 +2305,7 @@ ZEND_METHOD(ReflectionGenerator, getTrace)
 	}
 
 	EG(current_execute_data) = root_generator->execute_data;
-	zend_fetch_debug_backtrace(return_value, 0, options, 0);
+	zend_fetch_debug_backtrace(return_value, false, options, 0);
 	EG(current_execute_data) = ex_backup;
 
 	root_generator->execute_data->prev_execute_data = root_prev;
@@ -2342,9 +2350,7 @@ ZEND_METHOD(ReflectionGenerator, getFunction)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (func->common.fn_flags & ZEND_ACC_CLOSURE) {
-		zval closure;
-		ZVAL_OBJ(&closure, ZEND_CLOSURE_OBJECT(func));
-		reflection_function_factory(func, &closure, return_value);
+		reflection_function_factory(func, ZEND_CLOSURE_OBJECT(func), return_value);
 	} else if (func->common.scope) {
 		reflection_method_factory(func->common.scope, func, NULL, return_value);
 	} else {
@@ -2422,7 +2428,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 			fptr = zend_fetch_function(fname);
 			if (!fptr) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
-					"Function %s() does not exist", Z_STRVAL_P(reference));
+					"Function %pS() does not exist", fname);
 				RETURN_THROWS();
 			}
 			ce = fptr->common.scope;
@@ -2450,7 +2456,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				}
 				if ((ce = zend_lookup_class(name)) == NULL) {
 					zend_throw_exception_ex(reflection_exception_ptr, 0,
-							"Class \"%s\" does not exist", ZSTR_VAL(name));
+							"Class \"%pS\" does not exist", name);
 					zend_string_release(name);
 					RETURN_THROWS();
 				}
@@ -2470,7 +2476,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 					not the closure itself */
 			} else if ((fptr = zend_hash_find_ptr(&ce->function_table, lcname)) == NULL) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
-					"Method %s::%s() does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+					"Method %pS::%pS() does not exist", ce->name, name);
 				zend_string_release(name);
 				zend_string_release(lcname);
 				RETURN_THROWS();
@@ -2490,7 +2496,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 				is_closure = true;
 			} else if ((fptr = zend_hash_find_ptr(&ce->function_table, ZSTR_KNOWN(ZEND_STR_MAGIC_INVOKE))) == NULL) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
-					"Method %s::%s() does not exist", ZSTR_VAL(ce->name), ZEND_INVOKE_FUNC_NAME);
+					"Method %pS::%s() does not exist", ce->name, ZEND_INVOKE_FUNC_NAME);
 				RETURN_THROWS();
 			}
 			break;
@@ -2553,7 +2559,7 @@ ZEND_METHOD(ReflectionParameter, __construct)
 		ZVAL_UNDEF(&intern->obj);
 	}
 
-	zval *prop_name = reflection_prop_name(object);
+	zval *prop_name = reflection_prop_name(Z_OBJ_P(object));
 	zval_ptr_dtor(prop_name);
 	ZVAL_STR_COPY(prop_name, arg_info[position].name);
 	return;
@@ -2624,9 +2630,9 @@ ZEND_METHOD(ReflectionParameter, getDeclaringFunction)
 	GET_REFLECTION_OBJECT_PTR(param);
 
 	if (!param->fptr->common.scope) {
-		reflection_function_factory(_copy_function(param->fptr), Z_ISUNDEF(intern->obj)? NULL : &intern->obj, return_value);
+		reflection_function_factory(_copy_function(param->fptr), Z_ISUNDEF(intern->obj)? NULL : Z_OBJ(intern->obj), return_value);
 	} else {
-		reflection_method_factory(param->fptr->common.scope, _copy_function(param->fptr), Z_ISUNDEF(intern->obj)? NULL : &intern->obj, return_value);
+		reflection_method_factory(param->fptr->common.scope, _copy_function(param->fptr), Z_ISUNDEF(intern->obj)? NULL : Z_OBJ(intern->obj), return_value);
 	}
 }
 /* }}} */
@@ -2695,7 +2701,7 @@ ZEND_METHOD(ReflectionParameter, getClass)
 			ce = zend_lookup_class(class_name);
 			if (!ce) {
 				zend_throw_exception_ex(reflection_exception_ptr, 0,
-					"Class \"%s\" does not exist", ZSTR_VAL(class_name));
+					"Class \"%pS\" does not exist", class_name);
 				RETURN_THROWS();
 			}
 		}
@@ -2820,7 +2826,8 @@ ZEND_METHOD(ReflectionParameter, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		attributes, param->offset + 1, scope, ZEND_ATTRIBUTE_TARGET_PARAMETER,
-		param->fptr->type == ZEND_USER_FUNCTION ? param->fptr->op_array.filename : NULL);
+		param->fptr->type == ZEND_USER_FUNCTION ? param->fptr->op_array.filename : NULL,
+		Z_ISUNDEF(intern->obj) ? NULL : &intern->obj);
 }
 
 /* {{{ Returns the index of the parameter, starting from 0 */
@@ -3060,7 +3067,7 @@ ZEND_METHOD(ReflectionNamedType, isBuiltin)
 }
 /* }}} */
 
-static void append_type(zval *return_value, zend_type type) {
+static void append_type(HashTable *type_list, zend_type type) {
 	/* Drop iterable BC bit for type list */
 	if (ZEND_TYPE_IS_ITERABLE_FALLBACK(type)) {
 		ZEND_TYPE_FULL_MASK(type) &= ~_ZEND_TYPE_ITERABLE_BIT;
@@ -3068,11 +3075,11 @@ static void append_type(zval *return_value, zend_type type) {
 
 	zval reflection_type;
 	reflection_type_factory(type, &reflection_type, false);
-	zend_hash_next_index_insert(Z_ARRVAL_P(return_value), &reflection_type);
+	zend_hash_next_index_insert(type_list, &reflection_type);
 }
 
-static void append_type_mask(zval *return_value, uint32_t type_mask) {
-	append_type(return_value, (zend_type) ZEND_TYPE_INIT_MASK(type_mask));
+static void append_type_mask(HashTable *type_list, uint32_t type_mask) {
+	append_type(type_list, (zend_type) ZEND_TYPE_INIT_MASK(type_mask));
 }
 
 /* {{{ Returns the types that are part of this union type */
@@ -3085,49 +3092,50 @@ ZEND_METHOD(ReflectionUnionType, getTypes)
 	GET_REFLECTION_OBJECT_PTR(param);
 
 	array_init(return_value);
+	HashTable *return_value_ht = Z_ARR_P(return_value);
 	if (ZEND_TYPE_HAS_LIST(param->type)) {
 		const zend_type *list_type;
 		ZEND_TYPE_LIST_FOREACH(ZEND_TYPE_LIST(param->type), list_type) {
-			append_type(return_value, *list_type);
+			append_type(return_value_ht, *list_type);
 		} ZEND_TYPE_LIST_FOREACH_END();
 	} else if (ZEND_TYPE_HAS_NAME(param->type)) {
 		zend_string *name = ZEND_TYPE_NAME(param->type);
-		append_type(return_value, (zend_type) ZEND_TYPE_INIT_CLASS(name, false, 0));
+		append_type(return_value_ht, (zend_type) ZEND_TYPE_INIT_CLASS(name, false, 0));
 	}
 
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(param->type);
 	ZEND_ASSERT(!(type_mask & MAY_BE_VOID));
 	ZEND_ASSERT(!(type_mask & MAY_BE_NEVER));
 	if (type_mask & MAY_BE_STATIC) {
-		append_type_mask(return_value, MAY_BE_STATIC);
+		append_type_mask(return_value_ht, MAY_BE_STATIC);
 	}
 	if (type_mask & MAY_BE_CALLABLE) {
-		append_type_mask(return_value, MAY_BE_CALLABLE);
+		append_type_mask(return_value_ht, MAY_BE_CALLABLE);
 	}
 	if (type_mask & MAY_BE_OBJECT) {
-		append_type_mask(return_value, MAY_BE_OBJECT);
+		append_type_mask(return_value_ht, MAY_BE_OBJECT);
 	}
 	if (type_mask & MAY_BE_ARRAY) {
-		append_type_mask(return_value, MAY_BE_ARRAY);
+		append_type_mask(return_value_ht, MAY_BE_ARRAY);
 	}
 	if (type_mask & MAY_BE_STRING) {
-		append_type_mask(return_value, MAY_BE_STRING);
+		append_type_mask(return_value_ht, MAY_BE_STRING);
 	}
 	if (type_mask & MAY_BE_LONG) {
-		append_type_mask(return_value, MAY_BE_LONG);
+		append_type_mask(return_value_ht, MAY_BE_LONG);
 	}
 	if (type_mask & MAY_BE_DOUBLE) {
-		append_type_mask(return_value, MAY_BE_DOUBLE);
+		append_type_mask(return_value_ht, MAY_BE_DOUBLE);
 	}
 	if ((type_mask & MAY_BE_BOOL) == MAY_BE_BOOL) {
-		append_type_mask(return_value, MAY_BE_BOOL);
+		append_type_mask(return_value_ht, MAY_BE_BOOL);
 	} else if (type_mask & MAY_BE_TRUE) {
-		append_type_mask(return_value, MAY_BE_TRUE);
+		append_type_mask(return_value_ht, MAY_BE_TRUE);
 	} else if (type_mask & MAY_BE_FALSE) {
-		append_type_mask(return_value, MAY_BE_FALSE);
+		append_type_mask(return_value_ht, MAY_BE_FALSE);
 	}
 	if (type_mask & MAY_BE_NULL) {
-		append_type_mask(return_value, MAY_BE_NULL);
+		append_type_mask(return_value_ht, MAY_BE_NULL);
 	}
 }
 /* }}} */
@@ -3143,9 +3151,10 @@ ZEND_METHOD(ReflectionIntersectionType, getTypes)
 
 	ZEND_ASSERT(ZEND_TYPE_HAS_LIST(param->type));
 
-	array_init(return_value);
+	array_init_size(return_value, ZEND_TYPE_LIST(param->type)->num_types);
+	HashTable *type_list = Z_ARR_P(return_value);
 	ZEND_TYPE_LIST_FOREACH(ZEND_TYPE_LIST(param->type), const zend_type *list_type) {
-		append_type(return_value, *list_type);
+		append_type(type_list, *list_type);
 	} ZEND_TYPE_LIST_FOREACH_END();
 }
 /* }}} */
@@ -3215,7 +3224,7 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	if (class_name) {
 		if ((ce = zend_lookup_class(class_name)) == NULL) {
 			if (!EG(exception)) {
-				zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%s\" does not exist", ZSTR_VAL(class_name));
+				zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_name);
 			}
 			zend_string_release(class_name);
 			RETURN_THROWS();
@@ -3249,8 +3258,13 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 		ZVAL_OBJ_COPY(&intern->obj, orig_obj);
 	} else if ((mptr = zend_hash_str_find_ptr(&ce->function_table, lcname, method_name_len)) == NULL) {
 		efree(lcname);
+		ALLOCA_FLAG(use_heap);
+		zend_string *method_name_zstr;
+		ZSTR_ALLOCA_INIT(method_name_zstr, method_name, method_name_len, use_heap);
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Method %s::%s() does not exist", ZSTR_VAL(ce->name), method_name);
+			"Method %pS::%pS() does not exist", ce->name, method_name_zstr);
+		ZSTR_ALLOCA_FREE(method_name_zstr, use_heap);
+
 		RETURN_THROWS();
 	} else {
 		zval_ptr_dtor(&intern->obj);
@@ -3261,12 +3275,12 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	if (intern->ptr) {
 		ZEND_ASSERT(is_constructor);
 		_free_function(intern->ptr);
-		zval_ptr_dtor(reflection_prop_name(object));
-		zval_ptr_dtor(reflection_prop_class(object));
+		zval_ptr_dtor(reflection_prop_name(Z_OBJ_P(object)));
+		zval_ptr_dtor(reflection_prop_class(Z_OBJ_P(object)));
 	}
 
-	ZVAL_STR_COPY(reflection_prop_name(object), mptr->common.function_name);
-	ZVAL_STR_COPY(reflection_prop_class(object), mptr->common.scope->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), mptr->common.function_name);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), mptr->common.scope->name);
 	intern->ptr = mptr;
 	intern->ref_type = REF_TYPE_FUNCTION;
 	intern->ce = ce;
@@ -3309,6 +3323,13 @@ ZEND_METHOD(ReflectionMethod, getClosure)
 
 	GET_REFLECTION_OBJECT_PTR(mptr);
 
+	if (mptr->common.fn_flags & ZEND_ACC_ABSTRACT) {
+		zend_throw_exception_ex(reflection_exception_ptr, 0,
+			"Trying to create a closure from abstract method %pS::%pS()",
+			mptr->common.scope->name, mptr->common.function_name);
+		RETURN_THROWS();
+	}
+
 	if (mptr->common.fn_flags & ZEND_ACC_STATIC) {
 		zend_create_fake_closure(return_value, mptr, mptr->common.scope, mptr->common.scope, NULL);
 		return;
@@ -3329,7 +3350,7 @@ ZEND_METHOD(ReflectionMethod, getClosure)
 	{
 		RETURN_OBJ_COPY(Z_OBJ_P(obj));
 	}
-	zend_create_fake_closure(return_value, mptr, mptr->common.scope, Z_OBJCE_P(obj), obj);
+	zend_create_fake_closure(return_value, mptr, mptr->common.scope, Z_OBJCE_P(obj), Z_OBJ_P(obj));
 }
 /* }}} */
 
@@ -3347,8 +3368,8 @@ static void reflection_method_invoke(INTERNAL_FUNCTION_PARAMETERS, bool variadic
 
 	if (mptr->common.fn_flags & ZEND_ACC_ABSTRACT) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Trying to invoke abstract method %s::%s()",
-			ZSTR_VAL(mptr->common.scope->name), ZSTR_VAL(mptr->common.function_name));
+			"Trying to invoke abstract method %pS::%pS()",
+			mptr->common.scope->name, mptr->common.function_name);
 		RETURN_THROWS();
 	}
 
@@ -3370,13 +3391,27 @@ static void reflection_method_invoke(INTERNAL_FUNCTION_PARAMETERS, bool variadic
 	 * Else, we verify that the given object is an instance of the class.
 	 */
 	if (mptr->common.fn_flags & ZEND_ACC_STATIC) {
-		object = NULL;
+		if (object) {
+			zend_string *method_name = get_active_function_or_method_name();
+			zend_error(
+				E_DEPRECATED,
+				"Calling %pS() for static method %pS::%pS() does not need an object parameter",
+				method_name,
+				mptr->common.scope->name,
+				mptr->common.function_name
+			);
+			zend_string_release(method_name);
+			if (UNEXPECTED(EG(exception))) {
+				RETURN_THROWS();
+			}
+			object = NULL;
+		}
 		obj_ce = mptr->common.scope;
 	} else {
 		if (!object) {
 			zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Trying to invoke non static method %s::%s() without an object",
-				ZSTR_VAL(mptr->common.scope->name), ZSTR_VAL(mptr->common.function_name));
+				"Trying to invoke non static method %pS::%pS() without an object",
+				mptr->common.scope->name, mptr->common.function_name);
 			RETURN_THROWS();
 		}
 
@@ -3720,7 +3755,7 @@ ZEND_METHOD(ReflectionMethod, getPrototype)
 
 	if (!mptr->common.prototype) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Method %s::%s() does not have a prototype", ZSTR_VAL(intern->ce->name), ZSTR_VAL(mptr->common.function_name));
+			"Method %pS::%pS() does not have a prototype", intern->ce->name, mptr->common.function_name);
 		RETURN_THROWS();
 	}
 
@@ -3756,7 +3791,7 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 	if (classname_obj) {
 		ce = classname_obj->ce;
 	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%s\" does not exist", ZSTR_VAL(classname_str));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
 
@@ -3764,20 +3799,32 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 	reflection_object *intern = Z_REFLECTION_P(object);
 
 	if ((constant = zend_hash_find_ptr(CE_CONSTANTS_TABLE(ce), constname)) == NULL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %s::%s does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(constname));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS does not exist", ce->name, constname);
 		RETURN_THROWS();
 	}
 
+	if (instanceof_function(Z_OBJCE_P(object), reflection_enum_unit_case_ptr)) {
+		if (!(ZEND_CLASS_CONST_FLAGS(constant) & ZEND_CLASS_CONST_IS_CASE)) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS is not a case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+
+		if (instanceof_function(Z_OBJCE_P(object), reflection_enum_backed_case_ptr) && constant->ce->enum_backing_type == IS_UNDEF) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %pS::%pS is not a backed case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+	}
+
 	if (intern->ptr) {
-		zval_ptr_dtor(reflection_prop_name(object));
-		zval_ptr_dtor(reflection_prop_class(object));
+		zval_ptr_dtor(reflection_prop_name(Z_OBJ_P(object)));
+		zval_ptr_dtor(reflection_prop_class(Z_OBJ_P(object)));
 	}
 
 	intern->ptr = constant;
 	intern->ref_type = REF_TYPE_CLASS_CONSTANT;
 	intern->ce = constant->ce;
-	ZVAL_STR_COPY(reflection_prop_name(object), constname);
-	ZVAL_STR_COPY(reflection_prop_class(object), constant->ce->name);
+	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), constname);
+	ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), constant->ce->name);
 }
 /* }}} */
 
@@ -3792,7 +3839,7 @@ ZEND_METHOD(ReflectionClassConstant, __toString)
 
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	zval *name = reflection_prop_name(ZEND_THIS);
+	zval *name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
 	if (Z_ISUNDEF_P(name)) {
 		zend_throw_error(NULL,
 			"Typed property ReflectionClassConstant::$name "
@@ -3812,7 +3859,7 @@ ZEND_METHOD(ReflectionClassConstant, getName)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	zval *name = reflection_prop_name(ZEND_THIS);
+	zval *name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
 	if (Z_ISUNDEF_P(name)) {
 		zend_throw_error(NULL,
 			"Typed property ReflectionClassConstant::$name "
@@ -3915,7 +3962,7 @@ ZEND_METHOD(ReflectionClassConstant, getValue)
 
 	GET_REFLECTION_OBJECT_PTR(ref);
 
-	const zval *name = reflection_prop_name(ZEND_THIS);
+	const zval *name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
 	if (Z_ISUNDEF_P(name)) {
 		zend_throw_error(NULL,
 			"Typed property ReflectionClassConstant::$name "
@@ -3971,7 +4018,7 @@ ZEND_METHOD(ReflectionClassConstant, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ref->attributes, 0, ref->ce, ZEND_ATTRIBUTE_TARGET_CLASS_CONST,
-		ref->ce->type == ZEND_USER_CLASS ? ref->ce->info.user.filename : NULL);
+		ref->ce->type == ZEND_USER_CLASS ? ref->ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -4006,7 +4053,7 @@ static void reflection_class_object_ctor(INTERNAL_FUNCTION_PARAMETERS, bool is_o
 
 	/* Note: class entry name is interned, no need to destroy them */
 	if (arg_obj) {
-		ZVAL_STR_COPY(reflection_prop_name(object), arg_obj->ce->name);
+		ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), arg_obj->ce->name);
 		intern->ptr = arg_obj->ce;
 		if (is_object) {
 			zval_ptr_dtor(&intern->obj);
@@ -4016,12 +4063,12 @@ static void reflection_class_object_ctor(INTERNAL_FUNCTION_PARAMETERS, bool is_o
 		zend_class_entry *ce;
 		if ((ce = zend_lookup_class(arg_class)) == NULL) {
 			if (!EG(exception)) {
-				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%s\" does not exist", ZSTR_VAL(arg_class));
+				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", arg_class);
 			}
 			RETURN_THROWS();
 		}
 
-		ZVAL_STR_COPY(reflection_prop_name(object), ce->name);
+		ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), ce->name);
 		intern->ptr = ce;
 	}
 	intern->ref_type = REF_TYPE_OTHER;
@@ -4159,10 +4206,10 @@ ZEND_METHOD(ReflectionClass, getStaticPropertyValue)
 
 	if (prop) {
 		zend_throw_error(NULL,
-			"Typed property %s::$%s must not be accessed before initialization", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+			"Typed property %pS::$%pS must not be accessed before initialization", ce->name, name);
 	} else {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Property %s::$%s does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+			"Property %pS::$%pS does not exist", ce->name, name);
 	}
 }
 /* }}} */
@@ -4192,25 +4239,16 @@ ZEND_METHOD(ReflectionClass, setStaticPropertyValue)
 	if (!variable_ptr) {
 		zend_clear_exception();
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Property %s::$%s does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+				"Property %pS::$%pS does not exist", ce->name, name);
 		RETURN_THROWS();
-	}
-
-	if (Z_ISREF_P(variable_ptr)) {
-		zend_reference *ref = Z_REF_P(variable_ptr);
-		variable_ptr = Z_REFVAL_P(variable_ptr);
-
-		if (!zend_verify_ref_assignable_zval(ref, value, false)) {
-			return;
-		}
 	}
 
 	if (ZEND_TYPE_IS_SET(prop_info->type) && !zend_verify_property_type(prop_info, value, false)) {
 		return;
 	}
 
-	zval_ptr_dtor(variable_ptr);
-	ZVAL_COPY(variable_ptr, value);
+	Z_TRY_ADDREF_P(value);
+	zend_assign_to_variable(variable_ptr, value, IS_TMP_VAR, 0);
 
 }
 /* }}} */
@@ -4241,7 +4279,7 @@ ZEND_METHOD(ReflectionClass, __toString)
 
 	ZEND_PARSE_PARAMETERS_NONE();
 	GET_REFLECTION_OBJECT_PTR(ce);
-	_class_string(&str, ce, &intern->obj, "");
+	_class_string(&str, ce, Z_ISUNDEF(intern->obj) ? NULL : Z_OBJ(intern->obj), "");
 	RETURN_STR(smart_str_extract(&str));
 }
 /* }}} */
@@ -4372,7 +4410,7 @@ ZEND_METHOD(ReflectionClass, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ce->attributes, 0, ce, ZEND_ATTRIBUTE_TARGET_CLASS,
-		ce->type == ZEND_USER_CLASS ? ce->info.user.filename : NULL);
+		ce->type == ZEND_USER_CLASS ? ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -4405,9 +4443,8 @@ ZEND_METHOD(ReflectionClass, hasMethod)
 	}
 
 	GET_REFLECTION_OBJECT_PTR(ce);
-	zend_string *lc_name = zend_string_tolower(name);
-	RETVAL_BOOL(zend_hash_exists(&ce->function_table, lc_name) || is_closure_invoke(ce, lc_name));
-	zend_string_release(lc_name);
+	RETVAL_BOOL(zend_hash_find_ptr_lc(&ce->function_table, name) != NULL
+		|| is_closure_invoke(ce, name));
 }
 /* }}} */
 
@@ -4423,28 +4460,27 @@ ZEND_METHOD(ReflectionClass, getMethod)
 	}
 
 	GET_REFLECTION_OBJECT_PTR(ce);
-	zend_string *lc_name = zend_string_tolower(name);
 	zend_function *mptr;
 	zval obj_tmp;
-	if (!Z_ISUNDEF(intern->obj) && is_closure_invoke(ce, lc_name)
+	bool is_invoke = is_closure_invoke(ce, name);
+	if (!Z_ISUNDEF(intern->obj) && is_invoke
 		&& (mptr = zend_get_closure_invoke_method(Z_OBJ(intern->obj))) != NULL)
 	{
 		/* don't assign closure_object since we only reflect the invoke handler
 		   method and not the closure definition itself */
 		reflection_method_factory(ce, mptr, NULL, return_value);
-	} else if (Z_ISUNDEF(intern->obj) && is_closure_invoke(ce, lc_name)
+	} else if (Z_ISUNDEF(intern->obj) && is_invoke
 		&& object_init_ex(&obj_tmp, ce) == SUCCESS && (mptr = zend_get_closure_invoke_method(Z_OBJ(obj_tmp))) != NULL) {
 		/* don't assign closure_object since we only reflect the invoke handler
 		   method and not the closure definition itself */
 		reflection_method_factory(ce, mptr, NULL, return_value);
 		zval_ptr_dtor(&obj_tmp);
-	} else if ((mptr = zend_hash_find_ptr(&ce->function_table, lc_name)) != NULL) {
+	} else if ((mptr = zend_hash_find_ptr_lc(&ce->function_table, name)) != NULL) {
 		reflection_method_factory(ce, mptr, NULL, return_value);
 	} else {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Method %s::%s() does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+				"Method %pS::%pS() does not exist", ce->name, name);
 	}
-	zend_string_release(lc_name);
 }
 /* }}} */
 
@@ -4570,16 +4606,19 @@ ZEND_METHOD(ReflectionClass, getProperty)
 	}
 	const char *str_name = ZSTR_VAL(name);
 	const char *tmp;
+	size_t str_name_len;
+	bool fully_qualified = false;
 	if ((tmp = zend_memnstr(ZSTR_VAL(name), "::", 2, ZSTR_VAL(name) + ZSTR_LEN(name))) != NULL) {
+		fully_qualified = true;
 		size_t classname_len = tmp - ZSTR_VAL(name);
 		zend_string *classname = zend_string_init(ZSTR_VAL(name), classname_len, false);
-		size_t str_name_len = ZSTR_LEN(name) - (classname_len + 2);
+		str_name_len = ZSTR_LEN(name) - (classname_len + 2);
 		str_name = tmp + 2;
 
 		zend_class_entry *ce2 = zend_lookup_class(classname);
 		if (!ce2) {
 			if (!EG(exception)) {
-				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%s\" does not exist", ZSTR_VAL(classname));
+				zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" does not exist", classname);
 			}
 			zend_string_release_ex(classname, false);
 			RETURN_THROWS();
@@ -4587,7 +4626,12 @@ ZEND_METHOD(ReflectionClass, getProperty)
 		zend_string_release_ex(classname, false);
 
 		if (!instanceof_function(ce, ce2)) {
-			zend_throw_exception_ex(reflection_exception_ptr, -1, "Fully qualified property name %s::$%s does not specify a base class of %s", ZSTR_VAL(ce2->name), str_name, ZSTR_VAL(ce->name));
+			ALLOCA_FLAG(use_heap);
+			zend_string *prop_name_zstr;
+			ZSTR_ALLOCA_INIT(prop_name_zstr, str_name, str_name_len, use_heap);
+			zend_throw_exception_ex(reflection_exception_ptr, -1, "Fully qualified property name %pS::$%pS does not specify a base class of %pS", ce2->name, prop_name_zstr, ce->name);
+			ZSTR_ALLOCA_FREE(prop_name_zstr, use_heap);
+
 			RETURN_THROWS();
 		}
 		ce = ce2;
@@ -4601,7 +4645,16 @@ ZEND_METHOD(ReflectionClass, getProperty)
 			return;
 		}
 	}
-	zend_throw_exception_ex(reflection_exception_ptr, 0, "Property %s::$%s does not exist", ZSTR_VAL(ce->name), str_name);
+	// Can only use the existing `name` string if it wasn't fully qualified
+	if (fully_qualified) {
+		ALLOCA_FLAG(use_heap);
+		zend_string *prop_name_zstr;
+		ZSTR_ALLOCA_INIT(prop_name_zstr, str_name, str_name_len, use_heap);
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Property %pS::$%pS does not exist", ce->name, prop_name_zstr);
+		ZSTR_ALLOCA_FREE(prop_name_zstr, use_heap);
+	} else {
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Property %pS::$%pS does not exist", ce->name, name);
+	}
 }
 /* }}} */
 
@@ -4952,7 +5005,8 @@ ZEND_METHOD(ReflectionClass, newInstance)
 	/* Run the constructor if there is one */
 	if (constructor) {
 		if (!(constructor->common.fn_flags & ZEND_ACC_PUBLIC)) {
-			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %s", ZSTR_VAL(ce->name));
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %pS", ce->name);
+			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 			zval_ptr_dtor(return_value);
 			RETURN_NULL();
 		}
@@ -4972,7 +5026,7 @@ ZEND_METHOD(ReflectionClass, newInstance)
 			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 		}
 	} else if (ZEND_NUM_ARGS()) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %s does not have a constructor, so you cannot pass any constructor arguments", ZSTR_VAL(ce->name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %pS does not have a constructor, so you cannot pass any constructor arguments", ce->name);
 	}
 }
 /* }}} */
@@ -4989,7 +5043,7 @@ ZEND_METHOD(ReflectionClass, newInstanceWithoutConstructor)
 
 	if (ce->type == ZEND_INTERNAL_CLASS
 			&& ce->create_object != NULL && (ce->ce_flags & ZEND_ACC_FINAL)) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %s is an internal class marked as final that cannot be instantiated without invoking its constructor", ZSTR_VAL(ce->name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %pS is an internal class marked as final that cannot be instantiated without invoking its constructor", ce->name);
 		RETURN_THROWS();
 	}
 
@@ -5027,7 +5081,8 @@ ZEND_METHOD(ReflectionClass, newInstanceArgs)
 	/* Run the constructor if there is one */
 	if (constructor) {
 		if (!(constructor->common.fn_flags & ZEND_ACC_PUBLIC)) {
-			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %s", ZSTR_VAL(ce->name));
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Access to non-public constructor of class %pS", ce->name);
+			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 			zval_ptr_dtor(return_value);
 			RETURN_NULL();
 		}
@@ -5039,12 +5094,12 @@ ZEND_METHOD(ReflectionClass, newInstanceArgs)
 			zend_object_store_ctor_failed(Z_OBJ_P(return_value));
 		}
 	} else if (argc) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %s does not have a constructor, so you cannot pass any constructor arguments", ZSTR_VAL(ce->name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class %pS does not have a constructor, so you cannot pass any constructor arguments", ce->name);
 	}
 }
 /* }}} */
 
-void reflection_class_new_lazy(INTERNAL_FUNCTION_PARAMETERS,
+static void reflection_class_new_lazy(INTERNAL_FUNCTION_PARAMETERS,
 		int strategy, bool is_reset)
 {
 	const reflection_object *intern;
@@ -5097,17 +5152,18 @@ void reflection_class_new_lazy(INTERNAL_FUNCTION_PARAMETERS,
 		obj = NULL;
 	}
 
-	if (!fcc.function_handler) {
+	if (!ZEND_FCC_INITIALIZED(fcc)) {
 		/* Call trampoline has been cleared by zpp. Refetch it, because we want to deal
 		 * with it ourselves. It is important that it is not refetched on every call,
 		 * because calls may occur from different scopes. */
-		zend_is_callable_ex(&fci.function_name, NULL, 0, NULL, &fcc, NULL);
+		zend_is_callable(&fci.function_name, &fcc, NULL);
 	}
 
-	obj = zend_object_make_lazy(obj, ce, &fci.function_name, &fcc,
+	obj = zend_object_make_lazy(obj, ce, &fcc,
 			strategy | options);
 
 	if (!obj) {
+		zend_release_fcall_info_cache(&fcc);
 		RETURN_THROWS();
 	}
 
@@ -5236,7 +5292,7 @@ ZEND_METHOD(ReflectionClass, getLazyInitializer)
 		RETURN_NULL();
 	}
 
-	RETURN_ZVAL(zend_lazy_object_get_initializer_zv(object), true, false);
+	zend_lazy_object_get_initializer_callback(object, return_value);
 }
 /* }}} */
 
@@ -5418,7 +5474,7 @@ ZEND_METHOD(ReflectionClass, isSubclassOf)
 		class_ce = argument->ptr;
 	} else {
 		if ((class_ce = zend_lookup_class(class_str)) == NULL) {
-			zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%s\" does not exist", ZSTR_VAL(class_str));
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", class_str);
 			RETURN_THROWS();
 		}
 	}
@@ -5450,12 +5506,12 @@ ZEND_METHOD(ReflectionClass, implementsInterface)
 
 		interface_ce = argument->ptr;
 	} else if ((interface_ce = zend_lookup_class(interface_str)) == NULL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Interface \"%s\" does not exist", ZSTR_VAL(interface_str));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Interface \"%pS\" does not exist", interface_str);
 		RETURN_THROWS();
 	}
 
 	if (!(interface_ce->ce_flags & ZEND_ACC_INTERFACE)) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "%s is not an interface", ZSTR_VAL(interface_ce->name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "%pS is not an interface", interface_ce->name);
 		RETURN_THROWS();
 	}
 
@@ -5599,7 +5655,7 @@ ZEND_METHOD(ReflectionProperty, __construct)
 	if (classname_obj) {
 		ce = classname_obj->ce;
 	} else if ((ce = zend_lookup_class(classname_str)) == NULL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%s\" does not exist", ZSTR_VAL(classname_str));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Class \"%pS\" does not exist", classname_str);
 		RETURN_THROWS();
 	}
 
@@ -5616,19 +5672,19 @@ ZEND_METHOD(ReflectionProperty, __construct)
 			dynam_prop = true;
 		}
 		if (!dynam_prop) {
-			zend_throw_exception_ex(reflection_exception_ptr, 0, "Property %s::$%s does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Property %pS::$%pS does not exist", ce->name, name);
 			RETURN_THROWS();
 		}
 	}
 
-	zval *prop_name = reflection_prop_name(object);
+	zval *prop_name = reflection_prop_name(Z_OBJ_P(object));
 	zval_ptr_dtor(prop_name);
 	ZVAL_STR_COPY(prop_name, name);
 	/* Note: class name are always interned, no need to destroy them */
 	if (!dynam_prop) {
-		ZVAL_STR_COPY(reflection_prop_class(object), property_info->ce->name);
+		ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), property_info->ce->name);
 	} else {
-		ZVAL_STR_COPY(reflection_prop_class(object), ce->name);
+		ZVAL_STR_COPY(reflection_prop_class(Z_OBJ_P(object)), ce->name);
 	}
 
 	if (intern->ptr) {
@@ -5806,7 +5862,7 @@ ZEND_METHOD(ReflectionProperty, getValue)
 
 	ZEND_PARSE_PARAMETERS_START(0, 1)
 		Z_PARAM_OPTIONAL
-		Z_PARAM_OBJECT_EX(object, 1, 0)
+		Z_PARAM_OBJECT_OR_NULL(object)
 	ZEND_PARSE_PARAMETERS_END();
 
 	GET_REFLECTION_OBJECT_PTR(ref);
@@ -5876,7 +5932,7 @@ ZEND_METHOD(ReflectionProperty, setValue)
 
 			if (Z_TYPE_P(tmp) != IS_NULL && Z_TYPE_P(tmp) != IS_OBJECT) {
 				zend_string *method_name = get_active_function_or_method_name();
-				zend_error(E_DEPRECATED, "Calling %s() with a 1st argument which is not null or an object is deprecated", ZSTR_VAL(method_name));
+				zend_error(E_DEPRECATED, "Calling %pS() with a 1st argument which is not null or an object is deprecated", method_name);
 				zend_string_release(method_name);
 				if (UNEXPECTED(EG(exception))) {
 					RETURN_THROWS();
@@ -5884,7 +5940,7 @@ ZEND_METHOD(ReflectionProperty, setValue)
 			}
 		} else {
 			zend_string *method_name = get_active_function_or_method_name();
-			zend_error(E_DEPRECATED, "Calling %s() with a single argument is deprecated", ZSTR_VAL(method_name));
+			zend_error(E_DEPRECATED, "Calling %pS() with a single argument is deprecated", method_name);
 			zend_string_release(method_name);
 			if (UNEXPECTED(EG(exception))) {
 				RETURN_THROWS();
@@ -5898,6 +5954,15 @@ ZEND_METHOD(ReflectionProperty, setValue)
 			Z_PARAM_OBJ(object)
 			Z_PARAM_ZVAL(value)
 		ZEND_PARSE_PARAMETERS_END();
+
+		if (!instanceof_function(object->ce, intern->ce)) {
+			zend_string *method_name = get_active_function_or_method_name();
+			zend_error(E_DEPRECATED, "Calling %pS() with a given object that is not an instance of the class this property was declared in is deprecated", method_name);
+			zend_string_release(method_name);
+			if (UNEXPECTED(EG(exception))) {
+				RETURN_THROWS();
+			}
+		}
 
 		const zend_class_entry *old_scope = EG(fake_scope);
 		EG(fake_scope) = intern->ce;
@@ -6026,6 +6091,15 @@ ZEND_METHOD(ReflectionProperty, setRawValue)
 		Z_PARAM_ZVAL(value)
 	} ZEND_PARSE_PARAMETERS_END();
 
+	if (!instanceof_function(Z_OBJCE_P(object), intern->ce)) {
+		zend_string *method_name = get_active_function_or_method_name();
+		zend_error(E_DEPRECATED, "Calling %pS() with a given object that is not an instance of the class this property was declared in is deprecated", method_name);
+		zend_string_release(method_name);
+		if (UNEXPECTED(EG(exception))) {
+			RETURN_THROWS();
+		}
+	}
+
 	zend_reflection_property_set_raw_value(ref->prop, ref->unmangled_name,
 			ref->cache_slot, intern->ce, Z_OBJ_P(object), value);
 }
@@ -6036,25 +6110,25 @@ static zend_result reflection_property_check_lazy_compatible(
 {
 	if (!prop) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Cannot use %s() on dynamic property %s::$%s",
-				method, ZSTR_VAL(scope->name),
-				ZSTR_VAL(unmangled_name));
+				"Cannot use %s() on dynamic property %pS::$%pS",
+				method, scope->name,
+				unmangled_name);
 		return FAILURE;
 	}
 
 	if (prop->flags & ZEND_ACC_STATIC) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Cannot use %s() on static property %s::$%s",
-				method, ZSTR_VAL(prop->ce->name),
-				ZSTR_VAL(unmangled_name));
+				"Cannot use %s() on static property %pS::$%pS",
+				method, prop->ce->name,
+				unmangled_name);
 		return FAILURE;
 	}
 
 	if (prop->flags & ZEND_ACC_VIRTUAL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Cannot use %s() on virtual property %s::$%s",
-				method, ZSTR_VAL(prop->ce->name),
-				ZSTR_VAL(unmangled_name));
+				"Cannot use %s() on virtual property %pS::$%pS",
+				method, prop->ce->name,
+				unmangled_name);
 		return FAILURE;
 	}
 
@@ -6062,8 +6136,8 @@ static zend_result reflection_property_check_lazy_compatible(
 		&& !zend_class_can_be_lazy(object->ce)
 	) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Cannot use %s() on internal class %s",
-				method, ZSTR_VAL(object->ce->name));
+				"Cannot use %s() on internal class %pS",
+				method, object->ce->name);
 		return FAILURE;
 	}
 
@@ -6150,19 +6224,22 @@ ZEND_METHOD(ReflectionProperty, skipLazyInitialization)
 		Z_PARAM_OBJ_OF_CLASS(object, intern->ce)
 	} ZEND_PARSE_PARAMETERS_END();
 
-	if (reflection_property_check_lazy_compatible(ref->prop,
-				ref->unmangled_name, intern->ce, object,
-				"skipLazyInitialization") == FAILURE) {
-		RETURN_THROWS();
-	}
-
 	while (zend_object_is_lazy_proxy(object)
 			&& zend_lazy_object_initialized(object)) {
 		object = zend_lazy_object_get_instance(object);
 	}
 
-	const zval *src = &object->ce->default_properties_table[OBJ_PROP_TO_NUM(ref->prop->offset)];
-	zval *dst = OBJ_PROP(object, ref->prop->offset);
+	const zend_property_info *prop = reflection_property_get_effective_prop(ref->prop,
+			ref->unmangled_name, intern->ce, object);
+
+	if (reflection_property_check_lazy_compatible(prop,
+				ref->unmangled_name, intern->ce, object,
+				"skipLazyInitialization") == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	const zval *src = &CE_DEFAULT_PROPERTIES_TABLE(object->ce)[OBJ_PROP_TO_NUM(prop->offset)];
+	zval *dst = OBJ_PROP(object, prop->offset);
 
 	if (!(Z_PROP_FLAG_P(dst) & IS_PROP_LAZY)) {
 		/* skipLazyInitialization has no effect on non-lazy properties */
@@ -6194,16 +6271,19 @@ ZEND_METHOD(ReflectionProperty, isLazy)
 		Z_PARAM_OBJ_OF_CLASS(object, intern->ce)
 	} ZEND_PARSE_PARAMETERS_END();
 
-	if (!ref->prop || ref->prop->flags & (ZEND_ACC_STATIC | ZEND_ACC_VIRTUAL)) {
-		RETURN_FALSE;
-	}
-
 	while (zend_object_is_lazy_proxy(object)
 			&& zend_lazy_object_initialized(object)) {
 		object = zend_lazy_object_get_instance(object);
 	}
 
-	RETURN_BOOL(Z_PROP_FLAG_P(OBJ_PROP(object, ref->prop->offset)) & IS_PROP_LAZY);
+	const zend_property_info *prop = reflection_property_get_effective_prop(ref->prop,
+			ref->unmangled_name, intern->ce, object);
+
+	if (!prop || prop->flags & (ZEND_ACC_STATIC | ZEND_ACC_VIRTUAL)) {
+		RETURN_FALSE;
+	}
+
+	RETURN_BOOL(Z_PROP_FLAG_P(OBJ_PROP(object, prop->offset)) & IS_PROP_LAZY);
 }
 
 /* {{{ Returns true if property was initialized */
@@ -6215,7 +6295,7 @@ ZEND_METHOD(ReflectionProperty, isInitialized)
 
 	ZEND_PARSE_PARAMETERS_START(0, 1)
 		Z_PARAM_OPTIONAL
-		Z_PARAM_OBJECT_EX(object, 1, 0)
+		Z_PARAM_OBJECT_OR_NULL(object)
 	ZEND_PARSE_PARAMETERS_END();
 
 	GET_REFLECTION_OBJECT_PTR(ref);
@@ -6243,7 +6323,9 @@ ZEND_METHOD(ReflectionProperty, isInitialized)
 
 		if (EXPECTED(IS_VALID_PROPERTY_OFFSET(prop_offset))) {
 			zval *value = OBJ_PROP(Z_OBJ_P(object), prop_offset);
-			RETURN_BOOL(!Z_ISUNDEF_P(value));
+			if (EXPECTED(!Z_ISUNDEF_P(value) || !zend_object_is_lazy(Z_OBJ_P(object)))) {
+				RETURN_BOOL(!Z_ISUNDEF_P(value));
+			}
 		}
 	}
 
@@ -6300,7 +6382,7 @@ ZEND_METHOD(ReflectionProperty, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ref->prop->attributes, 0, ref->prop->ce, ZEND_ATTRIBUTE_TARGET_PROPERTY,
-		ref->prop->ce->type == ZEND_USER_CLASS ? ref->prop->ce->info.user.filename : NULL);
+		ref->prop->ce->type == ZEND_USER_CLASS ? ref->prop->ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -6561,7 +6643,7 @@ static zend_result get_ce_from_scope_name(zend_class_entry **scope, zend_string 
 
 	*scope = zend_lookup_class(scope_name);
 	if (!*scope) {
-		zend_throw_error(NULL, "Class \"%s\" not found", ZSTR_VAL(scope_name));
+		zend_throw_error(NULL, "Class \"%pS\" not found", scope_name);
 		return FAILURE;
 	}
 	return SUCCESS;
@@ -6678,8 +6760,7 @@ handle_magic_get:
 	}
 
 	if (prop->flags & ZEND_ACC_VIRTUAL) {
-		ZEND_ASSERT(prop->hooks);
-		if (!prop->hooks[ZEND_PROPERTY_HOOK_GET]) {
+		if (prop->hooks && !prop->hooks[ZEND_PROPERTY_HOOK_GET]) {
 			RETURN_FALSE;
 		}
 	} else if (obj && (!prop->hooks || !prop->hooks[ZEND_PROPERTY_HOOK_GET])) {
@@ -6703,6 +6784,7 @@ retry_declared:;
 			zend_class_init_statics(ce);
 		}
 		zval *prop_val = CE_STATIC_MEMBERS(ce) + prop->offset;
+		ZVAL_DEINDIRECT(prop_val);
 		RETURN_BOOL(!Z_ISUNDEF_P(prop_val));
 	}
 
@@ -6770,26 +6852,31 @@ handle_magic_set:
 		RETURN_FALSE;
 	}
 
-	if (prop->flags & ZEND_ACC_VIRTUAL) {
-		ZEND_ASSERT(prop->hooks);
+	if ((prop->flags & ZEND_ACC_VIRTUAL) && prop->hooks) {
 		if (!prop->hooks[ZEND_PROPERTY_HOOK_SET]) {
 			RETURN_FALSE;
 		}
-	} else if (obj && (prop->flags & ZEND_ACC_READONLY)) {
-retry:;
-		zval *prop_val = OBJ_PROP(obj, prop->offset);
-		if (Z_TYPE_P(prop_val) == IS_UNDEF
-			&& zend_lazy_object_must_init(obj)
-			&& (Z_PROP_FLAG_P(prop_val) & IS_PROP_LAZY)
-		) {
-			obj = zend_lazy_object_init(obj);
-			if (!obj) {
-				RETURN_THROWS();
-			}
-			goto retry;
-		}
-		if (Z_TYPE_P(prop_val) != IS_UNDEF && !(Z_PROP_FLAG_P(prop_val) & IS_PROP_REINITABLE)) {
+	} else if (prop->flags & ZEND_ACC_VIRTUAL) {
+		if (prop->flags & ZEND_ACC_READONLY) {
 			RETURN_FALSE;
+		}
+	} else if ((prop->flags & ZEND_ACC_READONLY)) {
+		if (obj) {
+retry:;
+			zval *prop_val = OBJ_PROP(obj, prop->offset);
+			if (Z_TYPE_P(prop_val) == IS_UNDEF
+				&& zend_lazy_object_must_init(obj)
+				&& (Z_PROP_FLAG_P(prop_val) & IS_PROP_LAZY)
+			) {
+				obj = zend_lazy_object_init(obj);
+				if (!obj) {
+					RETURN_THROWS();
+				}
+				goto retry;
+			}
+			if (Z_TYPE_P(prop_val) != IS_UNDEF && !(Z_PROP_FLAG_P(prop_val) & IS_PROP_REINITABLE)) {
+				RETURN_FALSE;
+			}
 		}
 	}
 
@@ -6810,10 +6897,10 @@ ZEND_METHOD(ReflectionExtension, __construct)
 	zend_module_entry *module;
 	if ((module = zend_hash_find_ptr_lc(&module_registry, name_str)) == NULL) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Extension \"%s\" does not exist", ZSTR_VAL(name_str));
+			"Extension \"%pS\" does not exist", name_str);
 		RETURN_THROWS();
 	}
-	zval *prop_name = reflection_prop_name(object);
+	zval *prop_name = reflection_prop_name(Z_OBJ_P(object));
 	zval_ptr_dtor(prop_name);
 	ZVAL_STRING(prop_name, module->name);
 	intern->ptr = module;
@@ -7098,23 +7185,22 @@ ZEND_METHOD(ReflectionExtension, isTemporary)
 /* {{{ Constructor. Throws an Exception in case the given Zend extension does not exist */
 ZEND_METHOD(ReflectionZendExtension, __construct)
 {
-	const char *name_str;
-	size_t name_len;
+	zend_string *name_zstr;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s", &name_str, &name_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "S", &name_zstr) == FAILURE) {
 		RETURN_THROWS();
 	}
 
 	zval *object = ZEND_THIS;
 	reflection_object *intern = Z_REFLECTION_P(object);
 
-	zend_extension *extension = zend_get_extension(name_str);
+	zend_extension *extension = zend_get_extension(ZSTR_VAL(name_zstr));
 	if (!extension) {
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-				"Zend Extension \"%s\" does not exist", name_str);
+				"Zend Extension \"%pS\" does not exist", name_zstr);
 		RETURN_THROWS();
 	}
-	ZVAL_STRING(reflection_prop_name(object), extension->name);
+	ZVAL_STRING(reflection_prop_name(Z_OBJ_P(object)), extension->name);
 	intern->ptr = extension;
 	intern->ref_type = REF_TYPE_OTHER;
 	intern->ce = NULL;
@@ -7488,13 +7574,13 @@ ZEND_METHOD(ReflectionAttribute, newInstance)
 
 	zend_class_entry *ce;
 	if (NULL == (ce = zend_lookup_class(attr->data->name))) {
-		zend_throw_error(NULL, "Attribute class \"%s\" not found", ZSTR_VAL(attr->data->name));
+		zend_throw_error(NULL, "Attribute class \"%pS\" not found", attr->data->name);
 		RETURN_THROWS();
 	}
 
 	zend_attribute *marker;
 	if (NULL == (marker = zend_get_attribute_str(ce->attributes, ZEND_STRL("attribute")))) {
-		zend_throw_error(NULL, "Attempting to use non-attribute class \"%s\" as attribute", ZSTR_VAL(attr->data->name));
+		zend_throw_error(NULL, "Attempting to use non-attribute class \"%pS\" as attribute", attr->data->name);
 		RETURN_THROWS();
 	}
 
@@ -7521,8 +7607,8 @@ ZEND_METHOD(ReflectionAttribute, newInstance)
 		zend_string *location = zend_get_attribute_target_names(attr->target);
 		zend_string *allowed = zend_get_attribute_target_names(flags);
 
-		zend_throw_error(NULL, "Attribute \"%s\" cannot target %s (allowed targets: %s)",
-			ZSTR_VAL(attr->data->name), ZSTR_VAL(location), ZSTR_VAL(allowed)
+		zend_throw_error(NULL, "Attribute \"%pS\" cannot target %pS (allowed targets: %pS)",
+			attr->data->name, location, allowed
 		);
 
 		zend_string_release(location);
@@ -7556,7 +7642,7 @@ ZEND_METHOD(ReflectionAttribute, newInstance)
 		&& !(flags & ZEND_ATTRIBUTE_IS_REPEATABLE)
 		&& zend_is_attribute_repeated(attr->attributes, attr->data)
 	) {
-		zend_throw_error(NULL, "Attribute \"%s\" must not be repeated", ZSTR_VAL(attr->data->name));
+		zend_throw_error(NULL, "Attribute \"%pS\" must not be repeated", attr->data->name);
 		RETURN_THROWS();
 	}
 
@@ -7581,7 +7667,7 @@ ZEND_METHOD(ReflectionEnum, __construct)
 	GET_REFLECTION_OBJECT_PTR(ce);
 
 	if (!(ce->ce_flags & ZEND_ACC_ENUM)) {
-		zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%s\" is not an enum", ZSTR_VAL(ce->name));
+		zend_throw_exception_ex(reflection_exception_ptr, -1, "Class \"%pS\" is not an enum", ce->name);
 		RETURN_THROWS();
 	}
 }
@@ -7620,11 +7706,11 @@ ZEND_METHOD(ReflectionEnum, getCase)
 
 	zend_class_constant *constant = zend_hash_find_ptr(CE_CONSTANTS_TABLE(ce), name);
 	if (constant == NULL) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Case %s::%s does not exist", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Case %pS::%pS does not exist", ce->name, name);
 		RETURN_THROWS();
 	}
 	if (!(ZEND_CLASS_CONST_FLAGS(constant) & ZEND_CLASS_CONST_IS_CASE)) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "%s::%s is not a case", ZSTR_VAL(ce->name), ZSTR_VAL(name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "%pS::%pS is not a case", ce->name, name);
 		RETURN_THROWS();
 	}
 
@@ -7681,20 +7767,6 @@ ZEND_METHOD(ReflectionEnum, getBackingType)
 ZEND_METHOD(ReflectionEnumUnitCase, __construct)
 {
 	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (!(ZEND_CLASS_CONST_FLAGS(ref) & ZEND_CLASS_CONST_IS_CASE)) {
-		const zval *case_name = reflection_prop_name(ZEND_THIS);
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %s::%s is not a case", ZSTR_VAL(ref->ce->name), Z_STRVAL_P(case_name));
-		RETURN_THROWS();
-	}
 }
 
 ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
@@ -7710,21 +7782,7 @@ ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
 
 ZEND_METHOD(ReflectionEnumBackedCase, __construct)
 {
-	ZEND_MN(ReflectionEnumUnitCase___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (ref->ce->enum_backing_type == IS_UNDEF) {
-		const zval *case_name = reflection_prop_name(ZEND_THIS);
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %s::%s is not a backed case", ZSTR_VAL(ref->ce->name), Z_STRVAL_P(case_name));
-		RETURN_THROWS();
-	}
+	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
 ZEND_METHOD(ReflectionEnumBackedCase, getBackingValue)
@@ -7804,7 +7862,7 @@ ZEND_METHOD(ReflectionFiber, getTrace)
 		EG(current_execute_data) = fiber->execute_data;
 	}
 
-	zend_fetch_debug_backtrace(return_value, 0, options, 0);
+	zend_fetch_debug_backtrace(return_value, false, options, 0);
 
 	EG(current_execute_data) = execute_data; // Restore original execute data.
 	fiber->stack_bottom->prev_execute_data = prev_execute_data; // Restore prev execute data on fiber stack.
@@ -7869,7 +7927,7 @@ ZEND_METHOD(ReflectionFiber, getCallable)
 		RETURN_THROWS();
 	}
 
-	RETURN_COPY(&fiber->fci.function_name);
+	zend_get_callable_zval_from_fcc(&fiber->fci_cache, return_value);
 }
 
 /* {{{ _reflection_write_property */
@@ -7879,7 +7937,7 @@ static zval *_reflection_write_property(zend_object *object, zend_string *name, 
 		&& (zend_string_equals(name, ZSTR_KNOWN(ZEND_STR_NAME)) || zend_string_equals(name, ZSTR_KNOWN(ZEND_STR_CLASS))))
 	{
 		zend_throw_exception_ex(reflection_exception_ptr, 0,
-			"Cannot set read-only property %s::$%s", ZSTR_VAL(object->ce->name), ZSTR_VAL(name));
+			"Cannot set read-only property %pS::$%pS", object->ce->name, name);
 		return &EG(uninitialized_zval);
 	} else {
 		return zend_std_write_property(object, name, value, cache_slot);
@@ -7914,14 +7972,14 @@ ZEND_METHOD(ReflectionConstant, __construct)
 	zend_constant *const_ = zend_get_constant_ptr(lc_name);
 	zend_string_release_ex(lc_name, /* persistent */ false);
 	if (!const_) {
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant \"%s\" does not exist", ZSTR_VAL(name));
+		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant \"%pS\" does not exist", name);
 		RETURN_THROWS();
 	}
 
 	intern->ptr = const_;
 	intern->ref_type = REF_TYPE_OTHER;
 
-	zval *name_zv = reflection_prop_name(object);
+	zval *name_zv = reflection_prop_name(Z_OBJ_P(object));
 	zval_ptr_dtor(name_zv);
 	ZVAL_STR_COPY(name_zv, name);
 }
@@ -8055,9 +8113,9 @@ static void reflection_constant_find_ext(INTERNAL_FUNCTION_PARAMETERS, bool only
 	zend_throw_exception_ex(
 		reflection_exception_ptr,
 		0,
-		"Unable to locate extension with module_number %" PRIu32 " that provides constant %s",
+		"Unable to locate extension with module_number %" PRIu32 " that provides constant %pS",
 		module_number,
-		ZSTR_VAL(const_->name)
+		const_->name
 	);
 	RETURN_THROWS();
 }
@@ -8084,8 +8142,8 @@ ZEND_METHOD(ReflectionConstant, getAttributes)
 	GET_REFLECTION_OBJECT_PTR(const_);
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
-		const_->attributes, 0, NULL, ZEND_ATTRIBUTE_TARGET_CONST,
-		const_->filename);
+		const_->attributes, zend_constant_attributes_offset(const_), NULL, ZEND_ATTRIBUTE_TARGET_CONST,
+		const_->filename, NULL);
 }
 
 ZEND_METHOD(ReflectionConstant, __toString)

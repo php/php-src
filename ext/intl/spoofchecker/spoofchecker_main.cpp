@@ -18,17 +18,17 @@
 
 #if __cplusplus >= 201703L
 #include <string_view>
-#include <unicode/unistr.h>
 #endif
 
-extern "C" {
+#include <unicode/uniset.h>
+#include <unicode/uspoof.h>
+
 #include "php_intl.h"
 #include "intl_convert.h"
-}
 #include "spoofchecker_class.h"
 
 /* {{{ Checks if a given text contains any suspicious characters */
-U_CFUNC PHP_METHOD(Spoofchecker, isSuspicious)
+PHP_METHOD(Spoofchecker, isSuspicious)
 {
 	int32_t ret, errmask;
 	zend_string *text;
@@ -46,6 +46,7 @@ U_CFUNC PHP_METHOD(Spoofchecker, isSuspicious)
 	ret = intl_icu_compat_uspoof_check_utf8(co->uspoof, ZSTR_VAL(text), ZSTR_LEN(text), co->uspoofres, SPOOFCHECKER_ERROR_CODE_P(co));
 
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 
 		if (intl_icu_compat_uspoof_check_result_mismatch(co->uspoofres, ret, &errmask, SPOOFCHECKER_ERROR_CODE_P(co))) {
@@ -62,7 +63,7 @@ U_CFUNC PHP_METHOD(Spoofchecker, isSuspicious)
 /* }}} */
 
 /* {{{ Checks if a given text contains any confusable characters */
-U_CFUNC PHP_METHOD(Spoofchecker, areConfusable)
+PHP_METHOD(Spoofchecker, areConfusable)
 {
 	int ret;
 	zend_string *s1, *s2;
@@ -83,6 +84,7 @@ U_CFUNC PHP_METHOD(Spoofchecker, areConfusable)
 		ret = uspoof_areConfusableUTF8(co->uspoof, ZSTR_VAL(s1), (int32_t)ZSTR_LEN(s1), ZSTR_VAL(s2), (int32_t)ZSTR_LEN(s2), SPOOFCHECKER_ERROR_CODE_P(co));
 	}
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 		RETURN_TRUE;
 	}
@@ -95,7 +97,7 @@ U_CFUNC PHP_METHOD(Spoofchecker, areConfusable)
 /* }}} */
 
 /* {{{ Locales to use when running checks */
-U_CFUNC PHP_METHOD(Spoofchecker, setAllowedLocales)
+PHP_METHOD(Spoofchecker, setAllowedLocales)
 {
 	zend_string *locales;
 	SPOOFCHECKER_METHOD_INIT_VARS;
@@ -109,14 +111,34 @@ U_CFUNC PHP_METHOD(Spoofchecker, setAllowedLocales)
 	uspoof_setAllowedLocales(co->uspoof, ZSTR_VAL(locales), SPOOFCHECKER_ERROR_CODE_P(co));
 
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 		return;
 	}
 }
 /* }}} */
 
+/* {{{ Get the configured list of allowed locales. */
+PHP_METHOD(Spoofchecker, getAllowedLocales)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	const char *locales = uspoof_getAllowedLocales(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (UNEXPECTED(locales == nullptr)) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve allowed locales", SPOOFCHECKER_ERROR_CODE(co));
+		RETURN_THROWS();
+	}
+	RETURN_STRING(locales);
+}
+/* }}} */
+
 /* {{{ Set the checks to run */
-U_CFUNC PHP_METHOD(Spoofchecker, setChecks)
+PHP_METHOD(Spoofchecker, setChecks)
 {
 	zend_long checks;
 	SPOOFCHECKER_METHOD_INIT_VARS;
@@ -130,14 +152,34 @@ U_CFUNC PHP_METHOD(Spoofchecker, setChecks)
 	uspoof_setChecks(co->uspoof, checks, SPOOFCHECKER_ERROR_CODE_P(co));
 
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 	}
 }
 /* }}} */
 
+/* {{{ Get the enabled checks as a bitmask. */
+PHP_METHOD(Spoofchecker, getChecks)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	int32_t checks = uspoof_getChecks(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve enabled checks", SPOOFCHECKER_ERROR_CODE(co));
+		RETURN_THROWS();
+	}
+	RETURN_LONG(checks);
+}
+/* }}} */
+
 /* TODO Document this method on PHP.net */
 /* {{{ Set the loosest restriction level allowed for strings. */
-U_CFUNC PHP_METHOD(Spoofchecker, setRestrictionLevel)
+PHP_METHOD(Spoofchecker, setRestrictionLevel)
 {
 	zend_long level;
 	SPOOFCHECKER_METHOD_INIT_VARS;
@@ -164,7 +206,20 @@ U_CFUNC PHP_METHOD(Spoofchecker, setRestrictionLevel)
 }
 /* }}} */
 
-U_CFUNC PHP_METHOD(Spoofchecker, setAllowedChars)
+/* {{{ Get the configured restriction level. */
+PHP_METHOD(Spoofchecker, getRestrictionLevel)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	RETURN_LONG(uspoof_getRestrictionLevel(co->uspoof));
+}
+/* }}} */
+
+PHP_METHOD(Spoofchecker, setAllowedChars)
 {
 	zend_string *pattern;
 	UChar *upattern = NULL;
@@ -220,6 +275,184 @@ U_CFUNC PHP_METHOD(Spoofchecker, setAllowedChars)
 	efree(upattern);
 
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 	}
 }
+
+/* {{{ Get the allowed character set as a UnicodeSet pattern. */
+PHP_METHOD(Spoofchecker, getAllowedChars)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	UErrorCode status = U_ZERO_ERROR;
+	const icu::UnicodeSet *allowed = uspoof_getAllowedUnicodeSet(co->uspoof, &status);
+	if (U_SUCCESS(status)) {
+		// Generate a pattern from the actual elements. ICU can cache a pattern
+		// whose meaning depends on the options originally passed to setAllowedChars().
+		icu::UnicodeSet chars;
+		icu::UnicodeString pattern;
+		chars.addAll(*allowed).toPattern(pattern, /* escapeUnprintable */ true);
+		if (chars.isBogus() || pattern.isBogus()) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+		} else {
+			zend_string *result = intl_convert_utf16_to_utf8(pattern.getBuffer(), pattern.length(), &status);
+			if (result != nullptr) {
+				RETURN_STR(result);
+			}
+		}
+	}
+
+	intl_errors_set_code(SPOOFCHECKER_ERROR_P(co), status);
+	zend_throw_exception(IntlException_ce_ptr, "Failed to export allowed characters", status);
+	RETURN_THROWS();
+}
+/* }}} */
+
+/* {{{ Runs an ICU skeleton generator over a UTF-8 string, preflighting the result buffer */
+template <typename F>
+static zend_string *spoofchecker_skeleton(Spoofchecker_object *co, zend_string *string, F&& skeletonfn)
+{
+	if (UNEXPECTED(ZSTR_LEN(string) > INT32_MAX)) {
+		SPOOFCHECKER_ERROR_CODE(co) = U_BUFFER_OVERFLOW_ERROR;
+		intl_errors_set(SPOOFCHECKER_ERROR_P(co), SPOOFCHECKER_ERROR_CODE(co),
+			"Failed to convert input string to UTF-16");
+		return nullptr;
+	}
+
+	u_strFromUTF8(nullptr, 0, nullptr, ZSTR_VAL(string), (int32_t) ZSTR_LEN(string),
+		SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co)) && SPOOFCHECKER_ERROR_CODE(co) != U_BUFFER_OVERFLOW_ERROR) {
+		intl_errors_set(SPOOFCHECKER_ERROR_P(co), SPOOFCHECKER_ERROR_CODE(co),
+			"Failed to convert input string to UTF-16");
+		return nullptr;
+	}
+	SPOOFCHECKER_ERROR_CODE(co) = U_ZERO_ERROR;
+
+	int32_t result_len = skeletonfn(nullptr, 0, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co)) && SPOOFCHECKER_ERROR_CODE(co) != U_BUFFER_OVERFLOW_ERROR) {
+		intl_errors_set(SPOOFCHECKER_ERROR_P(co), SPOOFCHECKER_ERROR_CODE(co),
+			"Failed to generate skeleton");
+		return nullptr;
+	}
+
+	zend_string *result = zend_string_alloc(result_len, false);
+	int32_t result_capacity = result_len < INT32_MAX ? result_len + 1 : result_len;
+	SPOOFCHECKER_ERROR_CODE(co) = U_ZERO_ERROR;
+	result_len = skeletonfn(ZSTR_VAL(result), result_capacity, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		zend_string_release(result);
+		intl_errors_set(SPOOFCHECKER_ERROR_P(co), SPOOFCHECKER_ERROR_CODE(co),
+			"Failed to generate skeleton");
+		return nullptr;
+	}
+	SPOOFCHECKER_ERROR_CODE(co) = U_ZERO_ERROR;
+	ZSTR_LEN(result) = result_len;
+	ZSTR_VAL(result)[result_len] = '\0';
+	return result;
+}
+/* }}} */
+
+/* {{{ Get the confusable skeleton for an identifier */
+PHP_METHOD(Spoofchecker, getSkeleton)
+{
+	zend_string *string;
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(string)
+	ZEND_PARSE_PARAMETERS_END();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	zend_string *result = spoofchecker_skeleton(co, string,
+		[&](char *dest, int32_t capacity, UErrorCode *status) {
+			/* The type parameter is deprecated since ICU 58 and must be 0. */
+			return uspoof_getSkeletonUTF8(co->uspoof, 0, ZSTR_VAL(string),
+				(int32_t) ZSTR_LEN(string), dest, capacity, status);
+		});
+	if (result == nullptr) {
+		RETURN_FALSE;
+	}
+	RETURN_STR(result);
+}
+/* }}} */
+
+#if U_ICU_VERSION_MAJOR_NUM >= 74
+/* {{{ Get the confusable skeleton for an identifier in a given text direction */
+PHP_METHOD(Spoofchecker, getBidiSkeleton)
+{
+	zend_long direction;
+	zend_string *string;
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(direction)
+		Z_PARAM_STR(string)
+	ZEND_PARSE_PARAMETERS_END();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	if (direction != UBIDI_LTR && direction != UBIDI_RTL) {
+		zend_argument_value_error(1, "must be either Spoofchecker::LTR or Spoofchecker::RTL");
+		RETURN_THROWS();
+	}
+
+	zend_string *result = spoofchecker_skeleton(co, string,
+		[&](char *dest, int32_t capacity, UErrorCode *status) {
+			return uspoof_getBidiSkeletonUTF8(co->uspoof, (UBiDiDirection) direction,
+				ZSTR_VAL(string), (int32_t) ZSTR_LEN(string), dest, capacity, status);
+		});
+	if (result == nullptr) {
+		RETURN_FALSE;
+	}
+	RETURN_STR(result);
+}
+/* }}} */
+
+/* {{{ Checks if a given text contains any confusable characters, for a given text direction */
+PHP_METHOD(Spoofchecker, areBidiConfusable)
+{
+	uint32_t ret = 0;
+	zend_long direction;
+	zend_string *s1, *s2;
+	zval *error_code = NULL;
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_START(3, 4)
+		Z_PARAM_LONG(direction)
+		Z_PARAM_STR(s1)
+		Z_PARAM_STR(s2)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ZVAL(error_code)
+	ZEND_PARSE_PARAMETERS_END();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	if (direction != UBIDI_LTR && direction != UBIDI_RTL) {
+		zend_argument_value_error(1, "must be either Spoofchecker::LTR or Spoofchecker::RTL");
+		RETURN_THROWS();
+	}
+
+	if (UNEXPECTED(ZSTR_LEN(s1) > INT32_MAX || ZSTR_LEN(s2) > INT32_MAX)) {
+		SPOOFCHECKER_ERROR_CODE(co) = U_BUFFER_OVERFLOW_ERROR;
+	} else {
+		ret = uspoof_areBidiConfusableUTF8(co->uspoof, (UBiDiDirection)direction, ZSTR_VAL(s1), (int32_t)ZSTR_LEN(s1), ZSTR_VAL(s2), (int32_t)ZSTR_LEN(s2), SPOOFCHECKER_ERROR_CODE_P(co));
+	}
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
+		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
+		RETURN_TRUE;
+	}
+
+	if (error_code) {
+		ZEND_TRY_ASSIGN_REF_LONG(error_code, ret);
+	}
+	RETVAL_BOOL(ret != 0);
+}
+/* }}} */
+#endif

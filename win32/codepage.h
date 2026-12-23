@@ -112,6 +112,48 @@ zend_always_inline static wchar_t *php_win32_cp_conv_any_to_w(const char* in, si
 }/*}}}*/
 #define php_win32_cp_any_to_w(in) php_win32_cp_conv_any_to_w(in, PHP_WIN32_CP_IGNORE_LEN, PHP_WIN32_CP_IGNORE_LEN_P)
 
+/* Get the ANSI code page that a non-UTF-8 command falls back to, which is
+   kept only if it is single-byte. */
+__forceinline static const struct php_win32_cp *php_win32_cp_get_cmd_fallback(void)
+{
+	const struct php_win32_cp *acp = php_win32_cp_get_by_id(GetACP());
+	CPINFO info;
+
+	if (acp && GetCPInfo(acp->id, &info) && info.MaxCharSize == 1) {
+		return acp;
+	}
+
+	return NULL;
+}
+
+/* Like php_win32_cp_conv_any_to_w(), but refuses a non-UTF-8 command on a
+   double-byte ANSI code page, where a trail byte can swallow an escape. */
+__forceinline static wchar_t *php_win32_cp_conv_cmd_to_w(const char* in, size_t in_len, size_t *out_len)
+{
+	wchar_t *ret = NULL;
+
+	if (php_win32_cp_use_unicode()) {
+		ret = php_win32_cp_conv_ascii_to_w(in, in_len, out_len);
+
+		if (!ret) {
+			ret = php_win32_cp_conv_utf8_to_w(in, in_len, out_len);
+
+			if (!ret) {
+				const struct php_win32_cp *acp = php_win32_cp_get_cmd_fallback();
+
+				if (acp) {
+					ret = php_win32_cp_conv_to_w(acp->id, acp->to_w_fl, in, in_len, out_len);
+				}
+			}
+		}
+	} else {
+		ret = php_win32_cp_conv_cur_to_w(in, in_len, out_len);
+	}
+
+	return ret;
+}
+#define php_win32_cp_cmd_to_w(in) php_win32_cp_conv_cmd_to_w(in, PHP_WIN32_CP_IGNORE_LEN, PHP_WIN32_CP_IGNORE_LEN_P)
+
 /* This function converts from unicode function output back to PHP. If
 	the PHP's current charset is not compatible with unicode, so the currently
 	configured CP will be used. */

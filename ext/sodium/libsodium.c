@@ -19,7 +19,6 @@
 #include "php.h"
 #include "ext/standard/info.h"
 #include "php_libsodium.h"
-#include "zend_attributes.h"
 #include "zend_exceptions.h"
 
 #include <sodium.h>
@@ -29,6 +28,156 @@
 #define PHP_SODIUM_ZSTR_TRUNCATE(zs, len) do { ZSTR_LEN(zs) = (len); } while(0)
 
 static zend_class_entry *sodium_exception_ce;
+
+#ifdef crypto_xof_shake128_STATEBYTES
+static zend_class_entry *sodium_crypto_xof_shake128_state_ce;
+static zend_class_entry *sodium_crypto_xof_shake256_state_ce;
+static zend_class_entry *sodium_crypto_xof_turboshake128_state_ce;
+static zend_class_entry *sodium_crypto_xof_turboshake256_state_ce;
+
+static zend_object_handlers sodium_crypto_xof_shake128_state_object_handlers;
+static zend_object_handlers sodium_crypto_xof_shake256_state_object_handlers;
+static zend_object_handlers sodium_crypto_xof_turboshake128_state_object_handlers;
+static zend_object_handlers sodium_crypto_xof_turboshake256_state_object_handlers;
+
+typedef struct php_sodium_crypto_xof_shake128_state {
+	crypto_xof_shake128_state state;
+	zend_object std;
+} php_sodium_crypto_xof_shake128_state;
+
+typedef struct php_sodium_crypto_xof_shake256_state {
+	crypto_xof_shake256_state state;
+	zend_object std;
+} php_sodium_crypto_xof_shake256_state;
+
+typedef struct php_sodium_crypto_xof_turboshake128_state {
+	crypto_xof_turboshake128_state state;
+	zend_object std;
+} php_sodium_crypto_xof_turboshake128_state;
+
+typedef struct php_sodium_crypto_xof_turboshake256_state {
+	crypto_xof_turboshake256_state state;
+	zend_object std;
+} php_sodium_crypto_xof_turboshake256_state;
+
+# define php_sodium_crypto_xof_shake128_state_from_obj(object) ZEND_CONTAINER_OF(object, php_sodium_crypto_xof_shake128_state, std)
+# define php_sodium_crypto_xof_shake256_state_from_obj(object) ZEND_CONTAINER_OF(object, php_sodium_crypto_xof_shake256_state, std)
+# define php_sodium_crypto_xof_turboshake128_state_from_obj(object) ZEND_CONTAINER_OF(object, php_sodium_crypto_xof_turboshake128_state, std)
+# define php_sodium_crypto_xof_turboshake256_state_from_obj(object) ZEND_CONTAINER_OF(object, php_sodium_crypto_xof_turboshake256_state, std)
+
+static zend_object *sodium_crypto_xof_shake128_state_new(zend_class_entry *ce)
+{
+	php_sodium_crypto_xof_shake128_state *state = zend_object_alloc(sizeof(*state), ce);
+
+	zend_object_std_init(&state->std, ce);
+	object_properties_init(&state->std, ce);
+
+	return &state->std;
+}
+
+static zend_object *sodium_crypto_xof_shake256_state_new(zend_class_entry *ce)
+{
+	php_sodium_crypto_xof_shake256_state *state = zend_object_alloc(sizeof(*state), ce);
+
+	zend_object_std_init(&state->std, ce);
+	object_properties_init(&state->std, ce);
+
+	return &state->std;
+}
+
+static zend_object *sodium_crypto_xof_turboshake128_state_new(zend_class_entry *ce)
+{
+	php_sodium_crypto_xof_turboshake128_state *state = zend_object_alloc(sizeof(*state), ce);
+
+	zend_object_std_init(&state->std, ce);
+	object_properties_init(&state->std, ce);
+
+	return &state->std;
+}
+
+static zend_object *sodium_crypto_xof_turboshake256_state_new(zend_class_entry *ce)
+{
+	php_sodium_crypto_xof_turboshake256_state *state = zend_object_alloc(sizeof(*state), ce);
+
+	zend_object_std_init(&state->std, ce);
+	object_properties_init(&state->std, ce);
+
+	return &state->std;
+}
+
+static zend_function *sodium_crypto_xof_shake128_state_get_constructor(zend_object *object)
+{
+	zend_throw_error(NULL, "Cannot directly construct %s, use sodium_crypto_xof_shake128_init() instead", ZSTR_VAL(object->ce->name));
+	return NULL;
+}
+
+static zend_function *sodium_crypto_xof_shake256_state_get_constructor(zend_object *object)
+{
+	zend_throw_error(NULL, "Cannot directly construct %s, use sodium_crypto_xof_shake256_init() instead", ZSTR_VAL(object->ce->name));
+	return NULL;
+}
+
+static zend_function *sodium_crypto_xof_turboshake128_state_get_constructor(zend_object *object)
+{
+	zend_throw_error(NULL, "Cannot directly construct %s, use sodium_crypto_xof_turboshake128_init() instead", ZSTR_VAL(object->ce->name));
+	return NULL;
+}
+
+static zend_function *sodium_crypto_xof_turboshake256_state_get_constructor(zend_object *object)
+{
+	zend_throw_error(NULL, "Cannot directly construct %s, use sodium_crypto_xof_turboshake256_init() instead", ZSTR_VAL(object->ce->name));
+	return NULL;
+}
+
+static zend_object *sodium_crypto_xof_shake128_state_clone(zend_object *old_obj)
+{
+	php_sodium_crypto_xof_shake128_state *old_state = php_sodium_crypto_xof_shake128_state_from_obj(old_obj);
+	zend_object *new_obj = sodium_crypto_xof_shake128_state_new(old_obj->ce);
+	php_sodium_crypto_xof_shake128_state *new_state = php_sodium_crypto_xof_shake128_state_from_obj(new_obj);
+
+	zend_objects_clone_members(new_obj, old_obj);
+	memcpy(&new_state->state, &old_state->state, sizeof(new_state->state));
+
+	return new_obj;
+}
+
+static zend_object *sodium_crypto_xof_shake256_state_clone(zend_object *old_obj)
+{
+	php_sodium_crypto_xof_shake256_state *old_state = php_sodium_crypto_xof_shake256_state_from_obj(old_obj);
+	zend_object *new_obj = sodium_crypto_xof_shake256_state_new(old_obj->ce);
+	php_sodium_crypto_xof_shake256_state *new_state = php_sodium_crypto_xof_shake256_state_from_obj(new_obj);
+
+	zend_objects_clone_members(new_obj, old_obj);
+	memcpy(&new_state->state, &old_state->state, sizeof(new_state->state));
+
+	return new_obj;
+}
+
+static zend_object *sodium_crypto_xof_turboshake128_state_clone(zend_object *old_obj)
+{
+	php_sodium_crypto_xof_turboshake128_state *old_state = php_sodium_crypto_xof_turboshake128_state_from_obj(old_obj);
+	zend_object *new_obj = sodium_crypto_xof_turboshake128_state_new(old_obj->ce);
+	php_sodium_crypto_xof_turboshake128_state *new_state = php_sodium_crypto_xof_turboshake128_state_from_obj(new_obj);
+
+	zend_objects_clone_members(new_obj, old_obj);
+	memcpy(&new_state->state, &old_state->state, sizeof(new_state->state));
+
+	return new_obj;
+}
+
+static zend_object *sodium_crypto_xof_turboshake256_state_clone(zend_object *old_obj)
+{
+	php_sodium_crypto_xof_turboshake256_state *old_state = php_sodium_crypto_xof_turboshake256_state_from_obj(old_obj);
+	zend_object *new_obj = sodium_crypto_xof_turboshake256_state_new(old_obj->ce);
+	php_sodium_crypto_xof_turboshake256_state *new_state = php_sodium_crypto_xof_turboshake256_state_from_obj(new_obj);
+
+	zend_objects_clone_members(new_obj, old_obj);
+	memcpy(&new_state->state, &old_state->state, sizeof(new_state->state));
+
+	return new_obj;
+}
+
+#endif
 
 #if (defined(__amd64) || defined(__amd64__) || defined(__x86_64__) || defined(__i386__) || \
 	 defined(_M_AMD64) || defined(_M_IX86) || defined(__aarch64__) || defined(_M_ARM64))
@@ -149,13 +298,16 @@ static void sodium_separate_string(zval *zv) {
 		zend_string *copy = zend_string_init(Z_STRVAL_P(zv), Z_STRLEN_P(zv), 0);
 		Z_TRY_DELREF_P(zv);
 		ZVAL_STR(zv, copy);
+	} else {
+		/* The caller writes into the string: drop its cached hash and UTF-8 flag */
+		zend_string_forget_hash_val(Z_STR_P(zv));
 	}
 }
 
 PHP_MINIT_FUNCTION(sodium)
 {
 	if (sodium_init() < 0) {
-		zend_error_noreturn(E_ERROR, "sodium_init()");
+		zend_error_noreturn(E_CORE_ERROR, "sodium_init()");
 	}
 
 	sodium_exception_ce = register_class_SodiumException(zend_ce_exception);
@@ -168,6 +320,40 @@ PHP_MINIT_FUNCTION(sodium)
 #endif
 
 	register_libsodium_symbols(module_number);
+
+#ifdef crypto_xof_shake128_STATEBYTES
+	sodium_crypto_xof_shake128_state_ce = register_class_SodiumCryptoXofShake128State();
+	sodium_crypto_xof_shake128_state_ce->create_object = sodium_crypto_xof_shake128_state_new;
+	sodium_crypto_xof_shake128_state_ce->default_object_handlers = &sodium_crypto_xof_shake128_state_object_handlers;
+	memcpy(&sodium_crypto_xof_shake128_state_object_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
+	sodium_crypto_xof_shake128_state_object_handlers.offset = offsetof(php_sodium_crypto_xof_shake128_state, std);
+	sodium_crypto_xof_shake128_state_object_handlers.clone_obj = sodium_crypto_xof_shake128_state_clone;
+	sodium_crypto_xof_shake128_state_object_handlers.get_constructor = sodium_crypto_xof_shake128_state_get_constructor;
+
+	sodium_crypto_xof_shake256_state_ce = register_class_SodiumCryptoXofShake256State();
+	sodium_crypto_xof_shake256_state_ce->create_object = sodium_crypto_xof_shake256_state_new;
+	sodium_crypto_xof_shake256_state_ce->default_object_handlers = &sodium_crypto_xof_shake256_state_object_handlers;
+	memcpy(&sodium_crypto_xof_shake256_state_object_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
+	sodium_crypto_xof_shake256_state_object_handlers.offset = offsetof(php_sodium_crypto_xof_shake256_state, std);
+	sodium_crypto_xof_shake256_state_object_handlers.clone_obj = sodium_crypto_xof_shake256_state_clone;
+	sodium_crypto_xof_shake256_state_object_handlers.get_constructor = sodium_crypto_xof_shake256_state_get_constructor;
+
+	sodium_crypto_xof_turboshake128_state_ce = register_class_SodiumCryptoXofTurboshake128State();
+	sodium_crypto_xof_turboshake128_state_ce->create_object = sodium_crypto_xof_turboshake128_state_new;
+	sodium_crypto_xof_turboshake128_state_ce->default_object_handlers = &sodium_crypto_xof_turboshake128_state_object_handlers;
+	memcpy(&sodium_crypto_xof_turboshake128_state_object_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
+	sodium_crypto_xof_turboshake128_state_object_handlers.offset = offsetof(php_sodium_crypto_xof_turboshake128_state, std);
+	sodium_crypto_xof_turboshake128_state_object_handlers.clone_obj = sodium_crypto_xof_turboshake128_state_clone;
+	sodium_crypto_xof_turboshake128_state_object_handlers.get_constructor = sodium_crypto_xof_turboshake128_state_get_constructor;
+
+	sodium_crypto_xof_turboshake256_state_ce = register_class_SodiumCryptoXofTurboshake256State();
+	sodium_crypto_xof_turboshake256_state_ce->create_object = sodium_crypto_xof_turboshake256_state_new;
+	sodium_crypto_xof_turboshake256_state_ce->default_object_handlers = &sodium_crypto_xof_turboshake256_state_object_handlers;
+	memcpy(&sodium_crypto_xof_turboshake256_state_object_handlers, zend_get_std_object_handlers(), sizeof(zend_object_handlers));
+	sodium_crypto_xof_turboshake256_state_object_handlers.offset = offsetof(php_sodium_crypto_xof_turboshake256_state, std);
+	sodium_crypto_xof_turboshake256_state_object_handlers.clone_obj = sodium_crypto_xof_turboshake256_state_clone;
+	sodium_crypto_xof_turboshake256_state_object_handlers.get_constructor = sodium_crypto_xof_turboshake256_state_get_constructor;
+#endif
 
 	return SUCCESS;
 }
@@ -257,7 +443,7 @@ PHP_FUNCTION(sodium_add)
 	val = (unsigned char *) Z_STRVAL(*val_zv);
 	val_len = Z_STRLEN(*val_zv);
 	if (val_len != addv_len) {
-		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string_2) must have the same length");
+		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string2) must have the same length");
 		RETURN_THROWS();
 	}
 	sodium_add(val, addv, val_len);
@@ -277,7 +463,7 @@ PHP_FUNCTION(sodium_memcmp)
 		RETURN_THROWS();
 	}
 	if (len1 != len2) {
-		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string_2) must have the same length");
+		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string2) must have the same length");
 		RETURN_THROWS();
 	}
 	RETURN_LONG(sodium_memcmp(buf1, buf2, len1));
@@ -1387,7 +1573,7 @@ PHP_FUNCTION(sodium_crypto_stream_xchacha20_xor_ic)
 		RETURN_THROWS();
 	}
 	if (key_len != crypto_stream_xchacha20_KEYBYTES) {
-		zend_argument_error(sodium_exception_ce, 3, "must be SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES bytes long");
+		zend_argument_error(sodium_exception_ce, 4, "must be SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES bytes long");
 		RETURN_THROWS();
 	}
 	ciphertext_len = msg_len;
@@ -3038,7 +3224,7 @@ PHP_FUNCTION(sodium_compare)
 		RETURN_THROWS();
 	}
 	if (len1 != len2) {
-		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string_2) must have the same length");
+		zend_argument_error(sodium_exception_ce, 1, "and argument #2 ($string2) must have the same length");
 		RETURN_THROWS();
 	} else {
 		RETURN_LONG(sodium_compare((const unsigned char *) buf1,
@@ -4270,8 +4456,8 @@ PHP_FUNCTION(sodium_crypto_xof_shake128)
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a positive integer");
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 1, "must be greater than 0");
 		RETURN_THROWS();
 	}
 	out = zend_string_alloc((size_t) out_len, 0);
@@ -4287,8 +4473,6 @@ PHP_FUNCTION(sodium_crypto_xof_shake128)
 
 PHP_FUNCTION(sodium_crypto_xof_shake128_init)
 {
-	crypto_xof_shake128_state  state_tmp;
-	zend_string              *state;
 	zend_long                 domain = -1;
 	bool                      domain_is_null = 1;
 
@@ -4297,9 +4481,10 @@ PHP_FUNCTION(sodium_crypto_xof_shake128_init)
 		Z_PARAM_LONG_OR_NULL(domain, domain_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	memset(&state_tmp, 0, sizeof state_tmp);
+	object_init_ex(return_value, sodium_crypto_xof_shake128_state_ce);
+	php_sodium_crypto_xof_shake128_state *state = php_sodium_crypto_xof_shake128_state_from_obj(Z_OBJ_P(return_value));
 	if (domain_is_null) {
-		if (crypto_xof_shake128_init(&state_tmp) != 0) {
+		if (crypto_xof_shake128_init(&state->state) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
@@ -4308,95 +4493,56 @@ PHP_FUNCTION(sodium_crypto_xof_shake128_init)
 			zend_argument_error(sodium_exception_ce, 1, "must be between 0x01 and 0x7f");
 			RETURN_THROWS();
 		}
-		if (crypto_xof_shake128_init_with_domain(&state_tmp, (unsigned char) domain) != 0) {
+		if (crypto_xof_shake128_init_with_domain(&state->state, (unsigned char) domain) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
 	}
-	state = zend_string_alloc(sizeof state_tmp, 0);
-	memcpy(ZSTR_VAL(state), &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	ZSTR_VAL(state)[sizeof state_tmp] = 0;
-	RETURN_STR(state);
 }
 
 PHP_FUNCTION(sodium_crypto_xof_shake128_update)
 {
-	crypto_xof_shake128_state  state_tmp;
 	zval                      *state_zv;
 	unsigned char             *msg;
-	unsigned char             *state;
 	size_t                     msg_len;
-	size_t                     state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zs",
-							  &state_zv, &msg, &msg_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Os",
+							  &state_zv, sodium_crypto_xof_shake128_state_ce, &msg, &msg_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
-		RETURN_THROWS();
-	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_shake128_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_shake128_update(&state_tmp, msg, (unsigned long long) msg_len) != 0) {
-		sodium_memzero(&state_tmp, sizeof state_tmp);
+
+	php_sodium_crypto_xof_shake128_state *state = php_sodium_crypto_xof_shake128_state_from_obj(Z_OBJ_P(state_zv));
+	if (crypto_xof_shake128_update(&state->state, msg, (unsigned long long) msg_len) != 0) {
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	RETURN_TRUE;
 }
 
 PHP_FUNCTION(sodium_crypto_xof_shake128_squeeze)
 {
-	crypto_xof_shake128_state  state_tmp;
 	zval                      *state_zv;
-	zend_string               *out;
-	unsigned char             *state;
 	zend_long                  out_len;
-	size_t                     state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zl",
-							  &state_zv, &out_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Ol",
+							  &state_zv, sodium_crypto_xof_shake128_state_ce, &out_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
+
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 2, "must be greater than 0");
 		RETURN_THROWS();
 	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_shake128_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 2, "must be a positive integer");
-		RETURN_THROWS();
-	}
-	out = zend_string_alloc((size_t) out_len, 0);
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_shake128_squeeze(&state_tmp, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
+
+	php_sodium_crypto_xof_shake128_state *state = php_sodium_crypto_xof_shake128_state_from_obj(Z_OBJ_P(state_zv));
+
+	zend_string *out = zend_string_alloc((size_t) out_len, 0);
+	if (crypto_xof_shake128_squeeze(&state->state, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
 		zend_string_efree(out);
-		sodium_memzero(&state_tmp, sizeof state_tmp);
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
 	ZSTR_VAL(out)[out_len] = 0;
 	RETURN_NEW_STR(out);
 }
@@ -4413,8 +4559,8 @@ PHP_FUNCTION(sodium_crypto_xof_shake256)
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a positive integer");
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 1, "must be greater than 0");
 		RETURN_THROWS();
 	}
 	out = zend_string_alloc((size_t) out_len, 0);
@@ -4430,8 +4576,6 @@ PHP_FUNCTION(sodium_crypto_xof_shake256)
 
 PHP_FUNCTION(sodium_crypto_xof_shake256_init)
 {
-	crypto_xof_shake256_state  state_tmp;
-	zend_string              *state;
 	zend_long                 domain = -1;
 	bool                      domain_is_null = 1;
 
@@ -4440,9 +4584,10 @@ PHP_FUNCTION(sodium_crypto_xof_shake256_init)
 		Z_PARAM_LONG_OR_NULL(domain, domain_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	memset(&state_tmp, 0, sizeof state_tmp);
+	object_init_ex(return_value, sodium_crypto_xof_shake256_state_ce);
+	php_sodium_crypto_xof_shake256_state *state = php_sodium_crypto_xof_shake256_state_from_obj(Z_OBJ_P(return_value));
 	if (domain_is_null) {
-		if (crypto_xof_shake256_init(&state_tmp) != 0) {
+		if (crypto_xof_shake256_init(&state->state) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
@@ -4451,95 +4596,55 @@ PHP_FUNCTION(sodium_crypto_xof_shake256_init)
 			zend_argument_error(sodium_exception_ce, 1, "must be between 0x01 and 0x7f");
 			RETURN_THROWS();
 		}
-		if (crypto_xof_shake256_init_with_domain(&state_tmp, (unsigned char) domain) != 0) {
+		if (crypto_xof_shake256_init_with_domain(&state->state, (unsigned char) domain) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
 	}
-	state = zend_string_alloc(sizeof state_tmp, 0);
-	memcpy(ZSTR_VAL(state), &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	ZSTR_VAL(state)[sizeof state_tmp] = 0;
-	RETURN_STR(state);
 }
 
 PHP_FUNCTION(sodium_crypto_xof_shake256_update)
 {
-	crypto_xof_shake256_state  state_tmp;
 	zval                      *state_zv;
 	unsigned char             *msg;
-	unsigned char             *state;
 	size_t                     msg_len;
-	size_t                     state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zs",
-							  &state_zv, &msg, &msg_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Os",
+							  &state_zv, sodium_crypto_xof_shake256_state_ce, &msg, &msg_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
-		RETURN_THROWS();
-	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_shake256_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_shake256_update(&state_tmp, msg, (unsigned long long) msg_len) != 0) {
-		sodium_memzero(&state_tmp, sizeof state_tmp);
+
+	php_sodium_crypto_xof_shake256_state *state = php_sodium_crypto_xof_shake256_state_from_obj(Z_OBJ_P(state_zv));
+	if (crypto_xof_shake256_update(&state->state, msg, (unsigned long long) msg_len) != 0) {
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	RETURN_TRUE;
 }
 
 PHP_FUNCTION(sodium_crypto_xof_shake256_squeeze)
 {
-	crypto_xof_shake256_state  state_tmp;
 	zval                      *state_zv;
-	zend_string               *out;
-	unsigned char             *state;
 	zend_long                  out_len;
-	size_t                     state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zl",
-							  &state_zv, &out_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Ol",
+							  &state_zv, sodium_crypto_xof_shake256_state_ce, &out_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 2, "must be greater than 0");
 		RETURN_THROWS();
 	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_shake256_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 2, "must be a positive integer");
-		RETURN_THROWS();
-	}
-	out = zend_string_alloc((size_t) out_len, 0);
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_shake256_squeeze(&state_tmp, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
+
+	php_sodium_crypto_xof_shake256_state *state = php_sodium_crypto_xof_shake256_state_from_obj(Z_OBJ_P(state_zv));
+
+	zend_string *out = zend_string_alloc((size_t) out_len, 0);
+	if (crypto_xof_shake256_squeeze(&state->state, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
 		zend_string_efree(out);
-		sodium_memzero(&state_tmp, sizeof state_tmp);
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
 	ZSTR_VAL(out)[out_len] = 0;
 	RETURN_NEW_STR(out);
 }
@@ -4556,8 +4661,8 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake128)
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a positive integer");
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 1, "must be greater than 0");
 		RETURN_THROWS();
 	}
 	out = zend_string_alloc((size_t) out_len, 0);
@@ -4573,8 +4678,6 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake128)
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake128_init)
 {
-	crypto_xof_turboshake128_state  state_tmp;
-	zend_string                    *state;
 	zend_long                       domain = -1;
 	bool                            domain_is_null = 1;
 
@@ -4583,9 +4686,10 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake128_init)
 		Z_PARAM_LONG_OR_NULL(domain, domain_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	memset(&state_tmp, 0, sizeof state_tmp);
+	object_init_ex(return_value, sodium_crypto_xof_turboshake128_state_ce);
+	php_sodium_crypto_xof_turboshake128_state *state = php_sodium_crypto_xof_turboshake128_state_from_obj(Z_OBJ_P(return_value));
 	if (domain_is_null) {
-		if (crypto_xof_turboshake128_init(&state_tmp) != 0) {
+		if (crypto_xof_turboshake128_init(&state->state) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
@@ -4594,95 +4698,56 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake128_init)
 			zend_argument_error(sodium_exception_ce, 1, "must be between 0x01 and 0x7f");
 			RETURN_THROWS();
 		}
-		if (crypto_xof_turboshake128_init_with_domain(&state_tmp, (unsigned char) domain) != 0) {
+		if (crypto_xof_turboshake128_init_with_domain(&state->state, (unsigned char) domain) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
 	}
-	state = zend_string_alloc(sizeof state_tmp, 0);
-	memcpy(ZSTR_VAL(state), &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	ZSTR_VAL(state)[sizeof state_tmp] = 0;
-	RETURN_STR(state);
 }
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake128_update)
 {
-	crypto_xof_turboshake128_state  state_tmp;
 	zval                           *state_zv;
 	unsigned char                  *msg;
-	unsigned char                  *state;
 	size_t                          msg_len;
-	size_t                          state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zs",
-							  &state_zv, &msg, &msg_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Os",
+							  &state_zv, sodium_crypto_xof_turboshake128_state_ce, &msg, &msg_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
-		RETURN_THROWS();
-	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_turboshake128_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_turboshake128_update(&state_tmp, msg, (unsigned long long) msg_len) != 0) {
-		sodium_memzero(&state_tmp, sizeof state_tmp);
+
+	php_sodium_crypto_xof_turboshake128_state *state = php_sodium_crypto_xof_turboshake128_state_from_obj(Z_OBJ_P(state_zv));
+	if (crypto_xof_turboshake128_update(&state->state, msg, (unsigned long long) msg_len) != 0) {
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	RETURN_TRUE;
 }
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake128_squeeze)
 {
-	crypto_xof_turboshake128_state  state_tmp;
 	zval                           *state_zv;
-	zend_string                    *out;
-	unsigned char                  *state;
 	zend_long                       out_len;
-	size_t                          state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zl",
-							  &state_zv, &out_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Ol",
+							  &state_zv, sodium_crypto_xof_turboshake128_state_ce, &out_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
+
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 2, "must be greater than 0");
 		RETURN_THROWS();
 	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_turboshake128_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 2, "must be a positive integer");
-		RETURN_THROWS();
-	}
-	out = zend_string_alloc((size_t) out_len, 0);
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_turboshake128_squeeze(&state_tmp, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
+
+	php_sodium_crypto_xof_turboshake128_state *state = php_sodium_crypto_xof_turboshake128_state_from_obj(Z_OBJ_P(state_zv));
+
+	zend_string *out = zend_string_alloc((size_t) out_len, 0);
+	if (crypto_xof_turboshake128_squeeze(&state->state, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
 		zend_string_efree(out);
-		sodium_memzero(&state_tmp, sizeof state_tmp);
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
 	ZSTR_VAL(out)[out_len] = 0;
 	RETURN_NEW_STR(out);
 }
@@ -4699,8 +4764,8 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake256)
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a positive integer");
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 1, "must be greater than 0");
 		RETURN_THROWS();
 	}
 	out = zend_string_alloc((size_t) out_len, 0);
@@ -4716,8 +4781,6 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake256)
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake256_init)
 {
-	crypto_xof_turboshake256_state  state_tmp;
-	zend_string                    *state;
 	zend_long                       domain = -1;
 	bool                            domain_is_null = 1;
 
@@ -4726,9 +4789,10 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake256_init)
 		Z_PARAM_LONG_OR_NULL(domain, domain_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
-	memset(&state_tmp, 0, sizeof state_tmp);
+	object_init_ex(return_value, sodium_crypto_xof_turboshake256_state_ce);
+	php_sodium_crypto_xof_turboshake256_state *state = php_sodium_crypto_xof_turboshake256_state_from_obj(Z_OBJ_P(return_value));
 	if (domain_is_null) {
-		if (crypto_xof_turboshake256_init(&state_tmp) != 0) {
+		if (crypto_xof_turboshake256_init(&state->state) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
@@ -4737,96 +4801,365 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake256_init)
 			zend_argument_error(sodium_exception_ce, 1, "must be between 0x01 and 0x7f");
 			RETURN_THROWS();
 		}
-		if (crypto_xof_turboshake256_init_with_domain(&state_tmp, (unsigned char) domain) != 0) {
+		if (crypto_xof_turboshake256_init_with_domain(&state->state, (unsigned char) domain) != 0) {
 			zend_throw_exception(sodium_exception_ce, "internal error", 0);
 			RETURN_THROWS();
 		}
 	}
-	state = zend_string_alloc(sizeof state_tmp, 0);
-	memcpy(ZSTR_VAL(state), &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	ZSTR_VAL(state)[sizeof state_tmp] = 0;
-	RETURN_STR(state);
 }
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake256_update)
 {
-	crypto_xof_turboshake256_state  state_tmp;
 	zval                           *state_zv;
 	unsigned char                  *msg;
-	unsigned char                  *state;
 	size_t                          msg_len;
-	size_t                          state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zs",
-							  &state_zv, &msg, &msg_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Os",
+							  &state_zv, sodium_crypto_xof_turboshake256_state_ce, &msg, &msg_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
-		RETURN_THROWS();
-	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_turboshake256_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_turboshake256_update(&state_tmp, msg, (unsigned long long) msg_len) != 0) {
-		sodium_memzero(&state_tmp, sizeof state_tmp);
+
+	php_sodium_crypto_xof_turboshake256_state *state = php_sodium_crypto_xof_turboshake256_state_from_obj(Z_OBJ_P(state_zv));
+	if (crypto_xof_turboshake256_update(&state->state, msg, (unsigned long long) msg_len) != 0) {
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
-	RETURN_TRUE;
 }
 
 PHP_FUNCTION(sodium_crypto_xof_turboshake256_squeeze)
 {
-	crypto_xof_turboshake256_state  state_tmp;
 	zval                           *state_zv;
-	zend_string                    *out;
-	unsigned char                  *state;
 	zend_long                       out_len;
-	size_t                          state_len;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "zl",
-							  &state_zv, &out_len) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "Ol",
+							  &state_zv, sodium_crypto_xof_turboshake256_state_ce, &out_len) == FAILURE) {
 		sodium_remove_param_values_from_backtrace(EG(exception));
 		RETURN_THROWS();
 	}
-	ZVAL_DEREF(state_zv);
-	if (Z_TYPE_P(state_zv) != IS_STRING) {
-		zend_argument_error(sodium_exception_ce, 1, "must be a reference to a state");
+
+	if (out_len <= 0) {
+		zend_argument_error(sodium_exception_ce, 2, "must be greater than 0");
 		RETURN_THROWS();
 	}
-	sodium_separate_string(state_zv);
-	state = (unsigned char *) Z_STRVAL(*state_zv);
-	state_len = Z_STRLEN(*state_zv);
-	if (state_len != sizeof (crypto_xof_turboshake256_state)) {
-		zend_argument_error(sodium_exception_ce, 1, "must have a correct state length");
-		RETURN_THROWS();
-	}
-	if (out_len <= 0 || out_len > ZSTR_MAX_LEN) {
-		zend_argument_error(sodium_exception_ce, 2, "must be a positive integer");
-		RETURN_THROWS();
-	}
-	out = zend_string_alloc((size_t) out_len, 0);
-	memcpy(&state_tmp, state, sizeof state_tmp);
-	if (crypto_xof_turboshake256_squeeze(&state_tmp, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
+
+	php_sodium_crypto_xof_turboshake256_state *state = php_sodium_crypto_xof_turboshake256_state_from_obj(Z_OBJ_P(state_zv));
+
+	zend_string *out = zend_string_alloc((size_t) out_len, 0);
+	if (crypto_xof_turboshake256_squeeze(&state->state, (unsigned char *) ZSTR_VAL(out), (size_t) out_len) != 0) {
 		zend_string_efree(out);
-		sodium_memzero(&state_tmp, sizeof state_tmp);
 		zend_throw_exception(sodium_exception_ce, "internal error", 0);
 		RETURN_THROWS();
 	}
-	memcpy(state, &state_tmp, sizeof state_tmp);
-	sodium_memzero(&state_tmp, sizeof state_tmp);
 	ZSTR_VAL(out)[out_len] = 0;
 	RETURN_NEW_STR(out);
+}
+#endif
+
+#ifdef crypto_kem_PUBLICKEYBYTES
+PHP_FUNCTION(sodium_crypto_kem_keypair)
+{
+	zend_string *keypair;
+	size_t       keypair_len;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	keypair_len = crypto_kem_SECRETKEYBYTES + crypto_kem_PUBLICKEYBYTES;
+	keypair = zend_string_alloc(keypair_len, 0);
+	if (crypto_kem_keypair((unsigned char *) ZSTR_VAL(keypair) +
+						   crypto_kem_SECRETKEYBYTES,
+						   (unsigned char *) ZSTR_VAL(keypair)) != 0) {
+		sodium_memzero(ZSTR_VAL(keypair), keypair_len);
+		zend_string_efree(keypair);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(keypair)[keypair_len] = 0;
+
+	RETURN_NEW_STR(keypair);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_seed_keypair)
+{
+	zend_string   *keypair;
+	unsigned char *seed;
+	size_t         keypair_len;
+	size_t         seed_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&seed, &seed_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (seed_len != crypto_kem_SEEDBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_SEEDBYTES bytes long");
+		RETURN_THROWS();
+	}
+	keypair_len = crypto_kem_SECRETKEYBYTES + crypto_kem_PUBLICKEYBYTES;
+	keypair = zend_string_alloc(keypair_len, 0);
+	if (crypto_kem_seed_keypair((unsigned char *) ZSTR_VAL(keypair) +
+								crypto_kem_SECRETKEYBYTES,
+								(unsigned char *) ZSTR_VAL(keypair),
+								seed) != 0) {
+		sodium_memzero(ZSTR_VAL(keypair), keypair_len);
+		zend_string_efree(keypair);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(keypair)[keypair_len] = 0;
+
+	RETURN_NEW_STR(keypair);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_secretkey)
+{
+	unsigned char *keypair;
+	size_t         keypair_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&keypair, &keypair_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (keypair_len !=
+		crypto_kem_SECRETKEYBYTES + crypto_kem_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_KEYPAIRBYTES bytes long");
+		RETURN_THROWS();
+	}
+	RETURN_STRINGL((const char *) keypair, crypto_kem_SECRETKEYBYTES);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_publickey)
+{
+	unsigned char *keypair;
+	size_t         keypair_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&keypair, &keypair_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (keypair_len !=
+		crypto_kem_SECRETKEYBYTES + crypto_kem_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_KEYPAIRBYTES bytes long");
+		RETURN_THROWS();
+	}
+	RETURN_STRINGL((const char *) keypair + crypto_kem_SECRETKEYBYTES, crypto_kem_PUBLICKEYBYTES);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_enc)
+{
+	unsigned char  ciphertext[crypto_kem_CIPHERTEXTBYTES];
+	unsigned char  shared_secret[crypto_kem_SHAREDSECRETBYTES];
+	unsigned char *publickey;
+	size_t         publickey_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&publickey, &publickey_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (publickey_len != crypto_kem_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_PUBLICKEYBYTES bytes long");
+		RETURN_THROWS();
+	}
+	if (crypto_kem_enc(ciphertext, shared_secret, publickey) != 0) {
+		sodium_memzero(shared_secret, sizeof shared_secret);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	array_init(return_value);
+	add_next_index_stringl(return_value, (const char *) ciphertext, sizeof ciphertext);
+	add_next_index_stringl(return_value, (const char *) shared_secret, sizeof shared_secret);
+	sodium_memzero(shared_secret, sizeof shared_secret);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_dec)
+{
+	zend_string   *shared_secret;
+	unsigned char *ciphertext;
+	unsigned char *secretkey;
+	size_t         ciphertext_len;
+	size_t         secretkey_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ss",
+									&ciphertext, &ciphertext_len,
+									&secretkey, &secretkey_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (ciphertext_len != crypto_kem_CIPHERTEXTBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_CIPHERTEXTBYTES bytes long");
+		RETURN_THROWS();
+	}
+	if (secretkey_len != crypto_kem_SECRETKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 2, "must be SODIUM_CRYPTO_KEM_SECRETKEYBYTES bytes long");
+		RETURN_THROWS();
+	}
+	shared_secret = zend_string_alloc(crypto_kem_SHAREDSECRETBYTES, 0);
+	if (crypto_kem_dec((unsigned char *) ZSTR_VAL(shared_secret),
+					   ciphertext, secretkey) != 0) {
+		sodium_memzero(ZSTR_VAL(shared_secret), crypto_kem_SHAREDSECRETBYTES);
+		zend_string_efree(shared_secret);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(shared_secret)[crypto_kem_SHAREDSECRETBYTES] = 0;
+
+	RETURN_NEW_STR(shared_secret);
+}
+#endif
+
+#ifdef crypto_kem_mlkem768_PUBLICKEYBYTES
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_keypair)
+{
+	zend_string *keypair;
+	size_t       keypair_len;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	keypair_len = crypto_kem_mlkem768_SECRETKEYBYTES + crypto_kem_mlkem768_PUBLICKEYBYTES;
+	keypair = zend_string_alloc(keypair_len, 0);
+	if (crypto_kem_mlkem768_keypair((unsigned char *) ZSTR_VAL(keypair) +
+									crypto_kem_mlkem768_SECRETKEYBYTES,
+									(unsigned char *) ZSTR_VAL(keypair)) != 0) {
+		sodium_memzero(ZSTR_VAL(keypair), keypair_len);
+		zend_string_efree(keypair);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(keypair)[keypair_len] = 0;
+
+	RETURN_NEW_STR(keypair);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_seed_keypair)
+{
+	zend_string   *keypair;
+	unsigned char *seed;
+	size_t         keypair_len;
+	size_t         seed_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&seed, &seed_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (seed_len != crypto_kem_mlkem768_SEEDBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_MLKEM768_SEEDBYTES bytes long");
+		RETURN_THROWS();
+	}
+	keypair_len = crypto_kem_mlkem768_SECRETKEYBYTES + crypto_kem_mlkem768_PUBLICKEYBYTES;
+	keypair = zend_string_alloc(keypair_len, 0);
+	if (crypto_kem_mlkem768_seed_keypair((unsigned char *) ZSTR_VAL(keypair) +
+										 crypto_kem_mlkem768_SECRETKEYBYTES,
+										 (unsigned char *) ZSTR_VAL(keypair),
+										 seed) != 0) {
+		sodium_memzero(ZSTR_VAL(keypair), keypair_len);
+		zend_string_efree(keypair);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(keypair)[keypair_len] = 0;
+
+	RETURN_NEW_STR(keypair);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_secretkey)
+{
+	unsigned char *keypair;
+	size_t         keypair_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&keypair, &keypair_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (keypair_len !=
+		crypto_kem_mlkem768_SECRETKEYBYTES + crypto_kem_mlkem768_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_MLKEM768_KEYPAIRBYTES bytes long");
+		RETURN_THROWS();
+	}
+	RETURN_STRINGL((const char *) keypair, crypto_kem_mlkem768_SECRETKEYBYTES);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_publickey)
+{
+	unsigned char *keypair;
+	size_t         keypair_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&keypair, &keypair_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (keypair_len !=
+		crypto_kem_mlkem768_SECRETKEYBYTES + crypto_kem_mlkem768_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_MLKEM768_KEYPAIRBYTES bytes long");
+		RETURN_THROWS();
+	}
+	RETURN_STRINGL((const char *) keypair + crypto_kem_mlkem768_SECRETKEYBYTES, crypto_kem_mlkem768_PUBLICKEYBYTES);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_enc)
+{
+	unsigned char  ciphertext[crypto_kem_mlkem768_CIPHERTEXTBYTES];
+	unsigned char  shared_secret[crypto_kem_mlkem768_SHAREDSECRETBYTES];
+	unsigned char *publickey;
+	size_t         publickey_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "s",
+									&publickey, &publickey_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (publickey_len != crypto_kem_mlkem768_PUBLICKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_MLKEM768_PUBLICKEYBYTES bytes long");
+		RETURN_THROWS();
+	}
+	if (crypto_kem_mlkem768_enc(ciphertext, shared_secret, publickey) != 0) {
+		sodium_memzero(shared_secret, sizeof shared_secret);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	array_init(return_value);
+	add_next_index_stringl(return_value, (const char *) ciphertext, sizeof ciphertext);
+	add_next_index_stringl(return_value, (const char *) shared_secret, sizeof shared_secret);
+	sodium_memzero(shared_secret, sizeof shared_secret);
+}
+
+PHP_FUNCTION(sodium_crypto_kem_mlkem768_dec)
+{
+	zend_string   *shared_secret;
+	unsigned char *ciphertext;
+	unsigned char *secretkey;
+	size_t         ciphertext_len;
+	size_t         secretkey_len;
+
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ss",
+									&ciphertext, &ciphertext_len,
+									&secretkey, &secretkey_len) == FAILURE) {
+		sodium_remove_param_values_from_backtrace(EG(exception));
+		RETURN_THROWS();
+	}
+	if (ciphertext_len != crypto_kem_mlkem768_CIPHERTEXTBYTES) {
+		zend_argument_error(sodium_exception_ce, 1, "must be SODIUM_CRYPTO_KEM_MLKEM768_CIPHERTEXTBYTES bytes long");
+		RETURN_THROWS();
+	}
+	if (secretkey_len != crypto_kem_mlkem768_SECRETKEYBYTES) {
+		zend_argument_error(sodium_exception_ce, 2, "must be SODIUM_CRYPTO_KEM_MLKEM768_SECRETKEYBYTES bytes long");
+		RETURN_THROWS();
+	}
+	shared_secret = zend_string_alloc(crypto_kem_mlkem768_SHAREDSECRETBYTES, 0);
+	if (crypto_kem_mlkem768_dec((unsigned char *) ZSTR_VAL(shared_secret),
+								ciphertext, secretkey) != 0) {
+		sodium_memzero(ZSTR_VAL(shared_secret), crypto_kem_mlkem768_SHAREDSECRETBYTES);
+		zend_string_efree(shared_secret);
+		zend_throw_exception(sodium_exception_ce, "internal error", 0);
+		RETURN_THROWS();
+	}
+	ZSTR_VAL(shared_secret)[crypto_kem_mlkem768_SHAREDSECRETBYTES] = 0;
+
+	RETURN_NEW_STR(shared_secret);
 }
 #endif

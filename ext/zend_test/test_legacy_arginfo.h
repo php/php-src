@@ -1,8 +1,17 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: a221a3df3815679d61fd546ba120fd3a374fe71f
+ * Stub hash: 6afc9cb5957742a565c3a23bf6806de950fac77e
  * Has decl header: yes */
 
+#include "zend_constants.h"
+#if (PHP_VERSION_ID >= 80100)
+#include "zend_enum.h"
+#endif
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_trigger_bailout, 0, 0, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_return_non_interned_string, 0, 0, 1)
+	ZEND_ARG_INFO(0, str)
 ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_array_return arginfo_zend_trigger_bailout
@@ -10,6 +19,10 @@ ZEND_END_ARG_INFO()
 #define arginfo_zend_test_nullable_array_return arginfo_zend_trigger_bailout
 
 #define arginfo_zend_test_void_return arginfo_zend_trigger_bailout
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_forward_reference, 0, 1, 1)
+	ZEND_ARG_INFO(1, value)
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_compile_string, 0, 0, 3)
 	ZEND_ARG_INFO(0, source_string)
@@ -27,13 +40,13 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_deprecated_nodiscard arginfo_zend_trigger_bailout
 
+#define arginfo_zend_test_child_init_count arginfo_zend_trigger_bailout
+
 #define arginfo_zend_test_aliased arginfo_zend_trigger_bailout
 
 #define arginfo_zend_test_deprecated_aliased arginfo_zend_trigger_bailout
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_create_unterminated_string, 0, 0, 1)
-	ZEND_ARG_INFO(0, str)
-ZEND_END_ARG_INFO()
+#define arginfo_zend_create_unterminated_string arginfo_zend_return_non_interned_string
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_terminate_string, 0, 0, 1)
 	ZEND_ARG_INFO(1, str)
@@ -49,19 +62,119 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_zend_delref arginfo_zend_leak_variable
 
-ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_string_or_object, 0, 0, 1)
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_erealloc_block_size, 0, 0, 2)
+	ZEND_ARG_INFO(0, old_size)
+	ZEND_ARG_INFO(0, new_size)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_serialization_bailout, 0, 0, 2)
+	ZEND_ARG_INFO(0, unserialize)
+	ZEND_ARG_INFO(0, locked)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_test_serialization_state arginfo_zend_trigger_bailout
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_bool, 0, 0, 1)
 	ZEND_ARG_INFO(0, param)
 ZEND_END_ARG_INFO()
 
-#define arginfo_zend_string_or_object_or_null arginfo_zend_string_or_object
+#define arginfo_zend_bool_or_null arginfo_zend_bool
 
-#define arginfo_zend_string_or_stdclass arginfo_zend_string_or_object
+#define arginfo_zend_bool_slow_zpp arginfo_zend_bool
 
-#define arginfo_zend_string_or_stdclass_or_null arginfo_zend_string_or_object
+#define arginfo_zend_bool_or_null_slow_zpp arginfo_zend_bool
 
-#define arginfo_zend_number_or_string arginfo_zend_string_or_object
+#define arginfo_zend_int arginfo_zend_bool
 
-#define arginfo_zend_number_or_string_or_null arginfo_zend_string_or_object
+#define arginfo_zend_int_or_null arginfo_zend_bool
+
+#define arginfo_zend_int_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_int_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_float arginfo_zend_bool
+
+#define arginfo_zend_float_or_null arginfo_zend_bool
+
+#define arginfo_zend_float_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_float_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_number arginfo_zend_bool
+
+#define arginfo_zend_number_or_null arginfo_zend_bool
+
+#define arginfo_zend_number_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_number_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_object arginfo_zend_bool
+
+#define arginfo_zend_object_or_null arginfo_zend_bool
+
+#define arginfo_zend_object_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_object_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_obj arginfo_zend_bool
+
+#define arginfo_zend_obj_or_null arginfo_zend_bool
+
+#define arginfo_zend_obj_or_class_name arginfo_zend_bool
+
+#define arginfo_zend_obj_or_class_name_or_null arginfo_zend_bool
+
+#define arginfo_zend_class_name arginfo_zend_bool
+
+#define arginfo_zend_class_name_or_null arginfo_zend_bool
+
+#define arginfo_zend_class_name_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_class_name_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_object_sdtClass arginfo_zend_bool
+
+#define arginfo_zend_object_sdtClass_or_null arginfo_zend_bool
+
+#define arginfo_zend_object_sdtClass_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_object_sdtClass_or_null_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_obj_sdtClass arginfo_zend_bool
+
+#define arginfo_zend_obj_sdtClass_or_null arginfo_zend_bool
+
+#define arginfo_zend_resource arginfo_zend_bool
+
+#define arginfo_zend_resource_or_null arginfo_zend_bool
+
+#define arginfo_zend_resource_slow_zpp arginfo_zend_bool
+
+#define arginfo_zend_resource_or_null_slow_zpp arginfo_zend_bool
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_emalloc, 0, 0, 1)
+	ZEND_ARG_INFO(0, size)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_callback, 0, 0, 1)
+	ZEND_ARG_INFO(0, callback)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_string_or_object arginfo_zend_bool
+
+#define arginfo_zend_string_or_object_or_null arginfo_zend_bool
+
+#define arginfo_zend_obj_stdclass_or_string arginfo_zend_bool
+
+#define arginfo_zend_obj_stdclass_or_string_or_null arginfo_zend_bool
+
+#define arginfo_zend_obj_stdclass_or_int arginfo_zend_bool
+
+#define arginfo_zend_obj_stdclass_or_int_or_null arginfo_zend_bool
+
+#define arginfo_zend_number_or_string arginfo_zend_bool
+
+#define arginfo_zend_number_or_string_or_null arginfo_zend_bool
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_iterable, 0, 0, 1)
 	ZEND_ARG_INFO(0, arg1)
@@ -101,6 +214,11 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_object_init_with_constructor, 0, 0, 1)
 	ZEND_ARG_VARIADIC_INFO(0, args)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_object_init_with_constructor_array, 0, 0, 2)
+	ZEND_ARG_INFO(0, class)
+	ZEND_ARG_INFO(0, args)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_call_method_if_exists, 0, 0, 2)
 	ZEND_ARG_INFO(0, obj)
 	ZEND_ARG_INFO(0, method)
@@ -117,9 +235,9 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_refcount, 0, 0, 1)
 	ZEND_ARG_INFO(0, value)
 ZEND_END_ARG_INFO()
 
-#define arginfo_zend_test_zend_ini_parse_quantity arginfo_zend_create_unterminated_string
+#define arginfo_zend_test_zend_ini_parse_quantity arginfo_zend_return_non_interned_string
 
-#define arginfo_zend_test_zend_ini_parse_uquantity arginfo_zend_create_unterminated_string
+#define arginfo_zend_test_zend_ini_parse_uquantity arginfo_zend_return_non_interned_string
 
 #define arginfo_zend_test_zend_ini_str arginfo_zend_trigger_bailout
 
@@ -140,6 +258,10 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_crash, 0, 0, 0)
 	ZEND_ARG_INFO(0, message)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_raise_and_throw, 0, 0, 1)
+	ZEND_ARG_INFO(0, signal)
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_fill_packed_array, 0, 0, 1)
@@ -171,9 +293,9 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_is_zend_ptr, 0, 0, 1)
 	ZEND_ARG_INFO(0, addr)
 ZEND_END_ARG_INFO()
 
-#define arginfo_zend_test_log_err_debug arginfo_zend_create_unterminated_string
+#define arginfo_zend_test_log_err_debug arginfo_zend_return_non_interned_string
 
-#define arginfo_zend_test_compile_to_ast arginfo_zend_create_unterminated_string
+#define arginfo_zend_test_compile_to_ast arginfo_zend_return_non_interned_string
 
 #define arginfo_zend_test_gh18756 arginfo_zend_trigger_bailout
 
@@ -185,6 +307,28 @@ ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_uri_parser, 0, 0, 2)
 ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_gh19792 arginfo_zend_trigger_bailout
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_handle_post_data, 0, 0, 3)
+	ZEND_ARG_INFO(0, stream)
+	ZEND_ARG_INFO(0, content_type)
+	ZEND_ARG_INFO(0, content_length)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_new_singleton_array arginfo_zend_trigger_bailout
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_set_local_var, 0, 0, 2)
+	ZEND_ARG_INFO(0, name)
+	ZEND_ARG_INFO(0, value)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_test_set_request_value arginfo_zend_test_refcount
+
+ZEND_BEGIN_ARG_INFO_EX(arginfo_zend_test_error_unwind, 0, 0, 2)
+	ZEND_ARG_INFO(0, error_type)
+	ZEND_ARG_INFO(0, error_msg)
+ZEND_END_ARG_INFO()
+
+#define arginfo_zend_test_error_unwind_frameless arginfo_zend_test_error_unwind
 
 #define arginfo_ZendTestNS2_namespaced_func arginfo_zend_trigger_bailout
 
@@ -263,23 +407,71 @@ ZEND_END_ARG_INFO()
 #define arginfo_class_ZendTestNS2_ZendSubNS_Foo_method arginfo_zend_trigger_bailout
 
 static ZEND_FUNCTION(zend_trigger_bailout);
+static ZEND_FUNCTION(zend_return_non_interned_string);
 static ZEND_FUNCTION(zend_test_array_return);
 static ZEND_FUNCTION(zend_test_nullable_array_return);
 static ZEND_FUNCTION(zend_test_void_return);
+static ZEND_FUNCTION(zend_test_forward_reference);
 static ZEND_FUNCTION(zend_test_compile_string);
 static ZEND_FUNCTION(zend_test_deprecated);
 static ZEND_FUNCTION(zend_test_deprecated_attr);
 static ZEND_FUNCTION(zend_test_nodiscard);
 static ZEND_FUNCTION(zend_test_deprecated_nodiscard);
+static ZEND_FUNCTION(zend_test_child_init_count);
 static ZEND_FUNCTION(zend_create_unterminated_string);
 static ZEND_FUNCTION(zend_terminate_string);
 static ZEND_FUNCTION(zend_leak_variable);
 static ZEND_FUNCTION(zend_leak_bytes);
 static ZEND_FUNCTION(zend_delref);
+static ZEND_FUNCTION(zend_test_erealloc_block_size);
+static ZEND_FUNCTION(zend_test_serialization_bailout);
+static ZEND_FUNCTION(zend_test_serialization_state);
+static ZEND_FUNCTION(zend_bool);
+static ZEND_FUNCTION(zend_bool_or_null);
+static ZEND_FUNCTION(zend_bool_slow_zpp);
+static ZEND_FUNCTION(zend_bool_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_int);
+static ZEND_FUNCTION(zend_int_or_null);
+static ZEND_FUNCTION(zend_int_slow_zpp);
+static ZEND_FUNCTION(zend_int_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_float);
+static ZEND_FUNCTION(zend_float_or_null);
+static ZEND_FUNCTION(zend_float_slow_zpp);
+static ZEND_FUNCTION(zend_float_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_number);
+static ZEND_FUNCTION(zend_number_or_null);
+static ZEND_FUNCTION(zend_number_slow_zpp);
+static ZEND_FUNCTION(zend_number_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_object);
+static ZEND_FUNCTION(zend_object_or_null);
+static ZEND_FUNCTION(zend_object_slow_zpp);
+static ZEND_FUNCTION(zend_object_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_obj);
+static ZEND_FUNCTION(zend_obj_or_null);
+static ZEND_FUNCTION(zend_obj_or_class_name);
+static ZEND_FUNCTION(zend_obj_or_class_name_or_null);
+static ZEND_FUNCTION(zend_class_name);
+static ZEND_FUNCTION(zend_class_name_or_null);
+static ZEND_FUNCTION(zend_class_name_slow_zpp);
+static ZEND_FUNCTION(zend_class_name_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_object_sdtClass);
+static ZEND_FUNCTION(zend_object_sdtClass_or_null);
+static ZEND_FUNCTION(zend_object_sdtClass_slow_zpp);
+static ZEND_FUNCTION(zend_object_sdtClass_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_obj_sdtClass);
+static ZEND_FUNCTION(zend_obj_sdtClass_or_null);
+static ZEND_FUNCTION(zend_resource);
+static ZEND_FUNCTION(zend_resource_or_null);
+static ZEND_FUNCTION(zend_resource_slow_zpp);
+static ZEND_FUNCTION(zend_resource_or_null_slow_zpp);
+static ZEND_FUNCTION(zend_test_emalloc);
+static ZEND_FUNCTION(zend_test_callback);
 static ZEND_FUNCTION(zend_string_or_object);
 static ZEND_FUNCTION(zend_string_or_object_or_null);
-static ZEND_FUNCTION(zend_string_or_stdclass);
-static ZEND_FUNCTION(zend_string_or_stdclass_or_null);
+static ZEND_FUNCTION(zend_obj_stdclass_or_string);
+static ZEND_FUNCTION(zend_obj_stdclass_or_string_or_null);
+static ZEND_FUNCTION(zend_obj_stdclass_or_int);
+static ZEND_FUNCTION(zend_obj_stdclass_or_int_or_null);
 static ZEND_FUNCTION(zend_number_or_string);
 static ZEND_FUNCTION(zend_number_or_string_or_null);
 static ZEND_FUNCTION(zend_iterable);
@@ -292,6 +484,7 @@ static ZEND_FUNCTION(zend_test_attribute_with_named_argument);
 static ZEND_FUNCTION(zend_get_current_func_name);
 static ZEND_FUNCTION(zend_call_method);
 static ZEND_FUNCTION(zend_object_init_with_constructor);
+static ZEND_FUNCTION(zend_object_init_with_constructor_array);
 static ZEND_FUNCTION(zend_call_method_if_exists);
 static ZEND_FUNCTION(zend_test_call_with_consumed_args);
 static ZEND_FUNCTION(zend_test_refcount);
@@ -306,6 +499,7 @@ static ZEND_FUNCTION(zend_test_zend_call_stack_use_all);
 static ZEND_FUNCTION(zend_test_is_string_marked_as_valid_utf8);
 static ZEND_FUNCTION(zend_get_map_ptr_last);
 static ZEND_FUNCTION(zend_test_crash);
+static ZEND_FUNCTION(zend_test_raise_and_throw);
 static ZEND_FUNCTION(zend_test_fill_packed_array);
 static ZEND_FUNCTION(zend_test_create_throwing_resource);
 static ZEND_FUNCTION(get_open_basedir);
@@ -324,6 +518,12 @@ static ZEND_FUNCTION(zend_test_gh18756);
 static ZEND_FUNCTION(zend_test_opcache_preloading);
 static ZEND_FUNCTION(zend_test_uri_parser);
 static ZEND_FUNCTION(zend_test_gh19792);
+static ZEND_FUNCTION(zend_test_handle_post_data);
+static ZEND_FUNCTION(zend_new_singleton_array);
+static ZEND_FUNCTION(zend_test_set_local_var);
+static ZEND_FUNCTION(zend_test_set_request_value);
+static ZEND_FUNCTION(zend_test_error_unwind);
+static ZEND_FUNCTION(zend_test_error_unwind_frameless);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_func);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_deprecated_func);
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_func);
@@ -357,9 +557,11 @@ static ZEND_METHOD(ZendTestNS2_ZendSubNS_Foo, method);
 
 static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_trigger_bailout, arginfo_zend_trigger_bailout)
+	ZEND_FE(zend_return_non_interned_string, arginfo_zend_return_non_interned_string)
 	ZEND_FE(zend_test_array_return, arginfo_zend_test_array_return)
 	ZEND_FE(zend_test_nullable_array_return, arginfo_zend_test_nullable_array_return)
 	ZEND_FE(zend_test_void_return, arginfo_zend_test_void_return)
+	ZEND_FE(zend_test_forward_reference, arginfo_zend_test_forward_reference)
 	ZEND_FE(zend_test_compile_string, arginfo_zend_test_compile_string)
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_deprecated", zif_zend_test_deprecated, arginfo_zend_test_deprecated, ZEND_ACC_DEPRECATED, NULL, NULL)
@@ -369,6 +571,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_deprecated_attr, arginfo_zend_test_deprecated_attr)
 	ZEND_FE(zend_test_nodiscard, arginfo_zend_test_nodiscard)
 	ZEND_FE(zend_test_deprecated_nodiscard, arginfo_zend_test_deprecated_nodiscard)
+	ZEND_FE(zend_test_child_init_count, arginfo_zend_test_child_init_count)
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_aliased", zif_zend_test_void_return, arginfo_zend_test_aliased, 0, NULL, NULL)
 #else
@@ -384,10 +587,55 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_leak_variable, arginfo_zend_leak_variable)
 	ZEND_FE(zend_leak_bytes, arginfo_zend_leak_bytes)
 	ZEND_FE(zend_delref, arginfo_zend_delref)
+	ZEND_FE(zend_test_erealloc_block_size, arginfo_zend_test_erealloc_block_size)
+	ZEND_FE(zend_test_serialization_bailout, arginfo_zend_test_serialization_bailout)
+	ZEND_FE(zend_test_serialization_state, arginfo_zend_test_serialization_state)
+	ZEND_FE(zend_bool, arginfo_zend_bool)
+	ZEND_FE(zend_bool_or_null, arginfo_zend_bool_or_null)
+	ZEND_FE(zend_bool_slow_zpp, arginfo_zend_bool_slow_zpp)
+	ZEND_FE(zend_bool_or_null_slow_zpp, arginfo_zend_bool_or_null_slow_zpp)
+	ZEND_FE(zend_int, arginfo_zend_int)
+	ZEND_FE(zend_int_or_null, arginfo_zend_int_or_null)
+	ZEND_FE(zend_int_slow_zpp, arginfo_zend_int_slow_zpp)
+	ZEND_FE(zend_int_or_null_slow_zpp, arginfo_zend_int_or_null_slow_zpp)
+	ZEND_FE(zend_float, arginfo_zend_float)
+	ZEND_FE(zend_float_or_null, arginfo_zend_float_or_null)
+	ZEND_FE(zend_float_slow_zpp, arginfo_zend_float_slow_zpp)
+	ZEND_FE(zend_float_or_null_slow_zpp, arginfo_zend_float_or_null_slow_zpp)
+	ZEND_FE(zend_number, arginfo_zend_number)
+	ZEND_FE(zend_number_or_null, arginfo_zend_number_or_null)
+	ZEND_FE(zend_number_slow_zpp, arginfo_zend_number_slow_zpp)
+	ZEND_FE(zend_number_or_null_slow_zpp, arginfo_zend_number_or_null_slow_zpp)
+	ZEND_FE(zend_object, arginfo_zend_object)
+	ZEND_FE(zend_object_or_null, arginfo_zend_object_or_null)
+	ZEND_FE(zend_object_slow_zpp, arginfo_zend_object_slow_zpp)
+	ZEND_FE(zend_object_or_null_slow_zpp, arginfo_zend_object_or_null_slow_zpp)
+	ZEND_FE(zend_obj, arginfo_zend_obj)
+	ZEND_FE(zend_obj_or_null, arginfo_zend_obj_or_null)
+	ZEND_FE(zend_obj_or_class_name, arginfo_zend_obj_or_class_name)
+	ZEND_FE(zend_obj_or_class_name_or_null, arginfo_zend_obj_or_class_name_or_null)
+	ZEND_FE(zend_class_name, arginfo_zend_class_name)
+	ZEND_FE(zend_class_name_or_null, arginfo_zend_class_name_or_null)
+	ZEND_FE(zend_class_name_slow_zpp, arginfo_zend_class_name_slow_zpp)
+	ZEND_FE(zend_class_name_or_null_slow_zpp, arginfo_zend_class_name_or_null_slow_zpp)
+	ZEND_FE(zend_object_sdtClass, arginfo_zend_object_sdtClass)
+	ZEND_FE(zend_object_sdtClass_or_null, arginfo_zend_object_sdtClass_or_null)
+	ZEND_FE(zend_object_sdtClass_slow_zpp, arginfo_zend_object_sdtClass_slow_zpp)
+	ZEND_FE(zend_object_sdtClass_or_null_slow_zpp, arginfo_zend_object_sdtClass_or_null_slow_zpp)
+	ZEND_FE(zend_obj_sdtClass, arginfo_zend_obj_sdtClass)
+	ZEND_FE(zend_obj_sdtClass_or_null, arginfo_zend_obj_sdtClass_or_null)
+	ZEND_FE(zend_resource, arginfo_zend_resource)
+	ZEND_FE(zend_resource_or_null, arginfo_zend_resource_or_null)
+	ZEND_FE(zend_resource_slow_zpp, arginfo_zend_resource_slow_zpp)
+	ZEND_FE(zend_resource_or_null_slow_zpp, arginfo_zend_resource_or_null_slow_zpp)
+	ZEND_FE(zend_test_emalloc, arginfo_zend_test_emalloc)
+	ZEND_FE(zend_test_callback, arginfo_zend_test_callback)
 	ZEND_FE(zend_string_or_object, arginfo_zend_string_or_object)
 	ZEND_FE(zend_string_or_object_or_null, arginfo_zend_string_or_object_or_null)
-	ZEND_FE(zend_string_or_stdclass, arginfo_zend_string_or_stdclass)
-	ZEND_FE(zend_string_or_stdclass_or_null, arginfo_zend_string_or_stdclass_or_null)
+	ZEND_FE(zend_obj_stdclass_or_string, arginfo_zend_obj_stdclass_or_string)
+	ZEND_FE(zend_obj_stdclass_or_string_or_null, arginfo_zend_obj_stdclass_or_string_or_null)
+	ZEND_FE(zend_obj_stdclass_or_int, arginfo_zend_obj_stdclass_or_int)
+	ZEND_FE(zend_obj_stdclass_or_int_or_null, arginfo_zend_obj_stdclass_or_int_or_null)
 	ZEND_FE(zend_number_or_string, arginfo_zend_number_or_string)
 	ZEND_FE(zend_number_or_string_or_null, arginfo_zend_number_or_string_or_null)
 	ZEND_FE(zend_iterable, arginfo_zend_iterable)
@@ -400,6 +648,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_get_current_func_name, arginfo_zend_get_current_func_name)
 	ZEND_FE(zend_call_method, arginfo_zend_call_method)
 	ZEND_FE(zend_object_init_with_constructor, arginfo_zend_object_init_with_constructor)
+	ZEND_FE(zend_object_init_with_constructor_array, arginfo_zend_object_init_with_constructor_array)
 	ZEND_FE(zend_call_method_if_exists, arginfo_zend_call_method_if_exists)
 	ZEND_FE(zend_test_call_with_consumed_args, arginfo_zend_test_call_with_consumed_args)
 	ZEND_FE(zend_test_refcount, arginfo_zend_test_refcount)
@@ -414,6 +663,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_is_string_marked_as_valid_utf8, arginfo_zend_test_is_string_marked_as_valid_utf8)
 	ZEND_FE(zend_get_map_ptr_last, arginfo_zend_get_map_ptr_last)
 	ZEND_FE(zend_test_crash, arginfo_zend_test_crash)
+	ZEND_FE(zend_test_raise_and_throw, arginfo_zend_test_raise_and_throw)
 	ZEND_FE(zend_test_fill_packed_array, arginfo_zend_test_fill_packed_array)
 	ZEND_FE(zend_test_create_throwing_resource, arginfo_zend_test_create_throwing_resource)
 	ZEND_FE(get_open_basedir, arginfo_get_open_basedir)
@@ -432,6 +682,12 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(zend_test_opcache_preloading, arginfo_zend_test_opcache_preloading)
 	ZEND_FE(zend_test_uri_parser, arginfo_zend_test_uri_parser)
 	ZEND_FE(zend_test_gh19792, arginfo_zend_test_gh19792)
+	ZEND_FE(zend_test_handle_post_data, arginfo_zend_test_handle_post_data)
+	ZEND_FE(zend_new_singleton_array, arginfo_zend_new_singleton_array)
+	ZEND_FE(zend_test_set_local_var, arginfo_zend_test_set_local_var)
+	ZEND_FE(zend_test_set_request_value, arginfo_zend_test_set_request_value)
+	ZEND_FE(zend_test_error_unwind, arginfo_zend_test_error_unwind)
+	ZEND_FE(zend_test_error_unwind_frameless, arginfo_zend_test_error_unwind_frameless)
 #if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_func"), zif_ZendTestNS2_namespaced_func, arginfo_ZendTestNS2_namespaced_func, 0, NULL, NULL)
 #else

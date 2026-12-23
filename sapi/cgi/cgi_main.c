@@ -525,10 +525,10 @@ static size_t sapi_fcgi_read_post(char *buffer, size_t count_bytes)
 }
 
 #ifdef PHP_WIN32
-/* The result needs to be freed! See sapi_getenv(). */
-static char *cgi_getenv_win32(const char *name, size_t name_len)
+static zend_string *cgi_getenv_win32(const char *name, size_t name_len)
 {
-	char *ret = NULL;
+	zend_string *ret = NULL;
+	char *tmp = NULL;
 	wchar_t *keyw, *valw;
 	size_t size;
 	int rc;
@@ -544,13 +544,17 @@ static char *cgi_getenv_win32(const char *name, size_t name_len)
 		return NULL;
 	}
 
-	valw = emalloc((size + 1) * sizeof(wchar_t));
+	valw = safe_emalloc(size + 1, sizeof(wchar_t), 0);
 
 	rc = _wgetenv_s(&size, valw, size, keyw);
 	if (!rc) {
-		ret = php_win32_cp_w_to_any(valw);
+		tmp = php_win32_cp_w_to_any(valw);
+	}
+	if (tmp) {
+		ret = zend_string_init(tmp, strlen(tmp), 0);
 	}
 
+	free(tmp);
 	free(keyw);
 	efree(valw);
 
@@ -558,16 +562,17 @@ static char *cgi_getenv_win32(const char *name, size_t name_len)
 }
 #endif
 
-static char *sapi_cgi_getenv(const char *name, size_t name_len)
+static zend_string *sapi_cgi_getenv(const char *name, size_t name_len)
 {
 #ifndef PHP_WIN32
-	return getenv(name);
+	char *ret = getenv(name);
+	return ret ? zend_string_init(ret, strlen(ret), 0) : NULL;
 #else
 	return cgi_getenv_win32(name, name_len);
 #endif
 }
 
-static char *sapi_fcgi_getenv(const char *name, size_t name_len)
+static zend_string *sapi_fcgi_getenv(const char *name, size_t name_len)
 {
 	/* when php is started by mod_fastcgi, no regular environment
 	 * is provided to PHP.  It is always sent to PHP at the start
@@ -576,22 +581,12 @@ static char *sapi_fcgi_getenv(const char *name, size_t name_len)
 	fcgi_request *request = (fcgi_request*) SG(server_context);
 	char *ret = fcgi_getenv(request, name, (int)name_len);
 
-#ifndef PHP_WIN32
-	if (ret) return ret;
-	/*  if cgi, or fastcgi and not found in fcgi env
-		check the regular environment */
-	return getenv(name);
-#else
 	if (ret) {
-		/* The functions outside here don't know, where does it come
-			from. They'll need to free the returned memory as it's
-			not necessary from the fcgi env. */
-		return strdup(ret);
+		return zend_string_init(ret, strlen(ret), 0);
 	}
 	/*  if cgi, or fastcgi and not found in fcgi env
 		check the regular environment */
-	return cgi_getenv_win32(name, name_len);
-#endif
+	return sapi_cgi_getenv(name, name_len);
 }
 
 static char *_sapi_cgi_putenv(char *name, size_t name_len, char *value)
@@ -999,7 +994,6 @@ static sapi_module_struct cgi_sapi_module = {
 	sapi_cgi_register_variables,	/* register server variables */
 	sapi_cgi_log_message,			/* Log message */
 	NULL,							/* Get request time */
-	NULL,							/* Child terminate */
 
 	STANDARD_SAPI_MODULE_PROPERTIES
 };
@@ -1282,9 +1276,9 @@ static void init_request_info(fcgi_request *request)
 						 */
 						size_t slen = len - strlen(pt);
 						size_t pilen = env_path_info ? strlen(env_path_info) : 0;
-						char *path_info = env_path_info ? env_path_info + pilen - slen : NULL;
+						char *path_info = (env_path_info && pilen > slen) ? env_path_info + pilen - slen : NULL;
 
-						if (orig_path_info != path_info) {
+						if (path_info && orig_path_info != path_info) {
 							if (orig_path_info) {
 								char old;
 
@@ -1763,8 +1757,6 @@ int main(int argc, char *argv[])
 # endif
 #endif
 
-	zend_signal_startup();
-
 #ifdef ZTS
 	ts_allocate_id(&php_cgi_globals_id, sizeof(php_cgi_globals_struct), (ts_allocate_ctor) php_cgi_globals_ctor, NULL);
 #else
@@ -2045,7 +2037,6 @@ consult the installation file that came with this distribution, or visit \n\
 						sigaction(SIGTERM, &old_term, 0);
 						sigaction(SIGQUIT, &old_quit, 0);
 						sigaction(SIGINT,  &old_int,  0);
-						zend_signal_init();
 						break;
 					case -1:
 						perror("php (pre-forking)");
@@ -2085,7 +2076,6 @@ consult the installation file that came with this distribution, or visit \n\
 			}
 		} else {
 			parent = 0;
-			zend_signal_init();
 		}
 
 #else

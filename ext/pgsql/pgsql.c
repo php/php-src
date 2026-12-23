@@ -35,7 +35,6 @@
 #include "php_pgsql.h"
 #include "php_globals.h"
 #include "zend_exceptions.h"
-#include "zend_attributes.h"
 #include "zend_interfaces.h"
 #include "php_network.h"
 
@@ -113,6 +112,7 @@ char pgsql_libpq_version[16];
 
 ZEND_DECLARE_MODULE_GLOBALS(pgsql)
 static PHP_GINIT_FUNCTION(pgsql);
+static PHP_GSHUTDOWN_FUNCTION(pgsql);
 
 static const zend_module_dep pgsql_module_deps[] = {
 	ZEND_MOD_REQUIRED("pcre")
@@ -133,7 +133,7 @@ zend_module_entry pgsql_module_entry = {
 	PHP_PGSQL_VERSION,
 	PHP_MODULE_GLOBALS(pgsql),
 	PHP_GINIT(pgsql),
-	NULL,
+	PHP_GSHUTDOWN(pgsql),
 	NULL,
 	STANDARD_MODULE_PROPERTIES_EX
 };
@@ -223,8 +223,31 @@ static zend_function *pgsql_result_get_constructor(zend_object *object) {
 	return NULL;
 }
 
+static void pgsql_field_names_free(zend_string **names, int num_fields)
+{
+	for (int i = 0; i < num_fields; i++) {
+		zend_string_release_ex(names[i], false);
+	}
+	efree(names);
+}
+
+static zend_string **pgsql_field_names_build(PGresult *result, int num_fields)
+{
+	zend_string **names = safe_emalloc(num_fields, sizeof(zend_string *), 0);
+	for (int i = 0; i < num_fields; i++) {
+		const char *name = PQfname(result, i);
+		names[i] = zend_string_init(name, strlen(name), false);
+		zend_string_hash_val(names[i]);
+	}
+	return names;
+}
+
 static void pgsql_result_free(pgsql_result_handle *pg_result)
 {
+	if (pg_result->field_names) {
+		pgsql_field_names_free(pg_result->field_names, PQnfields(pg_result->result));
+		pg_result->field_names = NULL;
+	}
 	PQclear(pg_result->result);
 	pg_result->result = NULL;
 }
@@ -288,13 +311,11 @@ static zend_string *_php_pgsql_trim_message(const char *message)
 
 static void php_pgsql_set_default_link(zend_object *obj)
 {
-	GC_ADDREF(obj);
-
 	if (PGG(default_link) != NULL) {
 		zend_object_release(PGG(default_link));
 	}
 
-	PGG(default_link) = obj;
+	PGG(default_link) = zend_object_copy(obj);
 }
 
 static void _close_pgsql_plink(zend_resource *rsrc)
@@ -330,7 +351,7 @@ static void _php_pgsql_notice_handler(void *l, const char *message)
 
 	zend_string *trimmed_message = _php_pgsql_trim_message(message);
 	if (PGG(log_notices)) {
-		php_error_docref(NULL, E_NOTICE, "%s", ZSTR_VAL(trimmed_message));
+		php_error_docref(NULL, E_NOTICE, "%pS", trimmed_message);
 	}
 
 	ZVAL_STR(&tmp, trimmed_message);
@@ -599,14 +620,18 @@ PHP_MINIT_FUNCTION(pgsql)
 	return SUCCESS;
 }
 
+static PHP_GSHUTDOWN_FUNCTION(pgsql)
+{
+	zend_hash_destroy(&pgsql_globals->connections);
+
+	for (size_t i = 0; i < PGSQL_MAX_REGEXES; i++) {
+		zend_string_release_ex(pgsql_globals->regexes[i], true);
+	}
+}
+
 PHP_MSHUTDOWN_FUNCTION(pgsql)
 {
 	UNREGISTER_INI_ENTRIES();
-	zend_hash_destroy(&PGG(connections));
-
-	for (size_t i = 0; i < PGSQL_MAX_REGEXES; i ++)
-		zend_string_release_ex(PGG(regexes[i]), true);
-
 	return SUCCESS;
 }
 
@@ -697,7 +722,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				if (pgsql) {
 					PQfinish(pgsql);
 				}
-				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %s", ZSTR_VAL(msgbuf));
+				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %pS", msgbuf);
 				zend_string_release(msgbuf);
 				goto err;
 			}
@@ -783,7 +808,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				if (pgsql) {
 					PQfinish(pgsql);
 				}
-				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %s", ZSTR_VAL(msgbuf));
+				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %pS", msgbuf);
 				zend_string_release(msgbuf);
 				goto err;
 			}
@@ -794,7 +819,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				if (pgsql) {
 					PQfinish(pgsql);
 				}
-				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %s", ZSTR_VAL(msgbuf));
+				php_error_docref(NULL, E_WARNING, "Unable to connect to PostgreSQL server: %pS", msgbuf);
 				zend_string_release(msgbuf);
 				goto err;
 			}
@@ -909,7 +934,6 @@ PHP_FUNCTION(pg_close)
 #define PHP_PG_HOST 6
 #define PHP_PG_VERSION 7
 #define PHP_PG_JIT 8
-#define PHP_PG_SERVICE 9
 
 /* php_pgsql_get_link_info */
 static void php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAMETERS, int entry_type)
@@ -994,12 +1018,6 @@ static void php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAMETERS, int entry_type
 			PQclear(res);
 			return;
 		}
-#if defined(HAVE_PG_SERVICE)
-		case PHP_PG_SERVICE: {
-			result = PQservice(pgsql);
-			break;
-		}
-#endif
 		default: ZEND_UNREACHABLE();
 	}
 	if (result) {
@@ -1055,13 +1073,6 @@ PHP_FUNCTION(pg_jit)
 {
 	php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAM_PASSTHRU,PHP_PG_JIT);
 }
-
-#if defined(HAVE_PG_SERVICE)
-PHP_FUNCTION(pg_service)
-{
-	php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAM_PASSTHRU,PHP_PG_SERVICE);
-}
-#endif
 
 /* Returns the value of a server parameter */
 PHP_FUNCTION(pg_parameter_status)
@@ -1234,7 +1245,7 @@ static char **php_pgsql_make_arguments(const HashTable *param_arr, int *num_para
 {
 	/* This conversion is safe because of the limit of number of elements in a table. */
 	*num_params = (int) zend_hash_num_elements(param_arr);
-	char **params = safe_emalloc(sizeof(char *), *num_params, 0);
+	char **params = safe_emalloc(*num_params, sizeof(char *), 0);
 	uint32_t i = 0;
 
 	ZEND_HASH_FOREACH_VAL(param_arr, zval *tmp) {
@@ -1968,7 +1979,6 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 	PGresult            *pgsql_result;
 	pgsql_result_handle *pg_result;
 	int             i, num_fields, pgsql_row;
-	char            *field_name;
 
 	if (!row_is_null && row < 0) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");
@@ -2004,30 +2014,33 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 		pg_result->row++;
 	}
 
-	array_init(return_value);
-	for (i = 0, num_fields = PQnfields(pgsql_result); i < num_fields; i++) {
+	num_fields = PQnfields(pgsql_result);
+	if ((result_type & PGSQL_ASSOC) && !pg_result->field_names) {
+		pg_result->field_names = pgsql_field_names_build(pgsql_result, num_fields);
+	}
+	zend_string **names = pg_result->field_names;
+
+	array_init_size(return_value, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+	HashTable *ht = Z_ARRVAL_P(return_value);
+	for (i = 0; i < num_fields; i++) {
+		zval zv;
 		if (PQgetisnull(pgsql_result, pgsql_row, i)) {
-			if (result_type & PGSQL_NUM) {
-				add_index_null(return_value, i);
-			}
-			if (result_type & PGSQL_ASSOC) {
-				field_name = PQfname(pgsql_result, i);
-				add_assoc_null(return_value, field_name);
-			}
+			ZVAL_NULL(&zv);
 		} else {
 			const char *element = PQgetvalue(pgsql_result, pgsql_row, i);
-			if (element) {
-				const size_t element_len = strlen(element);
-
-				if (result_type & PGSQL_NUM) {
-					add_index_stringl(return_value, i, element, element_len);
-				}
-
-				if (result_type & PGSQL_ASSOC) {
-					field_name = PQfname(pgsql_result, i);
-					add_assoc_stringl(return_value, field_name, element, element_len);
-				}
+			if (!element) {
+				continue;
 			}
+			ZVAL_STRINGL(&zv, element, strlen(element));
+		}
+		if (result_type & PGSQL_NUM) {
+			zend_hash_index_update(ht, i, &zv);
+			if (result_type & PGSQL_ASSOC) {
+				Z_TRY_ADDREF(zv);
+			}
+		}
+		if (result_type & PGSQL_ASSOC) {
+			zend_symtable_update(ht, names[i], &zv);
 		}
 	}
 	return true;
@@ -2149,8 +2162,8 @@ PHP_FUNCTION(pg_fetch_object)
 
 	if (UNEXPECTED(!constructor && ctor_params && zend_hash_num_elements(ctor_params) > 0)) {
 		zend_argument_value_error(4,
-			"must be empty when the specified class (%s) does not have a constructor",
-			ZSTR_VAL(ce->name)
+			"must be empty when the specified class (%pS) does not have a constructor",
+			ce->name
 		);
 		RETURN_THROWS();
 	}
@@ -2284,9 +2297,9 @@ static void php_pgsql_data_info(INTERNAL_FUNCTION_PARAMETERS, int entry_type, bo
 
 	if (ZEND_NUM_ARGS() == 2) {
 		if (nullable_row) {
-			zend_error(E_DEPRECATED, "Calling %s() with 2 arguments is deprecated, "
+			zend_error(E_DEPRECATED, "Calling %pS() with 2 arguments is deprecated, "
 				"use the 3-parameter signature with a null $row parameter instead",
-				ZSTR_VAL(EX(func)->common.function_name));
+				EX(func)->common.function_name);
 			if (UNEXPECTED(EG(exception))) {
 				RETURN_THROWS();
 			}
@@ -2802,7 +2815,7 @@ PHP_FUNCTION(pg_lo_read)
 	CHECK_PGSQL_LOB(pgsql);
 
 	if (buffer_length < 0) {
-		zend_argument_value_error(2, "must be greater or equal than 0");
+		zend_argument_value_error(2, "must be greater than or equal to 0");
 		RETURN_THROWS();
 	}
 
@@ -2831,7 +2844,7 @@ PHP_FUNCTION(pg_lo_write)
 
 	ZEND_PARSE_PARAMETERS_START(2, 3)
 		Z_PARAM_OBJECT_OF_CLASS(pgsql_id, pgsql_lob_ce)
-		Z_PARAM_PATH_STR(str)
+		Z_PARAM_STR(str)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG_OR_NULL(z_len, z_len_is_null)
 	ZEND_PARSE_PARAMETERS_END();
@@ -2842,7 +2855,7 @@ PHP_FUNCTION(pg_lo_write)
 			RETURN_THROWS();
 		}
 		if (z_len > (zend_long)ZSTR_LEN(str)) {
-			zend_argument_value_error(3, "must be less than or equal to the length of argument #2 ($buf)");
+			zend_argument_value_error(3, "must be less than or equal to the length of argument #2 ($data)");
 			RETURN_THROWS();
 		}
 		len = z_len;
@@ -3427,13 +3440,13 @@ static zend_result pgsql_copy_from_query(PGconn *pgsql, PGresult *pgsql_result, 
 	}
 
 	int result;
-	if (ZSTR_LEN(tmp) > 0 && ZSTR_VAL(tmp)[ZSTR_LEN(tmp) - 1] != '\n') {
+	if (ZSTR_LEN(tmp) == 0 || zend_string_ends_with_literal(tmp, "\n")) {
+		result = PQputCopyData(pgsql, ZSTR_VAL(tmp), ZSTR_LEN(tmp));
+	} else {
 		char *zquery = zend_cstr_append_char(
 			ZSTR_VAL(tmp), ZSTR_LEN(tmp), '\n');
 		result = PQputCopyData(pgsql, zquery, ZSTR_LEN(tmp) + 1);
 		efree(zquery);
-	} else {
-		result = PQputCopyData(pgsql, ZSTR_VAL(tmp), ZSTR_LEN(tmp));
 	}
 
 	zend_tmp_string_release(tmp_tmp);
@@ -3655,7 +3668,7 @@ PHP_FUNCTION(pg_unescape_bytea)
 
 	tmp = (char *)PQunescapeBytea((unsigned char*)from, &to_len);
 	if (!tmp) {
-		zend_error_noreturn(E_ERROR, "Out of memory");
+		zend_mm_unrecoverable_error("Out of memory");
 	}
 
 	RETVAL_STRINGL(tmp, to_len);
@@ -3839,7 +3852,7 @@ PHP_FUNCTION(pg_connection_reset)
 	pgsql = link->conn;
 
 	PQreset(pgsql);
-	
+
 	RETURN_BOOL(PQstatus(pgsql) != CONNECTION_BAD);
 }
 /* }}} */
@@ -4434,6 +4447,7 @@ static int php_pgsql_fd_cast(php_stream *stream, int cast_as, void **ret) /* {{{
 
 	switch (cast_as)	{
 		case PHP_STREAM_AS_FD_FOR_SELECT:
+		case PHP_STREAM_AS_FD_FOR_POLL:
 		case PHP_STREAM_AS_FD:
 		case PHP_STREAM_AS_SOCKETD: {
 				int fd_number = PQsocket(pgsql);
@@ -4557,7 +4571,7 @@ PHP_PGSQL_API zend_result php_pgsql_meta_data(PGconn *pg_link, const zend_string
 	tmp_name = php_strtok_r(src, ".", &tmp_name2);
 	if (!tmp_name) {
 		efree(src);
-		zend_argument_value_error(2, "must be specified (%s)", ZSTR_VAL(table_name));
+		zend_argument_value_error(2, "must be specified (%pS)", table_name);
 		return FAILURE;
 	}
 	if (!tmp_name2 || !*tmp_name2) {
@@ -4586,10 +4600,10 @@ PHP_PGSQL_API zend_result php_pgsql_meta_data(PGconn *pg_link, const zend_string
 						  "WHERE a.attnum > 0 AND c.relname = '");
 	}
 	len = strlen(tmp_name2);
-	escaped = (char *)safe_emalloc(len, 2, 1);
+	escaped = (char *)safe_emalloc(len * 2, sizeof(char), 1);
 	new_len = PQescapeStringConn(pg_link, escaped, tmp_name2, len, &err);
 	if (err) {
-		php_error_docref(NULL, E_WARNING, "Escaping table name '%s' failed", ZSTR_VAL(table_name));
+		php_error_docref(NULL, E_WARNING, "Escaping table name '%pS' failed", table_name);
 		efree(src);
 		efree(escaped);
 		smart_str_free(&querystr);
@@ -4602,10 +4616,10 @@ PHP_PGSQL_API zend_result php_pgsql_meta_data(PGconn *pg_link, const zend_string
 
 	smart_str_appends(&querystr, "' AND n.nspname = '");
 	len = strlen(tmp_name);
-	escaped = (char *)safe_emalloc(len, 2, 1);
+	escaped = (char *)safe_emalloc(len * 2, sizeof(char), 1);
 	new_len = PQescapeStringConn(pg_link, escaped, tmp_name, len, &err);
 	if (err) {
-		php_error_docref(NULL, E_WARNING, "Escaping table namespace '%s' failed", ZSTR_VAL(table_name));
+		php_error_docref(NULL, E_WARNING, "Escaping table namespace '%pS' failed", table_name);
 		efree(src);
 		efree(escaped);
 		smart_str_free(&querystr);
@@ -4622,7 +4636,7 @@ PHP_PGSQL_API zend_result php_pgsql_meta_data(PGconn *pg_link, const zend_string
 
 	pg_result = PQexec(pg_link, ZSTR_VAL(querystr.s));
 	if (PQresultStatus(pg_result) != PGRES_TUPLES_OK || (num_rows = PQntuples(pg_result)) == 0) {
-		php_error_docref(NULL, E_WARNING, "Table '%s' doesn't exists", ZSTR_VAL(table_name));
+		php_error_docref(NULL, E_WARNING, "Table '%pS' doesn't exists", table_name);
 		smart_str_free(&querystr);
 		PQclear(pg_result);
 		return FAILURE;
@@ -4853,7 +4867,7 @@ static zend_string *php_pgsql_add_quotes(zend_string *src)
 		} \
 		/* raise error if it's not null and cannot be ignored */ \
 		else if (!(opt & PGSQL_CONV_IGNORE_NOT_NULL) && Z_TYPE_P(not_null) == IS_TRUE) { \
-			php_error_docref(NULL, E_NOTICE, "Detected NULL for 'NOT NULL' field '%s'", ZSTR_VAL(field)); \
+			php_error_docref(NULL, E_NOTICE, "Detected NULL for 'NOT NULL' field '%pS'", field); \
 			err = 1; \
 		} \
 	}
@@ -4897,7 +4911,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 		}
 
 		if (!err && (def = zend_hash_find(Z_ARRVAL(meta), field)) == NULL) {
-			php_error_docref(NULL, E_NOTICE, "Invalid field name (%s) in values", ZSTR_VAL(field));
+			php_error_docref(NULL, E_NOTICE, "Invalid field name (%pS) in values", field);
 			err = 1;
 		}
 		if (!err && (type = zend_hash_str_find(Z_ARRVAL_P(def), "type", sizeof("type") - 1)) == NULL) {
@@ -4955,7 +4969,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 								ZVAL_STRINGL(&new_val, "'f'", sizeof("'f'")-1);
 							}
 							else {
-								zend_value_error("%s(): Field \"%s\" must be of type bool, invalid PostgreSQL string boolean value \"%s\" given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(val));
+								zend_value_error("%s(): Field \"%pS\" must be of type bool, invalid PostgreSQL string boolean value \"%pS\" given", get_active_function_name(), field, Z_STR_P(val));
 								err = 1;
 							}
 						}
@@ -4987,7 +5001,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null|int|bool, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null|int|bool, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5029,7 +5043,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type int|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type int|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5074,7 +5088,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type %s|int|null, %s given", get_active_function_name(), (data_type == PG_MONEY ? "money" : "float"), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%s\" must be of type %pS|int|null, %pS given", get_active_function_name(), (data_type == PG_MONEY ? "money" : "float"), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5140,12 +5154,12 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
 					if (escape_err) {
-						php_error_docref(NULL, E_NOTICE, 
-							"String value escaping failed for PostgreSQL '%s' (%s)",
-							Z_STRVAL_P(type), ZSTR_VAL(field));
+						php_error_docref(NULL, E_NOTICE,
+							"String value escaping failed for PostgreSQL '%pS' (%pS)",
+							Z_STR_P(type), field);
 					} else {
-						zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given",
-							get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+						zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given",
+							get_active_function_name(), field, Z_STR_P(type));
 					}
 				}
 				break;
@@ -5188,7 +5202,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type int|null, %s given", get_active_function_name(), ZSTR_VAL(field), zend_zval_value_name(val));
+					zend_type_error("%s(): Field \"%pS\" must be of type int|null, %s given", get_active_function_name(), field, zend_zval_value_name(val));
 				}
 				break;
 
@@ -5223,9 +5237,9 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
 					if (err == 2) {
-						zend_value_error("%s(): Field \"%s\" must be a valid IPv4 or IPv6 address string, \"%s\" given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(val));
+						zend_value_error("%s(): Field \"%pS\" must be a valid IPv4 or IPv6 address string, \"%pS\" given", get_active_function_name(), field, Z_STR_P(val));
 					} else {
-						zend_type_error("%s(): Field \"%s\" must be of type string|null, given %s", get_active_function_name(), ZSTR_VAL(field), zend_zval_value_name(val));
+						zend_type_error("%s(): Field \"%pS\" must be of type string|null, given %s", get_active_function_name(), field, zend_zval_value_name(val));
 					}
 				}
 				break;
@@ -5258,7 +5272,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5288,7 +5302,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5318,7 +5332,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5365,7 +5379,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 			case PG_BYTEA:
@@ -5381,7 +5395,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 
 							tmp = PQescapeByteaConn(pg_link, (unsigned char *)Z_STRVAL_P(val), Z_STRLEN_P(val), &to_len);
 							if (tmp == NULL) {
-								php_error_docref(NULL, E_NOTICE, "Escaping value failed for %s field (%s)", Z_STRVAL_P(type), ZSTR_VAL(field));
+								php_error_docref(NULL, E_NOTICE, "Escaping value failed for %pS field (%pS)", Z_STR_P(type), field);
 								err = 1;
 								break;
 							}
@@ -5411,7 +5425,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
@@ -5440,13 +5454,13 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				}
 				PGSQL_CONV_CHECK_IGNORE();
 				if (err) {
-					zend_type_error("%s(): Field \"%s\" must be of type string|null, %s given", get_active_function_name(), ZSTR_VAL(field), Z_STRVAL_P(type));
+					zend_type_error("%s(): Field \"%pS\" must be of type string|null, %pS given", get_active_function_name(), field, Z_STR_P(type));
 				}
 				break;
 
 			default:
 				/* should not happen */
-				php_error_docref(NULL, E_NOTICE, "Unknown or system data type '%s' for '%s'. Report error", Z_STRVAL_P(type), ZSTR_VAL(field));
+				php_error_docref(NULL, E_NOTICE, "Unknown or system data type '%pS' for '%pS'. Report error", Z_STR_P(type), field);
 				err = 1;
 				break;
 		} /* switch */
@@ -5463,7 +5477,7 @@ PHP_PGSQL_API zend_result php_pgsql_convert(PGconn *pg_link, const zend_string *
 				char *escaped = PQescapeIdentifier(pg_link, ZSTR_VAL(field), ZSTR_LEN(field));
 				if (escaped == NULL) {
 					/* This cannot fail because of invalid string but only due to failed memory allocation */
-					php_error_docref(NULL, E_NOTICE, "Escaping field '%s' failed", ZSTR_VAL(field));
+					php_error_docref(NULL, E_NOTICE, "Escaping field '%pS' failed", field);
 					err = 1;
 					break;
 				}
@@ -5560,7 +5574,7 @@ static inline zend_result build_tablename(smart_str *querystr, PGconn *pg_link, 
 	} else {
 		char *escaped = PQescapeIdentifier(pg_link, ZSTR_VAL(table), len);
 		if (escaped == NULL) {
-			php_error_docref(NULL, E_NOTICE, "Failed to escape table name '%s'", ZSTR_VAL(table));
+			php_error_docref(NULL, E_NOTICE, "Failed to escape table name '%pS'", table);
 			return FAILURE;
 		}
 		smart_str_appends(querystr, escaped);
@@ -5576,7 +5590,7 @@ static inline zend_result build_tablename(smart_str *querystr, PGconn *pg_link, 
 		} else {
 			char *escaped = PQescapeIdentifier(pg_link, after_dot, len);
 			if (escaped == NULL) {
-				php_error_docref(NULL, E_NOTICE, "Failed to escape table name '%s'", ZSTR_VAL(table));
+				php_error_docref(NULL, E_NOTICE, "Failed to escape table name '%pS'", table);
 				return FAILURE;
 			}
 			smart_str_appendc(querystr, '.');
@@ -5636,7 +5650,7 @@ PHP_PGSQL_API zend_result php_pgsql_insert(PGconn *pg_link, const zend_string *t
 		if (opt & PGSQL_DML_ESCAPE) {
 			tmp = PQescapeIdentifier(pg_link, ZSTR_VAL(fld), ZSTR_LEN(fld));
 			if (tmp == NULL) {
-				php_error_docref(NULL, E_NOTICE, "Failed to escape field '%s'", ZSTR_VAL(fld));
+				php_error_docref(NULL, E_NOTICE, "Failed to escape field '%pS'", fld);
 				goto cleanup;
 			}
 			smart_str_appends(&querystr, tmp);
@@ -5656,10 +5670,10 @@ PHP_PGSQL_API zend_result php_pgsql_insert(PGconn *pg_link, const zend_string *t
 			case IS_STRING:
 				if (opt & PGSQL_DML_ESCAPE) {
 					int error;
-					char *tmp = safe_emalloc(Z_STRLEN_P(val), 2, 1);
+					char *tmp = safe_emalloc(Z_STRLEN_P(val) * 2, sizeof(char), 1);
 					size_t new_len = PQescapeStringConn(pg_link, tmp, Z_STRVAL_P(val), Z_STRLEN_P(val), &error);
 					if (error) {
-						php_error_docref(NULL, E_NOTICE, "Failed to escape field '%s' value", ZSTR_VAL(fld));
+						php_error_docref(NULL, E_NOTICE, "Failed to escape field '%pS' value", fld);
 						efree(tmp);
 						goto cleanup;
 					}
@@ -5740,8 +5754,9 @@ PHP_FUNCTION(pg_insert)
 	}
 
 	if (option & ~(PGSQL_CONV_OPTS|PGSQL_DML_NO_CONV|PGSQL_DML_EXEC|PGSQL_DML_ASYNC|PGSQL_DML_STRING|PGSQL_DML_ESCAPE)) {
-		zend_argument_value_error(4, "must be a valid bit mask of PGSQL_CONV_FORCE_NULL, PGSQL_DML_NO_CONV, "
-			"PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, PGSQL_DML_ASYNC, and PGSQL_DML_STRING");
+		zend_argument_value_error(4, "must be a valid bit mask of PGSQL_CONV_IGNORE_DEFAULT, PGSQL_CONV_FORCE_NULL, "
+			"PGSQL_CONV_IGNORE_NOT_NULL, PGSQL_DML_NO_CONV, PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, PGSQL_DML_ASYNC, "
+			"and PGSQL_DML_STRING");
 		RETURN_THROWS();
 	}
 
@@ -5820,7 +5835,7 @@ static inline int build_assignment_string(PGconn *pg_link, smart_str *querystr, 
 		if (opt & PGSQL_DML_ESCAPE) {
 			char *tmp = PQescapeIdentifier(pg_link, ZSTR_VAL(fld), ZSTR_LEN(fld));
 			if (tmp == NULL) {
-				php_error_docref(NULL, E_NOTICE, "Failed to escape field '%s'", ZSTR_VAL(fld));
+				php_error_docref(NULL, E_NOTICE, "Failed to escape field '%pS'", fld);
 				return -1;
 			}
 			smart_str_appends(querystr, tmp);
@@ -5839,10 +5854,10 @@ static inline int build_assignment_string(PGconn *pg_link, smart_str *querystr, 
 			case IS_STRING:
 				if (opt & PGSQL_DML_ESCAPE) {
 					int error;
-					char *tmp = (char *)safe_emalloc(Z_STRLEN_P(val), 2, 1);
+					char *tmp = (char *)safe_emalloc(Z_STRLEN_P(val) * 2, sizeof(char), 1);
 					size_t new_len = PQescapeStringConn(pg_link, tmp, Z_STRVAL_P(val), Z_STRLEN_P(val), &error);
 					if (error) {
-						php_error_docref(NULL, E_NOTICE, "Failed to escape field '%s' value", ZSTR_VAL(fld));
+						php_error_docref(NULL, E_NOTICE, "Failed to escape field '%pS' value", fld);
 						efree(tmp);
 						return -1;
 					}
@@ -5972,8 +5987,9 @@ PHP_FUNCTION(pg_update)
 	}
 
 	if (option & ~(PGSQL_CONV_OPTS|PGSQL_DML_NO_CONV|PGSQL_DML_EXEC|PGSQL_DML_STRING|PGSQL_DML_ESCAPE)) {
-		zend_argument_value_error(5, "must be a valid bit mask of PGSQL_CONV_FORCE_NULL, PGSQL_DML_NO_CONV, "
-			"PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, PGSQL_DML_ASYNC, and PGSQL_DML_STRING");
+		zend_argument_value_error(5, "must be a valid bit mask of PGSQL_CONV_IGNORE_DEFAULT, PGSQL_CONV_FORCE_NULL, "
+			"PGSQL_CONV_IGNORE_NOT_NULL, PGSQL_DML_NO_CONV, PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, "
+			"and PGSQL_DML_STRING");
 		RETURN_THROWS();
 	}
 
@@ -6004,7 +6020,7 @@ PHP_PGSQL_API zend_result php_pgsql_delete(PGconn *pg_link, const zend_string *t
 	ZEND_ASSERT(pg_link != NULL);
 	ZEND_ASSERT(table != NULL);
 	ZEND_ASSERT(Z_TYPE_P(ids_array) == IS_ARRAY);
-	ZEND_ASSERT(!(opt & ~(PGSQL_CONV_FORCE_NULL|PGSQL_DML_EXEC|PGSQL_DML_STRING|PGSQL_DML_ESCAPE)));
+	ZEND_ASSERT(!(opt & ~(PGSQL_CONV_FORCE_NULL|PGSQL_DML_NO_CONV|PGSQL_DML_EXEC|PGSQL_DML_STRING|PGSQL_DML_ESCAPE)));
 
 	if (zend_hash_num_elements(Z_ARRVAL_P(ids_array)) == 0) {
 		return FAILURE;
@@ -6074,7 +6090,7 @@ PHP_FUNCTION(pg_delete)
 
 	if (option & ~(PGSQL_CONV_FORCE_NULL|PGSQL_DML_NO_CONV|PGSQL_DML_EXEC|PGSQL_DML_STRING|PGSQL_DML_ESCAPE)) {
 		zend_argument_value_error(4, "must be a valid bit mask of PGSQL_CONV_FORCE_NULL, PGSQL_DML_NO_CONV, "
-			"PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, PGSQL_DML_ASYNC, and PGSQL_DML_STRING");
+			"PGSQL_DML_ESCAPE, PGSQL_DML_EXEC, and PGSQL_DML_STRING");
 		RETURN_THROWS();
 	}
 
@@ -6099,7 +6115,6 @@ PHP_FUNCTION(pg_delete)
 PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, long result_type)
 {
 	zval row;
-	char *field_name;
 	size_t num_fields;
 	int pg_numrows, pg_row;
 	uint32_t i;
@@ -6107,31 +6122,36 @@ PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, 
 	ZEND_ASSERT(Z_TYPE_P(ret_array) == IS_ARRAY);
 
 	pg_numrows = PQntuples(pg_result);
+	num_fields = PQnfields(pg_result);
+	zend_string **names = (result_type & PGSQL_ASSOC) ? pgsql_field_names_build(pg_result, (int) num_fields) : NULL;
 	for (pg_row = 0; pg_row < pg_numrows; pg_row++) {
-		array_init(&row);
-		for (i = 0, num_fields = PQnfields(pg_result); i < num_fields; i++) {
-			field_name = PQfname(pg_result, i);
+		array_init_size(&row, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+		HashTable *ht = Z_ARRVAL(row);
+		for (i = 0; i < num_fields; i++) {
+			zval zv;
 			if (PQgetisnull(pg_result, pg_row, i)) {
-				if (result_type & PGSQL_ASSOC) {
-					add_assoc_null(&row, field_name);
-				}
-				if (result_type & PGSQL_NUM) {
-					add_next_index_null(&row);
-				}
+				ZVAL_NULL(&zv);
 			} else {
 				char *element = PQgetvalue(pg_result, pg_row, i);
-				if (element) {
-					const size_t element_len = strlen(element);
-					if (result_type & PGSQL_ASSOC) {
-						add_assoc_stringl(&row, field_name, element, element_len);
-					}
-					if (result_type & PGSQL_NUM) {
-						add_next_index_stringl(&row, element, element_len);
-					}
+				if (!element) {
+					continue;
 				}
+				ZVAL_STRINGL(&zv, element, strlen(element));
+			}
+			if (result_type & PGSQL_ASSOC) {
+				zend_symtable_update(ht, names[i], &zv);
+				if (result_type & PGSQL_NUM) {
+					Z_TRY_ADDREF(zv);
+				}
+			}
+			if (result_type & PGSQL_NUM) {
+				zend_hash_next_index_insert(ht, &zv);
 			}
 		}
 		add_index_zval(ret_array, pg_row, &row);
+	}
+	if (names) {
+		pgsql_field_names_free(names, (int) num_fields);
 	}
 }
 /* }}} */
@@ -6185,7 +6205,7 @@ PHP_PGSQL_API zend_result php_pgsql_select(PGconn *pg_link, const zend_string *t
 		php_pgsql_result2array(pg_result, ret_array, result_type);
 		ret = SUCCESS;
 	} else {
-		php_error_docref(NULL, E_NOTICE, "Failed to execute '%s'", ZSTR_VAL(querystr.s));
+		php_error_docref(NULL, E_NOTICE, "Failed to execute '%pS'", querystr.s);
 	}
 	PQclear(pg_result);
 

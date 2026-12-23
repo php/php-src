@@ -9,13 +9,13 @@ permissions:
 
 jobs:
   stale:
-    if: github.repository == 'php/php-src'
+    if: ${{ github.repository == 'php/php-src' }}
     runs-on: ubuntu-latest
     permissions:
       issues: write
       pull-requests: write
     steps:
-      - uses: actions/stale@v9
+      - uses: actions/stale@v11
         with:
           days-before-close: 14
           days-before-stale: 90
