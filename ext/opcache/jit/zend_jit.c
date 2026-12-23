@@ -2174,15 +2174,20 @@ static int zend_jit(const zend_op_array *op_array, zend_ssa *ssa, const zend_op 
 							goto jit_failure;
 						}
 						goto done;
+					case ZEND_SPACESHIP:
+						if (!zend_jit_spaceship(&ctx, opline,
+								OP1_INFO(), OP1_REG_ADDR(), OP2_INFO(), OP2_REG_ADDR(),
+								RES_REG_ADDR(), zend_may_throw(opline, ssa_op, op_array, ssa))) {
+							goto jit_failure;
+						}
+						goto done;
 					case ZEND_IS_EQUAL:
 					case ZEND_IS_NOT_EQUAL:
 					case ZEND_IS_SMALLER:
 					case ZEND_IS_SMALLER_OR_EQUAL:
-					case ZEND_SPACESHIP:
 					case ZEND_CASE: {
 						res_addr = RES_REG_ADDR();
 						if ((opline->result_type & IS_TMP_VAR)
-						 && opline->opcode != ZEND_SPACESHIP
 						 && (i + 1) <= end
 						 && ((opline+1)->opcode == ZEND_JMPZ
 						  || (opline+1)->opcode == ZEND_JMPNZ

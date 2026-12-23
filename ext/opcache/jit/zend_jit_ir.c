@@ -6923,8 +6923,7 @@ static ir_ref zend_jit_cmp_numeric(zend_jit_ctx *jit, const zend_op *opline, ir_
 		/* ZEND_THREEWAY_COMPARE returns 1 for unordered operands. */
 		ir_ref gt = ir_ZEXT_L(jit->ctx.ir_base[op1].type == IR_DOUBLE ? ir_UGT(op1, op2) : ir_GT(op1, op2));
 
-		jit_set_Z_LVAL(jit, res_addr, ir_SUB_L(gt, lt));
-		return ir_END();
+		return ir_SUB_L(gt, lt);
 	}
 
 	ref = ir_CMP_OP(zend_jit_cmp_op(opline), op1, op2);
@@ -6982,11 +6981,7 @@ static ir_ref zend_jit_cmp_double_double(zend_jit_ctx *jit, const zend_op *oplin
 static ir_ref zend_jit_cmp_slow(zend_jit_ctx *jit, ir_ref ref, const zend_op *opline, zend_jit_addr res_addr, uint8_t smart_branch_opcode, uint32_t target_label, uint32_t target_label2, const void *exit_addr)
 {
 	if (opline->opcode == ZEND_SPACESHIP) {
-		if (sizeof(zend_long) == 8) {
-			ref = ir_SEXT_L(ref);
-		}
-		jit_set_Z_LVAL(jit, res_addr, ref);
-		return ir_END();
+		return sizeof(zend_long) == 8 ? ir_SEXT_L(ref) : ref;
 	}
 	ref = ir_CMP_OP(zend_jit_cmp_op(opline), ref, ir_CONST_I32(0));
 
@@ -7006,6 +7001,21 @@ static ir_ref zend_jit_cmp_slow(zend_jit_ctx *jit, ir_ref ref, const zend_op *op
 	}
 
 	return ir_END();
+}
+
+/* Spaceship produces an integer on each path. Boolean comparisons already
+ * emitted their result or branch and only need to merge control flow. */
+static bool zend_jit_cmp_add_result(zend_jit_ctx *jit, const zend_op *opline, ir_refs *end_inputs, ir_ref *values, ir_ref ref)
+{
+	if (!ref) {
+		return false;
+	}
+	if (opline->opcode == ZEND_SPACESHIP) {
+		ir_END_PHI_list(*values, ref);
+	} else {
+		ir_refs_add(end_inputs, ref);
+	}
+	return true;
 }
 
 static int zend_jit_cmp(zend_jit_ctx   *jit,
@@ -7039,14 +7049,11 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 		(op2_info & (MAY_BE_LONG|MAY_BE_DOUBLE)) &&
 		((op1_info & ((MAY_BE_ANY|MAY_BE_UNDEF)-(MAY_BE_LONG|MAY_BE_DOUBLE))) ||
 		 (op2_info & ((MAY_BE_ANY|MAY_BE_UNDEF)-(MAY_BE_LONG|MAY_BE_DOUBLE))));
-	ir_refs *end_inputs, *res_inputs = NULL;
+	ir_refs *end_inputs;
+	ir_ref values = IR_UNUSED;
 
+	ZEND_ASSERT(opline->opcode != ZEND_SPACESHIP || (!smart_branch_opcode && !exit_addr && !skip_comparison));
 	ir_refs_init(end_inputs, 8);
-	if (opline->opcode == ZEND_SPACESHIP && Z_MODE(res_addr) == IS_REG) {
-		ir_refs_init(res_inputs, 5);
-		jit->delay_var = Z_SSA_VAR(res_addr);
-		jit->delay_refs = res_inputs;
-	}
 
 	if (Z_MODE(op1_addr) == IS_REG) {
 		if (!has_concrete_type(op2_info & MAY_BE_ANY) && jit->ra[Z_SSA_VAR(op1_addr)].ref == IR_NULL) {
@@ -7076,20 +7083,18 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 					ir_IF_TRUE(if_op1_long_op2_double);
 				}
 				ref = zend_jit_cmp_long_double(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-				if (!ref) {
+				if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 					return 0;
 				}
-				ir_refs_add(end_inputs, ref);
 			} else {
 				ir_END_list(slow_inputs);
 			}
 			ir_IF_TRUE(if_op1_long_op2_long);
 		}
 		ref = zend_jit_cmp_long_long(jit, opline, op1_range, op1_addr, op2_range, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr, skip_comparison);
-		if (!ref) {
+		if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 			return 0;
 		}
-		ir_refs_add(end_inputs, ref);
 
 		if (if_op1_long) {
 			ir_IF_FALSE_cold(if_op1_long);
@@ -7107,10 +7112,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 					ir_IF_TRUE(if_op1_double_op2_double);
 				}
 				ref = zend_jit_cmp_double_double(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-				if (!ref) {
+				if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 					return 0;
 				}
-				ir_refs_add(end_inputs, ref);
 				if (if_op1_double_op2_double) {
 					ir_IF_FALSE_cold(if_op1_double_op2_double);
 				}
@@ -7123,10 +7127,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 					ir_IF_TRUE(if_op1_double_op2_long);
 				}
 				ref = zend_jit_cmp_double_long(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-				if (!ref) {
+				if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 					return 0;
 				}
-				ir_refs_add(end_inputs, ref);
 			} else if (if_op1_double_op2_double) {
 				ir_END_list(slow_inputs);
 			}
@@ -7148,10 +7151,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 				ir_IF_TRUE(if_op1_double_op2_double);
 			}
 			ref = zend_jit_cmp_double_double(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-			if (!ref) {
+			if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 				return 0;
 			}
-			ir_refs_add(end_inputs, ref);
 			if (if_op1_double_op2_double) {
 				ir_IF_FALSE_cold(if_op1_double_op2_double);
 			}
@@ -7164,10 +7166,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 				ir_IF_TRUE(if_op1_double_op2_long);
 			}
 			ref = zend_jit_cmp_double_long(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-			if (!ref) {
+			if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 				return 0;
 			}
-			ir_refs_add(end_inputs, ref);
 		} else if (if_op1_double_op2_double) {
 			ir_END_list(slow_inputs);
 		}
@@ -7186,10 +7187,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 				ir_IF_TRUE(if_op1_double_op2_double);
 			}
 			ref = zend_jit_cmp_double_double(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-			if (!ref) {
+			if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 				return 0;
 			}
-			ir_refs_add(end_inputs, ref);
 			if (if_op1_double_op2_double) {
 				ir_IF_FALSE_cold(if_op1_double_op2_double);
 			}
@@ -7202,10 +7202,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 				ir_IF_TRUE(if_op1_long_op2_double);
 			}
 			ref = zend_jit_cmp_long_double(jit, opline, op1_addr, op2_addr, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-			if (!ref) {
+			if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 				return 0;
 			}
-			ir_refs_add(end_inputs, ref);
 		} else if (if_op1_double_op2_double) {
 			ir_END_list(slow_inputs);
 		}
@@ -7254,10 +7253,18 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 		}
 
 		ref = zend_jit_cmp_slow(jit, ref, opline, res_addr, smart_branch_opcode, target_label, target_label2, exit_addr);
-		if (!ref) {
+		if (!zend_jit_cmp_add_result(jit, opline, end_inputs, &values, ref)) {
 			return 0;
 		}
-		ir_refs_add(end_inputs, ref);
+	}
+
+	if (opline->opcode == ZEND_SPACESHIP) {
+		ZEND_ASSERT(values && !end_inputs->count);
+		jit_set_Z_LVAL(jit, res_addr, ir_PHI_list(values));
+		if (Z_MODE(res_addr) != IS_REG) {
+			jit_set_Z_TYPE_INFO(jit, res_addr, IS_LONG);
+		}
+		return zend_jit_store_var_if_necessary(jit, opline->result.var, res_addr, MAY_BE_LONG);
 	}
 
 	if (end_inputs->count) {
@@ -7309,17 +7316,6 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 			jit->b = -1;
 		} else {
 			ir_MERGE_N(n, end_inputs->refs);
-			if (res_inputs) {
-				ZEND_ASSERT(res_inputs->count == n);
-				jit->delay_var = -1;
-				jit->delay_refs = NULL;
-				zend_jit_def_reg(jit, res_addr, ir_PHI_N(IR_LONG, n, res_inputs->refs));
-				if (!zend_jit_store_var_if_necessary(jit, opline->result.var, res_addr, MAY_BE_LONG)) {
-					return 0;
-				}
-			} else if (opline->opcode == ZEND_SPACESHIP) {
-				jit_set_Z_TYPE_INFO(jit, res_addr, IS_LONG);
-			}
 		}
 	} else if (smart_branch_opcode && !exit_addr) {
 		/* dead code */
@@ -7328,6 +7324,18 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 	}
 
 	return 1;
+}
+
+static int zend_jit_spaceship(zend_jit_ctx *jit, const zend_op *opline,
+                             uint32_t op1_info, zend_jit_addr op1_addr,
+                             uint32_t op2_info, zend_jit_addr op2_addr,
+                             zend_jit_addr res_addr, int may_throw)
+{
+	if (UNEXPECTED(opline->result_type & (IS_SMART_BRANCH_JMPZ|IS_SMART_BRANCH_JMPNZ))) {
+		return 0;
+	}
+	return zend_jit_cmp(jit, opline, op1_info, NULL, op1_addr, op2_info, NULL, op2_addr,
+		res_addr, may_throw, 0, -1, -1, NULL, false);
 }
 
 static bool zend_jit_is_const_empty_array(zend_jit_addr addr)

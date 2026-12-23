@@ -5458,11 +5458,21 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							goto jit_failure;
 						}
 						goto done;
+					case ZEND_SPACESHIP:
+						op1_info = OP1_INFO();
+						op2_info = OP2_INFO();
+						CHECK_OP1_TRACE_TYPE();
+						CHECK_OP2_TRACE_TYPE();
+						if (!zend_jit_spaceship(&ctx, opline,
+								op1_info, OP1_REG_ADDR(), op2_info, OP2_REG_ADDR(),
+								RES_REG_ADDR(), zend_may_throw(opline, ssa_op, op_array, ssa))) {
+							goto jit_failure;
+						}
+						goto done;
 					case ZEND_IS_EQUAL:
 					case ZEND_IS_NOT_EQUAL:
 					case ZEND_IS_SMALLER:
 					case ZEND_IS_SMALLER_OR_EQUAL:
-					case ZEND_SPACESHIP:
 					case ZEND_CASE:
 						op1_info = OP1_INFO();
 						op2_info = OP2_INFO();
