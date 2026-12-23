@@ -363,7 +363,9 @@ PHP 8.7 UPGRADE NOTES
 
 - Intl:
   . Normalizer::normalize() and Normalizer::isNormalized() return directly for
-    ASCII input, in every form but Normalizer::NFKC_CF.
+    ASCII input in all forms except Normalizer::NFKC_CF. In these cases,
+    Normalizer::normalize() and normalizer_normalize() return the input
+    string without copying it.
   . Improved performance of Collator::sort() and Collator::asort() with
     Collator::SORT_REGULAR when comparing non-numeric strings.
   . Improved performance of the Locale getters (Locale::getPrimaryLanguage(),

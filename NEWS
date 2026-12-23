@@ -114,6 +114,8 @@ PHP                                                                        NEWS
     on 64-bit Windows (GH-26334). (Xuyang Zhang)
   . NumberFormatter::setPattern() and numfmt_set_pattern() now set the global
     intl error code on failure (GH-26371). (Xuyang Zhang)
+  . Normalizer::normalize() and normalizer_normalize() now parse arguments
+    faster and avoid copying ASCII input on the fast path. (Xuyang Zhang)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
