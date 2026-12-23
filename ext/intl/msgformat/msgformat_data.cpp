@@ -17,6 +17,7 @@
 #endif
 
 #include <unicode/ustring.h>
+#include <unicode/timezone.h>
 #include "msgformat_data.h"
 
 #include "msgformat_class.h"
@@ -29,10 +30,12 @@ void msgformat_data_init( msgformat_data* mf_data )
 	if( !mf_data )
 		return;
 
-	mf_data->umsgf			= NULL;
-	mf_data->orig_format	= NULL;
-	mf_data->arg_types		= NULL;
+	mf_data->umsgf			= nullptr;
+	mf_data->orig_format	= nullptr;
+	mf_data->arg_types		= nullptr;
 	mf_data->tz_set			= 0;
+	mf_data->tz				= nullptr;
+	mf_data->tz_explicit	= false;
 	intl_error_reset( &mf_data->error );
 }
 /* }}} */
@@ -49,16 +52,22 @@ void msgformat_data_free(msgformat_data* mf_data)
 
 	if (mf_data->orig_format) {
 		efree(mf_data->orig_format);
-		mf_data->orig_format = NULL;
+		mf_data->orig_format = nullptr;
 	}
 
 	if (mf_data->arg_types) {
 		zend_hash_destroy(mf_data->arg_types);
 		efree(mf_data->arg_types);
-		mf_data->arg_types = NULL;
+		mf_data->arg_types = nullptr;
 	}
 
-	mf_data->umsgf = NULL;
+	if (mf_data->tz) {
+		delete mf_data->tz;
+		mf_data->tz = nullptr;
+	}
+	mf_data->tz_explicit = false;
+
+	mf_data->umsgf = nullptr;
 	/* A new pattern (__construct() called again) has new formats that need the time zone */
 	mf_data->tz_set = 0;
 	intl_error_reset(&mf_data->error);

@@ -27,6 +27,7 @@
 #include <unicode/calendar.h>
 #include <unicode/strenum.h>
 
+#include <memory>
 #include <vector>
 
 #include "../intl_convertcpp.h"
@@ -386,7 +387,6 @@ static HashTable *umsg_get_types(MessageFormatter_object *mfo,
 void umsg_set_timezone(MessageFormatter_object *mfo, intl_error& err, bool remember)
 {
 	MessageFormat *mf = mfo->mf_data.umsgf;
-	TimeZone      *used_tz;
 
 	if (mfo->mf_data.tz_set) {
 		return; /* already done */
@@ -399,20 +399,30 @@ void umsg_set_timezone(MessageFormatter_object *mfo, intl_error& err, bool remem
 		return;
 	}
 
-	used_tz = timezone_process_timezone_argument(nullptr, nullptr, &err, 1);
-	if (used_tz == NULL) {
-		return;
+	const TimeZone *tz = mfo->mf_data.tz;
+	std::unique_ptr<TimeZone> default_tz;
+	if (tz == nullptr) {
+		default_tz.reset(timezone_process_timezone_argument(nullptr, nullptr, &err, 1));
+		if (!default_tz) {
+			return;
+		}
+		tz = default_tz.get();
 	}
 
 	/* ::getFormats() only returns the top-level formats, so walk all the
 	 * cached formats instead. This also covers the ones nested inside choice,
 	 * plural, select and selectordinal arguments. */
-	MessageFormatAdapter::phpSetTimeZone(mf, *used_tz);
-	delete used_tz;
+	MessageFormatAdapter::phpSetTimeZone(mf, *tz);
 
-	if (remember) {
-		mfo->mf_data.tz_set = 1;
+	if (default_tz) {
+		if (!remember) {
+			return;
+		}
+		/* Keep PHP's default time zone as it is now, so that getTimeZone() reports
+		 * the time zone that is used even if the default changes later */
+		mfo->mf_data.tz = default_tz.release();
 	}
+	mfo->mf_data.tz_set = 1;
 }
 
 void umsg_format_helper(MessageFormatter_object *mfo,

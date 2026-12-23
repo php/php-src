@@ -19,6 +19,7 @@
 #include <memory>
 
 #include <unicode/msgfmt.h>
+#include <unicode/timezone.h>
 
 #include "php_intl.h"
 #include "msgformat_class.h"
@@ -26,6 +27,74 @@
 #include "intl_convert.h"
 
 #include <unicode/ustring.h>
+
+#define USE_TIMEZONE_POINTER
+#include "../timezone/timezone_class.h"
+
+/* {{{ Get the time zone used for date and time arguments. */
+U_CFUNC PHP_METHOD(MessageFormatter, getTimeZone)
+{
+	MSG_FORMAT_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	object = ZEND_THIS;
+	MSG_FORMAT_METHOD_FETCH_OBJECT;
+
+	TimeZone *tz;
+	if (mfo->mf_data.tz != nullptr) {
+		tz = mfo->mf_data.tz->clone();
+		if (UNEXPECTED(tz == nullptr)) {
+			intl_errors_set(INTL_DATA_ERROR_P(mfo), U_MEMORY_ALLOCATION_ERROR,
+				"Out of memory when cloning time zone");
+			RETURN_FALSE;
+		}
+	} else {
+		tz = timezone_process_timezone_argument(nullptr, nullptr, INTL_DATA_ERROR_P(mfo), 1);
+		if (tz == nullptr) {
+			RETURN_FALSE;
+		}
+	}
+
+	timezone_object_construct(tz, return_value, 1);
+}
+/* }}} */
+
+/* {{{ Set the time zone used for date and time arguments. */
+U_CFUNC PHP_METHOD(MessageFormatter, setTimeZone)
+{
+	zend_object *timezone_object = nullptr;
+	zend_string *timezone_string = nullptr;
+	TimeZone *tz = nullptr;
+
+	MSG_FORMAT_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_OBJ_OR_STR_OR_NULL(timezone_object, timezone_string)
+	ZEND_PARSE_PARAMETERS_END();
+
+	object = ZEND_THIS;
+	MSG_FORMAT_METHOD_FETCH_OBJECT;
+
+	/* null means PHP's default time zone, which is resolved when formatting. */
+	if (timezone_object != nullptr || timezone_string != nullptr) {
+		tz = timezone_process_timezone_argument(timezone_object, timezone_string,
+			INTL_DATA_ERROR_P(mfo), 1);
+		if (tz == nullptr) {
+			RETURN_FALSE;
+		}
+	}
+
+	if (mfo->mf_data.tz != nullptr) {
+		delete mfo->mf_data.tz;
+	}
+	mfo->mf_data.tz = tz;
+	mfo->mf_data.tz_explicit = tz != nullptr;
+	mfo->mf_data.tz_set = 0;
+
+	RETURN_TRUE;
+}
+/* }}} */
 
 /* {{{ Get formatter pattern. */
 U_CFUNC PHP_FUNCTION( msgfmt_get_pattern )
@@ -52,10 +121,10 @@ U_CFUNC PHP_FUNCTION( msgfmt_get_pattern )
 /* {{{ Set formatter pattern. */
 U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 {
-	char*       value = NULL;
+	char*       value = nullptr;
 	size_t      value_len = 0;
 	int32_t     spattern_len = 0;
-	UChar*	    spattern  = NULL;
+	UChar*	    spattern  = nullptr;
 	UParseError spattern_error = {0};
 	MSG_FORMAT_METHOD_INIT_VARS;
 
@@ -74,7 +143,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 
 #ifdef MSG_FORMAT_QUOTE_APOS
 	if(msgformat_fix_quotes(&spattern, &spattern_len, &INTL_DATA_ERROR_CODE(mfo)) != SUCCESS) {
-		intl_error_set( NULL, U_INVALID_FORMAT_ERROR,
+		intl_error_set( nullptr, U_INVALID_FORMAT_ERROR,
 			"msgfmt_set_pattern: error converting pattern to quote-friendly format", 0 );
 		RETURN_FALSE;
 	}
@@ -93,7 +162,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(mfo))) {
 		char *msg;
 		spprintf(&msg, 0, "Error setting symbol value at line %d, offset %d", spattern_error.line, spattern_error.offset);
-		intl_error_set_code(NULL, INTL_DATA_ERROR_CODE(mfo));
+		intl_error_set_code(nullptr, INTL_DATA_ERROR_CODE(mfo));
 		intl_errors_set_custom_msg(INTL_DATA_ERROR_P(mfo), msg);
 		efree(msg);
 		RETURN_FALSE;
@@ -102,6 +171,12 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 	delete mf;
 	MSG_FORMAT_OBJECT(mfo) = new_mf.release();
 	mfo->mf_data.tz_set = 0;
+	/* The new formats take the default time zone as it is now, as before setTimeZone() existed,
+	 * unless a time zone was set with setTimeZone() */
+	if (!mfo->mf_data.tz_explicit && mfo->mf_data.tz != nullptr) {
+		delete mfo->mf_data.tz;
+		mfo->mf_data.tz = nullptr;
+	}
 	if(mfo->mf_data.orig_format) {
 		efree(mfo->mf_data.orig_format);
 	}
@@ -111,7 +186,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_set_pattern )
 	if (mfo->mf_data.arg_types) {
 		zend_hash_destroy(mfo->mf_data.arg_types);
 		efree(mfo->mf_data.arg_types);
-		mfo->mf_data.arg_types = NULL;
+		mfo->mf_data.arg_types = nullptr;
 	}
 
 	RETURN_TRUE;
