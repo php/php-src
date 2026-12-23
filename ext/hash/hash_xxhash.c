@@ -230,10 +230,28 @@ PHP_HASH_API void PHP_XXH3_64_Final(unsigned char digest[8], PHP_XXH3_64_CTX *ct
 	XXH64_canonicalFromHash((XXH64_canonical_t*)digest, XXH3_64bits_digest(&ctx->s));
 }
 
-PHP_HASH_API zend_result PHP_XXH3_64_Copy(const php_hash_ops *ops, const PHP_XXH3_64_CTX *orig_context, PHP_XXH3_64_CTX *copy_context)
+/* A copied context must be self-contained: it must not retain pointers
+ * into the original context. For the secret variants, s.extSecret points
+ * into orig_context->secret, so copy the secret buffer too and rebase
+ * the pointer onto the copy's own buffer. The other variants must keep
+ * their pointer as-is: the default variant points at the static
+ * XXH3_kSecret, and the seeded variant uses NULL (customSecret inside
+ * the state, already copied with it). */
+static zend_result php_xxh3_copy(const PHP_XXH3_CTX *orig_context, PHP_XXH3_CTX *copy_context)
 {
 	copy_context->s = orig_context->s;
+	uintptr_t ext_secret = (uintptr_t) orig_context->s.extSecret;
+	uintptr_t secret_base = (uintptr_t) orig_context->secret;
+	if (ext_secret >= secret_base && ext_secret - secret_base < sizeof(orig_context->secret)) {
+		memcpy((unsigned char *) copy_context->secret, orig_context->secret, sizeof(copy_context->secret));
+		copy_context->s.extSecret = copy_context->secret + (ext_secret - secret_base);
+	}
 	return SUCCESS;
+}
+
+PHP_HASH_API zend_result PHP_XXH3_64_Copy(const php_hash_ops *ops, const PHP_XXH3_64_CTX *orig_context, PHP_XXH3_64_CTX *copy_context)
+{
+	return php_xxh3_copy(orig_context, copy_context);
 }
 
 static int php_hash_xxh64_unserialize(
@@ -283,7 +301,6 @@ PHP_HASH_API void PHP_XXH3_128_Final(unsigned char digest[16], PHP_XXH3_128_CTX 
 
 PHP_HASH_API zend_result PHP_XXH3_128_Copy(const php_hash_ops *ops, const PHP_XXH3_128_CTX *orig_context, PHP_XXH3_128_CTX *copy_context)
 {
-	copy_context->s = orig_context->s;
-	return SUCCESS;
+	return php_xxh3_copy(orig_context, copy_context);
 }
 
