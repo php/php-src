@@ -31,11 +31,7 @@ static PHP_MINFO_FUNCTION(json);
 PHP_JSON_API zend_class_entry *php_json_serializable_ce;
 PHP_JSON_API zend_class_entry *php_json_exception_ce;
 
-PHP_JSON_API ZEND_DECLARE_MODULE_GLOBALS(json)
-#ifdef ZTS
-ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_json_globals json_globals;
-static void *json_globals_tls_addr(void) { return &json_globals; }
-#endif
+PHP_JSON_API ZEND_DECLARE_STATIC_MODULE_GLOBALS(json)
 
 static void php_json_implement_json_serializable(zend_class_entry *interface, zend_class_entry *class_type)
 {
@@ -85,14 +81,11 @@ zend_module_entry json_module_entry = {
 	NULL,
 	PHP_MINFO(json),
 	PHP_JSON_VERSION,
-	PHP_MODULE_GLOBALS(json),
+	PHP_STATIC_MODULE_GLOBALS(json),
 	PHP_GINIT(json),
 	NULL,
 	NULL,
 	STANDARD_MODULE_PROPERTIES_EX,
-#ifdef ZTS
-	.globals_tls_addr = json_globals_tls_addr,
-#endif
 };
 /* }}} */
 

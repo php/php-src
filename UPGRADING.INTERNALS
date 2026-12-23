@@ -94,8 +94,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     core_globals_offset, sapi_globals_offset, cwd_globals_offset,
     zend_signal_globals_offset, accel_globals_offset, jit_globals_offset and
     ini_scanner_globals_offset symbols have been removed.
-    Statically linked modules can register native TLS globals via
-    zend_module_entry.globals_tls_addr callback.
+    Statically linked modules can opt-in to native TLS globals via
+    ZEND_DECLARE_STATIC_MODULE_GLOBALS(name) and ZEND_STATIC_MODULE_GLOBALS(name)
+    or ZEND_STATIC_MODULE_GLOBALS_EX(name) for request-scoped globals.
   . php_reserve_tsrm_memory() has been removed.
   . The REGISTER_INI_DISPLAYER() and REGISTER_INI_BOOLEAN() macros, which were
     unused, have been removed.

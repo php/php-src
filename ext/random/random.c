@@ -45,11 +45,7 @@
 
 #include "random_arginfo.h"
 
-PHPAPI ZEND_DECLARE_MODULE_GLOBALS(random)
-#ifdef ZTS
-ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_random_globals random_globals;
-static void *random_globals_tls_addr(void) { return &random_globals; }
-#endif
+PHPAPI ZEND_DECLARE_STATIC_MODULE_GLOBALS(random)
 
 PHPAPI zend_class_entry *random_ce_Random_Engine;
 PHPAPI zend_class_entry *random_ce_Random_CryptoSafeEngine;
@@ -822,13 +818,10 @@ zend_module_entry random_module_entry = {
 	NULL,						/* PHP_RSHUTDOWN - Request shutdown */
 	NULL,						/* PHP_MINFO - Module info */
 	PHP_VERSION,				/* Version */
-	PHP_MODULE_GLOBALS(random),	/* ZTS Module globals */
+	PHP_STATIC_MODULE_GLOBALS(random), /* Module globals */
 	PHP_GINIT(random),			/* PHP_GINIT - Global initialization */
 	NULL,						/* PHP_GSHUTDOWN - Global shutdown */
 	NULL,						/* Post deactivate */
 	STANDARD_MODULE_PROPERTIES_EX,
-#ifdef ZTS
-	.globals_tls_addr = random_globals_tls_addr,
-#endif
 };
 /* }}} */

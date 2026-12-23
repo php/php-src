@@ -90,6 +90,18 @@
 	.request_globals_offset = offsetof(zend_##module_name##_globals, ___begin_request_globals), \
 	.request_globals_size = sizeof(zend_##module_name##_globals) - offsetof(zend_##module_name##_globals, ___begin_request_globals)
 
+#ifdef ZTS
+# define ZEND_STATIC_MODULE_GLOBALS(module_name) \
+	.globals_tls_addr = module_name##_globals_tls_addr, \
+	ZEND_MODULE_GLOBALS(module_name)
+# define ZEND_STATIC_MODULE_GLOBALS_EX(module_name) \
+	.globals_tls_addr = module_name##_globals_tls_addr, \
+	ZEND_MODULE_GLOBALS_EX(module_name)
+#else
+# define ZEND_STATIC_MODULE_GLOBALS ZEND_MODULE_GLOBALS
+# define ZEND_STATIC_MODULE_GLOBALS_EX ZEND_MODULE_GLOBALS_EX
+#endif
+
 #define STANDARD_MODULE_PROPERTIES \
 	NO_MODULE_GLOBALS, \
 	.post_deactivate_func = NULL, \
@@ -125,6 +137,8 @@ struct _zend_module_entry {
 	size_t globals_size;
 #ifdef ZTS
 	ts_rsrc_id* globals_id_ptr;
+	/* Only use d in statically linked modules. */
+	void *(*globals_tls_addr)(void);
 #else
 	void* globals_ptr;
 #endif
@@ -139,10 +153,6 @@ struct _zend_module_entry {
 	void *handle;
 	int module_number;
 	const char *build_id;
-#ifdef ZTS
-	/* For statically linked modules only. */
-	void *(*globals_tls_addr)(void);
-#endif
 };
 
 C23_ENUM(zend_module_dependency_type, uint8_t) {
