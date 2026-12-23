@@ -36,9 +36,22 @@ foreach (['xxh3', 'xxh128'] as $algo) {
     hash_update($copy, substr($data, 1000));
     var_dump(hash_final($copy) === hash($algo, $data, options: ['seed' => 42]));
     unset($copy, $spray);
+
+    /* Default control: extSecret points at the static XXH3_kSecret and
+     * must not be rebased onto the copy's secret buffer. */
+    $ctx = hash_init($algo);
+    hash_update($ctx, substr($data, 0, 1000));
+    $copy = hash_copy($ctx);
+    hash_final($ctx);
+    unset($ctx);
+    hash_update($copy, substr($data, 1000));
+    var_dump(hash_final($copy) === hash($algo, $data));
+    unset($copy);
 }
 ?>
 --EXPECT--
+bool(true)
+bool(true)
 bool(true)
 bool(true)
 bool(true)
