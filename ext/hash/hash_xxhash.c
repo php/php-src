@@ -231,13 +231,18 @@ PHP_HASH_API void PHP_XXH3_64_Final(unsigned char digest[8], PHP_XXH3_64_CTX *ct
 /* A copied context must be self-contained: it must not retain pointers
  * into the original context. For the secret variants, s.extSecret points
  * into orig_context->secret, so copy the secret buffer too and rebase
- * the pointer onto the copy's own buffer. */
+ * the pointer onto the copy's own buffer. The other variants must keep
+ * their pointer as-is: the default variant points at the static
+ * XXH3_kSecret, and the seeded variant uses NULL (customSecret inside
+ * the state, already copied with it). */
 static zend_result php_xxh3_copy(const PHP_XXH3_CTX *orig_context, PHP_XXH3_CTX *copy_context)
 {
 	copy_context->s = orig_context->s;
 	memcpy((unsigned char *) copy_context->secret, orig_context->secret, sizeof(copy_context->secret));
-	if (copy_context->s.extSecret) {
-		copy_context->s.extSecret = copy_context->secret + (orig_context->s.extSecret - orig_context->secret);
+	uintptr_t ext_secret = (uintptr_t) orig_context->s.extSecret;
+	uintptr_t secret_base = (uintptr_t) orig_context->secret;
+	if (ext_secret >= secret_base && ext_secret - secret_base < sizeof(orig_context->secret)) {
+		copy_context->s.extSecret = copy_context->secret + (ext_secret - secret_base);
 	}
 	return SUCCESS;
 }
