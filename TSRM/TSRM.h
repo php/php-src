@@ -206,12 +206,14 @@ typedef struct _zend_tsrm_ls_cache zend_tsrm_ls_cache;
 #ifdef ZEND_TLS_DIRECT
 # define ZEND_TSRMLS_CACHE_T zend_tsrm_ls_cache
 # define TSRMLS_CACHE_DEFINE()
+# define TSRMLS_CACHE_UPDATE()
 extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_tsrm_ls_cache _tsrm_ls_cache;
 # define ZEND_TSRM_CACHE_PTR (&_tsrm_ls_cache)
 # define ZEND_TSRMG_DIRECT(id, type, member, element) (ZEND_TSRM_CACHE_PTR->member.element)
 #else
 # define ZEND_TSRMLS_CACHE_T void *
 # define TSRMLS_CACHE_DEFINE() TSRM_TLS void *_tsrm_ls_cache = NULL;
+# define TSRMLS_CACHE_UPDATE() TSRMLS_CACHE = tsrm_get_ls_cache()
 # define ZEND_TSRMG_DIRECT(id, type, member, element) ZEND_TSRMG(id, type, element)
 #endif
 #ifdef __cplusplus
@@ -221,7 +223,6 @@ extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_tsrm_ls_cache _tsrm_ls_cac
 #define TSRMLS_MAIN_CACHE_EXTERN() extern TSRM_TLS ZEND_TSRMLS_CACHE_T _tsrm_ls_cache TSRM_TLS_MODEL_ATTR;
 #define TSRMLS_CACHE_EXTERN() extern TSRM_TLS ZEND_TSRMLS_CACHE_T _tsrm_ls_cache;
 #endif
-#define TSRMLS_CACHE_UPDATE() TSRMLS_CACHE = tsrm_get_ls_cache()
 #define TSRMLS_CACHE (*(void **) &_tsrm_ls_cache)
 
 #ifdef __cplusplus
