@@ -31,6 +31,8 @@ This contains the following patch files in mailbox format.
   Also run (in `lexbor/utils/lexbor/html`) `python3 tokenizer_entities_bst.py` to generate the static binary search tree for entities.
 * 0007-Keep-parsing-processing-instructions-as-bogus-commen.patch
   A PHP specific patch for stable branches to keep parsing `<?` markup as a bogus comment instead of a processing instruction.
+* 0008-CSS-Selectors-fixed-stack-overflow-on-deeply-nested-.patch
+  Backport of lexbor/lexbor@f497f6c. Remove it once the bundled Lexbor version contains that commit.
 
 ## How to apply
 
@@ -42,4 +44,5 @@ This contains the following patch files in mailbox format.
 * `git am -3 ../patches/0005-Shrink-size-of-static-binary-search-tree.patch`
 * `git am -3 ../patches/0006-Patch-out-unused-CSS-style-code.patch`
 * `git am -3 ../patches/0007-Keep-parsing-processing-instructions-as-bogus-commen.patch`
-* `git reset HEAD~7` # 7 is the number of commits created by the above commands
+* `git am -3 ../patches/0008-CSS-Selectors-fixed-stack-overflow-on-deeply-nested-.patch`
+* `git reset HEAD~8` # 8 is the number of commits created by the above commands

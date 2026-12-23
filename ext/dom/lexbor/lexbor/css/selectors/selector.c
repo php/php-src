@@ -17,7 +17,8 @@
 
 typedef void
 (*lxb_css_selector_destroy_f)(lxb_css_selector_t *selector,
-                              lxb_css_memory_t *mem);
+                              lxb_css_memory_t *mem,
+                              lxb_css_selector_list_t **pending);
 typedef lxb_status_t
 (*lxb_css_selector_serialize_f)(lxb_css_selector_t *selector,
                                 lexbor_serialize_cb_f cb, void *ctx);
@@ -25,25 +26,32 @@ typedef lxb_status_t
 
 static void
 lxb_css_selector_destroy_undef(lxb_css_selector_t *selector,
-                               lxb_css_memory_t *mem);
+                               lxb_css_memory_t *mem,
+                               lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_any(lxb_css_selector_t *selector,
-                             lxb_css_memory_t *mem);
+                             lxb_css_memory_t *mem,
+                             lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_id(lxb_css_selector_t *selector,
-                            lxb_css_memory_t *mem);
+                            lxb_css_memory_t *mem,
+                            lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_attribute(lxb_css_selector_t *selector,
-                                   lxb_css_memory_t *mem);
+                                   lxb_css_memory_t *mem,
+                                   lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_pseudo(lxb_css_selector_t *selector,
-                                lxb_css_memory_t *mem);
+                                lxb_css_memory_t *mem,
+                                lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_pseudo_class_function(lxb_css_selector_t *selector,
-                                               lxb_css_memory_t *mem);
+                                               lxb_css_memory_t *mem,
+                                               lxb_css_selector_list_t **pending);
 static void
 lxb_css_selector_destroy_pseudo_element_function(lxb_css_selector_t *selector,
-                                                 lxb_css_memory_t *mem);
+                                                 lxb_css_memory_t *mem,
+                                                 lxb_css_selector_list_t **pending);
 
 static lxb_status_t
 lxb_css_selector_serialize_undef(lxb_css_selector_t *selector,
@@ -77,6 +85,19 @@ static lxb_status_t
 lxb_css_selector_serialize_pseudo_single(lxb_css_selector_t *selector,
                                          lexbor_serialize_cb_f cb, void *ctx,
                                          bool is_class);
+
+static void
+lxb_css_selector_list_destroy_pending(lxb_css_selector_list_t *list);
+
+static lxb_status_t
+lxb_css_selector_serialize_tree(lxb_css_selector_list_t *list,
+                                lxb_css_selector_t *selector,
+                                lexbor_serialize_cb_f cb, void *ctx);
+static lxb_status_t
+lxb_css_selector_serialize_anb(lxb_css_selector_anb_of_t *anbof,
+                               lexbor_serialize_cb_f cb, void *ctx);
+static lxb_css_selector_list_t *
+lxb_css_selector_pseudo_class_function_list(const lxb_css_selector_t *selector);
 
 
 static const lxb_css_selector_destroy_f
@@ -127,25 +148,39 @@ void
 lxb_css_selector_destroy(lxb_css_selector_t *selector)
 {
     lxb_css_memory_t *memory;
+    lxb_css_selector_list_t *pending;
 
     if (selector != NULL) {
+        pending = NULL;
         memory = selector->list->memory;
 
-        lxb_selector_destroy_map[selector->type](selector, memory);
+        lxb_selector_destroy_map[selector->type](selector, memory, &pending);
         lexbor_dobject_free(memory->objs, selector);
+
+        lxb_css_selector_list_destroy_pending(pending);
     }
 }
 
 void
 lxb_css_selector_destroy_chain(lxb_css_selector_t *selector)
 {
+    lxb_css_memory_t *memory;
     lxb_css_selector_t *next;
+    lxb_css_selector_list_t *pending;
+
+    pending = NULL;
 
     while (selector != NULL) {
         next = selector->next;
-        lxb_css_selector_destroy(selector);
+        memory = selector->list->memory;
+
+        lxb_selector_destroy_map[selector->type](selector, memory, &pending);
+        lexbor_dobject_free(memory->objs, selector);
+
         selector = next;
     }
+
+    lxb_css_selector_list_destroy_pending(pending);
 }
 
 void
@@ -214,20 +249,42 @@ void
 lxb_css_selector_list_destroy(lxb_css_selector_list_t *list)
 {
     if (list != NULL) {
-        lxb_css_selector_destroy_chain(list->first);
-        lexbor_dobject_free(list->memory->objs, list);
+        list->next = NULL;
+        lxb_css_selector_list_destroy_pending(list);
     }
 }
 
 void
 lxb_css_selector_list_destroy_chain(lxb_css_selector_list_t *list)
 {
-    lxb_css_selector_list_t *next;
+    lxb_css_selector_list_destroy_pending(list);
+}
+
+static void
+lxb_css_selector_list_destroy_pending(lxb_css_selector_list_t *list)
+{
+    lxb_css_memory_t *memory;
+    lxb_css_selector_t *selector, *next;
+    lxb_css_selector_list_t *pending;
 
     while (list != NULL) {
-        next = list->next;
-        lxb_css_selector_list_destroy(list);
-        list = next;
+        memory = list->memory;
+        pending = list->next;
+        selector = list->first;
+
+        while (selector != NULL) {
+            next = selector->next;
+
+            lxb_selector_destroy_map[selector->type](selector, memory,
+                                                     &pending);
+            lexbor_dobject_free(memory->objs, selector);
+
+            selector = next;
+        }
+
+        lexbor_dobject_free(memory->objs, list);
+
+        list = pending;
     }
 }
 
@@ -241,14 +298,16 @@ lxb_css_selector_list_destroy_memory(lxb_css_selector_list_t *list)
 
 static void
 lxb_css_selector_destroy_undef(lxb_css_selector_t *selector,
-                               lxb_css_memory_t *mem)
+                               lxb_css_memory_t *mem,
+                               lxb_css_selector_list_t **pending)
 {
     /* Do nothing. */
 }
 
 static void
 lxb_css_selector_destroy_any(lxb_css_selector_t *selector,
-                             lxb_css_memory_t *mem)
+                             lxb_css_memory_t *mem,
+                             lxb_css_selector_list_t **pending)
 {
     if (selector->ns.data != NULL) {
         lexbor_mraw_free(mem->mraw, selector->ns.data);
@@ -261,7 +320,8 @@ lxb_css_selector_destroy_any(lxb_css_selector_t *selector,
 
 static void
 lxb_css_selector_destroy_id(lxb_css_selector_t *selector,
-                            lxb_css_memory_t *mem)
+                            lxb_css_memory_t *mem,
+                            lxb_css_selector_list_t **pending)
 {
     if (selector->name.data != NULL) {
         (void) lexbor_mraw_free(mem->mraw, selector->name.data);
@@ -270,7 +330,8 @@ lxb_css_selector_destroy_id(lxb_css_selector_t *selector,
 
 static void
 lxb_css_selector_destroy_attribute(lxb_css_selector_t *selector,
-                                   lxb_css_memory_t *mem)
+                                   lxb_css_memory_t *mem,
+                                   lxb_css_selector_list_t **pending)
 {
     if (selector->ns.data != NULL) {
         lexbor_mraw_free(mem->mraw, selector->ns.data);
@@ -287,7 +348,8 @@ lxb_css_selector_destroy_attribute(lxb_css_selector_t *selector,
 
 static void
 lxb_css_selector_destroy_pseudo(lxb_css_selector_t *selector,
-                                lxb_css_memory_t *mem)
+                                lxb_css_memory_t *mem,
+                                lxb_css_selector_list_t **pending)
 {
     if (selector->name.data != NULL) {
         lexbor_mraw_free(mem->mraw, selector->name.data);
@@ -296,29 +358,24 @@ lxb_css_selector_destroy_pseudo(lxb_css_selector_t *selector,
 
 static void
 lxb_css_selector_destroy_pseudo_class_function(lxb_css_selector_t *selector,
-                                               lxb_css_memory_t *mem)
+                                               lxb_css_memory_t *mem,
+                                               lxb_css_selector_list_t **pending)
 {
     lxb_css_selector_anb_of_t *anbof;
+    lxb_css_selector_list_t *list, *last;
     lxb_css_selector_contains_t *contains;
     lxb_css_selector_pseudo_t *pseudo;
 
+    list = NULL;
     pseudo = &selector->u.pseudo;
 
     switch (pseudo->type) {
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_DIR:
-            break;
-
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_CURRENT:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_HAS:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_IS:
-            lxb_css_selector_list_destroy_chain(pseudo->data);
-            break;
-
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LANG:
-            break;
-
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NOT:
-            lxb_css_selector_list_destroy_chain(pseudo->data);
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_WHERE:
+            list = pseudo->data;
             break;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
@@ -330,13 +387,9 @@ lxb_css_selector_destroy_pseudo_class_function(lxb_css_selector_t *selector,
             anbof = pseudo->data;
 
             if (anbof != NULL) {
-                lxb_css_selector_list_destroy_chain(anbof->of);
+                list = anbof->of;
                 lexbor_mraw_free(mem->mraw, anbof);
             }
-            break;
-
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_WHERE:
-            lxb_css_selector_list_destroy_chain(pseudo->data);
             break;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LEXBOR_CONTAINS:
@@ -355,76 +408,168 @@ lxb_css_selector_destroy_pseudo_class_function(lxb_css_selector_t *selector,
             break;
     }
 
-    lxb_css_selector_destroy_pseudo(selector, mem);
+    if (list != NULL) {
+        last = list;
+
+        while (last->next != NULL) {
+            last = last->next;
+        }
+
+        last->next = *pending;
+        *pending = list;
+    }
+
+    lxb_css_selector_destroy_pseudo(selector, mem, pending);
 }
 
 static void
 lxb_css_selector_destroy_pseudo_element_function(lxb_css_selector_t *selector,
-                                                 lxb_css_memory_t *mem)
+                                                 lxb_css_memory_t *mem,
+                                                 lxb_css_selector_list_t **pending)
 {
-    lxb_css_selector_destroy_pseudo(selector, mem);
+    lxb_css_selector_destroy_pseudo(selector, mem, pending);
 }
 
 lxb_status_t
 lxb_css_selector_serialize(lxb_css_selector_t *selector,
                            lexbor_serialize_cb_f cb, void *ctx)
 {
-    return lxb_selector_serialize_map[selector->type](selector, cb, ctx);
+    lxb_status_t status;
+    lxb_css_selector_list_t *list;
+
+    status = lxb_selector_serialize_map[selector->type](selector, cb, ctx);
+
+    if (status != LXB_STATUS_OK
+        || selector->type != LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS_FUNCTION)
+    {
+        return status;
+    }
+
+    list = lxb_css_selector_pseudo_class_function_list(selector);
+
+    if (list != NULL) {
+        status = lxb_css_selector_serialize_tree(list, NULL, cb, ctx);
+        if (status != LXB_STATUS_OK) {
+            return status;
+        }
+    }
+
+    lxb_css_selector_serialize_write(")", 1);
+
+    return LXB_STATUS_OK;
 }
 
 lxb_status_t
 lxb_css_selector_serialize_chain(lxb_css_selector_t *selector,
                                  lexbor_serialize_cb_f cb, void *ctx)
 {
-    size_t length;
+    return lxb_css_selector_serialize_tree(NULL, selector, cb, ctx);
+}
+
+static lxb_status_t
+lxb_css_selector_serialize_tree(lxb_css_selector_list_t *list,
+                                lxb_css_selector_t *selector,
+                                lexbor_serialize_cb_f cb, void *ctx)
+{
+    bool first;
+    size_t deep, length;
     lxb_char_t *data;
     lxb_status_t status;
+    lxb_css_selector_list_t *root, *nested;
 
-    if (selector == NULL) {
-        return LXB_STATUS_OK;
+    deep = 0;
+    root = list;
+    first = true;
+
+    if (list != NULL) {
+        selector = list->first;
     }
 
-    if (selector->combinator > LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-        data = lxb_css_selector_combinator(selector, &length);
-        if (data == NULL) {
-            return LXB_STATUS_ERROR_UNEXPECTED_DATA;
-        }
+    for (;;) {
+        if (selector != NULL) {
+            if (first) {
+                if (selector->combinator > LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
+                    data = lxb_css_selector_combinator(selector, &length);
+                    if (data == NULL) {
+                        return LXB_STATUS_ERROR_UNEXPECTED_DATA;
+                    }
 
-        lxb_css_selector_serialize_write(data, length);
-        lxb_css_selector_serialize_write(" ", 1);
-    }
+                    lxb_css_selector_serialize_write(data, length);
+                    lxb_css_selector_serialize_write(" ", 1);
+                }
 
-    status = lxb_css_selector_serialize(selector, cb, ctx);
-    if (status != LXB_STATUS_OK) {
-        return status;
-    }
-
-    selector = selector->next;
-
-    while (selector != NULL) {
-        data = lxb_css_selector_combinator(selector, &length);
-        if (data == NULL) {
-            return LXB_STATUS_ERROR_UNEXPECTED_DATA;
-        }
-
-        if (length != 0) {
-            lxb_css_selector_serialize_write(" ", 1);
-
-            if (*data != ' ') {
-                lxb_css_selector_serialize_write(data, length);
-                lxb_css_selector_serialize_write(" ", 1);
+                first = false;
             }
+            else {
+                data = lxb_css_selector_combinator(selector, &length);
+                if (data == NULL) {
+                    return LXB_STATUS_ERROR_UNEXPECTED_DATA;
+                }
+
+                if (length != 0) {
+                    lxb_css_selector_serialize_write(" ", 1);
+
+                    if (*data != ' ') {
+                        lxb_css_selector_serialize_write(data, length);
+                        lxb_css_selector_serialize_write(" ", 1);
+                    }
+                }
+            }
+
+            status = lxb_selector_serialize_map[selector->type](selector,
+                                                                cb, ctx);
+            if (status != LXB_STATUS_OK) {
+                return status;
+            }
+
+            if (selector->type == LXB_CSS_SELECTOR_TYPE_PSEUDO_CLASS_FUNCTION) {
+                nested = lxb_css_selector_pseudo_class_function_list(selector);
+
+                if (nested != NULL) {
+                    deep += 1;
+                    list = nested;
+                    selector = nested->first;
+                    first = true;
+
+                    continue;
+                }
+
+                lxb_css_selector_serialize_write(")", 1);
+            }
+
+            selector = selector->next;
+
+            continue;
         }
 
-        status = lxb_css_selector_serialize(selector, cb, ctx);
-        if (status != LXB_STATUS_OK) {
-            return status;
+        if (list == NULL) {
+            return LXB_STATUS_OK;
         }
+
+        if (list->next != NULL) {
+            lxb_css_selector_serialize_write(", ", 2);
+
+            list = list->next;
+            selector = list->first;
+            first = true;
+
+            continue;
+        }
+
+        if (deep == 0) {
+            return LXB_STATUS_OK;
+        }
+
+        deep -= 1;
+
+        selector = list->parent;
+        list = (deep != 0 || root != NULL) ? selector->list : NULL;
+        first = false;
+
+        lxb_css_selector_serialize_write(")", 1);
 
         selector = selector->next;
     }
-
-    return LXB_STATUS_OK;
 }
 
 lxb_char_t *
@@ -534,31 +679,7 @@ lxb_status_t
 lxb_css_selector_serialize_list_chain(lxb_css_selector_list_t *list,
                                       lexbor_serialize_cb_f cb, void *ctx)
 {
-    lxb_status_t status;
-
-    if (list == NULL) {
-        return LXB_STATUS_OK;
-    }
-
-    status = lxb_css_selector_serialize_chain(list->first, cb, ctx);
-    if (status != LXB_STATUS_OK) {
-        return status;
-    }
-
-    list = list->next;
-
-    while (list != NULL) {
-        lxb_css_selector_serialize_write(", ", 2);
-
-        status = lxb_css_selector_serialize_chain(list->first, cb, ctx);
-        if (status != LXB_STATUS_OK) {
-            return status;
-        }
-
-        list = list->next;
-    }
-
-    return LXB_STATUS_OK;
+    return lxb_css_selector_serialize_tree(list, NULL, cb, ctx);
 }
 
 lxb_char_t *
@@ -795,40 +916,16 @@ lxb_css_selector_serialize_pseudo_class_function(lxb_css_selector_t *selector,
     lxb_css_selector_serialize_write("(", 1);
 
     switch (pseudo->type) {
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_DIR:
-            break;
-
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_CURRENT:
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_HAS:
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_IS:
-            status = lxb_css_selector_serialize_list_chain(pseudo->data,
-                                                           cb, ctx);
-            break;
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LANG:
-            break;
-
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NOT:
-            status = lxb_css_selector_serialize_list_chain(pseudo->data,
-                                                           cb, ctx);
-            break;
-
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_COL:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_COL:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
-            status = LXB_STATUS_OK;
-
             if (pseudo->data != NULL) {
-                status = lxb_css_selector_serialize_anb_of(pseudo->data,
-                                                           cb, ctx);
+                return lxb_css_selector_serialize_anb(pseudo->data, cb, ctx);
             }
-            break;
 
-        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_WHERE:
-            status = lxb_css_selector_serialize_list_chain(pseudo->data,
-                                                           cb, ctx);
             break;
 
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LEXBOR_CONTAINS:
@@ -848,15 +945,8 @@ lxb_css_selector_serialize_pseudo_class_function(lxb_css_selector_t *selector,
             break;
 
         default:
-            status = LXB_STATUS_OK;
             break;
     }
-
-    if (status != LXB_STATUS_OK) {
-        return status;
-    }
-
-    lxb_css_selector_serialize_write(")", 1);
 
     return LXB_STATUS_OK;
 }
@@ -906,6 +996,20 @@ lxb_css_selector_serialize_anb_of(lxb_css_selector_anb_of_t *anbof,
 {
     lxb_status_t status;
 
+    status = lxb_css_selector_serialize_anb(anbof, cb, ctx);
+    if (status != LXB_STATUS_OK) {
+        return status;
+    }
+
+    return lxb_css_selector_serialize_tree(anbof->of, NULL, cb, ctx);
+}
+
+static lxb_status_t
+lxb_css_selector_serialize_anb(lxb_css_selector_anb_of_t *anbof,
+                               lexbor_serialize_cb_f cb, void *ctx)
+{
+    lxb_status_t status;
+
     static const lxb_char_t of[] = " of ";
 
     status = lxb_css_syntax_anb_serialize(&anbof->anb, cb, ctx);
@@ -915,11 +1019,43 @@ lxb_css_selector_serialize_anb_of(lxb_css_selector_anb_of_t *anbof,
 
     if (anbof->of != NULL) {
         lxb_css_selector_serialize_write(of, sizeof(of) - 1);
-
-        return lxb_css_selector_serialize_list_chain(anbof->of, cb, ctx);
     }
 
     return LXB_STATUS_OK;
+}
+
+static lxb_css_selector_list_t *
+lxb_css_selector_pseudo_class_function_list(const lxb_css_selector_t *selector)
+{
+    const lxb_css_selector_anb_of_t *anbof;
+
+    switch (selector->u.pseudo.type) {
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_CURRENT:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_HAS:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_IS:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NOT:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_WHERE:
+            return selector->u.pseudo.data;
+
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_COL:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_COL:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
+            anbof = selector->u.pseudo.data;
+
+            if (anbof != NULL) {
+                return anbof->of;
+            }
+
+            break;
+
+        default:
+            break;
+    }
+
+    return NULL;
 }
 
 lxb_char_t *

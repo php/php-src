@@ -45,6 +45,9 @@ PHP                                                                        NEWS
     attribute of another namespace. (Ilia Alshanetsky)
   . Fixed Dom\HTMLDocument::createFromFile() corrupting a multibyte UTF-8
     character split across three or more reads. (hohphu8)
+  . Fixed stack overflow when querySelector() and related methods reject a
+    deeply nested selector, ported from lexbor/lexbor@f497f6c.
+    (alexandre-daubois)
 
 - Embed:
   . Fixed bug GH-23423 (php_embed_ub_write() loops forever when a write fails
