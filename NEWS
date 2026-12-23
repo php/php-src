@@ -3,6 +3,9 @@ PHP                                                                        NEWS
 ?? ??? ????, PHP 8.4.30
 
 - Core:
+  . Fixed copy() and stream_copy_to_stream() producing corrupted results on
+    32-bit builds when the copied range crosses the 2 GiB stream position
+    limit. (ToteMeiSter)
   . Fixed crash on memory limit error before a function saved its current
     opline. (Jorg Sowa)
   . Fixed bug GH-24777 (cached chunks are not reused for large allocations).
