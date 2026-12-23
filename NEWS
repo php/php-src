@@ -196,6 +196,8 @@ PHP                                                                        NEWS
     the ClosedClosed interval containing just -PHP_FLOAT_MAX. (timwolla)
   . Stop Mt19937::__unserialize() from accepting invalid values that are
     valid mod 2**32. (timwolla)
+  . Fix mt_srand() seeding with MT_RAND_PHP mode when an error handler uses
+    the global Mt19937 instance. (timwolla)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
