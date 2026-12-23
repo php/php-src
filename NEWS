@@ -226,6 +226,8 @@ PHP                                                                        NEWS
     Ilia Alshanetsky)
   . Fixed proc_open() pipe handling when extensions store non-stream
     resources in proc->pipes. (Levi Morrison)
+  . Fixed bug GH-26454 (round() with RoundingMode::TowardsZero can round away
+    from zero). (tilaven)
 
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
