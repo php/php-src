@@ -167,6 +167,10 @@ PHP                                                                        NEWS
 - Posix:
   . Enabled posix_pathconf() and posix_fpathconf() on musl. (Michael Orlitzky)
 
+- Random:
+  . Fix undefined behavior when calling Randomizer::getFloat() with
+    the ClosedClosed interval containing just -PHP_FLOAT_MAX. (timwolla)
+
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
     ReflectionClass::setStaticPropertyValue() when the old value's destructor
