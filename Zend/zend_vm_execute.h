@@ -8133,6 +8133,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CONST_CONST_HANDLER
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -10477,6 +10486,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CONST_TMPVAR_HANDLE
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -11325,6 +11343,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CONST_UNUSED_HANDLE
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -12973,6 +13000,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CONST_CV_HANDLER(ZE
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -20998,6 +21034,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_TMP_CONST_HANDLER(Z
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -21441,6 +21486,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_TMP_TMPVAR_HANDLER(
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -21901,6 +21955,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_TMP_UNUSED_HANDLER(
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -22303,6 +22366,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_TMP_CV_HANDLER(ZEND
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -26358,6 +26430,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_VAR_CONST_HANDLER(Z
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -28886,6 +28967,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_VAR_TMPVAR_HANDLER(
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -30841,6 +30931,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_VAR_UNUSED_HANDLER(
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -33339,6 +33438,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_VAR_CV_HANDLER(ZEND
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -35655,6 +35763,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_UNUSED_CONST_HANDLE
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -37663,6 +37780,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_UNUSED_TMPVAR_HANDL
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -38204,6 +38330,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_UNUSED_UNUSED_HANDL
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -40315,6 +40450,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_UNUSED_CV_HANDLER(Z
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -45790,6 +45934,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CV_CONST_HANDLER(ZE
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -49505,6 +49658,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CV_TMPVAR_HANDLER(Z
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -51362,6 +51524,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CV_UNUSED_HANDLER(Z
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
@@ -55105,6 +55276,15 @@ static ZEND_OPCODE_HANDLER_RET ZEND_FASTCALL ZEND_YIELD_SPEC_CV_CV_HANDLER(ZEND_
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}

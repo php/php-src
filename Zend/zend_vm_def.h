@@ -8423,6 +8423,15 @@ ZEND_VM_HANDLER(160, ZEND_YIELD, CONST|TMP|VAR|CV|UNUSED, CONST|TMPVAR|CV|UNUSED
 		}
 	} else {
 		/* If no key was specified we use auto-increment keys */
+		if (UNEXPECTED(generator->largest_used_integer_key == ZEND_LONG_MAX)) {
+			zend_throw_error(NULL, "Cannot yield value as the next key is already occupied");
+			/* The generator may catch the error and continue */
+			zval_ptr_dtor(&generator->value);
+			ZVAL_UNDEF(&generator->value);
+			ZVAL_UNDEF(&generator->key);
+			UNDEF_RESULT();
+			HANDLE_EXCEPTION();
+		}
 		generator->largest_used_integer_key++;
 		ZVAL_LONG(&generator->key, generator->largest_used_integer_key);
 	}
