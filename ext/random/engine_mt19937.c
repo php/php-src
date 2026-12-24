@@ -209,19 +209,19 @@ static bool unserialize(void *state, HashTable *data)
 	if (!t || Z_TYPE_P(t) != IS_LONG) {
 		return false;
 	}
-	s->count = Z_LVAL_P(t);
-	if (s->count > N) {
+	if (Z_LVAL_P(t) < 0 || Z_LVAL_P(t) > N) {
 		return false;
 	}
+	s->count = Z_LVAL_P(t);
 
 	t = zend_hash_index_find(data, N + 1);
 	if (!t || Z_TYPE_P(t) != IS_LONG) {
 		return false;
 	}
-	s->mode = Z_LVAL_P(t);
-	if (s->mode != MT_RAND_MT19937 && s->mode != MT_RAND_PHP) {
+	if (Z_LVAL_P(t) != MT_RAND_MT19937 && Z_LVAL_P(t) != MT_RAND_PHP) {
 		return false;
 	}
+	s->mode = Z_LVAL_P(t);
 
 	return true;
 }
