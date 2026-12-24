@@ -127,6 +127,12 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
+  . Added php_child_init_ex() and refresh_memory_manager_ex() variants that
+    take a rekey_free_lists argument. Passing false skips re-keying inherited
+    small free lists in a forked child; the child still receives a new
+    allocator key and cached chunks are still re-keyed. The existing
+    php_child_init() and refresh_memory_manager() functions retain their
+    default behavior.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
