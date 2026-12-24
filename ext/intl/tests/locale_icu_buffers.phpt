@@ -9,9 +9,13 @@ var_dump(Locale::parseLocale('zh-Hant-TW')['script']);
 var_dump(Locale::getDisplayScript('sr-Latn', 'en'));
 var_dump(Locale::getDisplayName('de_DE', 'en'));
 
-// Exercise display names that fill or exceed UnicodeString's inline buffer.
+// Exercise display names of various lengths.
 var_dump(Locale::getDisplayName('en_GQ', 'en'));
 var_dump(Locale::getDisplayName('zh-Hant-TW', 'en'));
+
+// ICU needs spare buffer space to replace parentheses inside a component.
+var_dump(Locale::getDisplayName('my_MM', 'en'));
+var_dump(str_contains(Locale::getDisplayName('fr_CD', 'ksh'), '[Kinschasa]'));
 
 // Exercise locale IDs that fill or exceed the initial byte buffer.
 $locale = str_pad('en_US_', INTL_MAX_LOCALE_LEN + 1, 'A');
@@ -26,5 +30,7 @@ string(5) "Latin"
 string(16) "German (Germany)"
 string(27) "English (Equatorial Guinea)"
 string(29) "Chinese (Traditional, Taiwan)"
+string(25) "Burmese (Myanmar [Burma])"
+bool(true)
 bool(true)
 bool(true)
