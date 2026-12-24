@@ -570,7 +570,7 @@ U_CFUNC PHP_FUNCTION(intltz_get_error_message)
 /* {{{ Translate a system timezone (e.g. "America/Los_Angeles" into a
 Windows Timezone (e.g. "Pacific Standard Time")
  */
-U_CFUNC PHP_FUNCTION(intltz_get_windows_id)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_windows_id)
 {
 	zend_string *id, *winID;
 	UnicodeString uID, uWinID;
@@ -606,7 +606,7 @@ U_CFUNC PHP_FUNCTION(intltz_get_windows_id)
 /* {{{ Translate a windows timezone (e.g. "Pacific Time Zone" into a
 System Timezone (e.g. "America/Los_Angeles")
  */
-U_CFUNC PHP_FUNCTION(intltz_get_id_for_windows_id)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(intltz_get_id_for_windows_id)
 {
 	zend_string *winID, *region = NULL, *id;
 	UnicodeString uWinID, uID;
