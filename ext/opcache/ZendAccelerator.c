@@ -2621,8 +2621,8 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		InterlockedIncrement64(&ZCSG(hits));
 		InterlockedIncrement64(&persistent_script->dynamic_members.hits);
 #else
-		InterlockedIncrement(&ZCSG(hits));
-		InterlockedIncrement(&persistent_script->dynamic_members.hits);
+		InterlockedIncrement((LONG *) &ZCSG(hits));
+		InterlockedIncrement((LONG *) &persistent_script->dynamic_members.hits);
 #endif
 #endif
 
