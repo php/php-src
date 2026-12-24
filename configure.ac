@@ -216,6 +216,14 @@ dnl supports it. This can help reduce the binary size and startup time.
 AX_CHECK_COMPILE_FLAG([-fvisibility=hidden],
                        [CFLAGS="$CFLAGS -fvisibility=hidden"])
 
+dnl Report implicit conversions that drop the upper 32 bits (clang only). Not
+dnl enabled for all sources yet, as many still have such conversions. Sources
+dnl without them opt in by adding $PHP_SHORTEN_64_TO_32_CFLAGS to their flags.
+dnl Checked here, before the extensions are configured.
+PHP_SHORTEN_64_TO_32_CFLAGS=
+AX_CHECK_COMPILE_FLAG([-Wshorten-64-to-32],
+  [PHP_SHORTEN_64_TO_32_CFLAGS=-Wshorten-64-to-32])
+
 dnl to disable executable stack on haiku due
 dnl to missing elf .note.GNU-stack part
 case $host_alias in
