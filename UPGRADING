@@ -374,6 +374,9 @@ PHP 8.7 UPGRADE NOTES
     throughout the extension.
   . Improved performance of IntlDateFormatter::format() and
     IntlChar::charName().
+  . Improved performance of grapheme_strlen(), grapheme_substr(),
+    grapheme_strpos() and the related grapheme functions on ASCII strings
+    longer than 8 bytes.
 
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.

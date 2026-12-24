@@ -260,12 +260,30 @@ finish:
 /* }}} */
 
 /* {{{ grapheme_ascii_check: ASCII check */
+/* Each byte must be ASCII and no CR LF pair may occur (one grapheme). */
 zend_long grapheme_ascii_check(const unsigned char *day, size_t len)
 {
 	int ret_len = len;
-	while ( len-- ) {
-	if ( *day++ > 0x7f || (*day == '\n' && *(day - 1) == '\r') )
-		return -1;
+	const unsigned char *p = day;
+	const unsigned char *end = day + len;
+
+	for (; end - p > 8; p += 8) {
+		uint64_t word, next;
+		memcpy(&word, p, sizeof(word));
+		memcpy(&next, p + 1, sizeof(next));
+		if (word & UINT64_C(0x8080808080808080)) {
+			return -1;
+		}
+		/* A zero byte i marks a CR LF pair at p[i], p[i + 1]. */
+		uint64_t crlf = (word ^ UINT64_C(0x0d0d0d0d0d0d0d0d)) | (next ^ UINT64_C(0x0a0a0a0a0a0a0a0a));
+		if ((crlf - UINT64_C(0x0101010101010101)) & ~crlf & UINT64_C(0x8080808080808080)) {
+			return -1;
+		}
+	}
+	for (; p < end; p++) {
+		if (*p > 0x7f || (*p == '\r' && p + 1 < end && p[1] == '\n')) {
+			return -1;
+		}
 	}
 
 	return ret_len;
