@@ -1551,15 +1551,15 @@ static void php_ifd_set32u(char *data, size_t value, int motorola_intel)
 }
 /* }}} */
 
-static float php_ifd_get_float(char *data) {
+static float php_ifd_get_float(char *data, int motorola_intel) {
 	union { uint32_t i; float f; } u;
-	u.i = php_ifd_get32u(data, 0);
+	u.i = php_ifd_get32u(data, motorola_intel);
 	return u.f;
 }
 
-static double php_ifd_get_double(char *data) {
+static double php_ifd_get_double(char *data, int motorola_intel) {
 	union { uint64_t i; double f; } u;
-	u.i = php_ifd_get64u(data, 0);
+	u.i = php_ifd_get64u(data, motorola_intel);
 	return u.f;
 }
 
@@ -1675,12 +1675,12 @@ static double exif_convert_any_format(void *value, int format, int motorola_inte
 #ifdef EXIF_DEBUG
 			php_error_docref(NULL, E_NOTICE, "Found value of type single");
 #endif
-			return (double) php_ifd_get_float(value);
+			return (double) php_ifd_get_float(value, motorola_intel);
 		case TAG_FMT_DOUBLE:
 #ifdef EXIF_DEBUG
 			php_error_docref(NULL, E_NOTICE, "Found value of type double");
 #endif
-			return php_ifd_get_double(value);
+			return php_ifd_get_double(value, motorola_intel);
 	}
 	return 0;
 }
@@ -1761,12 +1761,12 @@ static size_t exif_convert_any_to_int(void *value, int format, int motorola_inte
 #ifdef EXIF_DEBUG
 			php_error_docref(NULL, E_NOTICE, "Found value of type single");
 #endif
-			return float_to_size_t(php_ifd_get_float(value));
+			return float_to_size_t(php_ifd_get_float(value, motorola_intel));
 		case TAG_FMT_DOUBLE:
 #ifdef EXIF_DEBUG
 			php_error_docref(NULL, E_NOTICE, "Found value of type double");
 #endif
-			return double_to_size_t(php_ifd_get_double(value));
+			return double_to_size_t(php_ifd_get_double(value, motorola_intel));
 	}
 	return 0;
 }
@@ -2327,13 +2327,13 @@ static void exif_iif_add_value(image_info_type *image_info, int section_index, c
 #ifdef EXIF_DEBUG
 						php_error_docref(NULL, E_WARNING, "Found value of type single");
 #endif
-						info_value->f = php_ifd_get_float(vptr);
+						info_value->f = php_ifd_get_float(vptr, motorola_intel);
 						break;
 					case TAG_FMT_DOUBLE:
 #ifdef EXIF_DEBUG
 						php_error_docref(NULL, E_WARNING, "Found value of type double");
 #endif
-						info_value->d = php_ifd_get_double(vptr);
+						info_value->d = php_ifd_get_double(vptr, motorola_intel);
 						break;
 				}
 			}

@@ -4,7 +4,7 @@ Bug #79046: NaN to int cast undefined behavior in exif
 exif
 --FILE--
 <?php
-var_dump(exif_read_data('data://image/tiff;base64,TU0AKgAAAA7//wAAANUAAQERAAsAAAABAAD4fwAAAA4A'));
+var_dump(exif_read_data('data://image/tiff;base64,TU0AKgAAAA7//wAAANUAAQERAAsAAAABf/gAAAAAAA4A'));
 ?>
 --EXPECT--
 array(8) {
