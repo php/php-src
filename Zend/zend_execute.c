@@ -3448,6 +3448,43 @@ num_key:
 	}
 }
 
+/* array_key_exists($key, $GLOBALS) without copying the symbol table, see GH-9429. */
+static zend_never_inline bool ZEND_FASTCALL zend_array_key_exists_globals(const zval *key OPLINE_DC EXECUTE_DATA_DC)
+{
+	HashTable *symbol_table = &EG(symbol_table);
+	zend_ulong hval;
+	zval *zv;
+
+	ZVAL_DEREF(key);
+	if (EXPECTED(Z_TYPE_P(key) == IS_STRING)) {
+		if (ZEND_HANDLE_NUMERIC(Z_STR_P(key), hval)) {
+			goto num_key;
+		}
+		zv = zend_hash_find(symbol_table, Z_STR_P(key));
+	} else if (EXPECTED(Z_TYPE_P(key) == IS_LONG)) {
+		hval = Z_LVAL_P(key);
+num_key:
+		/* $GLOBALS converts numeric variable names like "1" into integer keys. */
+		zv = zend_hash_index_find(symbol_table, hval);
+		if (!zv) {
+			zend_string *str = zend_long_to_str(hval);
+			zv = zend_hash_find(symbol_table, str);
+			zend_string_release_ex(str, 0);
+		}
+	} else {
+		/* Rare key types: keep the exact conversion diagnostics of the generic path. */
+		HashTable *globals = zend_proptable_to_symtable(symbol_table, /* always_duplicate */ 1);
+		bool result = zend_array_key_exists_fast(globals, key OPLINE_CC EXECUTE_DATA_CC);
+		zend_array_release(globals);
+		return result;
+	}
+
+	if (zv && Z_TYPE_P(zv) == IS_INDIRECT) {
+		zv = Z_INDIRECT_P(zv);
+	}
+	return zv && Z_TYPE_P(zv) != IS_UNDEF;
+}
+
 static zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_array_key_exists_error(
 		const zval *subject, const zval *key OPLINE_DC EXECUTE_DATA_DC)
 {
