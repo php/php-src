@@ -5,6 +5,14 @@
 # Written by Stig Bakken <ssb@guardian.no> 1997-05-28.
 # Adapted to Git by Stanislav Malyshev <stas@php.net>.
 
+# The output of some generators depends on the locale. Bison, for example, uses
+# non-ASCII characters in its reports when the locale supports them.
+LC_ALL=C
+export LC_ALL
+
+# These can contain options that change the output of xz.
+unset XZ_DEFAULTS XZ_OPT
+
 # Check whether gtar is present (GNU tar)
 tar="$(which gtar)"
 tar="${tar:-$(which tar)}"
@@ -171,11 +179,15 @@ cd ..
 
 echo ""
 echo "makedist: Creating $prefix.tar archive."
-"$tar" cf "$prefix".tar --owner=0 --group=0 --numeric-owner --sort=name "$prefix"
+# File modes must not depend on the user, the umask, the tar.umask setting of Git,
+# or a setgid bit inherited from the parent directory. Without --mode, files
+# created by re2c are only readable by their owner.
+"$tar" cf "$prefix".tar --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,ug-s --sort=name "$prefix"
 rm -rf "$prefix" "$prefix".tar.*
 
 echo "makedist: Creating $prefix.tar.gz archive."
-gzip -9 -k "$prefix".tar || exit 6
+# Do not store the current time in the archive.
+gzip -9 -n -k "$prefix".tar || exit 6
 "$md5sum" "$prefix".tar.gz
 gzip -t "$prefix".tar.gz
 
@@ -191,7 +203,10 @@ sync
 sleep 2
 
 echo "makedist: Creating $prefix.tar.xz archive."
-xz -9 -k "$prefix".tar || exit 9
+# The output differs between the single-threaded and the multi-threaded mode, but
+# not between different numbers of threads. The default mode depends on the
+# version of xz.
+xz -9 -T0 --no-adjust -k "$prefix".tar || exit 9
 "$md5sum" "$prefix".tar.xz
 xz -t "$prefix".tar.xz
 
