@@ -210,7 +210,7 @@ static php_socket_t php_stream_poll_handle_get_fd(php_poll_handle_object *handle
 	}
 
 	if (php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_POLL | PHP_STREAM_CAST_INTERNAL,
-				(void *) &fd, 1)
+				(void *) &fd, 0)
 					!= SUCCESS
 			|| fd == -1) {
 		return SOCK_ERR;
