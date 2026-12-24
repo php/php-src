@@ -43,6 +43,7 @@
  * https://github.com/w3c/DOM-Parsing/issues/52
  * https://github.com/w3c/DOM-Parsing/issues/59
  * https://github.com/w3c/DOM-Parsing/issues/71
+ * https://github.com/w3c/DOM-Parsing/issues/75
  */
 
 #define TRY(x) do { if (UNEXPECTED((x) < 0)) { return -1; } } while (0)
@@ -54,6 +55,7 @@
  * This associates a namespace uri with a list of possible prefixes. */
 typedef struct {
 	HashTable *ht;
+	HashTable *bindings;
 } dom_xml_ns_prefix_map;
 
 /* https://w3c.github.io/DOM-Parsing/#dfn-local-prefixes-map */
@@ -111,6 +113,8 @@ static zend_always_inline void dom_xml_ns_prefix_map_ctor(dom_xml_ns_prefix_map 
 {
 	ALLOC_HASHTABLE(map->ht);
 	zend_hash_init(map->ht, 8, NULL, NULL, false);
+	ALLOC_HASHTABLE(map->bindings);
+	zend_hash_init(map->bindings, 8, NULL, NULL, false);
 }
 
 static void dom_xml_ns_prefix_map_destroy(dom_xml_ns_prefix_map *map)
@@ -133,6 +137,9 @@ static void dom_xml_ns_prefix_map_destroy(dom_xml_ns_prefix_map *map)
 	zend_hash_destroy(map->ht);
 	efree(map->ht);
 	map->ht = NULL;
+	zend_hash_destroy(map->bindings);
+	efree(map->bindings);
+	map->bindings = NULL;
 }
 
 static zend_always_inline void dom_xml_ns_prefix_map_dtor(dom_xml_ns_prefix_map *map)
@@ -145,6 +152,7 @@ static zend_always_inline void dom_xml_ns_prefix_map_dtor(dom_xml_ns_prefix_map 
 static zend_always_inline void dom_xml_ns_prefix_map_copy(dom_xml_ns_prefix_map *dst, const dom_xml_ns_prefix_map *src)
 {
 	dst->ht = src->ht;
+	dst->bindings = src->bindings;
 	GC_ADDREF(dst->ht);
 }
 
@@ -176,7 +184,8 @@ static zend_always_inline const xmlChar *dom_xml_local_prefix_map_find(
 )
 {
 	ZEND_ASSERT(prefix != NULL);
-	return zend_hash_str_find_ptr(&map->ht, (const char *) prefix, prefix_len);
+	const zval *zv = zend_hash_str_find(&map->ht, (const char *) prefix, prefix_len);
+	return zv == NULL ? NULL : Z_PTR_P(zv);
 }
 
 static zend_always_inline bool dom_xml_local_prefix_map_conflicts(
@@ -199,7 +208,68 @@ static zend_always_inline bool dom_xml_local_prefix_map_contains(
 	size_t prefix_len
 )
 {
-	return dom_xml_local_prefix_map_find(map, prefix, prefix_len) != NULL;
+	return zend_hash_str_exists(&map->ht, (const char *) prefix, prefix_len);
+}
+
+static zend_always_inline void dom_xml_local_prefix_map_reserve(dom_xml_local_prefix_map *map, const xmlChar *prefix)
+{
+	zval zv;
+	ZVAL_PTR(&zv, NULL);
+	zend_hash_str_add(&map->ht, (const char *) prefix, strlen((const char *) prefix), &zv);
+}
+
+static HashTable *dom_xml_ns_prefix_list_separate(HashTable *list)
+{
+	GC_DELREF(list);
+	list = zend_array_dup(list);
+	ZEND_HASH_PACKED_FOREACH_VAL(list, zval *val) {
+		/* Descendant does not own the data. */
+		DOM_Z_UNOWNED(val, Z_PTR_P(val));
+	} ZEND_HASH_FOREACH_END();
+	return list;
+}
+
+/* https://github.com/w3c/DOM-Parsing/issues/75 */
+static void dom_xml_ns_prefix_map_bind(dom_xml_ns_prefix_map *map, const xmlChar *prefix, const xmlChar *ns)
+{
+	zval new_binding;
+	ZVAL_PTR(&new_binding, (void *) ns);
+
+	size_t prefix_length = strlen((const char *) prefix);
+	zval *binding = zend_hash_str_find(map->bindings, (const char *) prefix, prefix_length);
+	if (EXPECTED(binding == NULL)) {
+		zend_hash_str_add_new(map->bindings, (const char *) prefix, prefix_length, &new_binding);
+		return;
+	}
+
+	const char *old_ns = Z_PTR_P(binding);
+	size_t old_ns_length = strlen(old_ns);
+	ZVAL_COPY_VALUE(binding, &new_binding);
+
+	HashTable *list = zend_hash_str_find_ptr(map->ht, old_ns, old_ns_length);
+	ZEND_ASSERT(list != NULL);
+
+	if (zend_hash_num_elements(list) == 1) {
+		if (GC_DELREF(list) == 0) {
+			zend_hash_destroy(list);
+			efree(list);
+		}
+		zend_hash_str_del(map->ht, old_ns, old_ns_length);
+		return;
+	}
+
+	if (GC_REFCOUNT(list) > 1) {
+		list = dom_xml_ns_prefix_list_separate(list);
+		zend_hash_str_update_ptr(map->ht, old_ns, old_ns_length, list);
+	}
+
+	ZEND_HASH_PACKED_FOREACH_KEY_VAL(list, zend_ulong idx, zval *val) {
+		if (strcmp(Z_PTR_P(val), (const char *) prefix) == 0) {
+			ZEND_ASSERT(!DOM_Z_IS_OWNED(val));
+			zend_hash_index_del(list, idx);
+			break;
+		}
+	} ZEND_HASH_FOREACH_END();
 }
 
 /* https://w3c.github.io/DOM-Parsing/#dfn-add */
@@ -221,12 +291,15 @@ static void dom_xml_ns_prefix_map_add(
 	if (GC_REFCOUNT(map->ht) > 1) {
 		GC_DELREF(map->ht);
 		map->ht = zend_array_dup(map->ht);
+		map->bindings = zend_array_dup(map->bindings);
 
 		HashTable *list;
 		ZEND_HASH_MAP_FOREACH_PTR(map->ht, list) {
 			GC_ADDREF(list);
 		} ZEND_HASH_FOREACH_END();
 	}
+
+	dom_xml_ns_prefix_map_bind(map, prefix, ns);
 
 	/* 1. Let candidates list be the result of retrieving a list from map where there exists a key in map
 	*     that matches the value of ns
@@ -240,12 +313,7 @@ static void dom_xml_ns_prefix_map_add(
 		zend_hash_init(list, 8, NULL, NULL, false);
 		zend_hash_str_add_new_ptr(map->ht, (const char *) ns, ns_length, list);
 	} else if (GC_REFCOUNT(list) > 1) {
-		GC_DELREF(list);
-		list = zend_array_dup(list);
-		ZEND_HASH_PACKED_FOREACH_VAL(list, zval *val) {
-			/* Descendant does not own the data. */
-			DOM_Z_UNOWNED(val, Z_PTR_P(val));
-		} ZEND_HASH_FOREACH_END();
+		list = dom_xml_ns_prefix_list_separate(list);
 		zend_hash_str_update_ptr(map->ht, (const char *) ns, ns_length, list);
 	}
 
@@ -256,7 +324,7 @@ static void dom_xml_ns_prefix_map_add(
 	} else {
 		DOM_Z_UNOWNED(&tmp, prefix);
 	}
-	zend_hash_next_index_insert_new(list, &tmp);
+	zend_hash_next_index_insert(list, &tmp);
 }
 
 /* https://w3c.github.io/DOM-Parsing/#dfn-found */
@@ -790,10 +858,12 @@ static int dom_xml_serialize_attributes(
 					 * and furthermore that the attr's localName (as the prefix to find) is found in the namespace prefix map
 					 * given the namespace consisting of the attr's value */
 					const xmlChar *value = dom_xml_local_prefix_map_find(local_prefixes_map, attr->name, strlen((const char *) attr->name));
-					if (value == NULL || strcmp((const char *) value, (const char *) attr_value) != 0) {
+					if (value == NULL) {
 						if (dom_prefix_found_in_ns_prefix_map(map, attr->name, attr_value, strlen((const char *) attr_value))) {
 							continue;
 						}
+					} else if (strcmp((const char *) value, (const char *) attr_value) != 0) {
+						continue;
 					}
 				}
 
@@ -846,6 +916,8 @@ static int dom_xml_serialize_attributes(
 				TRY_OR_CLEANUP(xmlOutputBufferWriteLit(out, "=\""));
 				TRY_OR_CLEANUP(dom_xml_common_text_serialization(out, (const char *) attribute_namespace, true));
 				TRY_OR_CLEANUP(xmlOutputBufferWriteLit(out, "\""));
+			} else {
+				dom_xml_local_prefix_map_reserve(local_prefixes_map, candidate_prefix);
 			}
 		}
 
@@ -1012,6 +1084,7 @@ static int dom_xml_serialize_element_node(
 			/* 12.4.1. Append to qualified name the concatenation of candidate prefix, ":" (U+003A COLON), and node's localName. */
 			qualified_name.prefix = candidate_prefix;
 			qualified_name.name = element->name;
+			dom_xml_local_prefix_map_reserve(&local_prefixes_map, candidate_prefix);
 
 			/* 12.4.2. If the local default namespace is not null (there exists a locally-defined default namespace declaration attribute)
 			 *         and its value is not the XML namespace ... */
