@@ -1036,6 +1036,21 @@ static unsigned char *fcgi_get_params(fcgi_request *req, unsigned char *p, unsig
 	return end;
 }
 
+static bool fcgi_grow_buffer(unsigned char **buf, size_t *size, size_t needed)
+{
+	if (needed > *size) {
+		size_t new_size = needed > *size * 2 ? needed : *size * 2;
+		unsigned char *tmp = realloc(*buf, new_size);
+
+		if (tmp == NULL) {
+			return false;
+		}
+		*buf = tmp;
+		*size = new_size;
+	}
+	return true;
+}
+
 /* Reads the FCGI_PARAMS stream including the empty record that ends it. A
  * name-value pair may be split over several records, so an incomplete pair is
  * kept in rest until the following records complete it. */
@@ -1043,7 +1058,8 @@ static int fcgi_read_params(fcgi_request *req, unsigned char *buf)
 {
 	fcgi_header hdr;
 	unsigned char *rest = NULL;
-	int rest_len = 0;
+	size_t rest_len = 0;
+	size_t rest_size = 0;
 	int ret = 0;
 
 	while (safe_read(req, &hdr, sizeof(fcgi_header)) == sizeof(fcgi_header) &&
@@ -1065,32 +1081,23 @@ static int fcgi_read_params(fcgi_request *req, unsigned char *buf)
 		}
 
 		if (UNEXPECTED(rest_len > 0)) {
-			unsigned char *tmp;
-
-			if (len > INT_MAX - rest_len) {
+			if (rest_len + len > INT_MAX ||
+			    !fcgi_grow_buffer(&rest, &rest_size, rest_len + len)) {
 				break;
 			}
-			tmp = realloc(rest, rest_len + len);
-			if (tmp == NULL) {
-				break;
-			}
-			rest = tmp;
 			memcpy(rest + rest_len, buf, len);
 			p = rest;
 			end = rest + rest_len + len;
 		}
 
 		p = fcgi_get_params(req, p, end);
-		rest_len = (int)(end - p);
+		rest_len = end - p;
 		if (UNEXPECTED(rest_len > 0) && p != rest) {
-			unsigned char *tmp = malloc(rest_len);
-
-			if (tmp == NULL) {
+			/* This never moves rest when p points into it */
+			if (!fcgi_grow_buffer(&rest, &rest_size, rest_len)) {
 				break;
 			}
-			memcpy(tmp, p, rest_len);
-			free(rest);
-			rest = tmp;
+			memmove(rest, p, rest_len);
 		}
 	}
 
