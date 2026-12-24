@@ -1563,6 +1563,19 @@ static double php_ifd_get_double(char *data, int motorola_intel) {
 	return u.f;
 }
 
+static void php_ifd_set_float(char *data, float value, int motorola_intel) {
+	union { uint32_t i; float f; } u;
+	u.f = value;
+	php_ifd_set32u(data, u.i, motorola_intel);
+}
+
+static void php_ifd_set_double(char *data, double value, int motorola_intel) {
+	union { uint64_t i; double f; } u;
+	u.f = value;
+	php_ifd_set32u(data + (motorola_intel ? 0 : 4), (uint32_t) (u.i >> 32), motorola_intel);
+	php_ifd_set32u(data + (motorola_intel ? 4 : 0), (uint32_t) u.i, motorola_intel);
+}
+
 #ifdef EXIF_DEBUG
 char * exif_dump_data(int *dump_free, int format, int components, int motorola_intel, char *value_ptr) /* {{{ */
 {
@@ -2882,11 +2895,11 @@ static void* exif_ifd_make_value(image_info_data *info_data, int motorola_intel)
 					data_ptr += 8;
 					break;
 				case TAG_FMT_SINGLE:
-					memcpy(data_ptr, &info_value->f, 4);
+					php_ifd_set_float(data_ptr, info_value->f, motorola_intel);
 					data_ptr += 4;
 					break;
 				case TAG_FMT_DOUBLE:
-					memcpy(data_ptr, &info_value->d, 8);
+					php_ifd_set_double(data_ptr, info_value->d, motorola_intel);
 					data_ptr += 8;
 					break;
 			}
