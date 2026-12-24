@@ -386,6 +386,8 @@ PHP 8.7 UPGRADE NOTES
     $separator is empty. It also skips the splitting loop when $length
     equals the input string length.
   . Improved performance of array_key_last().
+  . Improved performance of array_sum() and array_product() on arrays of ints
+    and floats.
   . Improved performance of array_splice() when inserting without removing
     elements.
   . Improved performance of str_replace() when the search string is longer than
