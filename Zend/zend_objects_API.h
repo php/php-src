@@ -133,6 +133,21 @@ static inline zend_property_info *zend_get_property_info_for_slot(zend_object *o
 	}
 }
 
+static zend_always_inline zend_object *zend_lazy_object_hold_instance(zend_object *obj)
+{
+	if (EXPECTED(!zend_object_is_lazy_proxy(obj)) || !zend_lazy_object_initialized(obj)) {
+		return NULL;
+	}
+	return zend_lazy_object_addref_instance(obj);
+}
+
+static zend_always_inline void zend_lazy_object_release_instance(zend_object *instance)
+{
+	if (UNEXPECTED(instance)) {
+		zend_object_release(instance);
+	}
+}
+
 /* Helper for cases where we're only interested in property info of typed properties. */
 static inline zend_property_info *zend_get_typed_property_info_for_slot(zend_object *obj, zval *slot)
 {

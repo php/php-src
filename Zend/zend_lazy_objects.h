@@ -76,6 +76,7 @@ HashTable *zend_lazy_object_get_gc(zend_object *zobj, zval **table, int *n);
 bool zend_lazy_object_decr_lazy_props(const zend_object *obj);
 void zend_lazy_object_realize(zend_object *obj);
 ZEND_API zend_property_info *zend_lazy_object_get_property_info_for_slot(zend_object *obj, zval *slot);
+ZEND_API zend_object *zend_lazy_object_addref_instance(zend_object *obj);
 
 static zend_always_inline bool zend_object_is_lazy(const zend_object *obj)
 {

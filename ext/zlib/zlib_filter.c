@@ -402,7 +402,7 @@ static php_stream_filter *php_zlib_deflate_filter_create(zval *filter_params, bo
 	int level = Z_DEFAULT_COMPRESSION;
 	int windowBits = -MAX_WBITS;
 	int memLevel = MAX_MEM_LEVEL;
-
+	zend_object *instance = NULL;
 
 	if (filter_params) {
 		zend_long level_long;
@@ -419,7 +419,11 @@ static php_stream_filter *php_zlib_deflate_filter_create(zval *filter_params, bo
 				ZEND_FALLTHROUGH;
 			case IS_ARRAY: {
 				const HashTable *ht = HASH_OF(filter_params);
+				if (Z_TYPE_P(filter_params) == IS_OBJECT) {
+					instance = zend_lazy_object_hold_instance(Z_OBJ_P(filter_params));
+				}
 				if (php_stream_filter_parse_write_seek_mode(filter_params, &write_seekable) == FAILURE) {
+					zend_lazy_object_release_instance(instance);
 					return NULL;
 				}
 
@@ -430,9 +434,11 @@ static php_stream_filter *php_zlib_deflate_filter_create(zval *filter_params, bo
 					const zend_long memory = zval_try_get_long(memory_zv, &failed);
 					if (UNEXPECTED(failed)) {
 						php_error_docref(NULL, E_WARNING, "Memory level must be of type int, %s given", zend_zval_type_name(memory_zv));
+						zend_lazy_object_release_instance(instance);
 						return NULL;
 					} else if (memory < 1 || memory > MAX_MEM_LEVEL) {
 						php_error_docref(NULL, E_WARNING, "Memory level must be between 1 and %d, " ZEND_LONG_FMT " given", MAX_MEM_LEVEL, memory);
+						zend_lazy_object_release_instance(instance);
 						return NULL;
 					} else {
 						memLevel = (int) memory;
@@ -446,9 +452,11 @@ static php_stream_filter *php_zlib_deflate_filter_create(zval *filter_params, bo
 					const zend_long window = zval_try_get_long(window_zv, &failed);
 					if (UNEXPECTED(failed)) {
 						php_error_docref(NULL, E_WARNING, "Window size must be of type int, %s given", zend_zval_type_name(window_zv));
+						zend_lazy_object_release_instance(instance);
 						return NULL;
 					} else if (window < -MAX_WBITS || window > MAX_WBITS + 16) {
 						php_error_docref(NULL, E_WARNING, "Window size must be between %d and %d, " ZEND_LONG_FMT " given", -MAX_WBITS, MAX_WBITS + 16, window);
+						zend_lazy_object_release_instance(instance);
 						return NULL;
 					} else {
 						windowBits = (int) window;
@@ -461,12 +469,15 @@ static php_stream_filter *php_zlib_deflate_filter_create(zval *filter_params, bo
 					level_long = zval_try_get_long(level_zv, &failed);
 					if (UNEXPECTED(failed)) {
 						php_error_docref(NULL, E_WARNING, "Compression level must be of type int, %s given", zend_zval_type_name(level_zv));
+						zend_lazy_object_release_instance(instance);
 						return NULL;
 					}
+					zend_lazy_object_release_instance(instance);
 
 					/* Pseudo pass through to catch level validating code */
 					goto factory_setlevel;
 				}
+				zend_lazy_object_release_instance(instance);
 				break;
 			}
 			case IS_STRING:
@@ -541,8 +552,10 @@ static php_stream_filter *php_zlib_inflate_filter_create(zval *filter_params, bo
 			}
 		}
 		const HashTable *filter_params_ht = HASH_OF(filter_params);
+		zend_object *instance = Z_TYPE_P(filter_params) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(filter_params)) : NULL;
 		/* TODO: convert php_stream_filter_parse_write_seek_mode() to take HashTable */
 		if (php_stream_filter_parse_write_seek_mode(filter_params, &write_seekable) == FAILURE) {
+			zend_lazy_object_release_instance(instance);
 			return NULL;
 		}
 
@@ -553,14 +566,17 @@ static php_stream_filter *php_zlib_inflate_filter_create(zval *filter_params, bo
 			const zend_long window = zval_try_get_long(window_zv, &failed);
 			if (UNEXPECTED(failed)) {
 				php_error_docref(NULL, E_WARNING, "Window size must be of type int, %s given", zend_zval_type_name(window_zv));
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else if (window < -MAX_WBITS || window > MAX_WBITS + 32) {
 				php_error_docref(NULL, E_WARNING, "Window size must be between %d and %d, " ZEND_LONG_FMT " given", -MAX_WBITS, MAX_WBITS + 32, window);
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else {
 				windowBits = (int) window;
 			}
 		}
+		zend_lazy_object_release_instance(instance);
 	}
 
 	php_zlib_filter_data *data = php_zlib_filter_data_new(persistent);

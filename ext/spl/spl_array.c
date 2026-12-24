@@ -321,9 +321,8 @@ static zval *spl_array_get_dimension_ptr(bool check_inherited, spl_array_object 
 {
 	zval *retval;
 	spl_hash_key key;
-	HashTable *ht = spl_array_get_hash_table(intern);
 
-	if (!offset || Z_ISUNDEF_P(offset) || !ht) {
+	if (!offset || Z_ISUNDEF_P(offset)) {
 		return &EG(uninitialized_zval);
 	}
 
@@ -338,6 +337,7 @@ static zval *spl_array_get_dimension_ptr(bool check_inherited, spl_array_object 
 			&EG(error_zval) : &EG(uninitialized_zval);
 	}
 
+	HashTable *ht = spl_array_get_hash_table(intern);
 	if (key.key) {
 		retval = zend_hash_find(ht, key.key);
 		if (retval) {
@@ -592,7 +592,6 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 	}
 
 	if (!value) {
-		HashTable *ht = spl_array_get_hash_table(intern);
 		spl_hash_key key;
 
 		if (get_hash_key(&key, intern, offset) == FAILURE) {
@@ -600,6 +599,7 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 			return false;
 		}
 
+		HashTable *ht = spl_array_get_hash_table(intern);
 		if (key.key) {
 			tmp = zend_hash_find(ht, key.key);
 			spl_hash_key_release(&key);
@@ -1157,6 +1157,17 @@ PHP_METHOD(ArrayObject, count)
 	RETURN_LONG(spl_array_object_count_elements_helper(intern));
 } /* }}} */
 
+static zend_object *spl_array_hold_lazy_instance(spl_array_object *intern)
+{
+	while (intern->ar_flags & SPL_ARRAY_USE_OTHER) {
+		intern = Z_SPLARRAY_P(&intern->array);
+	}
+	if ((intern->ar_flags & SPL_ARRAY_IS_SELF) || Z_TYPE(intern->array) != IS_OBJECT) {
+		return NULL;
+	}
+	return zend_lazy_object_hold_instance(Z_OBJ(intern->array));
+}
+
 static void spl_array_method(zval *return_value, spl_array_object *intern, const char *fname, size_t fname_len, const zval *extra_arg) /* {{{ */
 {
 	HashTable **ht_ptr = spl_array_get_hash_table_ptr(intern);
@@ -1169,6 +1180,8 @@ static void spl_array_method(zval *return_value, spl_array_object *intern, const
 		zend_throw_error(NULL, "Cannot call method %s when function %s is disabled", fname, fname);
 		RETURN_THROWS();
 	}
+
+	zend_object *instance = spl_array_hold_lazy_instance(intern);
 
 	ZVAL_NEW_EMPTY_REF(&params[0]);
 	ZVAL_ARR(Z_REFVAL(params[0]), aht);
@@ -1188,6 +1201,7 @@ static void spl_array_method(zval *return_value, spl_array_object *intern, const
 	*ht_ptr = Z_ARRVAL_P(ht_zv);
 	ZVAL_NULL(ht_zv);
 	zval_ptr_dtor(&params[0]);
+	zend_lazy_object_release_instance(instance);
 } /* }}} */
 
 /* Sort the entries by values. */

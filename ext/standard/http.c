@@ -121,6 +121,8 @@ PHPAPI void php_url_encode_hash_ex(HashTable *ht, smart_str *formstr,
 		}
 	}
 
+	zend_object *instance = type ? zend_lazy_object_hold_instance(Z_OBJ_P(type)) : NULL;
+
 	ZEND_HASH_FOREACH_KEY_VAL(ht, idx, key, zdata) {
 		bool is_dynamic = true;
 		if (Z_TYPE_P(zdata) == IS_INDIRECT) {
@@ -219,6 +221,8 @@ PHPAPI void php_url_encode_hash_ex(HashTable *ht, smart_str *formstr,
 				arg_sep);
 		}
 	} ZEND_HASH_FOREACH_END();
+
+	zend_lazy_object_release_instance(instance);
 }
 /* }}} */
 
