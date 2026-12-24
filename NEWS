@@ -146,6 +146,8 @@ PHP                                                                        NEWS
     extract() or variable variables. (Jorg Sowa)
   . Fixed tracing JIT leaking already passed arguments when a later argument
     expression throws. (Dmitry Litvin)
+  . Fixed tracing JIT crashes and wrong method calls for inherited methods of
+    classes that could not be stored in the inheritance cache. (Raj Siva-Rajah)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
