@@ -39,6 +39,7 @@
 ZEND_API zend_class_entry *zend_ce_throwable;
 ZEND_API zend_class_entry *zend_ce_exception;
 ZEND_API zend_class_entry *zend_ce_error_exception;
+ZEND_API zend_class_entry *zend_ce_fatal_error;
 ZEND_API zend_class_entry *zend_ce_error;
 ZEND_API zend_class_entry *zend_ce_compile_error;
 ZEND_API zend_class_entry *zend_ce_parse_error;
@@ -88,6 +89,9 @@ static void zend_implement_throwable(zend_class_entry *interface, zend_class_ent
 
 static inline zend_class_entry *i_get_exception_base(const zend_object *object) /* {{{ */
 {
+	if (object->ce == zend_ce_fatal_error) {
+		return zend_ce_fatal_error;
+	}
 	return instanceof_function(object->ce, zend_ce_exception) ? zend_ce_exception : zend_ce_error;
 }
 /* }}} */
@@ -158,8 +162,8 @@ void zend_exception_set_previous(zend_object *exception, zend_object *add_previo
 	}
 
 	if (exception == add_previous
-	 || zend_is_unwind_exit(exception) || zend_is_graceful_exit(exception)
-	 || zend_is_unwind_exit(add_previous) || zend_is_graceful_exit(add_previous)) {
+	 || zend_is_unwind_exit(exception) || zend_is_graceful_exit(exception) || zend_is_fatal_error(exception)
+	 || zend_is_unwind_exit(add_previous) || zend_is_graceful_exit(add_previous) || zend_is_fatal_error(add_previous)) {
 		OBJ_RELEASE(add_previous);
 		return;
 	}
@@ -218,7 +222,7 @@ ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /*
 
 	if (exception != NULL) {
 		const zend_object *previous = EG(exception);
-		if (previous && zend_is_unwind_exit(previous)) {
+		if (previous && (zend_is_unwind_exit(previous) || zend_is_fatal_error(previous))) {
 			/* Don't replace unwinding exception with different exception. */
 			OBJ_RELEASE(exception);
 			return;
@@ -234,10 +238,14 @@ ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /*
 		if (exception && (exception->ce == zend_ce_parse_error || exception->ce == zend_ce_compile_error)) {
 			return;
 		}
+		if (exception && exception->ce == zend_ce_fatal_error && !(EG(flags) & EG_FLAGS_IN_SHUTDOWN)) {
+			return;
+		}
 		if (EG(exception)) {
 			if (Z_TYPE(EG(user_exception_handler)) != IS_UNDEF
 			 && !zend_is_unwind_exit(EG(exception))
-			 && !zend_is_graceful_exit(EG(exception))) {
+			 && !zend_is_graceful_exit(EG(exception))
+			 && !zend_is_fatal_error(EG(exception))) {
 				zend_user_exception_handler();
 				if (EG(exception)) {
 					zend_exception_error(EG(exception), E_ERROR);
@@ -325,7 +333,7 @@ static zend_object *zend_default_exception_new(zend_class_entry *class_type) /* 
 
 	zend_update_property_num_checked(i_get_exception_base(object), object, ZEND_EXCEPTION_TRACE_OFF, ZSTR_KNOWN(ZEND_STR_TRACE), &trace);
 
-	if (EXPECTED((class_type != zend_ce_parse_error && class_type != zend_ce_compile_error)
+	if (EXPECTED((class_type != zend_ce_parse_error && class_type != zend_ce_compile_error && !CG(in_compilation))
 			|| !(filename = zend_get_compiled_filename()))) {
 		ZVAL_STRING(&tmp, zend_get_executed_filename());
 		zend_update_property_num_checked(NULL, object, ZEND_EXCEPTION_FILE_OFF, ZSTR_KNOWN(ZEND_STR_FILE), &tmp);
@@ -881,6 +889,11 @@ ZEND_METHOD(Exception, __toString)
 }
 /* }}} */
 
+ZEND_METHOD(FatalError, __construct)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+}
+
 static void zend_init_exception_class_entry(zend_class_entry *ce) {
 	ce->create_object = zend_default_exception_new;
 	ce->default_object_handlers = &default_exception_handlers;
@@ -899,6 +912,12 @@ void zend_register_default_exception(void) /* {{{ */
 
 	zend_ce_error_exception = register_class_ErrorException(zend_ce_exception);
 	zend_init_exception_class_entry(zend_ce_error_exception);
+
+	zend_ce_fatal_error = register_class_FatalError();
+	zend_init_exception_class_entry(zend_ce_fatal_error);
+	/* Remove FatalError from the class table so that it can not be caught */
+	zend_ce_fatal_error->refcount++;
+	zend_hash_str_del(CG(class_table), "fatalerror", strlen("fatalerror"));
 
 	zend_ce_error = register_class_Error(zend_ce_throwable);
 	zend_init_exception_class_entry(zend_ce_error);
@@ -1027,11 +1046,26 @@ ZEND_API ZEND_COLD zend_result zend_exception_error(zend_object *ex, int severit
 	zval_ptr_dtor(&EG(last_fatal_error_backtrace));
 	ZVAL_UNDEF(&EG(last_fatal_error_backtrace));
 
-	if (ce_exception == zend_ce_parse_error || ce_exception == zend_ce_compile_error) {
+	if (ce_exception == zend_ce_parse_error || ce_exception == zend_ce_compile_error || ce_exception == zend_ce_fatal_error) {
 		zend_string *message = zval_get_string(GET_PROPERTY(&exception, ZEND_STR_MESSAGE));
 		zend_string *file = zval_get_string(GET_PROPERTY_SILENT(&exception, ZEND_STR_FILE));
 		zend_long line = zval_get_long(GET_PROPERTY_SILENT(&exception, ZEND_STR_LINE));
 		int type = (ce_exception == zend_ce_parse_error ? E_PARSE : E_COMPILE_ERROR) | E_DONT_BAIL;
+
+		if (ce_exception == zend_ce_fatal_error) {
+			zend_emit_delayed_errors_before_fatal_error();
+
+			if (EG(fatal_error_backtrace_on)) {
+				zval *trace = GET_PROPERTY_SILENT(&exception, ZEND_STR_TRACE);
+				ZVAL_COPY(&EG(last_fatal_error_backtrace), trace);
+			}
+
+			type = zval_get_long(GET_PROPERTY_SILENT(&exception, ZEND_STR_SEVERITY));
+			type = (type & E_ALL);
+			if (severity != E_ERROR) {
+				type |= E_DONT_BAIL;
+			}
+		}
 
 		zend_observer_error_notify(type, file, line, message);
 		zend_error_cb(type, file, line, message);
@@ -1098,12 +1132,20 @@ ZEND_API ZEND_COLD zend_result zend_exception_error(zend_object *ex, int severit
 /* }}} */
 
 ZEND_NORETURN void zend_exception_uncaught_error(const char *format, ...) {
+
+	ZEND_ASSERT(EG(exception));
+
+	if (EG(exception)->ce == zend_ce_fatal_error) {
+		zend_exception_error(EG(exception), E_ERROR);
+		/* Unreachable */
+		abort();
+	}
+
 	va_list va;
 	va_start(va, format);
 	zend_string *prefix = zend_vstrpprintf(0, format, va);
 	va_end(va);
 
-	ZEND_ASSERT(EG(exception));
 	zval exception_zv;
 	ZVAL_OBJ_COPY(&exception_zv, EG(exception));
 	zend_clear_exception();
@@ -1167,7 +1209,24 @@ ZEND_API bool zend_is_graceful_exit(const zend_object *ex)
 	return ex->ce == &zend_ce_graceful_exit;
 }
 
+ZEND_API bool zend_is_fatal_error(const zend_object *ex)
+{
+	return ex->ce == zend_ce_fatal_error;
+}
+
 ZEND_API bool zend_is_uncatchable(const zend_object *ex)
 {
-	return zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex);
+	return zend_is_fatal_error(ex) || zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex);
+}
+
+void zend_destroy_fatal_error_exception(void)
+{
+	if (zend_ce_fatal_error) {
+		zval zv;
+		ZVAL_PTR(&zv, zend_ce_fatal_error);
+
+		zend_ce_fatal_error = NULL;
+
+		destroy_zend_class(&zv);
+	}
 }

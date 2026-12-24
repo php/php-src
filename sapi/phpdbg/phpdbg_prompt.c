@@ -690,6 +690,11 @@ static inline void phpdbg_handle_exception(void) /* {{{ */
 
 	EG(exception) = NULL;
 
+	if (ex->ce == zend_ce_fatal_error) {
+		zend_exception_error(ex, E_WARNING);
+		return;
+	}
+
 	zend_call_known_instance_method_with_0_params(ex->ce->__tostring, ex, &tmp);
 	file = zval_get_string(zend_read_property_ex(zend_get_exception_base(ex), ex, ZSTR_KNOWN(ZEND_STR_FILE), /* silent */ true, &rv));
 	line = zval_get_long(zend_read_property_ex(zend_get_exception_base(ex), ex, ZSTR_KNOWN(ZEND_STR_LINE), /* silent */ true, &rv));

@@ -488,6 +488,7 @@ ZEND_API void zend_fiber_switch_context(zend_fiber_transfer *transfer)
 		(Z_TYPE(transfer->value) == IS_OBJECT && (
 			zend_is_unwind_exit(Z_OBJ(transfer->value)) ||
 			zend_is_graceful_exit(Z_OBJ(transfer->value)) ||
+			zend_is_fatal_error(Z_OBJ(transfer->value)) ||
 			instanceof_function(Z_OBJCE(transfer->value), zend_ce_throwable)
 		))
 	) && "Error transfer requires a throwable value");

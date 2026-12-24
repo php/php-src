@@ -35,7 +35,5 @@ echo "Not reached (main)\n";
 
 ?>
 --EXPECT--
-Header output
-Exit
 Destructor
 Shutdown

@@ -8203,6 +8203,10 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 				/* Don't execute finally blocks on exit (for now) */
 				continue;
 			}
+			if (ex && zend_is_fatal_error(ex)) {
+				/* Don't execute finally blocks on fatal error */
+				continue;
+			}
 
 			/* Go to finally block */
 			zval *fast_call = EX_VAR(EX(func)->op_array.opcodes[try_catch->finally_end].op1.var);
@@ -8228,7 +8232,7 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 			/* Chain potential exception from wrapping finally block */
 			if (Z_OBJ_P(fast_call)) {
 				if (ex) {
-					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex)) {
+					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
 						/* discard the previously thrown exception */
 						OBJ_RELEASE(Z_OBJ_P(fast_call));
 					} else {

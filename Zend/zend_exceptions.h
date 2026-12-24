@@ -34,6 +34,7 @@ typedef struct zend_suppressed_exception {
 extern ZEND_API zend_class_entry *zend_ce_throwable;
 extern ZEND_API zend_class_entry *zend_ce_exception;
 extern ZEND_API zend_class_entry *zend_ce_error_exception;
+extern ZEND_API zend_class_entry *zend_ce_fatal_error;
 extern ZEND_API zend_class_entry *zend_ce_error;
 extern ZEND_API zend_class_entry *zend_ce_compile_error;
 extern ZEND_API zend_class_entry *zend_ce_parse_error;
@@ -53,6 +54,7 @@ ZEND_API void zend_exception_set_previous(zend_object *exception, zend_object *a
 ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception);
 
 void zend_register_default_exception(void);
+void zend_destroy_fatal_error_exception(void);
 
 ZEND_API zend_class_entry *zend_get_exception_base(const zend_object *object);
 
@@ -85,6 +87,7 @@ ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
 ZEND_API bool zend_is_uncatchable(const zend_object *ex);
+ZEND_API bool zend_is_fatal_error(const zend_object *ex);
 
 #include "zend_globals.h"
 

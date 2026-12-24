@@ -133,6 +133,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and the zend_suppressed_exception type to temporarily clear an exception
     around a function call.
   . zend_is_uncatchable() to check if an exception can be caught.
+  . The zend_error_unwind() function was added to trigger a fatal error without
+    bailing out.
+  . zend_is_fatal_error() was added. Extensions that special-case on
+    zend_is_unwind_exit() may need to check zend_is_fatal_error() as well.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),

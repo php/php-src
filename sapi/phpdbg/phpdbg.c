@@ -746,6 +746,10 @@ static void php_sapi_phpdbg_log_message(const char *message, int syslog_type_int
 			return;
 		}
 
+		if (!EG(current_execute_data)) {
+			return;
+		}
+
 		if (PG(last_error_type) & E_FATAL_ERRORS) {
 			const char *file_char = zend_get_executed_filename();
 			zend_string *file = zend_string_init(file_char, strlen(file_char), 0);

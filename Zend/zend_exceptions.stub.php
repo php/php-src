@@ -81,6 +81,21 @@ class ErrorException extends Exception
     final public function getSeverity(): int {}
 }
 
+final class FatalError
+{
+    /* Same layout as Exception, Error */
+    protected string $message = "";
+    private string $string = "";
+    protected int $code = 0;
+    protected string $file = "";
+    protected int $line;
+    private array $trace = [];
+    private ?Throwable $previous = null;
+    protected int $severity = E_ERROR;
+
+    private function __construct() {}
+}
+
 class Error implements Throwable
 {
     /**
