@@ -2923,6 +2923,15 @@ static void *zend_jit_ir_compile(ir_ctx *ctx, size_t *size, const char *name)
 	ir_check(ctx);
 #endif
 
+	if (((zend_jit_ctx*)ctx)->trace) {
+		/* zend_jit_snapshot_handler() may add exit points while the code is
+		 * emitted. Allocate all exit groups now, or a new group would be
+		 * placed at the start of this code and overwritten by it. */
+		if (!zend_jit_trace_get_exit_addr(ZEND_JIT_TRACE_MAX_EXITS - 1)) {
+			return NULL;
+		}
+	}
+
 	code_buffer.start = dasm_buf;
 	code_buffer.end = dasm_end;
 	code_buffer.pos = *dasm_ptr;
