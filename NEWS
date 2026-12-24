@@ -194,6 +194,8 @@ PHP                                                                        NEWS
     El Capitan). (David Carlier, quwax)
   . Fix undefined behavior when calling Randomizer::getFloat() with
     the ClosedClosed interval containing just -PHP_FLOAT_MAX. (timwolla)
+  . Stop Mt19937::__unserialize() from accepting invalid values that are
+    valid mod 2**32. (timwolla)
 
 - Reflection:
   . Fixed bug GH-24729 (Use-after-free in
