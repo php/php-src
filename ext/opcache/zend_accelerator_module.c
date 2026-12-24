@@ -182,6 +182,29 @@ static ZEND_INI_MH(OnUpdateMaxWastedPercentage)
 	return SUCCESS;
 }
 
+/* Preloading happens once at startup; later changes (e.g. from FPM pool configuration) would be ignored. */
+static ZEND_INI_MH(OnUpdatePreload)
+{
+	if (stage == ZEND_INI_STAGE_STARTUP ||
+	    stage == ZEND_INI_STAGE_SHUTDOWN ||
+	    stage == ZEND_INI_STAGE_DEACTIVATE) {
+		return OnUpdateStringUnempty(entry, new_value, mh_arg1, mh_arg2, mh_arg3, stage);
+	}
+
+	const char *current = *(char **) ZEND_INI_GET_ADDR();
+	if (zend_string_equals_cstr(new_value, current ? current : "", current ? strlen(current) : 0)) {
+		/* Same value as at startup, nothing to change. */
+		return SUCCESS;
+	}
+
+	if (strcmp(sapi_module.name, "fpm-fcgi") == 0) {
+		zend_accel_error(ACCEL_LOG_WARNING, "%s can only be set in php.ini or on the command line, not in an individual pool's configuration", ZSTR_VAL(entry->name));
+	} else {
+		zend_accel_error(ACCEL_LOG_WARNING, "%s can only be set at startup", ZSTR_VAL(entry->name));
+	}
+	return FAILURE;
+}
+
 static ZEND_INI_MH(OnEnable)
 {
 	if (stage == ZEND_INI_STAGE_STARTUP ||
@@ -362,9 +385,9 @@ ZEND_INI_BEGIN()
 #ifdef HAVE_HUGE_CODE_PAGES
 	STD_PHP_INI_BOOLEAN("opcache.huge_code_pages"             , "0"   , PHP_INI_SYSTEM, OnUpdateBool,      accel_directives.huge_code_pages,               zend_accel_globals, accel_globals)
 #endif
-	STD_PHP_INI_ENTRY("opcache.preload"                       , ""    , PHP_INI_SYSTEM, OnUpdateStringUnempty,    accel_directives.preload,                zend_accel_globals, accel_globals)
+	STD_PHP_INI_ENTRY("opcache.preload"                       , ""    , PHP_INI_SYSTEM, OnUpdatePreload,          accel_directives.preload,                zend_accel_globals, accel_globals)
 #ifndef ZEND_WIN32
-	STD_PHP_INI_ENTRY("opcache.preload_user"                  , ""    , PHP_INI_SYSTEM, OnUpdateStringUnempty,    accel_directives.preload_user,           zend_accel_globals, accel_globals)
+	STD_PHP_INI_ENTRY("opcache.preload_user"                  , ""    , PHP_INI_SYSTEM, OnUpdatePreload,          accel_directives.preload_user,           zend_accel_globals, accel_globals)
 #endif
 #ifdef ZEND_WIN32
 	STD_PHP_INI_ENTRY("opcache.cache_id"                      , ""    , PHP_INI_SYSTEM, OnUpdateString,           accel_directives.cache_id,               zend_accel_globals, accel_globals)
