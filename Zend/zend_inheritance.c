@@ -1118,6 +1118,7 @@ static inheritance_status do_inheritance_check_on_method(
 				/* op_array wasn't duplicated yet */ \
 				zend_function *new_function = zend_arena_alloc(&CG(arena), sizeof(zend_op_array)); \
 				memcpy(new_function, child, sizeof(zend_op_array)); \
+				new_function->op_array.fn_flags &= ~ZEND_ACC_IMMUTABLE; \
 				Z_PTR_P(child_zv) = child = new_function; \
 				flags &= ~ZEND_INHERITANCE_LAZY_CHILD_CLONE; \
 			} \
