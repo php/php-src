@@ -522,8 +522,8 @@ static zend_result zend_generator_throw_exception(zend_generator *generator, zva
 
 	/* Throw the exception in the context of the generator. Decrementing the opline
 	 * to pretend the exception happened during the YIELD opcode. */
-	EG(current_execute_data) = generator->execute_data;
 	generator->execute_data->prev_execute_data = original_execute_data;
+	EG(current_execute_data) = generator->execute_data;
 
 	if (exception) {
 		zend_throw_exception_object(exception);
@@ -631,14 +631,15 @@ ZEND_API zend_generator *zend_generator_update_current(zend_generator *generator
 			if (Z_ISUNDEF(new_root_parent->retval)) {
 				/* Throw the exception in the context of the generator */
 				zend_execute_data *original_execute_data = EG(current_execute_data);
-				EG(current_execute_data) = new_root->execute_data;
 
 				if (new_root == generator) {
 					new_root->execute_data->prev_execute_data = original_execute_data;
 				} else {
-					new_root->execute_data->prev_execute_data = &generator->execute_fake;
 					generator->execute_fake.prev_execute_data = original_execute_data;
+					new_root->execute_data->prev_execute_data = &generator->execute_fake;
 				}
+
+				EG(current_execute_data) = new_root->execute_data;
 
 				zend_throw_exception(zend_ce_ClosedGeneratorException, "Generator yielded from aborted, no return value available", 0);
 
@@ -796,10 +797,6 @@ try_again:
 	zend_execute_data *original_execute_data = EG(current_execute_data);
 	uint32_t original_jit_trace_num = EG(jit_trace_num);
 
-	/* Set executor globals */
-	EG(current_execute_data) = generator->execute_data;
-	EG(jit_trace_num) = 0;
-
 	/* We want the backtrace to look as if the generator function was
 	 * called from whatever method we are current running (e.g. next()).
 	 * So we have to link generator call frame with caller call frame. */
@@ -808,9 +805,13 @@ try_again:
 	} else {
 		/* We need some execute_data placeholder in stacktrace to be replaced
 		 * by the real stack trace when needed */
-		generator->execute_data->prev_execute_data = &orig_generator->execute_fake;
 		orig_generator->execute_fake.prev_execute_data = original_execute_data;
+		generator->execute_data->prev_execute_data = &orig_generator->execute_fake;
 	}
+
+	/* Set executor globals */
+	EG(current_execute_data) = generator->execute_data;
+	EG(jit_trace_num) = 0;
 
 	generator->flags |= ZEND_GENERATOR_CURRENTLY_RUNNING;
 
