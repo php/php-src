@@ -11,4 +11,4 @@ class A {
 
 ?>
 --EXPECTF--
-Fatal error: Must not use parent::$prop::get() outside a property hook in %s on line %d
+Fatal error: Property parent::$prop cannot have its get hook called outside a property hook in %s on line %d

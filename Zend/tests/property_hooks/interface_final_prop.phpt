@@ -7,4 +7,4 @@ interface I {
 }
 ?>
 --EXPECTF--
-Fatal error: Property in interface cannot be final in %s on line %d
+Fatal error: Property I::$prop cannot be final in an interface in %s on line %d

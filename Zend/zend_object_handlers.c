@@ -729,11 +729,36 @@ static bool zend_should_call_hook(const zend_property_info *prop_info, const zen
 	return true;
 }
 
-static ZEND_COLD void zend_throw_no_prop_backing_value_access(const zend_string *class_name, const zend_string *prop_name, bool is_read)
+static ZEND_COLD void zend_throw_missing_property_operation(
+		const zend_string *class_name, const zend_string *prop_name, zend_property_hook_kind kind)
 {
-	zend_throw_error(NULL, "Must not %s virtual property %pS::$%pS",
-		is_read ? "read from" : "write to",
-		class_name, prop_name);
+	bool is_read = kind == ZEND_PROPERTY_HOOK_GET;
+
+	zend_throw_error(NULL, "Property %pS::$%pS is virtual and %s-only, so it cannot be %s",
+		class_name, prop_name, is_read ? "set" : "get", is_read ? "read" : "written");
+}
+
+static ZEND_COLD void zend_throw_no_prop_backing_value_access(const zend_string *class_name, const zend_string *prop_name)
+{
+	const zend_execute_data *execute_data = EG(current_execute_data);
+	const zend_function *func = execute_data ? EX(func) : NULL;
+	const char *method = NULL;
+
+	if (func && func->type == ZEND_INTERNAL_FUNCTION) {
+		zif_handler handler = func->internal_function.handler;
+
+		if (handler == ZEND_FN(zend_parent_hook_get_trampoline)
+		 || handler == ZEND_FN(zend_parent_hook_set_trampoline)) {
+			method = func->internal_function.reserved[ZEND_PROPERTY_HOOK_TRAMPOLINE_METHOD_SLOT];
+		}
+	}
+
+	if (method) {
+		zend_throw_property_no_backing_value_for_method(NULL, class_name, prop_name, method);
+		return;
+	}
+
+	zend_throw_error(NULL, "Property %pS::$%pS is virtual and has no backing value", class_name, prop_name);
 }
 
 static bool zend_call_get_hook(
@@ -742,7 +767,7 @@ static bool zend_call_get_hook(
 {
 	if (!zend_should_call_hook(prop_info, zobj)) {
 		if (UNEXPECTED(prop_info->flags & ZEND_ACC_VIRTUAL)) {
-			zend_throw_no_prop_backing_value_access(zobj->ce->name, prop_name, /* is_read */ true);
+			zend_throw_no_prop_backing_value_access(zobj->ce->name, prop_name);
 		}
 		return false;
 	}
@@ -833,8 +858,7 @@ try_again:
 		zend_function *get = prop_info->hooks[ZEND_PROPERTY_HOOK_GET];
 		if (!get) {
 			if (prop_info->flags & ZEND_ACC_VIRTUAL) {
-				zend_throw_error(NULL, "Cannot read from set-only virtual property %pS::$%pS",
-					zobj->ce->name, name);
+				zend_throw_missing_property_operation(zobj->ce->name, name, ZEND_PROPERTY_HOOK_GET);
 				return &EG(uninitialized_zval);
 			}
 			/* Cache the fact that this hook has trivial read. This only applies to
@@ -851,7 +875,7 @@ try_again:
 
 			if (UNEXPECTED(type == BP_VAR_W || type == BP_VAR_RW || type == BP_VAR_UNSET)) {
 				if (UNEXPECTED(Z_TYPE_P(retval) != IS_OBJECT)) {
-					zend_throw_error(NULL, "Indirect modification of %pS::$%pS is not allowed",
+					zend_throw_error(NULL, "Property %pS::$%pS cannot be modified indirectly",
 						zobj->ce->name, name);
 					goto exit;
 				}
@@ -895,7 +919,7 @@ try_again:
 			if (!Z_ISREF_P(rv)
 			 && (type == BP_VAR_W || type == BP_VAR_RW || type == BP_VAR_UNSET)
 			 && UNEXPECTED(Z_TYPE_P(rv) != IS_OBJECT)) {
-				zend_throw_error(NULL, "Indirect modification of %pS::$%pS is not allowed",
+				zend_throw_error(NULL, "Property %pS::$%pS cannot be modified indirectly",
 					ce->name, name);
 			}
 		} else {
@@ -1232,7 +1256,7 @@ found:;
 
 		if (!set) {
 			if (prop_info->flags & ZEND_ACC_VIRTUAL) {
-				zend_throw_error(NULL, "Cannot write to get-only virtual property %pS::$%pS", zobj->ce->name, name);
+				zend_throw_missing_property_operation(zobj->ce->name, name, ZEND_PROPERTY_HOOK_SET);
 				variable_ptr = &EG(error_zval);
 				goto exit;
 			}
@@ -1246,7 +1270,7 @@ found:;
 
 		if (!zend_should_call_hook(prop_info, zobj)) {
 			if (prop_info->flags & ZEND_ACC_VIRTUAL) {
-				zend_throw_no_prop_backing_value_access(zobj->ce->name, name, /* is_read */ false);
+				zend_throw_no_prop_backing_value_access(zobj->ce->name, name);
 				variable_ptr = &EG(error_zval);
 				goto exit;
 			}
@@ -1679,7 +1703,7 @@ ZEND_API void zend_std_unset_property(zend_object *zobj, zend_string *name, void
 			return;
 		}
 	} else if (IS_HOOKED_PROPERTY_OFFSET(property_offset)) {
-		zend_throw_error(NULL, "Cannot unset hooked property %pS::$%pS",
+		zend_throw_error(NULL, "Property %pS::$%pS has hooks and cannot be unset",
 			zobj->ce->name, name);
 		return;
 	} else if (UNEXPECTED(EG(exception))) {
@@ -1960,7 +1984,9 @@ ZEND_API zend_function *zend_get_property_hook_trampoline(
 	func->internal_function.module = NULL;
 
 	func->internal_function.reserved[0] = prop_name;
-	func->internal_function.reserved[1] = NULL;
+
+	/* Reset the optional Reflection method name when reusing EG(trampoline). */
+	func->internal_function.reserved[ZEND_PROPERTY_HOOK_TRAMPOLINE_METHOD_SLOT] = NULL;
 
 	return func;
 }
@@ -2469,8 +2495,7 @@ found:
 
 		if (!get) {
 			if (prop_info->flags & ZEND_ACC_VIRTUAL) {
-				zend_throw_error(NULL, "Cannot read from set-only virtual property %pS::$%pS",
-					zobj->ce->name, name);
+				zend_throw_missing_property_operation(zobj->ce->name, name, ZEND_PROPERTY_HOOK_GET);
 				return 0;
 			} else {
 				property_offset = prop_info->offset;

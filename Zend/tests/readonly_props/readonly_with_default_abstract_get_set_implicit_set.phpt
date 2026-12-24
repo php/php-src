@@ -1,7 +1,5 @@
 --TEST--
-Readonly property with default value has restricted set visibility for get/set abstract property
---DESCRIPTION--
-The error message should be improved, the set access level comes from readonly.
+Readonly property with default value cannot satisfy a get/set abstract property
 --FILE--
 <?php
 
@@ -15,4 +13,4 @@ class C extends P {
 
 ?>
 --EXPECTF--
-Fatal error: Set access level of C::$prop must be omitted (as in class P) in %s on line %d
+Fatal error: Property C::$prop must be writable to satisfy P::$prop, but is readonly in %s on line %d

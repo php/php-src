@@ -18,4 +18,4 @@ try {
 
 ?>
 --EXPECT--
-Error: Cannot use "parent" when current class scope has no parent
+Error: Property Foo::$prop cannot call parent::$prop::get() because the class has no parent

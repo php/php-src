@@ -13,4 +13,4 @@ class B extends A {
 
 ?>
 --EXPECTF--
-Fatal error: Class B contains 1 abstract method and must therefore be declared abstract or implement the remaining method (A::$prop::get) in %s on line %d
+Fatal error: Property B::$prop must be readable to satisfy A::$prop, but is virtual and set-only in %s on line %d

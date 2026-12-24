@@ -15,4 +15,4 @@ class DemoClass {
 
 ?>
 --EXPECTF--
-Fatal error: DemoClass::$hooked::get() has #[\Override] attribute, but no matching parent method exists in %s on line %d
+Fatal error: Property DemoClass::$hooked has #[\Override] on its get hook, but no matching parent property operation exists in %s on line %d

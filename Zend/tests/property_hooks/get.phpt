@@ -21,4 +21,4 @@ try {
 ?>
 --EXPECT--
 int(42)
-Error: Cannot write to get-only virtual property Test::$prop
+Error: Property Test::$prop is virtual and get-only, so it cannot be written

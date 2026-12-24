@@ -51,7 +51,7 @@ lazy ghost object(C)#%d (0) {
   ["b"]=>
   uninitialized(int)
 }
-Error: Cannot unset hooked property C::$a
+Error: Property C::$a has hooks and cannot be unset
 lazy ghost object(C)#%d (0) {
   ["b"]=>
   uninitialized(int)
@@ -61,7 +61,7 @@ lazy proxy object(C)#%d (0) {
   ["b"]=>
   uninitialized(int)
 }
-Error: Cannot unset hooked property C::$a
+Error: Property C::$a has hooks and cannot be unset
 lazy proxy object(C)#%d (0) {
   ["b"]=>
   uninitialized(int)

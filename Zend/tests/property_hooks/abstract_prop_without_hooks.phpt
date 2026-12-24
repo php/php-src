@@ -9,4 +9,4 @@ class C {
 
 ?>
 --EXPECTF--
-Fatal error: Only hooked properties may be declared abstract in %s on line %d
+Fatal error: Property C::$prop must declare at least one abstract hook in %s on line %d

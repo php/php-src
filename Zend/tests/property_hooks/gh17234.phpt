@@ -12,4 +12,4 @@ class Child extends ParentC {
 }
 ?>
 --EXPECTF--
-Fatal error: Must not use parent::$0::get() in a different property ($a) in %s on line %d
+Fatal error: Property Child::$a cannot call parent::$0::get() from a hook on a different property in %s on line %d

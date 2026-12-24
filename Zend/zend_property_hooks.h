@@ -26,6 +26,7 @@ typedef struct _zend_array zend_array;
 typedef struct _zend_class_entry zend_class_entry;
 typedef struct _zend_object zend_object;
 typedef struct _zend_object_iterator zend_object_iterator;
+typedef struct _zend_string zend_string;
 typedef struct _zval_struct zval;
 
 typedef enum {
@@ -35,6 +36,10 @@ typedef enum {
 
 ZEND_API zend_object_iterator *zend_hooked_object_get_iterator(zend_class_entry *ce, zval *object, int by_ref);
 ZEND_API zend_array *zend_hooked_object_build_properties(zend_object *zobj);
+
+ZEND_API ZEND_COLD void zend_throw_property_no_backing_value_for_method(
+		zend_class_entry *exception_ce, const zend_string *class_name,
+		const zend_string *prop_name, const char *method);
 
 END_EXTERN_C()
 

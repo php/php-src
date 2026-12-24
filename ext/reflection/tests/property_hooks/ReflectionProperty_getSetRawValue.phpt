@@ -70,7 +70,7 @@ test(Unguarded::class, 'plainProp');
 --EXPECT--
 int(42)
 int(42)
-Error: Must not write to virtual property Test::$virtualProp
-Error: Must not read from virtual property Test::$virtualProp
+Error: Property Test::$virtualProp has no backing value and cannot be used with setRawValue()
+Error: Property Test::$virtualProp has no backing value and cannot be used with getRawValue()
 int(42)
 int(42)

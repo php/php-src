@@ -30,7 +30,7 @@ var_dump($b->prop);
 
 ?>
 --EXPECT--
-Error: Cannot write to get-only virtual property A::$prop
+Error: Property A::$prop is virtual and get-only, so it cannot be written
 A::A::$prop::get
 int(42)
 B::B::$prop::set

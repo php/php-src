@@ -8,4 +8,4 @@ interface if_a {
 }
 ?>
 --EXPECTF--
-Fatal error: Interfaces may only include hooked properties in %s on line %d
+Fatal error: Property if_a::$member must declare a hook because it is in an interface in %s on line %d

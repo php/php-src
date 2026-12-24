@@ -43,8 +43,8 @@ test($obj, 'name');
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on static property Demo::$myStatic
 ReflectionException: Cannot use skipLazyInitialization() on static property Demo::$myStatic
 
-ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on virtual property Demo::$myVirtual
-ReflectionException: Cannot use skipLazyInitialization() on virtual property Demo::$myVirtual
+ReflectionException: Property Demo::$myVirtual has no backing value and cannot be used with setRawValueWithoutLazyInitialization()
+ReflectionException: Property Demo::$myVirtual has no backing value and cannot be used with skipLazyInitialization()
 
 ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on dynamic property Demo::$myDynamic
 ReflectionException: Cannot use skipLazyInitialization() on dynamic property Demo::$myDynamic

@@ -10,4 +10,4 @@ class C extends P {
 }
 ?>
 --EXPECTF--
-Fatal error: Class C contains 1 abstract method and must therefore be declared abstract or implement the remaining method (P::$prop::set) in %s on line %d
+Fatal error: Property C::$prop must be writable to satisfy P::$prop, but is readonly in %s on line %d

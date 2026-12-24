@@ -31,7 +31,7 @@ var_dump($b->prop);
 ?>
 --EXPECT--
 A::A::$prop::set
-Error: Cannot read from set-only virtual property A::$prop
+Error: Property A::$prop is virtual and set-only, so it cannot be read
 B::B::$prop::set
 B::B::$prop::get
 int(42)
