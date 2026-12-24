@@ -137,8 +137,10 @@ time_t php_openssl_asn1_time_to_time_t(ASN1_UTCTIME * timestr)
 		return (time_t)-1;
 	}
 
-	epoch = ASN1_TIME_set(NULL, 0);
-	if (epoch == NULL) {
+	/* On 32-bit Windows, PHP and OpenSSL may use different sizes for time_t. */
+	epoch = ASN1_TIME_new();
+	if (epoch == NULL || !ASN1_TIME_set_string(epoch, "19700101000000Z")) {
+		ASN1_TIME_free(epoch);
 		php_openssl_store_errors();
 		return (time_t)-1;
 	}
