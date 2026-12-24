@@ -277,7 +277,11 @@ bool phar_archive_delref(phar_archive_data *phar) /* {{{ */
 		/* This is a new phar that has perhaps had an alias/metadata set, but has never been flushed. */
 		bool remove_fname_cache = !zend_hash_num_elements(&phar->manifest);
 
+#ifdef PHP_WIN32
 		if (phar->fp && (!(phar->flags & PHAR_FILE_COMPRESSION_MASK) || !phar->alias)) {
+#else
+		if (phar->fp && (phar->flags & PHAR_FILE_COMPRESSION_MASK) && !phar->alias) {
+#endif
 			/* close open file handle - allows removal or rename of
 			the file on windows, which has greedy locking
 			only close if the archive was not already compressed.

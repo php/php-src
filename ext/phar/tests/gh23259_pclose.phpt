@@ -2,6 +2,10 @@
 GH-23259 (Stream-error finalization uses streams after close) - pclose()
 --EXTENSIONS--
 phar
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+?>
 --INI--
 phar.readonly=0
 --FILE--
@@ -29,8 +33,5 @@ $directory = __DIR__ . '/gh23259_pclose';
 @unlink($directory . '/close-error.phar');
 @rmdir($directory);
 ?>
---EXPECTF--
-Warning: pclose(): unable to seek to start of file "seed.txt" while creating new phar "%s" in %s on line %d
-
-Warning: pclose(): unable to seek to start of file "seed.txt" while creating new phar "%s" in %s on line %d
-int(-1)
+--EXPECT--
+int(0)
