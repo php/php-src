@@ -51,4 +51,11 @@ do
 	echo -e "\n"
 done
 
+BUILDINFO="$PHPROOT/php-$RELEASE_VER.buildinfo"
+if [ -e "$BUILDINFO" ]
+then
+	echo "Build information:"
+	cat "$BUILDINFO"
+fi
+
 exit 0

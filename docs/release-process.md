@@ -354,6 +354,10 @@ slightly different steps. We'll call attention where the steps differ.
     ./scripts/dev/makedist php-X.Y.ZRCn
     ```
 
+    This also creates `php-X.Y.ZRCn.buildinfo`, which records the versions of
+    the tools that were used. With the same versions, anyone can recreate the
+    tarballs from the tag. The next step adds this information to the manifest.
+
 13. Run the following using the release tag and your GPG key ID to sign the
     tarballs and save the signatures to `php-X.Y.ZRCn.manifest`, which you can
     upload to GitHub and include in the announcement emails.
@@ -672,6 +676,10 @@ slightly different steps. We'll call attention where the steps differ.
     ```shell
     ./scripts/dev/makedist php-X.Y.Z
     ```
+
+    This also creates `php-X.Y.Z.buildinfo`, which records the versions of
+    the tools that were used. With the same versions, anyone can recreate the
+    tarballs from the tag. The next step adds this information to the manifest.
 
     > 💬 **Hint** \
     > Check if the PEAR files are updated (Phar).

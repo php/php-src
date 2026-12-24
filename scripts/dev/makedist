@@ -45,6 +45,9 @@ repository. The snapshot archive includes also generated configure script,
 configuration headers, parsers, lexers, and similar generated files to simplify
 the installation on the *nix systems.
 
+The versions of the tools used are recorded in a .buildinfo file next to the
+packages. The same versions are needed to reproduce the packages.
+
 SYNOPSIS:
   makedist [options] <tree-ish>
 
@@ -149,7 +152,10 @@ fi
 
 # Export PHP.
 echo "makedist: Exporting $treeish from $git"
-git archive --format=tar $remote_option --prefix=$prefix/ $treeish | "$tar" xvf - || exit 4
+git archive --format=tar $remote_option --prefix=$prefix/ $treeish > "$prefix".tar || exit 4
+# Only the archive created by Git contains the commit ID, the final one does not.
+commit="$(git get-tar-commit-id < "$prefix".tar)"
+"$tar" xvf "$prefix".tar || exit 4
 
 cd $prefix || exit 5
 
@@ -209,6 +215,29 @@ echo "makedist: Creating $prefix.tar.xz archive."
 xz -9 -T0 --no-adjust -k "$prefix".tar || exit 9
 "$md5sum" "$prefix".tar.xz
 xz -t "$prefix".tar.xz
+
+# Prints the first line of the version information of a tool.
+tool_version() {
+  "$@" --version 2>&1 < /dev/null | head -n 1
+}
+
+# The environment variables are the ones used by buildconf and genfiles.
+echo ""
+echo "makedist: Creating $prefix.buildinfo."
+{
+  echo "Source: $treeish"
+  echo "Commit: $commit"
+  echo "Tools:"
+  tool_version ${PHP_AUTOCONF:-autoconf}
+  tool_version ${PHP_AUTOHEADER:-autoheader}
+  tool_version ${YACC:-bison}
+  tool_version ${RE2C:-re2c}
+  tool_version "$tar"
+  tool_version gzip
+  tool_version bzip2
+  tool_version xz
+} > "$prefix".buildinfo
+cat "$prefix".buildinfo
 
 echo ""
 echo "makedist: Cleaning up."
