@@ -3614,9 +3614,10 @@ check_digits:
 				const char *e = ptr + 1;
 
 				if (*e == '-' || *e == '+') {
-					ptr = e++;
+					e++;
 				}
 				if (ZEND_IS_DIGIT(*e)) {
+					ptr = e - 1;
 					goto process_double;
 				}
 			}
@@ -3665,7 +3666,7 @@ process_double:
 
 	if (type == IS_LONG) {
 		if (digits == MAX_LENGTH_OF_LONG - 1) {
-			int cmp = strcmp(&ptr[-digits], long_min_digits);
+			int cmp = strncmp(&ptr[-digits], long_min_digits, digits);
 
 			if (!(cmp < 0 || (cmp == 0 && *str == '-'))) {
 				if (dval) {
