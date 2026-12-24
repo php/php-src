@@ -669,7 +669,11 @@ static int stream_array_to_fd_set(const HashTable *stream_array, php_growable_fd
 		 * NB: Most other code will NOT use the PHP_STREAM_CAST_INTERNAL flag
 		 * when casting.  It is only used here so that the buffered data warning
 		 * is not displayed.
+		 * The cast may call into a user stream wrapper, so keep the resource
+		 * alive in case user code drops the last reference to it.
 		 * */
+		zend_resource *res = Z_RES_P(elem);
+		GC_ADDREF(res);
 		if (SUCCESS == php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void*)&this_fd, 1) && this_fd != -1) {
 
 			php_growable_fd_set_add(fds, this_fd);
@@ -679,17 +683,35 @@ static int stream_array_to_fd_set(const HashTable *stream_array, php_growable_fd
 			}
 			cnt++;
 		}
+		zend_list_delete(res);
 	} ZEND_HASH_FOREACH_END();
 	return cnt ? 1 : 0;
 }
 
-static int stream_array_from_fd_set(zval *stream_array, const php_growable_fd_set *fds)
+/* Replace the array held by a by-reference stream_select() argument.
+ * The new array is stored before the old value is released, the same way the
+ * engine assigns to typed references: releasing the old value can run user code
+ * (e.g. a stream wrapper's stream_close()) that rebinds the reference to a typed
+ * property, and the new array must not slip past that property's type check. */
+static void stream_array_assign(zval *zv, zend_array *arr)
 {
-	ZEND_ASSERT(Z_TYPE_P(stream_array) == IS_ARRAY);
-	HashTable *ht = zend_new_array(zend_hash_num_elements(Z_ARRVAL_P(stream_array)));
+	ZEND_ASSERT(Z_ISREF_P(zv));
+	zend_reference *ref = Z_REF_P(zv);
+	if (UNEXPECTED(ZEND_REF_HAS_TYPE_SOURCES(ref))) {
+		zend_try_assign_typed_ref_arr(ref, arr);
+		return;
+	}
+	zval tmp;
+	ZVAL_ARR(&tmp, arr);
+	zend_safe_assign_to_variable_noref(&ref->val, &tmp);
+}
+
+static int stream_array_from_fd_set(zval *stream_array, const HashTable *orig, const php_growable_fd_set *fds)
+{
+	HashTable *ht = zend_new_array(zend_hash_num_elements(orig));
 	int ret = 0;
 
-	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(stream_array), zend_ulong num_ind, zend_string *key, zval *elem) {
+	ZEND_HASH_FOREACH_KEY_VAL(orig, zend_ulong num_ind, zend_string *key, zval *elem) {
 		php_stream *stream;
 		php_socket_t this_fd;
 
@@ -703,6 +725,8 @@ static int stream_array_from_fd_set(zval *stream_array, const php_growable_fd_se
 		 * when casting.  It is only used here so that the buffered data warning
 		 * is not displayed.
 		 */
+		zend_resource *res = Z_RES_P(elem);
+		GC_ADDREF(res);
 		if (SUCCESS == php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void*)&this_fd, 1) && this_fd != SOCK_ERR) {
 			if (php_growable_fd_set_isset(fds, this_fd)) {
 				zval *dest_elem;
@@ -716,16 +740,16 @@ static int stream_array_from_fd_set(zval *stream_array, const php_growable_fd_se
 				ret++;
 			}
 		}
+		zend_list_delete(res);
 	} ZEND_HASH_FOREACH_END();
 
-	/* destroy old array and add new one */
-	zval_ptr_dtor(stream_array);
-	ZVAL_ARR(stream_array, ht);
+	/* replace the old array, respecting typed references */
+	stream_array_assign(stream_array, ht);
 
 	return ret;
 }
 
-static int stream_array_emulate_read_fd_set(zval *stream_array)
+static int stream_array_emulate_read_fd_set(zval *stream_array, const HashTable *orig)
 {
 	zval *elem, *dest_elem;
 	HashTable *ht;
@@ -734,10 +758,9 @@ static int stream_array_emulate_read_fd_set(zval *stream_array)
 	zend_ulong num_ind;
 	zend_string *key;
 
-	ZEND_ASSERT(Z_TYPE_P(stream_array) == IS_ARRAY);
-	ht = zend_new_array(zend_hash_num_elements(Z_ARRVAL_P(stream_array)));
+	ht = zend_new_array(zend_hash_num_elements(orig));
 
-	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(stream_array), num_ind, key, elem) {
+	ZEND_HASH_FOREACH_KEY_VAL(orig, num_ind, key, elem) {
 		ZVAL_DEREF(elem);
 		php_stream_from_zval_no_verify(stream, elem);
 		if (stream == NULL) {
@@ -761,9 +784,8 @@ static int stream_array_emulate_read_fd_set(zval *stream_array)
 	} ZEND_HASH_FOREACH_END();
 
 	if (ret > 0) {
-		/* destroy old array and add new one */
-		zval_ptr_dtor(stream_array);
-		ZVAL_ARR(stream_array, ht);
+		/* replace the old array, respecting typed references */
+		stream_array_assign(stream_array, ht);
 	} else {
 		zend_array_destroy(ht);
 	}
@@ -790,6 +812,27 @@ PHP_FUNCTION(stream_select)
 		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
+	/* The arrays are passed by reference. Casting a stream can call into a user
+	 * stream wrapper, which may modify or release them, or rebind the references.
+	 * Keep the original arrays alive while we work on them, and write the results
+	 * back through the references. */
+	zval *r_ref = ZEND_CALL_ARG(execute_data, 1);
+	zval *w_ref = ZEND_CALL_ARG(execute_data, 2);
+	zval *e_ref = ZEND_CALL_ARG(execute_data, 3);
+	HashTable *r_ht = NULL, *w_ht = NULL, *e_ht = NULL;
+	if (r_array != NULL) {
+		r_ht = Z_ARR_P(r_array);
+		GC_TRY_ADDREF(r_ht);
+	}
+	if (w_array != NULL) {
+		w_ht = Z_ARR_P(w_array);
+		GC_TRY_ADDREF(w_ht);
+	}
+	if (e_array != NULL) {
+		e_ht = Z_ARR_P(e_array);
+		GC_TRY_ADDREF(e_ht);
+	}
+
 	php_stream_error_operation_begin();
 	php_stream_context *context = php_stream_context_from_zval(zcontext, 0);
 
@@ -801,14 +844,14 @@ PHP_FUNCTION(stream_select)
 
 	php_socket_t max_fd = 0;
 	int sets = 0;
-	if (r_array != NULL) {
-		sets += stream_array_to_fd_set(Z_ARR_P(r_array), &rfds, &max_fd);
+	if (r_ht != NULL) {
+		sets += stream_array_to_fd_set(r_ht, &rfds, &max_fd);
 	}
-	if (w_array != NULL) {
-		sets += stream_array_to_fd_set(Z_ARR_P(w_array), &wfds, &max_fd);
+	if (w_ht != NULL) {
+		sets += stream_array_to_fd_set(w_ht, &wfds, &max_fd);
 	}
-	if (e_array != NULL) {
-		sets += stream_array_to_fd_set(Z_ARR_P(e_array), &efds, &max_fd);
+	if (e_ht != NULL) {
+		sets += stream_array_to_fd_set(e_ht, &efds, &max_fd);
 	}
 
 	if (!sets) {
@@ -848,17 +891,15 @@ PHP_FUNCTION(stream_select)
 	 * read buffer of any of the streams in the read array, let's pretend
 	 * that we selected, but return only the readable sockets */
 	int retval;
-	if (r_array != NULL) {
-		retval = stream_array_emulate_read_fd_set(r_array);
+	if (r_ht != NULL) {
+		retval = stream_array_emulate_read_fd_set(r_ref, r_ht);
 		if (retval > 0) {
 			php_stream_error_operation_end(context);
-			if (w_array != NULL) {
-				zval_ptr_dtor(w_array);
-				ZVAL_EMPTY_ARRAY(w_array);
+			if (w_ht != NULL) {
+				stream_array_assign(w_ref, zend_new_array(0));
 			}
-			if (e_array != NULL) {
-				zval_ptr_dtor(e_array);
-				ZVAL_EMPTY_ARRAY(e_array);
+			if (e_ht != NULL) {
+				stream_array_assign(e_ref, zend_new_array(0));
 			}
 			RETVAL_LONG(retval);
 			goto cleanup;
@@ -881,13 +922,16 @@ PHP_FUNCTION(stream_select)
 		goto cleanup;
 	}
 
-	if (r_array != NULL) stream_array_from_fd_set(r_array, &rfds);
-	if (w_array != NULL) stream_array_from_fd_set(w_array, &wfds);
-	if (e_array != NULL) stream_array_from_fd_set(e_array, &efds);
+	if (r_ht != NULL) stream_array_from_fd_set(r_ref, r_ht, &rfds);
+	if (w_ht != NULL) stream_array_from_fd_set(w_ref, w_ht, &wfds);
+	if (e_ht != NULL) stream_array_from_fd_set(e_ref, e_ht, &efds);
 
 	RETVAL_LONG(retval);
 
 cleanup:
+	if (r_ht != NULL) zend_array_release(r_ht);
+	if (w_ht != NULL) zend_array_release(w_ht);
+	if (e_ht != NULL) zend_array_release(e_ht);
 	php_growable_fd_set_destroy(&rfds);
 	php_growable_fd_set_destroy(&wfds);
 	php_growable_fd_set_destroy(&efds);
