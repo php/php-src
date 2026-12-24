@@ -1721,6 +1721,12 @@ static zend_persistent_script *cache_script_in_file_cache(zend_persistent_script
 	zend_accel_finalize_delayed_early_binding_list(new_persistent_script);
 	CG(compiler_options) = orig_compiler_options;
 
+	/* The optimizer may emit warnings and reallocate the recorded errors. */
+	if (ZCG(accel_directives).record_warnings) {
+		new_persistent_script->num_warnings = EG(num_errors);
+		new_persistent_script->warnings = EG(errors);
+	}
+
 	*from_shared_memory = true;
 	return store_script_in_file_cache(new_persistent_script);
 }
@@ -1738,6 +1744,12 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 	zend_optimize_script(&new_persistent_script->script, ZCG(accel_directives).optimization_level, ZCG(accel_directives).opt_debug_level);
 	zend_accel_finalize_delayed_early_binding_list(new_persistent_script);
 	CG(compiler_options) = orig_compiler_options;
+
+	/* The optimizer may emit warnings and reallocate the recorded errors. */
+	if (ZCG(accel_directives).record_warnings) {
+		new_persistent_script->num_warnings = EG(num_errors);
+		new_persistent_script->warnings = EG(errors);
+	}
 
 	/* exclusive lock */
 	zend_shared_alloc_lock();
@@ -2107,11 +2119,6 @@ static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int
 	persistent_script = opcache_compile_file(file_handle, type, &op_array);
 
 	if (persistent_script) {
-		if (ZCG(accel_directives).record_warnings) {
-			persistent_script->num_warnings = EG(num_errors);
-			persistent_script->warnings = EG(errors);
-		}
-
 		from_memory = false;
 		persistent_script = cache_script_in_file_cache(persistent_script, &from_memory);
 
@@ -2332,11 +2339,6 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		 */
 		from_shared_memory = false;
 		if (persistent_script) {
-			if (ZCG(accel_directives).record_warnings) {
-				persistent_script->num_warnings = EG(num_errors);
-				persistent_script->warnings = EG(errors);
-			}
-
 			/* See GH-17246: we disable GC so that user code cannot be executed during the optimizer run. */
 			bool orig_gc_state = gc_enable(false);
 			persistent_script = cache_script_in_shared_memory(persistent_script, key, &from_shared_memory);
