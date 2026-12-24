@@ -1464,30 +1464,31 @@ static int php_plain_files_rename(php_stream_wrapper *wrapper, const char *url_f
 #ifdef PHP_WIN32
 		php_win32_stream_wrapper_warn_error(wrapper, context, options, PHP_STREAM_EC(RenameFailed), GetLastError());
 #else
+		const char *error = php_socket_strerror_s(rename_errno, errstr, sizeof(errstr));
 		if (rename_errno == ENOENT) {
 			zend_stat_t sb;
-			if (VCWD_STAT(url_from, &sb) != 0) {
-				php_stream_wrapper_warn(wrapper, context, options, RenameFailed,
-					"No such file or directory (source \"%s\")", url_from);
+			/* rename() moves the source link itself, even if its target is missing. */
+			if (VCWD_LSTAT(url_from, &sb) != 0) {
+				if (errno == ENOENT) {
+					php_stream_wrapper_warn(wrapper, context, options, RenameFailed,
+						"%s (source \"%s\")", error, url_from);
+					return 0;
+				}
 			} else {
 				size_t to_len = strlen(url_to);
 				char *dir = estrndup(url_to, to_len);
 				php_dirname(dir, to_len);
 				if (dir[0] != '\0' && !(dir[0] == '.' && dir[1] == '\0')
-						&& VCWD_STAT(dir, &sb) != 0) {
+						&& VCWD_STAT(dir, &sb) != 0 && errno == ENOENT) {
 					php_stream_wrapper_warn(wrapper, context, options, RenameFailed,
-						"No such file or directory (destination directory \"%s\")", dir);
-				} else {
-					php_stream_wrapper_warn(wrapper, context, options, RenameFailed,
-						"%s", php_socket_strerror_s(rename_errno, errstr, sizeof(errstr)));
+						"%s (destination directory \"%s\")", error, dir);
+					efree(dir);
+					return 0;
 				}
 				efree(dir);
 			}
-		} else {
-			php_stream_wrapper_warn(wrapper, context, options,
-					RenameFailed,
-					"%s", php_socket_strerror_s(rename_errno, errstr, sizeof(errstr)));
 		}
+		php_stream_wrapper_warn(wrapper, context, options, RenameFailed, "%s", error);
 #endif
 		return 0;
 	}
