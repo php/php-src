@@ -248,12 +248,11 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_is_normalized)
 	UBool		uret = false;
 
 
-	/* Parse parameters. */
-	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "s|l",
-				&input, &input_len, &form) == FAILURE )
-	{
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STRING(input, input_len)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(form)
+	ZEND_PARSE_PARAMETERS_END();
 
 	switch(form) {
 		case NORMALIZER_FORM_D:
