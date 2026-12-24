@@ -1,7 +1,8 @@
 --TEST--
-SOAP error handler: fault is sent when an E_UNWIND error unwinds through a SOAP header function
+SOAP error handler: fault is sent when a fatal error unwinds through a SOAP header function
 --EXTENSIONS--
 soap
+zend_test
 --FILE--
 <?php
 $request = <<<EOF
@@ -10,8 +11,7 @@ $request = <<<EOF
 EOF;
 
 function auth($token) {
-    /* Throws an UnwindExit */
-    class_alias('stdClass', 'self');
+    zend_test_error_unwind(E_ERROR, 'test error');
     echo "Not reached (auth)\n";
 }
 

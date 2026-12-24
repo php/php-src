@@ -1,7 +1,8 @@
 --TEST--
-SOAP error handler: fault is sent when an E_UNWIND error unwinds through the service class constructor
+SOAP error handler: fault is sent when a fatal error unwinds through the service class constructor
 --EXTENSIONS--
 soap
+zend_test
 --FILE--
 <?php
 $request = <<<EOF
@@ -11,8 +12,7 @@ EOF;
 
 class Service {
     public function __construct() {
-        /* Throws an UnwindExit */
-        class_alias('stdClass', 'self');
+        zend_test_error_unwind(E_ERROR, 'test error');
         echo "Not reached (constructor)\n";
     }
 

@@ -141,13 +141,10 @@ typedef enum zend_try_compile_result {
 /* Transitional helper for callers that do not propagate compile errors yet */
 ZEND_NORETURN static zend_never_inline ZEND_COLD void zend_compile_error_bailout(void)
 {
-	if (EG(exception) && zend_is_unwind_exit(EG(exception))) {
-		zend_clear_exception();
+	if (EG(exception) && zend_is_fatal_error(EG(exception))) {
+		zend_exception_error(EG(exception), E_ERROR);
 	}
-	if (CG(in_compilation)) {
-		shutdown_compiler();
-		zend_init_compiler_data_structures();
-	}
+
 	zend_bailout();
 }
 

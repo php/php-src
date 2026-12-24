@@ -248,7 +248,8 @@ static bool spl_can_catch_exception(zend_long flags)
 {
 	return (flags & CIT_CATCH_GET_CHILD)
 		&& !zend_is_unwind_exit(EG(exception))
-		&& !zend_is_graceful_exit(EG(exception));
+		&& !zend_is_graceful_exit(EG(exception))
+		&& !zend_is_fatal_error(EG(exception));
 }
 
 static void spl_recursive_it_move_forward_ex(spl_recursive_it_object *object, zval *zthis)

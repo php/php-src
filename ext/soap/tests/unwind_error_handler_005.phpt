@@ -1,7 +1,8 @@
 --TEST--
-SOAP error handler: fault is sent when an E_UNWIND error unwinds through the service class instantiation
+SOAP error handler: fault is sent when a fatal error unwinds through the service class instantiation
 --EXTENSIONS--
 soap
+zend_test
 --FILE--
 <?php
 $request = <<<EOF
@@ -10,8 +11,7 @@ $request = <<<EOF
 EOF;
 
 spl_autoload_register(function ($class) {
-    /* Throws an UnwindExit */
-    class_alias('stdClass', 'self');
+    zend_test_error_unwind(E_ERROR, 'test error');
     echo "Not reached (autoloader)\n";
 });
 

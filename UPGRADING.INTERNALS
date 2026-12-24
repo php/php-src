@@ -120,6 +120,10 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
+  . The zend_error_unwind() function was added to trigger a fatal error without
+    bailing out.
+  . zend_is_fatal_error() was added. Extensions that special-case on
+    zend_is_unwind_exit() may need to check zend_is_fatal_error() as well.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),
