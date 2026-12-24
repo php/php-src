@@ -116,6 +116,8 @@ PHP                                                                        NEWS
     intl error code on failure (GH-26371). (Xuyang Zhang)
   . Normalizer::normalize() and normalizer_normalize() now parse arguments
     faster and avoid copying ASCII input on the fast path. (Xuyang Zhang)
+  . Improved performance of grapheme_strrev() for long strings containing
+    multibyte characters. (Weilin Du)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
