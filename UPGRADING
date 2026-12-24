@@ -86,6 +86,12 @@ PHP 8.7 UPGRADE NOTES
     Previously, it returned U_ZERO_ERROR. With intl.use_exceptions enabled,
     IntlException::getCode() now returns the same ICU error code.
 
+- MBString:
+  . mb_encode_mimeheader() now throws a ValueError when $charset is BASE64,
+    UUENCODE, HTML-ENTITIES, 7bit or 8bit. Previously, only Quoted-Printable
+    was rejected, and the others produced encoded words with a charset that
+    mail readers cannot decode.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
