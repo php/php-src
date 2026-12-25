@@ -957,12 +957,17 @@ static void php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAMETERS, int entry_type
 			break;
 		case PHP_PG_VERSION: {
 			array_init(return_value);
-			char *tmp;
+			const char *tmp;
 			add_assoc_string(return_value, "client", pgsql_libpq_version);
 			add_assoc_long(return_value, "protocol", PQprotocolVersion(pgsql));
-			add_assoc_string(return_value, "server", (char*)PQparameterStatus(pgsql, "server_version"));
+			tmp = PQparameterStatus(pgsql, "server_version");
+			if (tmp) {
+				add_assoc_string(return_value, "server", tmp);
+			} else {
+				add_assoc_null(return_value, "server");
+			}
 
-#define PHP_PQ_COPY_PARAM(_x) tmp = (char*)PQparameterStatus(pgsql, _x); \
+#define PHP_PQ_COPY_PARAM(_x) tmp = PQparameterStatus(pgsql, _x); \
 	if(tmp) add_assoc_string(return_value, _x, tmp); \
 	else add_assoc_null(return_value, _x);
 
