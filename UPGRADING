@@ -112,6 +112,11 @@ PHP 8.7 UPGRADE NOTES
     now emits a warning and leaves the setting unchanged. Previously such a
     value was appended to the Set-Cookie header verbatim, which let an
     application terminate one attribute and append further ones.
+  . session_write_close(), session_abort(), session_reset(),
+    session_destroy(), session_regenerate_id() and session_gc() now emit a
+    warning, return false and leave the session unchanged when called from
+    inside a user save handler. Previously they emitted the same warning but
+    could still close the session.
 
 - Standard:
   . ini_get_all() now matches extension names case-insensitively using ASCII

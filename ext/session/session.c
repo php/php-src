@@ -167,6 +167,15 @@ static inline void php_session_cleanup_filename(void)
 	}
 }
 
+static bool php_session_reject_in_save_handler(void)
+{
+	if (PS(in_save_handler)) {
+		php_error_docref(NULL, E_WARNING, "Cannot call session save handler in a recursive manner");
+		return true;
+	}
+	return false;
+}
+
 /* Dispatched by RSHUTDOWN and by php_session_destroy */
 static void php_rshutdown_session_globals(void)
 {
@@ -203,6 +212,10 @@ PHPAPI zend_result php_session_destroy(void)
 
 	if (PS(session_status) != php_session_active) {
 		php_error_docref(NULL, E_WARNING, "Trying to destroy uninitialized session");
+		return FAILURE;
+	}
+
+	if (php_session_reject_in_save_handler()) {
 		return FAILURE;
 	}
 
@@ -2464,6 +2477,10 @@ PHP_FUNCTION(session_regenerate_id)
 		RETURN_FALSE;
 	}
 
+	if (php_session_reject_in_save_handler()) {
+		RETURN_FALSE;
+	}
+
 	if (SG(headers_sent)) {
 		php_session_headers_already_sent_error(E_WARNING, "Session ID cannot be regenerated after headers have already been sent");
 		RETURN_FALSE;
@@ -2861,6 +2878,10 @@ PHP_FUNCTION(session_gc)
 		RETURN_FALSE;
 	}
 
+	if (php_session_reject_in_save_handler()) {
+		RETURN_FALSE;
+	}
+
 	num = php_session_gc(true);
 	if (num < 0) {
 		RETURN_FALSE;
@@ -2873,6 +2894,10 @@ PHP_FUNCTION(session_write_close)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
+	if (php_session_reject_in_save_handler()) {
+		RETURN_FALSE;
+	}
+
 	RETURN_BOOL(php_session_flush(true));
 }
 
@@ -2881,6 +2906,10 @@ PHP_FUNCTION(session_abort)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
+	if (php_session_reject_in_save_handler()) {
+		RETURN_FALSE;
+	}
+
 	RETURN_BOOL(php_session_abort());
 }
 
@@ -2888,6 +2917,10 @@ PHP_FUNCTION(session_abort)
 PHP_FUNCTION(session_reset)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
+
+	if (php_session_reject_in_save_handler()) {
+		RETURN_FALSE;
+	}
 
 	RETURN_BOOL(php_session_reset());
 }
