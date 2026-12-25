@@ -903,7 +903,8 @@ zend_result zend_call_function(zend_fcall_info *fci, zend_fcall_info_cache *fci_
 		pinned_this = zend_object_copy(fci_cache->object);
 	}
 
-	if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_DEPRECATED)) {
+	if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_DEPRECATED)
+			&& !(func->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
 		zend_deprecated_function(func);
 
 		if (UNEXPECTED(EG(exception))) {
@@ -1049,7 +1050,13 @@ cleanup_args:
 		} ZEND_HASH_FOREACH_END();
 	}
 
-	if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_MAY_HAVE_UNDEF)) {
+	if (UNEXPECTED(func->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
+		call->prev_execute_data = NULL;
+		zend_deprecated_call(call, 0);
+		if (UNEXPECTED(EG(exception))) {
+			goto cleanup_args;
+		}
+	} else if (UNEXPECTED(ZEND_CALL_INFO(call) & ZEND_CALL_MAY_HAVE_UNDEF)) {
 		/* zend_handle_undef_args assumes prev_execute_data is initialized. */
 		call->prev_execute_data = NULL;
 		if (zend_handle_undef_args(call) == FAILURE) {
