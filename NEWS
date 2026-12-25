@@ -236,6 +236,8 @@ PHP                                                                        NEWS
     resources in proc->pipes. (Levi Morrison)
   . Fixed bug GH-26454 (round() with RoundingMode::TowardsZero can round away
     from zero). (tilaven)
+  . Fixed round() and number_format() changing the last digit of large values
+    in the nearest modes. (tilaven)
 
 - Streams:
   . Fixed bug GH-21700 (_php_stream_seek() assertion triggered on negative
