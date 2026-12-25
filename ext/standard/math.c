@@ -209,8 +209,10 @@ PHPAPI double _php_math_round(double value, int places, int mode) {
 
 	if ((places > 0 ? tmp_value2 / exponent : tmp_value2 * exponent) == value) {
 		tmp_value = tmp_value2;
-	} else if (fabs(places > 0 ? tmp_value / exponent : tmp_value * exponent) > fabs(value)) {
-		/* The multiplication or division was rounded up to the next integer. */
+	} else if ((mode == PHP_ROUND_TOWARD_ZERO || mode == PHP_ROUND_FLOOR || mode == PHP_ROUND_CEILING)
+			&& fabs(places > 0 ? tmp_value / exponent : tmp_value * exponent) > fabs(value)) {
+		/* The multiplication or division was rounded up to the next integer. The
+		 * other modes compare the value with the edge case and don't need this. */
 		tmp_value -= copysign(1.0, value);
 	}
 
