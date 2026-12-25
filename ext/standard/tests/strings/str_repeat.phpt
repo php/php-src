@@ -11,7 +11,7 @@ $variations = array(
   'barbazbax',
   "\x00",
   '\0',
-  TRUE,
+  "1",
   4,
   1.23,
   "",

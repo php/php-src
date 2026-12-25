@@ -14,8 +14,8 @@ class TestClass
 
 
 try {
-    echo "\nWrong type of argument (bool):\n";
-    $methodInfo = new ReflectionMethod(true);
+    echo "\nWrong type of argument (numeric string):\n";
+    $methodInfo = new ReflectionMethod("1");
 } catch (Exception $e) {
     print $e->__toString();
 }
@@ -26,14 +26,14 @@ try {
     print $e->__toString();
 }
 try {
-    echo "\nWrong type of argument (bool, string):\n";
-    $methodInfo = new ReflectionMethod(true, "foo");
+    echo "\nWrong type of argument (numeric string, string):\n";
+    $methodInfo = new ReflectionMethod("1", "foo");
 } catch (Exception $e) {
     print $e->__toString();
 }
 try {
-    echo "\nWrong type of argument (string, bool):\n";
-    $methodInfo = new ReflectionMethod('TestClass', true);
+    echo "\nWrong type of argument (string, numeric string):\n";
+    $methodInfo = new ReflectionMethod('TestClass', "1");
 } catch (Exception $e) {
     print $e->__toString();
 }
@@ -64,7 +64,7 @@ try {
 
 ?>
 --EXPECTF--
-Wrong type of argument (bool):
+Wrong type of argument (numeric string):
 
 Deprecated: Calling ReflectionMethod::__construct() with 1 argument is deprecated, use ReflectionMethod::createFromMethodName() instead in %s on line %d
 ReflectionException: ReflectionMethod::__construct(): Argument #1 ($objectOrMethod) must be a valid method name in %s:%d
@@ -78,12 +78,12 @@ ReflectionException: ReflectionMethod::__construct(): Argument #1 ($objectOrMeth
 Stack trace:
 #0 %s ReflectionMethod->__construct('3')
 #1 {main}
-Wrong type of argument (bool, string):
+Wrong type of argument (numeric string, string):
 ReflectionException: Class "1" does not exist in %s:%d
 Stack trace:
 #0 %s ReflectionMethod->__construct('1', 'foo')
 #1 {main}
-Wrong type of argument (string, bool):
+Wrong type of argument (string, numeric string):
 ReflectionException: Method TestClass::1() does not exist in %s:%d
 Stack trace:
 #0 %s ReflectionMethod->__construct('TestClass', '1')
