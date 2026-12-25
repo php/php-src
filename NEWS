@@ -161,6 +161,9 @@ PHP                                                                        NEWS
 - PDO_Firebird:
   . Fixed bind PHP booleans to columns that are not BOOLEAN. (mariuz)
 
+- PCRE:
+  . Upgraded bundled PCRE2 to 10.50. (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
