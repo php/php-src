@@ -4321,22 +4321,22 @@ static zend_result zend_compile_func_cufa(znode *result, zend_ast_list *args, ze
 			if (Z_TYPE_P(zv) == IS_LONG
 			 && Z_LVAL_P(zv) >= 0
 			 && Z_LVAL_P(zv) <= 0x7fffffff) {
-				zend_op *opline;
 				znode len_node;
 
 				zend_compile_expr(&arg_node, list->child[0]);
 				zend_compile_expr(&len_node, list->child[2]);
 				opline = zend_emit_op(NULL, ZEND_SEND_ARRAY, &arg_node, &len_node);
 				opline->extended_value = Z_LVAL_P(zv);
-				zend_emit_op(result, ZEND_DO_FCALL, NULL, NULL);
 				zend_string_release_ex(name, 0);
-				return SUCCESS;
+				goto emit_call;
 			}
 		}
 		zend_string_release_ex(name, 0);
 	}
 	zend_compile_expr(&arg_node, args->child[1]);
 	zend_emit_op(NULL, ZEND_SEND_ARRAY, &arg_node, NULL);
+
+emit_call:
 	zend_emit_op(NULL, ZEND_CHECK_UNDEF_ARGS, NULL, NULL);
 	opline = zend_emit_op(result, ZEND_DO_FCALL, NULL, NULL);
 	opline->extended_value = ZEND_FCALL_MAY_HAVE_EXTRA_NAMED_PARAMS;
