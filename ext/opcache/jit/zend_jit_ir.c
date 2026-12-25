@@ -7258,8 +7258,9 @@ static int zend_jit_cmp(zend_jit_ctx   *jit,
 		}
 	}
 
-	if (opline->opcode == ZEND_SPACESHIP) {
-		ZEND_ASSERT(values && !end_inputs->count);
+	/* An unreachable SPACESHIP may have no values to merge. */
+	if (values) {
+		ZEND_ASSERT(opline->opcode == ZEND_SPACESHIP && !end_inputs->count);
 		jit_set_Z_LVAL(jit, res_addr, ir_PHI_list(values));
 		if (Z_MODE(res_addr) != IS_REG) {
 			jit_set_Z_TYPE_INFO(jit, res_addr, IS_LONG);
@@ -7331,6 +7332,7 @@ static int zend_jit_spaceship(zend_jit_ctx *jit, const zend_op *opline,
                              uint32_t op2_info, zend_jit_addr op2_addr,
                              zend_jit_addr res_addr, int may_throw)
 {
+	/* The result is an integer, so a following jump must be compiled separately. */
 	if (UNEXPECTED(opline->result_type & (IS_SMART_BRANCH_JMPZ|IS_SMART_BRANCH_JMPNZ))) {
 		return 0;
 	}
