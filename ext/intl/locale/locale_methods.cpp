@@ -635,8 +635,6 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 	size_t      disp_loc_name_len   = 0;
 	int         free_loc_name       = 0;
 
-	icu::UnicodeString disp_name;
-
 	std::unique_ptr<char, char_deleter> mod_loc_name;
 
 	UErrorCode  status          	= U_ZERO_ERROR;
@@ -686,6 +684,10 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		disp_loc_name = estrdup(intl_locale_get_default());
 		free_loc_name = 1;
 	}
+
+	/* Most display names fit here without a second ICU call or a heap allocation. */
+	UChar disp_name_buffer[ULOC_FULLNAME_CAPACITY];
+	icu::UnicodeString disp_name(disp_name_buffer, 0, ULOC_FULLNAME_CAPACITY);
 
 	/* uloc_getDisplayName() temporarily appends a separator after the last
 	 * component (e.g. " uß " in ksh). Without room for it, ICU silently

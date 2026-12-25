@@ -17,6 +17,10 @@ var_dump(Locale::getDisplayName('zh-Hant-TW', 'en'));
 var_dump(Locale::getDisplayName('my_MM', 'en'));
 var_dump(str_contains(Locale::getDisplayName('fr_CD', 'ksh'), '[Kinschasa]'));
 
+// Exercise a display name that exceeds the initial buffer.
+$value = str_repeat('a', 140);
+var_dump(Locale::getDisplayName("my_MM@alphabet=$value", 'en') === "Burmese (Myanmar [Burma], alphabet=$value)");
+
 // Exercise locale IDs that fill or exceed the initial byte buffer.
 $locale = str_pad('en_US_', INTL_MAX_LOCALE_LEN + 1, 'A');
 var_dump(Locale::getName($locale) === $locale);
@@ -31,6 +35,7 @@ string(16) "German (Germany)"
 string(27) "English (Equatorial Guinea)"
 string(29) "Chinese (Traditional, Taiwan)"
 string(25) "Burmese (Myanmar [Burma])"
+bool(true)
 bool(true)
 bool(true)
 bool(true)
