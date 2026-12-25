@@ -1569,7 +1569,7 @@ static zend_atomic_bool zend_timer_armed;
 
 /* The timer signal may reach a thread that never ran PHP: send it on to a PHP
  * thread while the timer is armed, and ignore it otherwise. */
-static void zend_timeout_signal_handler(int signo, siginfo_t *si, void *uc) /* {{{ */
+static void zend_timeout_signal_handler(int signo, siginfo_t *si, void *uc)
 {
 	if (!tsrm_is_managed_thread()) {
 		if (!zend_atomic_bool_load_ex(&zend_timer_armed)
@@ -1579,7 +1579,6 @@ static void zend_timeout_signal_handler(int signo, siginfo_t *si, void *uc) /* {
 	}
 	zend_timeout_handler(signo);
 }
-/* }}} */
 #endif
 
 #ifdef ZEND_WIN32
