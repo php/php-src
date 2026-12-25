@@ -34,6 +34,6 @@ require __DIR__.'/gh17246.inc';
 --EXPECTF--
 Fatal error: Uncaught Error: Class "NonExistentClass" not found in %s:%d
 Stack trace:
-#0 %s(%d): require()
+#0 %s(%d): require
 #1 {main}
   thrown in %s on line %d
