@@ -193,12 +193,19 @@ struct char_deleter {
 	}
 };
 
+/* Older ICU versions can return incorrect lengths for uloc_getScript() and
+ * uloc_getDisplayScript() when called with a zero-capacity buffer. */
 template <typename F>
 static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_FAILURE(status) ? nullptr : ZSTR_EMPTY_ALLOC();
+	char buf[ULOC_FULLNAME_CAPACITY];
+	int32_t len = f(buf, ULOC_FULLNAME_CAPACITY, &status);
+	if (status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+		return U_FAILURE(status) ? nullptr : zend_string_init_fast(buf, len);
+	}
+	if (UNEXPECTED(len == INT32_MAX)) {
+		status = U_BUFFER_OVERFLOW_ERROR;
+		return nullptr;
 	}
 
 	status = U_ZERO_ERROR;
@@ -214,22 +221,32 @@ static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 }
 
 template <typename F>
-static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status)
+static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status, int32_t padding = 1)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_SUCCESS(status);
-	}
+	int32_t min_capacity = padding;
+	for (;;) {
+		UChar *buf = out.getBuffer(min_capacity);
+		if (buf == nullptr) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+			return false;
+		}
 
-	status = U_ZERO_ERROR;
-	UChar *buf = out.getBuffer(len);
-	if (buf == nullptr) {
-		status = U_MEMORY_ALLOCATION_ERROR;
-		return false;
+		const int32_t capacity = out.getCapacity();
+		int32_t len = f(buf, capacity, &status);
+		/* An exact fit can overwrite the last character with NUL on older ICU. */
+		if (len <= capacity - padding || (U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR)) {
+			out.releaseBuffer(U_SUCCESS(status) ? len : 0);
+			return U_SUCCESS(status);
+		}
+		out.releaseBuffer(0);
+
+		if (UNEXPECTED(len > INT32_MAX - padding)) {
+			status = U_BUFFER_OVERFLOW_ERROR;
+			return false;
+		}
+		min_capacity = len + padding;
+		status = U_ZERO_ERROR;
 	}
-	len = f(buf, len, &status);
-	out.releaseBuffer(U_SUCCESS(status) ? len : 0);
-	return U_SUCCESS(status);
 }
 
 /* returns true if a is an ID separator, false otherwise */
@@ -618,8 +635,6 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 	size_t      disp_loc_name_len   = 0;
 	int         free_loc_name       = 0;
 
-	icu::UnicodeString disp_name;
-
 	std::unique_ptr<char, char_deleter> mod_loc_name;
 
 	UErrorCode  status          	= U_ZERO_ERROR;
@@ -646,7 +661,8 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		loc_name = const_cast<char *>(intl_locale_get_default());
 	}
 
-	if( strcmp(tag_name, DISP_NAME) != 0 ){
+	const bool is_display_name = strcmp(tag_name, DISP_NAME) == 0;
+	if (!is_display_name) {
 		/* Handle grandfathered languages */
 		int grOffset = findOffset( LOC_GRANDFATHERED , loc_name );
 		if( grOffset >= 0 ){
@@ -669,7 +685,14 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		free_loc_name = 1;
 	}
 
-	/* Get the disp_value for the given locale */
+	/* Most display names fit here without a second ICU call or a heap allocation. */
+	UChar disp_name_buffer[ULOC_FULLNAME_CAPACITY];
+	icu::UnicodeString disp_name(disp_name_buffer, 0, ULOC_FULLNAME_CAPACITY);
+
+	/* uloc_getDisplayName() temporarily appends a separator after the last
+	 * component (e.g. " uß " in ksh). Without room for it, ICU silently
+	 * skips replacing parentheses in that component with brackets. */
+	const int32_t padding = is_display_name ? 4 : 1;
 	const char *p_mod_loc_name = mod_loc_name.get();
 	bool ok = locale_icu_ustring([&](UChar *buf, int32_t cap, UErrorCode *err) -> int32_t {
 		if (strcmp(tag_name, LOC_LANG_TAG) == 0) {
@@ -684,11 +707,11 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		if (strcmp(tag_name, LOC_VARIANT_TAG) == 0) {
 			return uloc_getDisplayVariant(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
-		if (strcmp(tag_name, DISP_NAME) == 0) {
+		if (is_display_name) {
 			return uloc_getDisplayName(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
 		return 0;
-	}, disp_name, status);
+	}, disp_name, status, padding);
 
 	if (free_loc_name) {
 		efree(disp_loc_name);
