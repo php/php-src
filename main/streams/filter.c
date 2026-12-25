@@ -18,6 +18,7 @@
 #include "php_globals.h"
 #include "php_network.h"
 #include "php_open_temporary_file.h"
+#include "Zend/zend_exceptions.h"
 #include "ext/standard/file.h"
 #include <stddef.h>
 #include <fcntl.h>
@@ -251,7 +252,8 @@ PHPAPI php_stream_filter *php_stream_filter_create(const char *filtername, zval 
 		efree(wildname);
 	}
 
-	if (filter == NULL) {
+	if (filter == NULL
+			&& !(EG(exception) && instanceof_function(EG(exception)->ce, zend_ce_value_error))) {
 		/* TODO: these need correct docrefs */
 		if (factory == NULL)
 			php_error_docref(NULL, E_WARNING, "Unable to locate filter \"%s\"", filtername);
