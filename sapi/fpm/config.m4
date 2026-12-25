@@ -354,7 +354,6 @@ if test "$PHP_FPM" != "no"; then
   AC_CHECK_FUNCS([clearenv setproctitle setproctitle_fast])
 
   AC_CHECK_HEADER([priv.h], [AC_CHECK_FUNCS([setpflags])])
-  AC_CHECK_HEADER([sys/times.h], [AC_CHECK_FUNCS([times])])
   AC_CHECK_HEADER([port.h], [AC_CHECK_FUNCS([port_create])])
 
   PHP_ARG_WITH([fpm-user],,
