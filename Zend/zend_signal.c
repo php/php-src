@@ -112,8 +112,7 @@ static void zend_signal_count_handler(int signo, bool before, bool after)
 	}
 }
 
-/* {{{ zend_signal_fork_child
- * Called in the child of fork(). Only the calling thread exists there, so only
+/* Called in the child of fork(). Only the calling thread exists there, so only
  * its handlers count: a handler of another PHP thread must not have a signal
  * re-routed in the child. */
 ZEND_API void zend_signal_fork_child(void)
@@ -126,7 +125,6 @@ ZEND_API void zend_signal_fork_child(void)
 			managed && zend_signal_entry_is_handler(&SIGG(handlers)[signo-1]) ? 1 : 0);
 	}
 }
-/* }}} */
 #endif
 static sigset_t            global_sigmask;
 
@@ -474,7 +472,7 @@ static void zend_signal_globals_ctor(zend_signal_globals_t *zend_signal_globals)
 /* }}} */
 
 #ifdef ZTS
-static void zend_signal_globals_dtor(zend_signal_globals_t *zend_signal_globals) /* {{{ */
+static void zend_signal_globals_dtor(zend_signal_globals_t *zend_signal_globals)
 {
 	int signo;
 
@@ -482,7 +480,6 @@ static void zend_signal_globals_dtor(zend_signal_globals_t *zend_signal_globals)
 		zend_signal_count_handler(signo, zend_signal_entry_is_handler(&zend_signal_globals->handlers[signo-1]), false);
 	}
 }
-/* }}} */
 #endif
 
 void zend_signal_init(void) /* {{{ */
@@ -562,8 +559,7 @@ ZEND_API void zend_signal_startup(void)
 /* Signals re-routed at least once, so some threads may block them. */
 static zend_atomic_bool zend_signal_rerouted[ZEND_SIGNAL_TRACKED];
 
-/* {{{ zend_signal_is_synchronous
- * Faults, and abort() on this thread, must take their default action on the
+/* Faults, and abort() on this thread, must take their default action on the
  * thread they hit. The same signals sent with kill() are ordinary signals.
  *
  * abort() raises SIGABRT on the calling thread, which Linux reports as
@@ -619,10 +615,8 @@ ZEND_API bool zend_signal_is_synchronous(int signo, const siginfo_t *siginfo)
 	}
 	return false;
 }
-/* }}} */
 
-/* {{{ zend_signal_reroute_from_foreign_thread
- * Called by a signal handler running on a thread that never ran PHP and has no
+/* Called by a signal handler running on a thread that never ran PHP and has no
  * TSRM storage, such as a thread of the Go runtime in FrankenPHP or any thread
  * created by an embedding application. That thread can neither run the handler
  * a script registered nor use the original disposition: SIG_DFL would kill the
@@ -683,10 +677,8 @@ ZEND_API bool zend_signal_reroute_from_foreign_thread(int signo, const siginfo_t
 	return false;
 # endif
 }
-/* }}} */
 
-/* {{{ zend_signal_unblock_rerouted
- * Called when a thread starts a request: the thread, or the one that created
+/* Called when a thread starts a request: the thread, or the one that created
  * it, may have blocked a signal while it did not run PHP. */
 ZEND_API void zend_signal_unblock_rerouted(void)
 {
@@ -707,5 +699,4 @@ ZEND_API void zend_signal_unblock_rerouted(void)
 	}
 # endif
 }
-/* }}} */
 #endif
