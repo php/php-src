@@ -2874,8 +2874,8 @@ static PHP_FUNCTION(zend_test_error_unwind)
 		Z_PARAM_STR(error_msg)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
-		zend_argument_value_error(1, "must a fatal error type");
+	if (!error_type || (error_type & ~E_UNWIND_ERRORS)) {
+		zend_argument_value_error(1, "must be in E_UNWIND_ERRORS");
 		RETURN_THROWS();
 	}
 
@@ -2896,8 +2896,8 @@ ZEND_FRAMELESS_FUNCTION(zend_test_error_unwind_frameless, 2)
 	Z_FLF_PARAM_LONG(1, error_type);
 	Z_FLF_PARAM_STR(2, error_msg, error_msg_tmp);
 
-	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
-		zend_argument_value_error(1, "must a fatal error type");
+	if (!error_type || (error_type & ~E_UNWIND_ERRORS)) {
+		zend_argument_value_error(1, "must be in E_UNWIND_ERRORS");
 		goto flf_clean;
 	}
 

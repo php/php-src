@@ -1187,6 +1187,7 @@ void zend_shutdown(void) /* {{{ */
 
 	zend_hash_destroy(GLOBAL_FUNCTION_TABLE);
 	/* Child classes may reuse structures from parent classes, so destroy in reverse order. */
+	zend_destroy_fatal_error_exception();
 	zend_hash_graceful_reverse_destroy(GLOBAL_CLASS_TABLE);
 
 	zend_flf_capacity = 0;
@@ -1446,6 +1447,30 @@ ZEND_API zval *zend_get_configuration_directive(zend_string *name) /* {{{ */
 		} \
 	} while (0)
 
+
+/* Emit any delayed error before handling fatal error */
+void zend_emit_delayed_errors_before_fatal_error(void)
+{
+	if (EG(errors).size) {
+		zend_err_buf errors_buf = EG(errors);
+		EG(errors).size = 0;
+
+		bool orig_record_errors = EG(record_errors);
+		EG(record_errors) = false;
+
+		/* Disable user error handler before emitting delayed errors, as
+		 * it's unsafe to execute user code after a fatal error. */
+		int orig_user_error_handler_error_reporting = EG(user_error_handler_error_reporting);
+		EG(user_error_handler_error_reporting) = 0;
+
+		zend_emit_recorded_errors_ex(errors_buf.size, errors_buf.errors);
+
+		EG(user_error_handler_error_reporting) = orig_user_error_handler_error_reporting;
+		EG(record_errors) = orig_record_errors;
+		EG(errors) = errors_buf;
+	}
+}
+
 ZEND_API ZEND_COLD void zend_error_zstr_at(
 		int orig_type, zend_string *error_filename, uint32_t error_lineno, zend_string *message)
 {
@@ -1469,24 +1494,8 @@ ZEND_API ZEND_COLD void zend_error_zstr_at(
 		return;
 	}
 
-	/* Emit any delayed error before handling fatal error */
-	if ((type & E_FATAL_ERRORS) && !(type & E_DONT_BAIL) && EG(errors).size) {
-		zend_err_buf errors_buf = EG(errors);
-		EG(errors).size = 0;
-
-		bool orig_record_errors = EG(record_errors);
-		EG(record_errors) = false;
-
-		/* Disable user error handler before emitting delayed errors, as
-		 * it's unsafe to execute user code after a fatal error. */
-		int orig_user_error_handler_error_reporting = EG(user_error_handler_error_reporting);
-		EG(user_error_handler_error_reporting) = 0;
-
-		zend_emit_recorded_errors_ex(errors_buf.size, errors_buf.errors);
-
-		EG(user_error_handler_error_reporting) = orig_user_error_handler_error_reporting;
-		EG(record_errors) = orig_record_errors;
-		EG(errors) = errors_buf;
+	if (type & E_FATAL_ERRORS) {
+		zend_emit_delayed_errors_before_fatal_error();
 	}
 
 	if (EG(record_errors)) {
@@ -1561,8 +1570,6 @@ ZEND_API ZEND_COLD void zend_error_zstr_at(
 			zend_error_cb(orig_type, error_filename, error_lineno, message);
 			break;
 		default:
-			ZEND_ASSERT(!(orig_type & E_UNWIND) || (orig_type & E_FATAL_ERRORS));
-
 			/* Handle the error in user space */
 			ZVAL_STR_COPY(&params[1], message);
 			ZVAL_LONG(&params[0], type);
@@ -1745,22 +1752,35 @@ ZEND_NORETURN ZEND_API ZEND_COLD void zend_error_at_noreturn(
 	abort();
 }
 
-/* Emit a fatal error without bailing out. An UnwindExit exception is thrown
- * unless normal error handling was stopped by an error handler
- * (E_RECOVERABLE_ERROR and E_USER_ERROR).
- * Otherwise behaves like a fatal error: Destructors do not run, leak checks
- * are disabled. */
+/* Throws an uncatchable FatalError. Leak checks are disabled, objects marked as
+ * destructed, like a fatal error bailout. */
 ZEND_API ZEND_COLD void zend_error_unwind(int type, const char *format, ...)
 {
-	ZEND_ASSERT(type & E_FATAL_ERRORS);
+	ZEND_ASSERT(type && !(type & ~E_UNWIND_ERRORS));
 
-	zend_string *filename;
-	uint32_t lineno;
 	va_list args;
-	get_filename_lineno(type, &filename, &lineno);
 	va_start(args, format);
-	zend_error_va_list(type | E_UNWIND, filename, lineno, format, args);
+	zend_string *message = zend_vstrpprintf(0, format, args);
 	va_end(args);
+
+	zval ex;
+
+	object_init_ex(&ex, zend_ce_fatal_error);
+
+	zval tmp;
+
+	ZVAL_STR(&tmp, message);
+	zend_update_property_ex(zend_ce_fatal_error, Z_OBJ(ex), ZSTR_KNOWN(ZEND_STR_MESSAGE), &tmp);
+	zend_string_release(message);
+
+	ZVAL_LONG(&tmp, type & E_ALL);
+	zend_update_property_ex(zend_ce_fatal_error, Z_OBJ(ex), ZSTR_KNOWN(ZEND_STR_SEVERITY), &tmp);
+
+	zend_throw_exception_internal(Z_OBJ(ex));
+
+	zend_objects_store_mark_destructed(&EG(objects_store));
+	gc_protect(1);
+	CG(unclean_shutdown) = 1;
 }
 
 #define zend_error_noreturn_impl(type, format) do { \
@@ -1960,7 +1980,7 @@ ZEND_API ZEND_COLD void zend_user_exception_handler(void) /* {{{ */
 	zval params[1], retval2;
 	zend_object *old_exception;
 
-	if (zend_is_unwind_exit(EG(exception))) {
+	if (zend_is_unwind_exit(EG(exception)) || zend_is_fatal_error(EG(exception))) {
 		return;
 	}
 
