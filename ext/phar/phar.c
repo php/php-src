@@ -2531,9 +2531,36 @@ static int phar_flush_clean_deleted_apply(zval *zv) /* {{{ */
 
 #include "stub.h" /* Generated phar_get_stub() function from makestub.php script */
 
+/* The generated stub places both filenames inside single-quoted PHP strings. */
+static zend_string *phar_escape_stub_filename(const char *filename, size_t len)
+{
+	size_t escaped_len = len;
+	zend_string *escaped;
+	char *out;
+
+	for (size_t i = 0; i < len; i++) {
+		if (filename[i] == '\\' || filename[i] == '\'') {
+			escaped_len++;
+		}
+	}
+
+	escaped = zend_string_alloc(escaped_len, 0);
+	out = ZSTR_VAL(escaped);
+	for (size_t i = 0; i < len; i++) {
+		if (filename[i] == '\\' || filename[i] == '\'') {
+			*out++ = '\\';
+		}
+		*out++ = filename[i];
+	}
+	*out = '\0';
+
+	return escaped;
+}
+
 zend_string *phar_create_default_stub(const char *index_php, const char *web_index, char **error) /* {{{ */
 {
 	size_t index_len, web_len;
+	zend_string *escaped_index, *escaped_web, *stub;
 
 	if (error) {
 		*error = NULL;
@@ -2566,7 +2593,13 @@ zend_string *phar_create_default_stub(const char *index_php, const char *web_ind
 		}
 	}
 
-	return phar_get_stub(index_php, web_index, index_len+1, web_len+1);
+	escaped_index = phar_escape_stub_filename(index_php, index_len);
+	escaped_web = phar_escape_stub_filename(web_index, web_len);
+	stub = phar_get_stub(ZSTR_VAL(escaped_index), ZSTR_VAL(escaped_web),
+		(int) ZSTR_LEN(escaped_index) + 1, (int) ZSTR_LEN(escaped_web) + 1);
+	zend_string_release(escaped_index);
+	zend_string_release(escaped_web);
+	return stub;
 }
 /* }}} */
 

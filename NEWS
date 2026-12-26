@@ -186,6 +186,8 @@ PHP                                                                        NEWS
     not completed). (David Carlier, chibinz)
 
 - Phar:
+  . Fixed bug GH-26096 (Phar::createDefaultStub() placing unescaped file names
+    into generated PHP code).
   . Fixed rewriting a phar silently dropping data when reading an entry fails.
     (hohphu8)
   . Fixed Phar::webPhar() hanging on empty static files or truncated entries.
