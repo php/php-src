@@ -444,14 +444,17 @@ static int php_firebird_fetch_blob(pdo_stmt_t *stmt, int colno, zval *result, IS
 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, ZSTR_VAL(str) + cur_len);
 		}
 
-		ZSTR_VAL(str)[len] = '\0';
-		ZVAL_STR(result, str);
-
 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
 			const char *msg = "Error reading from BLOB";
+			zend_string_efree(str);
 			php_firebird_error_stmt_with_info(stmt, "HY000", strlen("HY000"), msg, strlen(msg));
 			goto fetch_blob_end;
 		}
+
+		/* the server may send fewer bytes than the total length it announced */
+		ZSTR_LEN(str) = cur_len;
+		ZSTR_VAL(str)[cur_len] = '\0';
+		ZVAL_STR(result, str);
 	} else {
 		ZVAL_EMPTY_STRING(result);
 	}
@@ -812,6 +815,19 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			switch (Z_TYPE_P(parameter)) {
 				int force_null;
 
+				case IS_TRUE:
+				case IS_FALSE: {
+					/* PDO::PARAM_BOOL keeps PHP booleans; send them to a column that is not
+					 * BOOLEAN as the SMALLINT 1 or 0, as PDO::PARAM_INT would */
+					static const ISC_SHORT fb_true = 1, fb_false = 0;
+
+					/* keep the allow-NULL flag */
+					var->sqltype = SQL_SHORT | (var->sqltype & 1);
+					var->sqldata = (void*)(Z_TYPE_P(parameter) == IS_TRUE ? &fb_true : &fb_false);
+					var->sqllen = sizeof(ISC_SHORT);
+					var->sqlscale = 0;
+					break;
+				}
 				case IS_LONG:
 					/* keep the allow-NULL flag */
 					var->sqltype = (sizeof(zend_long) == 8 ? SQL_INT64 : SQL_LONG) | (var->sqltype & 1);

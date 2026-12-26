@@ -4,6 +4,7 @@ mb_parse_str() doesn't reach hard limit
 mbstring
 --INI--
 memory_limit=8M
+max_input_vars=10000000
 --FILE--
 <?php
 // 2 MB == memory_limit / 4

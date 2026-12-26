@@ -1,6 +1,6 @@
 $TTL 86400
 @       IN      SOA     ns1.basic.dnstest.php.net. hostmaster.basic.dnstest.php.net. (
-                          2025100801 ; Serial
+                          2025100802 ; Serial
                           3600       ; Refresh
                           1800       ; Retry
                           604800     ; Expire
@@ -12,5 +12,9 @@ $TTL 86400
 ns1     IN      A       127.0.0.1
 www     IN      A       192.0.2.1
 mx1     IN      A       192.0.2.2
+
+multimx IN      MX      10 mx1.basic.dnstest.php.net.
+multimx IN      MX      20 mail.example.com.
+multimx IN      MX      30 multimx.basic.dnstest.php.net.
 
 txt1    IN      TXT     "This is a test TXT record"

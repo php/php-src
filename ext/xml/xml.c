@@ -771,6 +771,11 @@ void xml_endElementHandler(void *userData, const XML_Char *name)
 		zval_ptr_dtor(&args[1]);
 	}
 
+	if (parser->level <= 0) {
+		zend_string_release_ex(tag_name, false);
+		return;
+	}
+
 	if (!Z_ISUNDEF(parser->data) && !EG(exception)) {
 		zval tag;
 
@@ -1493,8 +1498,8 @@ PHP_FUNCTION(xml_parse_into_struct)
 		ZVAL_COPY(&parser->info, info);
 	}
 
-	parser->level = 0;
 	xml_parser_free_ltags(parser);
+	parser->level = 0;
 	parser->ltags = safe_emalloc(XML_MAXLEVEL, sizeof(char *), 0);
 	memset(parser->ltags, 0, XML_MAXLEVEL * sizeof(char *));
 

@@ -22,6 +22,16 @@
 
 #include <unicode/ustring.h>
 
+static bool formatter_has_multiplier(const UNumberFormat *fmt)
+{
+#if U_ICU_VERSION_MAJOR_NUM >= 72
+	return unum_hasAttribute(fmt, UNUM_MULTIPLIER);
+#else
+	/* Like the multiplier, this boolean attribute is only supported by DecimalFormat. */
+	return unum_getAttribute(fmt, UNUM_DECIMAL_ALWAYS_SHOWN) != -1;
+#endif
+}
+
 /* {{{ Get formatter attribute value. */
 PHP_FUNCTION( numfmt_get_attribute )
 {
@@ -59,7 +69,9 @@ PHP_FUNCTION( numfmt_get_attribute )
 		case UNUM_MAX_SIGNIFICANT_DIGITS:
 		case UNUM_LENIENT_PARSE:
 			value = unum_getAttribute(FORMATTER_OBJECT(nfo), attribute);
-			if(value == -1) {
+			/* -1 is both a valid multiplier and ICU's unsupported attribute sentinel. */
+			if (value == -1 && (attribute != UNUM_MULTIPLIER
+					|| !formatter_has_multiplier(FORMATTER_OBJECT(nfo)))) {
 				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
 			} else {
 				RETVAL_LONG(value);

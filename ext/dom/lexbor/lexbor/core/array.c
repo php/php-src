@@ -24,6 +24,10 @@ lexbor_array_init(lexbor_array_t *array, size_t size)
         return LXB_STATUS_ERROR_TOO_SMALL_SIZE;
     }
 
+    if (size > SIZE_MAX / sizeof(void *)) {
+        return LXB_STATUS_ERROR_OVERFLOW;
+    }
+
     array->length = 0;
     array->size = size;
 
@@ -72,6 +76,11 @@ lexbor_array_expand(lexbor_array_t *array, size_t up_to)
         return NULL;
 
     new_size = array->length + up_to;
+
+    if (new_size > SIZE_MAX / sizeof(void *)) {
+        return NULL;
+    }
+
     list = lexbor_realloc(array->list, sizeof(void *) * new_size);
 
     if (list == NULL)

@@ -749,6 +749,13 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 		xmlUnlinkNode((xmlNodePtr) attrp);
 	}
 
+	if (!use_ns && nsp != NULL) {
+		xmlAttrPtr dupattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
+		if (dupattrp != NULL && dupattrp->type != XML_ATTRIBUTE_DECL) {
+			dom_remove_attribute(nodep, (xmlNodePtr) dupattrp);
+		}
+	}
+
 	if (attrp->doc == NULL && nodep->doc != NULL && intern->document != NULL) {
 		dom_set_document_ref_pointers_attr(attrp, intern->document);
 	}
@@ -1002,7 +1009,7 @@ static void dom_set_attribute_ns_legacy(dom_object *intern, xmlNodePtr elemp, ch
 				errorcode = INVALID_CHARACTER_ERR;
 				stricterror = 1;
 			} else {
-				attr = xmlHasProp(elemp, BAD_CAST localname);
+				attr = xmlHasNsProp(elemp, BAD_CAST localname, NULL);
 				if (attr != NULL && attr->type != XML_ATTRIBUTE_DECL) {
 					node_list_unlink(attr->children);
 				}
@@ -1400,7 +1407,7 @@ PHP_METHOD(DOMElement, setIdAttribute)
 /* {{{ URL: http://www.w3.org/TR/2003/WD-DOM-Level-3-Core-20030226/DOM3-Core.html#core-ID-ElSetIdAttrNS
 Since: DOM Level 3
 */
-PHP_METHOD(DOMElement, setIdAttributeNS)
+static void dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 {
 	zval *id;
 	xmlNodePtr elemp;
@@ -1411,11 +1418,15 @@ PHP_METHOD(DOMElement, setIdAttributeNS)
 	bool is_id;
 
 	id = ZEND_THIS;
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ssb", &uri, &uri_len, &name, &name_len, &is_id) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), modern ? "s!sb" : "ssb", &uri, &uri_len, &name, &name_len, &is_id) == FAILURE) {
 		RETURN_THROWS();
 	}
 
 	DOM_GET_OBJ(elemp, id, xmlNodePtr, intern);
+
+	if (modern && uri_len == 0) {
+		uri = NULL;
+	}
 
 	attrp = xmlHasNsProp(elemp, BAD_CAST name, BAD_CAST uri);
 	if (attrp == NULL || attrp->type == XML_ATTRIBUTE_DECL) {
@@ -1423,6 +1434,16 @@ PHP_METHOD(DOMElement, setIdAttributeNS)
 	} else {
 		php_set_attribute_id(attrp, is_id, intern->document);
 	}
+}
+
+PHP_METHOD(DOMElement, setIdAttributeNS)
+{
+	dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAM_PASSTHRU, false);
+}
+
+PHP_METHOD(Dom_Element, setIdAttributeNS)
+{
+	dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAM_PASSTHRU, true);
 }
 /* }}} end dom_element_set_id_attribute_ns */
 
@@ -1590,27 +1611,40 @@ PHP_METHOD(DOMElement, replaceChildren)
 #define INSERT_ADJACENT_RES_SYNTAX_FAILED INSERT_ADJACENT_RES_ADOPT_FAILED
 #define INSERT_ADJACENT_RES_PRE_INSERT_FAILED ((void*) -2)
 
+static bool dom_insert_adjacent_adopt(xmlNodePtr otherp, dom_object *this_intern, xmlNodePtr thisp, xmlNodePtr parent, xmlNodePtr insertion_point)
+{
+	if (otherp->doc == thisp->doc) {
+		/* php_dom_pre_insert() unlinks the node, but only after validating. */
+		php_libxml_invalidate_node_list_cache_from_doc(otherp->doc);
+		return true;
+	}
+	if (!php_dom_pre_insert_is_valid_before_adopt(this_intern->document, otherp, parent, insertion_point)) {
+		return false;
+	}
+	return php_dom_adopt_node(otherp, this_intern, thisp->doc);
+}
+
 static xmlNodePtr dom_insert_adjacent(const zend_string *where, xmlNodePtr thisp, dom_object *this_intern, xmlNodePtr otherp)
 {
 	if (zend_string_equals_literal_ci(where, "beforebegin")) {
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp)) {
 			return INSERT_ADJACENT_RES_PRE_INSERT_FAILED;
 		}
 	} else if (zend_string_equals_literal_ci(where, "afterbegin")) {
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, thisp->children)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, thisp->children)) {
 			return INSERT_ADJACENT_RES_PRE_INSERT_FAILED;
 		}
 	} else if (zend_string_equals_literal_ci(where, "beforeend")) {
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, NULL)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, NULL)) {
@@ -1620,7 +1654,7 @@ static xmlNodePtr dom_insert_adjacent(const zend_string *where, xmlNodePtr thisp
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp->next)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp->next))  {

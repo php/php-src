@@ -538,12 +538,8 @@ static zend_ssa *zend_jit_trace_build_ssa(const zend_op_array *op_array, zend_sc
 
 	jit_extension =
 		(zend_jit_op_array_trace_extension*)ZEND_FUNC_INFO(op_array);
-	jit_extension->func_info.num = 0;
-	jit_extension->func_info.flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
-		| ZEND_FUNC_JIT_ON_PROF_REQUEST
-		| ZEND_FUNC_JIT_ON_HOT_COUNTERS
-		| ZEND_FUNC_JIT_ON_HOT_TRACE;
-	memset(&jit_extension->func_info.ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
+	zend_jit_record_dirty_func_info(&jit_extension->func_info);
+	zend_jit_reset_func_info(&jit_extension->func_info);
 	ssa = &jit_extension->func_info.ssa;
 
 	if (JIT_G(opt_level) >= ZEND_JIT_LEVEL_OPT_FUNC) {
@@ -4132,6 +4128,9 @@ static const void *zend_jit_trace(zend_jit_trace_rec *trace_buffer, uint32_t par
 
 	JIT_G(current_trace) = trace_buffer;
 
+	/* A process killed while compiling may have left process-local data in shared func_infos */
+	zend_jit_reset_dirty_func_infos();
+
 	checkpoint = zend_arena_checkpoint(CG(arena));
 
 	zend_try {
@@ -6265,7 +6264,7 @@ static const void *zend_jit_trace(zend_jit_trace_rec *trace_buffer, uint32_t par
 						if ((op1_info & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) != MAY_BE_ARRAY) {
 							break;
 						}
-						if (!zend_jit_fe_reset(&ctx, opline, op1_info)) {
+						if (!zend_jit_fe_reset(&ctx, opline, op1_info, p + 1)) {
 							goto jit_failure;
 						}
 						goto done;
@@ -7345,18 +7344,7 @@ jit_cleanup:;
 	}  zend_end_try();
 
 	/* Clean up used op_arrays */
-	while (num_op_arrays > 0) {
-		op_array = op_arrays[--num_op_arrays];
-		jit_extension =
-			(zend_jit_op_array_trace_extension*)ZEND_FUNC_INFO(op_array);
-
-	    jit_extension->func_info.num = 0;
-		jit_extension->func_info.flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
-			| ZEND_FUNC_JIT_ON_PROF_REQUEST
-			| ZEND_FUNC_JIT_ON_HOT_COUNTERS
-			| ZEND_FUNC_JIT_ON_HOT_TRACE;
-		memset(&jit_extension->func_info.ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
-	}
+	zend_jit_reset_dirty_func_infos();
 
 	zend_arena_release(&CG(arena), checkpoint);
 
@@ -7554,11 +7542,12 @@ static zend_jit_trace_stop zend_jit_compile_root_trace(zend_jit_trace_rec *trace
 
 				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
 				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
-
-				((zend_op*)opline)->handler = handler;
-
+				/* Bookkeeping first: reachable code needs its slot, and the JITED flag to be invalidated */
 				ZEND_JIT_TRACE_NUM++;
 				ZEND_OP_TRACE_INFO(opline, offset)->trace_flags |= ZEND_JIT_TRACE_JITED;
+				ZEND_ATOMIC_FENCE_RELEASE();
+
+				((zend_op*)opline)->handler = handler;
 
 				ret = ZEND_JIT_TRACE_STOP_COMPILED;
 			} else if (t->exit_count >= ZEND_JIT_TRACE_MAX_EXITS ||
@@ -7672,16 +7661,18 @@ static void zend_jit_stop_counter_handlers(void)
 	/* mprotect has an extreme overhead, avoid calls to it for every function. */
 	SHM_UNPROTECT();
 	if (!ZCSG(jit_counters_stopped)) {
-		ZCSG(jit_counters_stopped) = true;
 		for (uint32_t i = 0; i < ZCSG(hash).max_num_entries; i++) {
 			zend_accel_hash_entry *cache_entry;
-			for (cache_entry = ZCSG(hash).hash_table[i]; cache_entry; cache_entry = cache_entry->next) {
+			for (cache_entry = zend_accel_hash_load_entry(&ZCSG(hash).hash_table[i]); cache_entry; cache_entry = cache_entry->next) {
 				zend_persistent_script *script;
-				if (cache_entry->indirect) continue;
-				script = (zend_persistent_script *)cache_entry->data;
+				script = zend_accel_hash_direct_data(cache_entry);
+				if (!script) continue;
 				zend_jit_stop_persistent_script(script);
 			}
 		}
+		/* Set last, so the next call redoes a loop that a killed process left half done */
+		ZEND_ATOMIC_FENCE_RELEASE();
+		ZCSG(jit_counters_stopped) = true;
 	}
 	SHM_PROTECT();
 	zend_shared_alloc_unlock();
@@ -8104,6 +8095,8 @@ repeat:
 
 	/* Lock-free check if the root trace was already JIT-ed or blacklist-ed in another process */
 	if (ZEND_OP_TRACE_INFO(opline, offset)->trace_flags & (ZEND_JIT_TRACE_JITED|ZEND_JIT_TRACE_BLACKLISTED)) {
+		/* A process killed before installing the trace left the counting handler, which we re-enter */
+		++(*ZEND_OP_TRACE_INFO(opline, offset)->counter);
 		return 0;
 	}
 
@@ -8386,6 +8379,14 @@ static zend_jit_trace_stop zend_jit_compile_side_trace(zend_jit_trace_rec *trace
 					t->constants = constants;
 				}
 
+				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
+				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
+
+				zend_jit_traces[zend_jit_traces[parent_num].root].child_count++;
+				/* Reserve the slot before the code that refers to it becomes reachable */
+				ZEND_JIT_TRACE_NUM++;
+				ZEND_ATOMIC_FENCE_RELEASE();
+
 				zend_jit_link_side_trace(
 					zend_jit_traces[parent_num].code_start,
 					zend_jit_traces[parent_num].code_size,
@@ -8393,11 +8394,6 @@ static zend_jit_trace_stop zend_jit_compile_side_trace(zend_jit_trace_rec *trace
 					exit_num,
 					handler);
 
-				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
-				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
-
-				zend_jit_traces[zend_jit_traces[parent_num].root].child_count++;
-				ZEND_JIT_TRACE_NUM++;
 				zend_jit_traces[parent_num].exit_info[exit_num].flags |= ZEND_JIT_EXIT_JITED;
 
 				ret = ZEND_JIT_TRACE_STOP_COMPILED;

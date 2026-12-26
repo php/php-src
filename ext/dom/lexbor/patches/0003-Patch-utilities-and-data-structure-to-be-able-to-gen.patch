@@ -1,8 +1,8 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Niels Dossche <7771979+nielsdos@users.noreply.github.com>
 Date: Thu, 24 Aug 2023 22:57:48 +0200
-Subject: [PATCH 03/12] Patch utilities and data structure to be able to
- generate smaller lookup tables
+Subject: [PATCH 3/6] Patch utilities and data structure to be able to generate
+ smaller lookup tables
 
 Changed the generation script to check if everything fits in 32-bits.
 And change the actual field types to 32-bits. This decreases the hash
@@ -52,7 +52,7 @@ index d7d1bb2..5420c16 100755
  
      return ', '.join(lst)
 diff --git a/utils/lexbor/lexbor/LXB.py b/utils/lexbor/lexbor/LXB.py
-index 3e75812..2370c66 100755
+index c0177f7..8621a6b 100755
 --- a/utils/lexbor/lexbor/LXB.py
 +++ b/utils/lexbor/lexbor/LXB.py
 @@ -94,7 +94,7 @@ class HashKey:

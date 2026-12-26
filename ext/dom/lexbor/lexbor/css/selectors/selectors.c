@@ -194,7 +194,15 @@ lxb_css_selectors_parse_process(lxb_css_parser_t *parser,
     }
 
     parser->status = lxb_css_syntax_parser_run(parser);
-    if (parser->status != LXB_STATUS_OK) {
+
+    if (parser->status != LXB_STATUS_OK
+        && parser->status != LXB_STATUS_ERROR_UNEXPECTED_DATA)
+    {
+        return NULL;
+    }
+
+    if (parser->status != LXB_STATUS_OK || parser->selectors->list == NULL) {
+        parser->status = LXB_STATUS_ERROR_UNEXPECTED_DATA;
         return NULL;
     }
 
@@ -243,7 +251,7 @@ lxb_css_selectors_parse_list(lxb_css_parser_t *parser,
                                                               true);
             }
 
-            (void) lxb_css_memory_destroy(parser->memory, true);
+            parser->memory = lxb_css_memory_destroy(parser->memory, true);
             return NULL;
         }
 
@@ -262,8 +270,12 @@ lxb_css_selectors_parse_list(lxb_css_parser_t *parser,
 
 end:
 
-    if (list == NULL && my_mem) {
-        parser->memory = lxb_css_memory_destroy(parser->memory, true);
+    if (my_mem) {
+        if (list == NULL) {
+            (void) lxb_css_memory_destroy(parser->memory, true);
+        }
+
+        parser->memory = NULL;
     }
 
     if (my_selectors) {
