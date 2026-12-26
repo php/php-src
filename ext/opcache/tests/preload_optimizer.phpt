@@ -9,7 +9,7 @@ opcache.opt_debug_level=0x20000
 opcache
 --SKIPIF--
 <?php
-if (PHP_OS_FAMILY == 'Windows') die('skip Preloading is not supported on Windows');
+if (PHP_OS_FAMILY == 'Windows') die('skip Not for Windows');
 ?>
 --FILE--
 <?php
