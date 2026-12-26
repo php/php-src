@@ -174,13 +174,30 @@ static zend_function *pgsql_link_get_constructor(zend_object *object) {
 	return NULL;
 }
 
+static bool php_pgsql_drain_results(PGconn *pgsql)
+{
+	PGresult *result;
+	bool found = false;
+
+	while ((result = PQgetResult(pgsql))) {
+		ExecStatusType status = PQresultStatus(result);
+
+		PQclear(result);
+		found = true;
+
+		/* PQgetResult() returns NULL only after the COPY ends: let an empty PQexec() end it */
+		if (status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH) {
+			PQclear(PQexec(pgsql, ""));
+			break;
+		}
+	}
+
+	return found;
+}
+
 static void pgsql_link_free(pgsql_link_handle *link)
 {
-	PGresult *res;
-
-	while ((res = PQgetResult(link->conn))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link->conn);
 	if (!link->persistent) {
 		PQuntrace(link->conn);
 		PQfinish(link->conn);
@@ -309,11 +326,8 @@ static void php_pgsql_set_default_link(zend_object *obj)
 static void _close_pgsql_plink(zend_resource *rsrc)
 {
 	PGconn *link = (PGconn *)rsrc->ptr;
-	PGresult *res;
 
-	while ((res = PQgetResult(link))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link);
 	PQfinish(link);
 	PGG(num_persistent)--;
 	PGG(num_links)--;
@@ -368,9 +382,7 @@ static int _rollback_transactions(zval *el)
 		return -1;
 	}
 
-	while ((res = PQgetResult(link))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link);
 	if (PQtransactionStatus(link) != PQTRANS_IDLE) {
 		int orig = PGG(ignore_notices);
 		PGG(ignore_notices) = 1;
@@ -731,11 +743,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				goto err;
 			}
 			if (connect_type & PGSQL_CONNECT_FORCE_NEW) {
-				PGresult *pg_result;
-
-				while ((pg_result = PQgetResult(le->ptr))) {
-					PQclear(pg_result);
-				}
+				php_pgsql_drain_results(le->ptr);
 				PQreset(le->ptr);
 			}
 			/* ensure that the link did not die */
@@ -1148,7 +1156,6 @@ PHP_FUNCTION(pg_query)
 	zval *pgsql_link = NULL;
 	char *query;
 	size_t query_len;
-	bool leftover = false;
 	pgsql_link_handle *link;
 	PGconn *pgsql;
 	PGresult *pgsql_result;
@@ -1180,11 +1187,7 @@ PHP_FUNCTION(pg_query)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 	pgsql_result = PQexec(pgsql, query);
@@ -1243,7 +1246,6 @@ PHP_FUNCTION(pg_query_params)
 	zval *pv_param_arr, *tmp;
 	char *query;
 	size_t query_len;
-	bool leftover = false;
 	int num_params = 0;
 	char **params = NULL;
 	pgsql_link_handle *link;
@@ -1280,11 +1282,7 @@ PHP_FUNCTION(pg_query_params)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 
@@ -1358,7 +1356,6 @@ PHP_FUNCTION(pg_prepare)
 	zval *pgsql_link = NULL;
 	char *query, *stmtname;
 	size_t query_len, stmtname_len;
-	bool leftover = false;
 	PGconn *pgsql;
 	pgsql_link_handle *link;
 	PGresult *pgsql_result;
@@ -1393,11 +1390,7 @@ PHP_FUNCTION(pg_prepare)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 	pgsql_result = PQprepare(pgsql, stmtname, query, 0, NULL);
@@ -1445,7 +1438,6 @@ PHP_FUNCTION(pg_execute)
 	zval *pv_param_arr, *tmp;
 	char *stmtname;
 	size_t stmtname_len;
-	bool leftover = false;
 	int num_params = 0;
 	char **params = NULL;
 	PGconn *pgsql;
@@ -1482,11 +1474,7 @@ PHP_FUNCTION(pg_execute)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 
@@ -3355,9 +3343,7 @@ PHP_FUNCTION(pg_copy_to)
 
 	spprintf(&query, 0, "COPY %s TO STDOUT DELIMITER E'%c' NULL AS E'%s'", ZSTR_VAL(table_name), *ZSTR_VAL(pg_delimiter), pg_null_as);
 
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-	}
+	php_pgsql_drain_results(pgsql);
 	pgsql_result = PQexec(pgsql, query);
 	if (free_pg_null) {
 		efree(pg_null_as);
@@ -3478,9 +3464,7 @@ PHP_FUNCTION(pg_copy_from)
 	}
 
 	spprintf(&query, 0, "COPY %s FROM STDIN DELIMITER E'%c' NULL AS E'%s'", ZSTR_VAL(table_name), *ZSTR_VAL(pg_delimiter), pg_null_as);
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-	}
+	php_pgsql_drain_results(pgsql);
 	pgsql_result = PQexec(pgsql, query);
 
 	if (pg_null_as_free) {
@@ -3863,17 +3847,13 @@ PHP_FUNCTION(pg_connection_reset)
 /* {{{ php_pgsql_flush_query */
 static int php_pgsql_flush_query(PGconn *pgsql)
 {
-	PGresult *res;
-	int leftover = 0;
+	bool leftover;
 
 	if (PQsetnonblocking(pgsql, 1)) {
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to nonblocking mode");
 		return -1;
 	}
-	while ((res = PQgetResult(pgsql))) {
-		PQclear(res);
-		leftover++;
-	}
+	leftover = php_pgsql_drain_results(pgsql);
 	PQsetnonblocking(pgsql, 0);
 	return leftover;
 }
@@ -3885,7 +3865,6 @@ static void php_pgsql_do_async(INTERNAL_FUNCTION_PARAMETERS, int entry_type)
 	zval *pgsql_link;
 	pgsql_link_handle *link;
 	PGconn *pgsql;
-	PGresult *pgsql_result;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_OBJECT_OF_CLASS(pgsql_link, pgsql_link_ce)
@@ -3926,9 +3905,7 @@ static void php_pgsql_do_async(INTERNAL_FUNCTION_PARAMETERS, int entry_type)
 			if (rc == 0) {
 				zend_error(E_WARNING, "cannot cancel the query: %s", err);
 			}
-			while ((pgsql_result = PQgetResult(pgsql))) {
-				PQclear(pgsql_result);
-			}
+			php_pgsql_drain_results(pgsql);
 			PQfreeCancel(c);
 			break;
 		}
