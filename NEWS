@@ -44,6 +44,7 @@ PHP                                                                        NEWS
 - FFI:
   . Cache prepared libffi CIFs and struct type descriptors across repeated
     non-variadic FFI function calls. (Dmitry Litvin)
+  . Reduced overhead of repeated FFI C function calls. (Dmitry Litvin)
   . Fixed a buffer overflow when passing nested structs by value through FFI.
     (Dmitry Litvin)
   . Fixed passing long double arguments through FFI. (Dmitry Litvin)
