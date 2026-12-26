@@ -69,6 +69,10 @@ PHP                                                                        NEWS
   . iconv_set_encoding() and iconv_get_encoding() have been deprecated.
     (Jorg Sowa)
 
+- JSON:
+  . Improved performance of json_decode(), json_validate() and json_encode()
+    for input containing strings. (zeynallow)
+
 - Intl:
   . Added Locale::getParent(). (Weilin Du)
   . Added Locale::getName() and Locale::getBaseName(). (Weilin Du)
