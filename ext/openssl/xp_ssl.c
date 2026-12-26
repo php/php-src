@@ -25,6 +25,7 @@
 #include "ext/standard/file.h"
 #include "ext/uri/php_uri.h"
 #include "streams/php_streams_int.h"
+#include "zend_hrtime.h"
 #include "zend_smart_str.h"
 #include "zend_exceptions.h"
 #include "php_openssl.h"
@@ -55,6 +56,10 @@
 
 #ifdef HAVE_ARPA_INET_H
 #include <arpa/inet.h>
+#endif
+
+#ifdef HAVE_SYS_IOCTL_H
+#include <sys/ioctl.h>
 #endif
 
 /* Flags for determining allowed stream crypto methods */
@@ -189,6 +194,8 @@ typedef struct _php_openssl_netstream_data_t {
 	struct timeval connect_timeout;
 	int enable_on_connect;
 	int is_client;
+	/* Process that has read no data since its TLS 1.3 handshake as a client, or 0 */
+	pid_t tickets_pid;
 	int ssl_active;
 	php_stream_xport_crypt_method_t method;
 	php_openssl_handshake_bucket_t *reneg;
@@ -2020,6 +2027,9 @@ static int php_openssl_enable_crypto(php_stream *stream,
 				n = -1;
 			} else {
 				sslsock->ssl_active = 1;
+				if (sslsock->is_client && SSL_version(sslsock->ssl_handle) == TLS1_3_VERSION) {
+					sslsock->tickets_pid = getpid();
+				}
 			}
 		} else if (errno == EAGAIN) {
 			n = 0;
@@ -2215,6 +2225,10 @@ static ssize_t php_openssl_sockop_io(int read, php_stream *stream, char *buf, si
 
 		/* Tell PHP if we read / wrote bytes. */
 		if (nr_bytes > 0) {
+			if (read) {
+				/* Servers usually send their tickets before any data */
+				sslsock->tickets_pid = 0;
+			}
 			php_stream_notify_progress_increment(PHP_STREAM_CONTEXT(stream), nr_bytes, 0);
 		}
 
@@ -2266,6 +2280,41 @@ static int php_openssl_compare_timeval( struct timeval a, struct timeval b )
 	}
 }
 
+static bool php_openssl_has_unacked_data(php_socket_t socket) /* {{{ */
+{
+#ifdef TIOCOUTQ
+	/* Includes data that is sent but not acknowledged */
+	int unacked;
+
+	if (ioctl(socket, TIOCOUTQ, &unacked) == 0) {
+		return unacked > 0;
+	}
+#endif
+	/* Unknown, so assume that there is some */
+	return true;
+}
+/* }}} */
+
+/* Closing a socket with session tickets unread or still to come resets the connection, and the data that the peer
+ * has not acknowledged yet is lost. */
+static void php_openssl_discard_tickets(php_openssl_netstream_data_t *sslsock) /* {{{ */
+{
+	char buf[8192];
+	zend_hrtime_t deadline = zend_hrtime() + ZEND_NANO_IN_SEC / 2;
+
+	/* Sends the last record without delay, and most peers close in response */
+	shutdown(sslsock->s.socket, SHUT_WR);
+
+	do {
+		/* Nothing signals an acknowledgement, so look again every 5 ms */
+		if (php_pollfd_for_ms(sslsock->s.socket, POLLIN, sslsock->s.is_blocked ? 5 : 0) > 0
+				&& recv(sslsock->s.socket, buf, sizeof(buf), MSG_DONTWAIT) <= 0) {
+			break;
+		}
+	} while (sslsock->s.is_blocked && zend_hrtime() < deadline && php_openssl_has_unacked_data(sslsock->s.socket));
+}
+/* }}} */
+
 static int php_openssl_sockop_close(php_stream *stream, int close_handle) /* {{{ */
 {
 	php_openssl_netstream_data_t *sslsock = (php_openssl_netstream_data_t*)stream->abstract;
@@ -2273,6 +2322,10 @@ static int php_openssl_sockop_close(php_stream *stream, int close_handle) /* {{{
 	int n;
 #endif
 	unsigned i;
+	/* A forked child must leave the response to its parent. This comes before SSL_shutdown(), as close_notify
+	 * would count as unacknowledged. */
+	bool discard_tickets = stream->position > 0 && sslsock->tickets_pid == getpid()
+			&& php_openssl_has_unacked_data(sslsock->s.socket);
 
 	if (close_handle) {
 		if (sslsock->ssl_active) {
@@ -2297,6 +2350,9 @@ static int php_openssl_sockop_close(php_stream *stream, int close_handle) /* {{{
 			sslsock->s.socket = SOCK_ERR;
 #endif
 		if (sslsock->s.socket != SOCK_ERR) {
+			if (discard_tickets) {
+				php_openssl_discard_tickets(sslsock);
+			}
 #ifdef PHP_WIN32
 			/* prevent more data from coming in */
 			shutdown(sslsock->s.socket, SHUT_RD);

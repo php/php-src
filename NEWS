@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- OpenSSL:
+  . Fixed bug GH-26292 (Data is lost when a TLS 1.3 client closes a stream
+    without reading). (Graham Campbell)
 
 14 Jan 2027, PHP 8.5.15
 
