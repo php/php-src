@@ -146,6 +146,8 @@ PHP                                                                        NEWS
     extract() or variable variables. (Jorg Sowa)
   . Fixed tracing JIT leaking already passed arguments when a later argument
     expression throws. (Dmitry Litvin)
+  . Fixed bug GH-26518 (JIT: C1 - (C2 - $x) gives wrong results).
+    (Jack Worman)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a

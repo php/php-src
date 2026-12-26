@@ -3203,7 +3203,8 @@ IR_FOLD(SUB(C_ADDR, SUB))
 		val.u64 = op1_insn->val.u64 - ctx->ir_base[op2_insn->op1].val.u64;
 		if (val.i64 < 0 && val.i64 != INT64_MIN) {
 			val.i64 = -val.i64;
-			opt++; /* ADD -> SUB */
+		} else {
+			opt--; /* SUB -> ADD */
 		}
 		op1 = op2_insn->op2;
 		op2 = ir_const(ctx, val, op1_insn->type);
@@ -3228,7 +3229,8 @@ IR_FOLD(SUB(C_I64, SUB))
 		val.i64 = op1_insn->val.u64 - ctx->ir_base[op2_insn->op1].val.u64;
 		if (val.i64 < 0 && val.i64 != INT64_MIN) {
 			val.i64 = -val.i64;
-			opt++; /* ADD -> SUB */
+		} else {
+			opt--; /* SUB -> ADD */
 		}
 		op1 = op2_insn->op2;
 		op2 = ir_const(ctx, val, op1_insn->type);
