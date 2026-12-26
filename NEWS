@@ -349,6 +349,7 @@ PHP                                                                        NEWS
     (Lazizbek Ergashev)
   . Improved performance of array_unique() with SORT_STRING on
     integer-heavy arrays. (Ilia Alshanetsky, Weilin Du)
+  . Added array_flatten(). (Otar Chekurishvili)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

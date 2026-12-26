@@ -11,21 +11,6 @@ if (!(imagetypes() & IMG_PNG)) {
 ?>
 --FILE--
 <?php
-function array_flatten($array)
-{
-    $tempArray = array();
-
-    foreach ($array as $value) {
-        if (is_array($value)) {
-            $tempArray = array_merge($tempArray, array_flatten($value));
-        } else {
-            $tempArray[] = $value;
-        }
-    }
-
-    return $tempArray;
-}
-
 function makeFilter($resource, $matrix, $offset = 1.0)
 {
     $divisor = array_sum(array_flatten($matrix));
