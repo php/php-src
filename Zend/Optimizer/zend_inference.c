@@ -2462,6 +2462,20 @@ static const zend_property_info *zend_fetch_prop_info(const zend_op_array *op_ar
 	return prop_info;
 }
 
+/* Whether reading a property may call a get hook, possibly one that is added by a child class. */
+static bool zend_prop_read_may_call_hook(
+	const zend_class_entry *ce, bool is_instanceof, const zend_property_info *prop_info)
+{
+	if (prop_info && prop_info->hooks) {
+		return true;
+	}
+	if (is_instanceof && !(ce->ce_flags & ZEND_ACC_FINAL)) {
+		/* Private and final properties can't be overridden. */
+		return !prop_info || !(prop_info->flags & (ZEND_ACC_PRIVATE|ZEND_ACC_FINAL));
+	}
+	return !prop_info && (!(ce->ce_flags & ZEND_ACC_LINKED) || ce->num_hooked_props > 0);
+}
+
 static const zend_property_info *zend_fetch_static_prop_info(const zend_script *script, const zend_op_array *op_array, const zend_ssa *ssa, const zend_op *opline)
 {
 	const zend_property_info *prop_info = NULL;
@@ -3816,6 +3830,7 @@ static zend_always_inline zend_result _zend_update_type_info(
 						 && !ce->create_object
 						 && ce->default_object_handlers->read_property == zend_std_read_property
 						 && !ce->__get
+						 && !zend_prop_read_may_call_hook(ce, opline->op1_type == IS_UNUSED, prop_info)
 						 && !result_may_be_separated(ssa, ssa_op)) {
 							tmp &= ~MAY_BE_RC1;
 						}
