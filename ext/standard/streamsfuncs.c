@@ -1242,6 +1242,13 @@ static void apply_filter_to_stream(bool append, INTERNAL_FUNCTION_PARAMETERS)
 			RETURN_FALSE;
 		}
 
+		/* onCreate() may have left a fiber suspended in the read operation. */
+		if (stream->flags & PHP_STREAM_FLAG_READ_IN_PROGRESS) {
+			php_stream_filter_free(filter);
+			php_error_docref(NULL, E_WARNING, "Cannot add a read filter while the stream is being read");
+			RETURN_FALSE;
+		}
+
 		if (append) {
 			zend_result ret = php_stream_filter_append_ex(&stream->readfilters, filter);
 			if (ret != SUCCESS) {
@@ -1319,6 +1326,11 @@ PHP_FUNCTION(stream_filter_remove)
 			PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE : PHP_STREAM_FLAG_NO_WRITE_FILTER_REMOVE;
 	if (stream->flags & no_remove_flag) {
 		php_error_docref(NULL, E_WARNING, "Cannot remove filter while it is being applied");
+		RETURN_FALSE;
+	}
+
+	if (filter->chain == &stream->readfilters && (stream->flags & PHP_STREAM_FLAG_READ_IN_PROGRESS)) {
+		php_error_docref(NULL, E_WARNING, "Cannot remove a read filter while the stream is being read");
 		RETURN_FALSE;
 	}
 
