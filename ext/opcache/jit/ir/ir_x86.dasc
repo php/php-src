@@ -1302,11 +1302,12 @@ typedef struct _ir_backend_data {
 	dasm_State        *dasm_state;
 	ir_bitset          emit_constants;
 	int                rodata_label, jmp_table_label;
+	int32_t            epilogue_call_stack_size;
+	bool               epilogue_label_set;
 	bool               double_neg_const;
 	bool               float_neg_const;
 	bool               double_abs_const;
 	bool               float_abs_const;
-	bool               double_zero_const;
 	bool               u2d_const;      /* 0, 0x41e00000 */
 	bool               ull2d_const;    /* 0, 0x43e00000 */
 	bool               ull2f_const;    /*    0x5f000000 */
@@ -1461,6 +1462,9 @@ const ir_call_conv_dsc ir_call_conv_x86_64_ms = {
 	0,           /* pass_struct_by_val      */
 	0,           /* sysv_varargs            */
 	1,           /* shadow_param_regs       */
+	1,           /* preserve_16byte_fp_regs */
+	0,           /* ext_ret_to_32bit        */
+	0,           /* ext_arg_to_32bit        */
 	32,          /* shadow_store_size       */
 	4,           /* int_param_regs_count    */
 	4,           /* fp_param_regs_count     */
@@ -1478,6 +1482,7 @@ const ir_call_conv_dsc ir_call_conv_x86_64_ms = {
 	(const int8_t[4]){IR_REG_XMM0, IR_REG_XMM1, IR_REG_XMM2, IR_REG_XMM3},
 	IR_REGSET(IR_REG_RBX) | IR_REGSET(IR_REG_RBP) | IR_REGSET(IR_REG_RSI) | IR_REGSET(IR_REG_RDI) |
 		IR_REGSET_INTERVAL(IR_REG_R12, IR_REG_R15) | IR_REGSET_INTERVAL(IR_REG_XMM6, IR_REG_XMM15),
+	0,           /* red zone                */
 };
 
 const ir_call_conv_dsc ir_call_conv_x86_64_sysv = {
@@ -1485,6 +1490,9 @@ const ir_call_conv_dsc ir_call_conv_x86_64_sysv = {
 	1,           /* pass_struct_by_val      */
 	1,           /* sysv_varargs            */
 	0,           /* shadow_param_regs       */
+	0,           /* preserve_16byte_fp_regs */
+	0,           /* ext_ret_to_32bit        */
+	0,           /* ext_arg_to_32bit        */
 	0,           /* shadow_store_size       */
 	6,           /* int_param_regs_count    */
 	8,           /* fp_param_regs_count     */
@@ -1503,7 +1511,7 @@ const ir_call_conv_dsc ir_call_conv_x86_64_sysv = {
 	(const int8_t[8]){IR_REG_XMM0, IR_REG_XMM1, IR_REG_XMM2, IR_REG_XMM3,
 	                  IR_REG_XMM4, IR_REG_XMM5, IR_REG_XMM6, IR_REG_XMM7},
 	IR_REGSET(IR_REG_RBX) | IR_REGSET(IR_REG_RBP) | IR_REGSET_INTERVAL(IR_REG_R12, IR_REG_R15),
-
+	128,          /* red zone                */
 };
 
 const ir_call_conv_dsc ir_call_conv_x86_64_preserve_none = {
@@ -1511,6 +1519,9 @@ const ir_call_conv_dsc ir_call_conv_x86_64_preserve_none = {
 	1,           /* pass_struct_by_val      */
 	1,           /* sysv_varargs            */
 	0,           /* shadow_param_regs       */
+	0,           /* preserve_16byte_fp_regs */
+	0,           /* ext_ret_to_32bit        */
+	0,           /* ext_arg_to_32bit        */
 	0,           /* shadow_store_size       */
 	12,          /* int_param_regs_count    */
 	8,           /* fp_param_regs_count     */
@@ -1531,7 +1542,7 @@ const ir_call_conv_dsc ir_call_conv_x86_64_preserve_none = {
 	(const int8_t[8]){IR_REG_XMM0, IR_REG_XMM1, IR_REG_XMM2, IR_REG_XMM3,
 	                  IR_REG_XMM4, IR_REG_XMM5, IR_REG_XMM6, IR_REG_XMM7},
 	IR_REGSET(IR_REG_RBP),
-
+	128,          /* red zone                */
 };
 
 # ifdef _WIN64
@@ -1557,6 +1568,9 @@ const ir_call_conv_dsc ir_call_conv_x86_cdecl = {
 	1,           /* pass_struct_by_val      */
 	0,           /* sysv_varargs            */
 	0,           /* shadow_param_regs       */
+	0,           /* preserve_16byte_fp_regs */
+	0,           /* ext_ret_to_32bit        */
+	0,           /* ext_arg_to_32bit        */
 	0,           /* shadow_store_size       */
 	0,           /* int_param_regs_count    */
 	0,           /* fp_param_regs_count     */
@@ -1573,6 +1587,7 @@ const ir_call_conv_dsc ir_call_conv_x86_cdecl = {
 	NULL,
 	(const int8_t[3]){IR_REG_XMM0, IR_REG_XMM1, IR_REG_XMM2},
 	IR_REGSET(IR_REG_RBX) | IR_REGSET(IR_REG_RBP) | IR_REGSET(IR_REG_RSI) | IR_REGSET(IR_REG_RDI),
+	0,           /* red zone                */
 };
 
 const ir_call_conv_dsc ir_call_conv_x86_fastcall = {
@@ -1580,6 +1595,9 @@ const ir_call_conv_dsc ir_call_conv_x86_fastcall = {
 	1,           /* pass_struct_by_val      */
 	0,           /* sysv_varargs            */
 	0,           /* shadow_param_regs       */
+	0,           /* preserve_16byte_fp_regs */
+	0,           /* ext_ret_to_32bit        */
+	0,           /* ext_arg_to_32bit        */
 	0,           /* shadow_store_size       */
 	2,           /* int_param_regs_count    */
 	0,           /* fp_param_regs_count     */
@@ -1596,6 +1614,7 @@ const ir_call_conv_dsc ir_call_conv_x86_fastcall = {
 	NULL,
 	(const int8_t[3]){IR_REG_XMM0, IR_REG_XMM1, IR_REG_XMM2},
 	IR_REGSET(IR_REG_RBX) | IR_REGSET(IR_REG_RBP) | IR_REGSET(IR_REG_RSI) | IR_REGSET(IR_REG_RDI),
+	0,           /* red zone                */
 };
 
 # define ir_call_conv_default ir_call_conv_x86_cdecl
@@ -1714,6 +1733,7 @@ const ir_call_conv_dsc ir_call_conv_x86_fastcall = {
 	_(VECTOR_FP2FP)        \
 	_(VECTOR_INT2FP)       \
 	_(VECTOR_FP2INT)       \
+	_(VECTOR_COND)         \
 	_(SHUFPD_11)           \
 	_(SHUFPD_22)           \
 	_(SHUFPD_12)           \
@@ -1741,6 +1761,7 @@ const ir_call_conv_dsc ir_call_conv_x86_fastcall = {
 	_(UMUL_OV_I64)         \
 	_(BINOP_HELPER_I64)    \
 	_(OP_I64)              \
+	_(BITREVERSE_I64)      \
 	_(BOOL_NOT_I64)        \
 	_(SHIFT_I64)           \
 	_(SHIFT_CONST_I64)     \
@@ -1827,6 +1848,21 @@ static bool ir_may_fuse_imm(ir_ctx *ctx, const ir_insn *val_insn)
 static bool ir_may_fuse_load_vector(ir_ctx *ctx, ir_type type)
 {
 	return IR_VECTOR_SIZE(type) == 16 || (IR_VECTOR_SIZE(type) == 32 && (ctx->mflags & IR_X86_AVX));
+}
+
+static bool ir_may_fuse_load_vector_op(ir_ctx *ctx, ir_op op, ir_type type)
+{
+	if (op >= IR_LT && op <= IR_UGT) {
+		if (IR_IS_TYPE_FP(IR_VECTOR_BASE_TYPE(type))) {
+			if (ctx->mflags & IR_X86_AVX) {
+				return 1;
+			} else if (op == IR_LT || op == IR_LE || op == IR_UGT || op == IR_UGE) {
+				return 1;
+			}
+		}
+		return 0;
+	}
+	return 1;
 }
 #endif
 
@@ -1925,6 +1961,7 @@ int ir_get_target_constraints(ir_ctx *ctx, ir_ref ref, ir_target_constraints *co
 			constraints->tmp_regs[0] = IR_SCRATCH_REG(IR_REG_RDX, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 			constraints->tmp_regs[1] = IR_SCRATCH_REG(IR_REG_RAX, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
 			n = 2;
+			insn = &ctx->ir_base[ref];
 			goto op2_const;
 		case IR_MOD_INT:
 			constraints->def_reg = IR_REG_RDX;
@@ -1934,11 +1971,16 @@ int ir_get_target_constraints(ir_ctx *ctx, ir_ref ref, ir_target_constraints *co
 			constraints->tmp_regs[0] = IR_SCRATCH_REG(IR_REG_RAX, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 			constraints->tmp_regs[1] = IR_SCRATCH_REG(IR_REG_RDX, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
 			n = 2;
+			insn = &ctx->ir_base[ref];
 			goto op2_const;
 		case IR_MIN_MAX_INT:
-			flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_SHOULD_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
-op2_const:
 			insn = &ctx->ir_base[ref];
+			if (insn->op1 == insn->op2) {
+				flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
+			} else {
+				flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_SHOULD_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
+			}
+op2_const:
 			if (IR_IS_CONST_REF(insn->op2)) {
 				if (insn->op1 != insn->op2) {
 					constraints->tmp_regs[n] = IR_TMP_REG(2, insn->type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
@@ -2178,6 +2220,12 @@ op2_const:
 			/* we need a temporary regeset in case MIN CASE value is not zero or some CASE VAL can't fit into 32-bit */
 			constraints->tmp_regs[n] = IR_TMP_REG(3, IR_ADDR, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 			n++;
+			IR_ASSERT(IR_IS_TYPE_INT(ctx->ir_base[insn->op2].type));
+			if (ir_type_size[ctx->ir_base[insn->op2].type] < sizeof(void*)) {
+				/* we need a temporary regeset to keep the ZEXT/SEXT value of argument */
+				constraints->tmp_regs[n] = IR_TMP_REG(1, IR_ADDR, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+				n++;
+			}
 			break;
 		case IR_ARGVAL:
 			flags = IR_OP1_SHOULD_BE_IN_REG;
@@ -2240,7 +2288,7 @@ op2_const:
 			if (insn->inputs_count > 2) {
 get_arg_hints:
 				constraints->hints[2] = IR_REG_NONE;
-				constraints->hints_count = ir_get_args_regs(ctx, insn, cc, constraints->hints);
+				constraints->hints_count = ir_get_args_regs(ctx, insn, cc, proto, constraints->hints);
 				if (!IR_IS_CONST_REF(insn->op2)) {
 					constraints->tmp_regs[n] = IR_TMP_REG(1, IR_ADDR, IR_LOAD_SUB_REF, IR_USE_SUB_REF);
 					n++;
@@ -2317,6 +2365,7 @@ get_arg_hints:
 			}
 			break;
 		case IR_CTPOP:
+		case IR_BITREVERSE:
 			flags = IR_USE_MUST_BE_IN_REG | IR_OP1_SHOULD_BE_IN_REG;
 			insn = &ctx->ir_base[ref];
 			constraints->tmp_regs[0] = IR_TMP_REG(2, insn->type, IR_USE_SUB_REF, IR_SAVE_SUB_REF);
@@ -2372,16 +2421,25 @@ get_arg_hints:
 				constraints->tmp_regs[0] = IR_TMP_REG(1, ctx->ir_base[insn->op1].type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 				n = 1;
 			}
-			if (IR_IS_TYPE_UNSIGNED(ctx->ir_base[insn->op1].type)
-			 && ir_type_size[ctx->ir_base[insn->op1].type] >= sizeof(void*)) {
+			if ((IR_IS_TYPE_UNSIGNED(ctx->ir_base[insn->op1].type)
+			 && ir_type_size[ctx->ir_base[insn->op1].type] >= sizeof(void*))) {
 				constraints->tmp_regs[n] = IR_TMP_REG(2, ctx->ir_base[insn->op1].type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
 				n++;
-			} else if (ctx->ir_base[insn->op1].type == IR_U32 || ir_type_size[ctx->ir_base[insn->op1].type] < 4) {
+			} else if (ctx->ir_base[insn->op1].type == IR_U32) {
 				flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+			} else if (ir_type_size[ctx->ir_base[insn->op1].type] < 4) {
+				flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+				constraints->tmp_regs[n] = IR_TMP_REG(2, ctx->ir_base[insn->op1].type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+				n++;
 			}
 			break;
 		case IR_ABS_INT:
 			flags = IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+			insn = &ctx->ir_base[ref];
+			if (IR_IS_CONST_REF(insn->op1)) {
+				constraints->tmp_regs[0] = IR_TMP_REG(1, insn->type, IR_LOAD_SUB_REF, IR_USE_SUB_REF);
+				n = 1;
+			}
 			break;
 		case IR_PARAM:
 			constraints->def_reg = ir_get_param_reg(ctx, ref);
@@ -2562,6 +2620,12 @@ get_arg_hints:
 		case IR_SHIFT_CONST_I64:
 		case IR_OP_I64:
 			flags = IR_USE_MUST_BE_IN_REG | IR_DEF_REUSES_OP1_REG | IR_OP1_SHOULD_BE_IN_REG;
+			break;
+	    case IR_BITREVERSE_I64:
+			flags = IR_USE_MUST_BE_IN_REG | IR_DEF_REUSES_OP1_REG | IR_OP1_SHOULD_BE_IN_REG;
+			insn = &ctx->ir_base[ref];
+			constraints->tmp_regs[0] = IR_TMP_REG(2, IR_U32, IR_USE_SUB_REF, IR_SAVE_SUB_REF);
+			n = 1;
 			break;
 		case IR_BOOL_NOT_I64:
 			flags = IR_USE_MUST_BE_IN_REG | IR_OP1_SHOULD_BE_IN_REG;
@@ -2977,6 +3041,9 @@ get_arg_hints:
 					n++;
 				}
 			}
+			if (!ir_may_fuse_load_vector_op(ctx, insn->op, type)) {
+				flags |= IR_OP2_MUST_BE_IN_REG;
+			}
 			if (IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(type))) {
 				if (!(ctx->mflags & IR_X86_SSE42)
 				 && insn->op >= IR_LT && insn->op <= IR_UGT
@@ -3011,25 +3078,20 @@ get_arg_hints:
 					constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 					n++;
 				}
-				if (insn->op == IR_LT || insn->op == IR_GE || insn->op == IR_ULT ||  insn->op == IR_UGE) {
+				if (insn->op >= IR_LT && insn->op <= IR_UGT) {
+					/* These comparisons have no memory operand form, and their code may load op2
+					 * before it copies op1, so op1 must keep its register until the comparison */
 					flags &= ~IR_DEF_REUSES_OP1_REG;
 					flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
-				} else if (insn->op == IR_UGT && ir_type_size[IR_VECTOR_BASE_TYPE(type)] == 4) {
-					flags &= ~IR_DEF_REUSES_OP1_REG;
-					flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
-				} else if ((insn->op == IR_LE || insn->op == IR_ULT || insn->op == IR_ULE) &&
-						ir_type_size[IR_VECTOR_BASE_TYPE(type)] != 8) {
-					flags &= ~IR_DEF_REUSES_OP1_REG;
-					flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
-				} else if (insn->op >= IR_LT && insn->op <= IR_UGT) {
-					flags |= IR_OP1_MUST_BE_IN_REG;
 				}
 			} else {
-				if (insn->op == IR_GT || insn->op == IR_GE || insn->op == IR_ULT || insn->op == IR_ULE) {
+				if (insn->op >= IR_LT && insn->op <= IR_UGT) {
 					flags &= ~IR_DEF_REUSES_OP1_REG;
-					flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
-				} else if (insn->op >= IR_LT && insn->op <= IR_UGT) {
-					flags |= IR_OP1_MUST_BE_IN_REG;
+					if (insn->op == IR_GT || insn->op == IR_GE || insn->op == IR_ULT || insn->op == IR_ULE) {
+						flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
+					} else {
+						flags |= IR_DEF_CONFLICTS_WITH_INPUT_REGS | IR_OP1_MUST_BE_IN_REG;
+					}
 				}
 			}
 			break;
@@ -3074,6 +3136,9 @@ get_arg_hints:
 					constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
 					n++;
 				}
+			}
+			if (!ir_may_fuse_load_vector_op(ctx, insn->op, type)) {
+				flags |= IR_OP2_MUST_BE_IN_REG;
 			}
 			if (IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(type))) {
 				if ((insn->op == IR_UGT || insn->op == IR_ULT || insn->op == IR_UGE || insn->op == IR_ULE) &&
@@ -3277,6 +3342,35 @@ get_arg_hints:
 				n++;
 			}
 			break;
+		case IR_VECTOR_COND:
+			flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG | IR_OP3_MUST_BE_IN_REG;
+			insn = &ctx->ir_base[ref];
+			IR_ASSERT(IR_IS_TYPE_VECTOR(insn->type));
+
+			if (ctx->mflags & IR_X86_AVX) {
+				if (IR_VECTOR_SIZE(insn->type) == 32
+				 && (!(ctx->mflags & IR_X86_AVX2) && ir_type_size[IR_VECTOR_BASE_TYPE(insn->type)] < 4)) {
+					constraints->tmp_regs[n] = IR_TMP_REG(4, ctx->ir_base[insn->op1].type, IR_USE_SUB_REF, IR_SAVE_SUB_REF);
+					n++;
+				}
+			} else {
+				constraints->tmp_regs[n] = IR_TMP_REG(4, ctx->ir_base[insn->op1].type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+				n++;
+			}
+
+			if (IR_IS_CONST_REF(insn->op1)) {
+				constraints->tmp_regs[n] = IR_TMP_REG(1, insn->type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+				n++;
+			}
+			if (IR_IS_CONST_REF(insn->op2)) {
+				constraints->tmp_regs[n] = IR_TMP_REG(2, insn->type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+				n++;
+			}
+			if (IR_IS_CONST_REF(insn->op3)) {
+				constraints->tmp_regs[n] = IR_TMP_REG(3, insn->type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+				n++;
+			}
+			break;
 #endif
 	}
 
@@ -3454,7 +3548,10 @@ static bool ir_match_has_mem_deps(ir_ctx *ctx, ir_ref ref, ir_ref root)
 			if (insn->op == IR_STORE || insn->op == IR_STORE_v || insn->op == IR_VSTORE || insn->op == IR_VSTORE_v) {
 				// TODO: check if LOAD and STORE addresses may alias
 				return 1;
-			} else if (insn->op == IR_CALL) {
+			} else if (insn->op == IR_CALL || insn->op == IR_EXITCALL) {
+				return 1;
+			} else if (insn->op == IR_VA_ARG || insn->op == IR_VA_COPY || insn->op == IR_VA_START) {
+				// TODO: check if LOAD and VA_ARG may alias
 				return 1;
 			}
 			pos = ctx->prev_ref[pos];
@@ -3471,7 +3568,22 @@ static bool ir_match_has_flags_deps(ir_ctx *ctx, ir_ref ref, ir_ref root)
 
 	while (pos > ref) {
 		if (ctx->ir_base[pos].op != IR_SNAPSHOT) {
-			return 1;
+			uint32_t rule = ctx->rules[pos];
+
+			if (!rule) {
+				ctx->rules[pos] = rule = ir_match_insn(ctx, pos);
+			}
+			if (!(rule & (IR_FUSED|IR_SKIPPED))
+			 && (rule & IR_RULE_MASK) != IR_STORE_INT
+			 && (rule & IR_RULE_MASK) != IR_STORE_FP
+			 && (rule & IR_RULE_MASK) != IR_VSTORE_INT
+			 && (rule & IR_RULE_MASK) != IR_VSTORE_FP
+			 && !((rule & IR_RULE_MASK) == IR_MEM_BINOP_INT
+				&& (ctx->ir_base[ref].op == IR_OVERFLOW ?
+					ctx->ir_base[ref].op1 == ctx->ir_base[pos].op3 :
+					ref == ctx->ir_base[pos].op3))) {
+				return 1;
+			}
 		}
 		pos = ctx->prev_ref[pos];
 	}
@@ -3993,10 +4105,14 @@ static uint32_t ir_match_insn(ir_ctx *ctx, ir_ref ref)
 									insn->op == IR_LT || insn->op == IR_GE))) {
 						/* v = BINOP(_, _); CMP(v, 0) => BINOP; SETCC */
 						if (ir_op_flags[op1_insn->op] & IR_OP_FLAG_COMMUTATIVE) {
-							ir_match_fuse_load_commutative_int(ctx, op1_insn, ref);
+							if (op1_insn->op1 != op1_insn->op2) {
+								ir_match_fuse_load_commutative_int(ctx, op1_insn, ref);
+							}
 							ctx->rules[insn->op1] = IR_BINOP_INT | IR_MAY_SWAP;
 						} else {
-							ir_match_fuse_load(ctx, op1_insn->op2, ref);
+							if (op1_insn->op1 != op1_insn->op2) {
+								ir_match_fuse_load(ctx, op1_insn->op2, ref);
+							}
 							ctx->rules[insn->op1] = IR_BINOP_INT;
 						}
 						return IR_SETCC_INT;
@@ -4018,7 +4134,7 @@ binop_vector:
 					}
 				} else {
 					if (ir_may_fuse_load_vector(ctx, insn->type)
-					 && !(insn->op >= IR_LT && insn->op <= IR_UGT)) {
+					 && ir_may_fuse_load_vector_op(ctx, insn->op, ctx->ir_base[insn->op1].type)) {
 						/* load may be fused only into some vector comparison instructions */
 						ir_match_fuse_load(ctx, insn->op2, ref);
 					}
@@ -4255,10 +4371,14 @@ lea:
 				}
 binop_int:
 				if (ir_op_flags[insn->op] & IR_OP_FLAG_COMMUTATIVE) {
-					ir_match_fuse_load_commutative_int(ctx, insn, ref);
+					if (insn->op1 != insn->op2) {
+						ir_match_fuse_load_commutative_int(ctx, insn, ref);
+					}
 					return IR_BINOP_INT | IR_MAY_SWAP;
 				} else {
-					ir_match_fuse_load(ctx, insn->op2, ref);
+					if (insn->op1 != insn->op2) {
+						ir_match_fuse_load(ctx, insn->op2, ref);
+					}
 					return IR_BINOP_INT;
 				}
 #if IR_SIMD
@@ -4642,9 +4762,8 @@ binop_fp:
 #endif
 			if (IR_IS_CONST_REF(insn->op2)) {
 				op2_insn = &ctx->ir_base[insn->op2];
-				if (IR_IS_SYM_CONST(op2_insn->op)) {
-					/* pass */
-				} else if (IR_IS_CONST_REF(insn->op1)) {
+				IR_ASSERT(!IR_IS_SYM_CONST(op2_insn->op));
+				if (IR_IS_CONST_REF(insn->op1)) {
 					// const
 				} else if (op2_insn->val.u64 == 0) {
 #if IR_X86_I64
@@ -4708,9 +4827,8 @@ binop_fp:
 #endif
 			if (IR_IS_CONST_REF(insn->op2)) {
 				op2_insn = &ctx->ir_base[insn->op2];
-				if (IR_IS_SYM_CONST(op2_insn->op)) {
-					/* pass */
-				} else if (IR_IS_CONST_REF(insn->op1)) {
+				IR_ASSERT(!IR_IS_SYM_CONST(op2_insn->op));
+				if (IR_IS_CONST_REF(insn->op1)) {
 					// const
 				} else if (op2_insn->val.u64 == 0) {
 #if IR_X86_I64
@@ -4854,7 +4972,10 @@ store_int:
 				     (ctx->use_lists[insn->op3].count == 2
 				   && (ctx->ir_base[insn->op3].op == IR_ADD_OV ||
 				       ctx->ir_base[insn->op3].op == IR_SUB_OV)
-				   && insn->op3 == ref - 1 /* OVERFLOW must no be between ADD_OV and STORE */))) {
+				   && (insn->op3 == ref - 1 || /* OVERFLOW is not between ADD_OV and STORE */
+				    (insn->op3 == ref - 2
+				     && ctx->ir_base[ref - 1].op == IR_OVERFLOW
+				     && ctx->ir_base[ref - 1].op1 == insn->op3))))) {
 					ir_insn *op_insn = &ctx->ir_base[insn->op3];
 					uint32_t rule = ctx->rules[insn->op3];
 
@@ -4874,6 +4995,11 @@ store_int:
 							     ctx->rules[op_insn->op2] == (IR_FUSED|IR_LOAD_INT))) {
 								ctx->rules[op_insn->op2] = ctx->ir_base[op_insn->op2].op == IR_VLOAD ? IR_VLOAD : IR_LOAD_INT;
 							}
+							if (insn->op3 == ref - 2
+							 && ctx->ir_base[ref - 1].op == IR_OVERFLOW
+							 && !ctx->rules[ref - 1]) {
+								ctx->rules[ref - 1] = IR_MOVED | IR_OVERFLOW;
+							}
 							return IR_MEM_BINOP_INT;
 						} else if ((ir_op_flags[op_insn->op] & IR_OP_FLAG_COMMUTATIVE)
 						 && insn->op1 == op_insn->op2
@@ -4884,6 +5010,11 @@ store_int:
 							ir_swap_ops(op_insn);
 							ctx->rules[insn->op3] = IR_FUSED | IR_BINOP_INT;
 							ctx->rules[op_insn->op1] = IR_SKIPPED | load_op;
+							if (insn->op3 == ref - 2
+							 && ctx->ir_base[ref - 1].op == IR_OVERFLOW
+							 && !ctx->rules[ref - 1]) {
+								ctx->rules[ref - 1] = IR_MOVED | IR_OVERFLOW;
+							}
 							return IR_MEM_BINOP_INT;
 						}
 					} else if (rule == IR_INC) {
@@ -5197,7 +5328,9 @@ store_int:
 						ctx->rules[insn->op2] = IR_FUSED | IR_CMP_FP;
 						return IR_CMP_AND_BRANCH_FP;
 					}
-				} else if (op2_insn->op == IR_OVERFLOW && ir_in_same_block(ctx, insn->op2)) {
+				} else if (op2_insn->op == IR_OVERFLOW
+				 && ir_in_same_block(ctx, insn->op2)
+				 && !ir_match_has_flags_deps(ctx, insn->op2, ref)) {
 					/* c = OVERFLOW(_) ... IF(c) => SKIP_OVERFLOW ... OVERFLOW_AND_BRANCH */
 					ctx->rules[insn->op2] = IR_FUSED | IR_SIMPLE | IR_OVERFLOW;
 					return IR_OVERFLOW_AND_BRANCH;
@@ -5222,7 +5355,8 @@ store_int:
 				    }
 				}
 			}
-			if (IR_IS_TYPE_INT(ctx->ir_base[insn->op2].type)) {
+			IR_ASSERT(IR_IS_TYPE_INT(ctx->ir_base[insn->op2].type));
+			if (1) {
 #if IR_X86_I64
 				if (ctx->ir_base[insn->op2].type == IR_I64 || ctx->ir_base[insn->op2].type == IR_U64) {
 					ir_match_fuse_load(ctx, insn->op2, ref);
@@ -5295,11 +5429,13 @@ store_int:
 				}
 				ir_match_fuse_load(ctx, insn->op2, ref);
 				return IR_IF_INT;
-			} else {
-				IR_ASSERT(0 && "NIY IR_IF_FP");
-				break;
 			}
 		case IR_COND:
+#if IR_SIMD
+			if (IR_IS_TYPE_VECTOR(insn->type)) {
+				return IR_VECTOR_COND;
+			}
+#endif
 			if (!IR_IS_CONST_REF(insn->op1) && (ctx->use_lists[insn->op1].count == 1 || all_usages_are_fusable(ctx, insn->op1))) {
 				ir_insn *op1_insn = &ctx->ir_base[insn->op1];
 
@@ -5331,7 +5467,7 @@ store_int:
 							return IR_TWO_REGS | IR_COND_I64_CMP_FP;
 						}
 #endif
-						if ((op1_insn->op >= IR_LT && op1_insn->op <= IR_GT) &&
+						if ((op1_insn->op == IR_LT || op1_insn->op == IR_GT) &&
 								((op1_insn->op1 == insn->op2 && op1_insn->op2 == insn->op3) ||
 								 (op1_insn->op1 == insn->op3 && op1_insn->op2 == insn->op2))) {
 							return IR_COND_MIN_MAX_FP;
@@ -5475,7 +5611,9 @@ store_int:
 						ctx->rules[insn->op2] = IR_FUSED | IR_CMP_FP;
 						return IR_GUARD_CMP_FP;
 					}
-				} else if (op2_insn->op == IR_OVERFLOW && ir_in_same_block(ctx, insn->op2)) {
+				} else if (op2_insn->op == IR_OVERFLOW
+				 && ir_in_same_block(ctx, insn->op2)
+				 && !ir_match_has_flags_deps(ctx, insn->op2, ref)) {
 					/* c = OVERFLOW(_) ... GUARD(c) => SKIP_OVERFLOW ... GUARD_OVERFLOW */
 					ctx->rules[insn->op2] = IR_FUSED | IR_SIMPLE | IR_OVERFLOW;
 					return IR_GUARD_OVERFLOW;
@@ -5575,18 +5713,22 @@ store_int:
 			}
 #endif
 			ir_match_fuse_load(ctx, insn->op1, ref);
+#if 0
 #if IR_X86_I64
 			if (ctx->ir_base[insn->op1].type == IR_I64 || ctx->ir_base[insn->op1].type == IR_U64) {
 				return insn->op;
 			}
 #endif
+
 #ifdef IR_TARGET_X86
 			if (ir_type_size[insn->type] == 1) {
 				/* disable register reuse, becuse in 32-bit mode some 32-bit registers (%ebp) don't have 8-bit part */
 				return insn->op;
 			}
 #endif
-			return insn->op | IR_MAY_REUSE;
+			return insn->op | IR_MAY_REUSE; // reusing register for smaller value makes problems (GH-564, 574, 584)
+#endif
+			return insn->op;
 		case IR_PROTO:
 			ir_match_fuse_load(ctx, insn->op1, ref);
 			return insn->op | IR_MAY_REUSE;
@@ -5627,6 +5769,13 @@ store_int:
 			}
 #endif
 			return (ctx->mflags & IR_X86_BMI1) ? IR_BIT_COUNT : IR_CTPOP;
+		case IR_BITREVERSE:
+#if IR_X86_I64
+			if (insn->type == IR_I64 || insn->type == IR_U64) {
+				return IR_TWO_REGS | IR_BITREVERSE_I64;
+			}
+#endif
+			return IR_BITREVERSE;
 		case IR_VA_START:
 			ctx->flags2 |= IR_HAS_VA_START;
 			if ((ctx->ir_base[insn->op2].op == IR_ALLOCA) || (ctx->ir_base[insn->op2].op == IR_VADDR)) {
@@ -7118,12 +7267,21 @@ static void ir_stack_alloca(ir_ctx *ctx, int32_t size)
 	}
 }
 
-static void ir_emit_prologue(ir_ctx *ctx)
+static void ir_stack_free(ir_ctx *ctx, int32_t size)
 {
 	ir_backend_data *data = ctx->data;
 	dasm_State **Dst = &data->dasm_state;
-	int offset = ctx->stack_frame_size + ctx->call_stack_size;
 
+	|	add Ra(IR_REG_RSP), size
+}
+
+static void ir_emit_prologue(ir_ctx *ctx)
+{
+	ir_backend_data *data = ctx->data;
+	const ir_call_conv_dsc *cc = data->ra_data.cc;
+	dasm_State **Dst = &data->dasm_state;
+	int offset = ctx->stack_frame_size + ctx->call_stack_size;
+	int epilogue_cost = (ctx->param_stack_size && data->ra_data.cc->cleanup_stack_by_callee) ? 3 : 1; /* ret */;
 
 	if (ctx->flags & IR_USE_FRAME_POINTER) {
 		|	push Ra(IR_REG_RBP)
@@ -7133,12 +7291,22 @@ static void ir_emit_prologue(ir_ctx *ctx)
 		int i;
 		ir_regset used_preserved_regs = IR_REGSET_INTERSECTION((ir_regset)ctx->used_preserved_regs, IR_REGSET_GP);
 
+		epilogue_cost += IR_REGSET_COUNT(used_preserved_regs); /* pop reg */
 		for (i = IR_REG_GP_FIRST; i <= IR_REG_GP_LAST; i++) {
 			if (IR_REGSET_IN(used_preserved_regs, i)) {
 				offset -= sizeof(void*);
 				|	push Ra(i)
 			}
 		}
+		if (ctx->flags & IR_USE_FRAME_POINTER) {
+			epilogue_cost += 5; /* lea rsp, [rbp+size]; pop rbp */
+		} else if (offset) {
+			epilogue_cost += 4; /* add rsp, size */
+		}
+	} else if (ctx->flags & IR_USE_FRAME_POINTER) {
+		epilogue_cost += 2; /* mov rsp, rbp; pop rbp */
+	} else if (ctx->stack_frame_size + ctx->call_stack_size) {
+		epilogue_cost += 4; /* add rsp, size */
 	}
 	if (ctx->stack_frame_size + ctx->call_stack_size) {
 		if (ctx->fixed_stack_red_zone) {
@@ -7152,26 +7320,47 @@ static void ir_emit_prologue(ir_ctx *ctx)
 		int i;
 		ir_regset used_preserved_regs = IR_REGSET_INTERSECTION((ir_regset)ctx->used_preserved_regs, IR_REGSET_FP);
 
+		epilogue_cost += IR_REGSET_COUNT(used_preserved_regs) * 6;
 		if (ctx->flags & IR_USE_FRAME_POINTER) {
 			fp = IR_REG_FRAME_POINTER;
 			offset -= ctx->stack_frame_size + ctx->call_stack_size;
 		} else {
 			fp = IR_REG_STACK_POINTER;
 		}
-		for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
-			if (IR_REGSET_IN(used_preserved_regs, i)) {
-				offset -= sizeof(void*);
-				if (ctx->mflags & IR_X86_AVX) {
-					|	vmovsd qword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
-				} else {
-					|	movsd qword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
+		if (cc && cc->preserve_16byte_fp_regs) {
+			if (ctx->flags & IR_USE_FRAME_POINTER) {
+				offset = -offset;
+				offset = IR_ALIGNED_SIZE(offset + sizeof(void*) * 2, 16) - sizeof(void*) * 2;
+				offset = -offset;
+			} else {
+				offset = ctx->stack_frame_size + ctx->call_stack_size - offset;
+				offset = IR_ALIGNED_SIZE(offset + sizeof(void*), 16) - sizeof(void*);
+				offset = ctx->stack_frame_size + ctx->call_stack_size - offset;
+			}
+			for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
+				if (IR_REGSET_IN(used_preserved_regs, i)) {
+					offset -= 16;
+					if (ctx->mflags & IR_X86_AVX) {
+						|	vmovdqa oword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
+					} else {
+						|	movdqa oword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
+					}
+				}
+			}
+		} else {
+			for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
+				if (IR_REGSET_IN(used_preserved_regs, i)) {
+					offset -= sizeof(void*);
+					if (ctx->mflags & IR_X86_AVX) {
+						|	vmovsd qword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
+					} else {
+						|	movsd qword [Ra(fp)+offset], xmm(i-IR_REG_FP_FIRST)
+					}
 				}
 			}
 		}
 	}
 	if ((ctx->flags & IR_VARARG_FUNC) && (ctx->flags2 & IR_HAS_VA_START)) {
-		const ir_call_conv_dsc *cc = data->ra_data.cc;
-
 		if (cc->shadow_store_size) {
 			ir_reg fp;
 			int shadow_store;
@@ -7233,6 +7422,32 @@ static void ir_emit_prologue(ir_ctx *ctx)
 #endif
 		}
 	}
+
+	if (epilogue_cost <= 4) {
+		/* don't share epilogue */
+	} else if (epilogue_cost >= 9) {
+		ctx->flags2 |= IR_SHARE_EPILOGUE;
+		data->epilogue_call_stack_size = ctx->call_stack_size;
+		data->epilogue_label_set = 0;
+	} else {
+		ir_ref ref;
+		ir_insn *insn;
+		int ret_count = 10 - epilogue_cost;
+
+		ref = ctx->ir_base[1].op1;
+		while (ref) {
+			insn = &ctx->ir_base[ref];
+			if (insn->op == IR_RETURN) {
+				if (--ret_count == 0) {
+					ctx->flags2 |= IR_SHARE_EPILOGUE;
+					data->epilogue_call_stack_size = ctx->call_stack_size;
+					data->epilogue_label_set = 0;
+					break;
+				}
+			}
+			ref = insn->op3;
+		}
+	}
 }
 
 static void ir_emit_epilogue(ir_ctx *ctx)
@@ -7245,6 +7460,7 @@ static void ir_emit_epilogue(ir_ctx *ctx)
 		int offset;
 		ir_reg fp = (ctx->flags & IR_USE_FRAME_POINTER) ? IR_REG_FRAME_POINTER : IR_REG_STACK_POINTER;
 		ir_regset used_preserved_regs = (ir_regset)ctx->used_preserved_regs;
+		const ir_call_conv_dsc *cc = data->ra_data.cc;
 
 		if (ctx->flags & IR_USE_FRAME_POINTER) {
 			fp = IR_REG_FRAME_POINTER;
@@ -7253,11 +7469,30 @@ static void ir_emit_epilogue(ir_ctx *ctx)
 			fp = IR_REG_STACK_POINTER;
 			offset = ctx->stack_frame_size + ctx->call_stack_size;
 		}
-		for (i = 0; i < IR_REG_NUM; i++) {
-			if (IR_REGSET_IN(used_preserved_regs, i)) {
-				if (i < IR_REG_FP_FIRST) {
-					offset -= sizeof(void*);
-				} else {
+		offset -= IR_REGSET_COUNT(IR_REGSET_INTERSECTION(used_preserved_regs, IR_REGSET_GP)) * sizeof(void*);
+		if (cc && cc->preserve_16byte_fp_regs) {
+			if (ctx->flags & IR_USE_FRAME_POINTER) {
+				offset = -offset;
+				offset = IR_ALIGNED_SIZE(offset + sizeof(void*) * 2, 16) - sizeof(void*) * 2;
+				offset = -offset;
+			} else {
+				offset = ctx->stack_frame_size + ctx->call_stack_size - offset;
+				offset = IR_ALIGNED_SIZE(offset + sizeof(void*), 16) - sizeof(void*);
+				offset = ctx->stack_frame_size + ctx->call_stack_size - offset;
+			}
+			for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
+				if (IR_REGSET_IN(used_preserved_regs, i)) {
+					offset -= 16;
+					if (ctx->mflags & IR_X86_AVX) {
+						|	vmovdqa xmm(i-IR_REG_FP_FIRST), oword [Ra(fp)+offset]
+					} else {
+						|	movdqa xmm(i-IR_REG_FP_FIRST), oword [Ra(fp)+offset]
+					}
+				}
+			}
+		} else {
+			for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
+				if (IR_REGSET_IN(used_preserved_regs, i)) {
 					offset -= sizeof(void*);
 					if (ctx->mflags & IR_X86_AVX) {
 						|	vmovsd xmm(i-IR_REG_FP_FIRST), qword [Ra(fp)+offset]
@@ -7279,16 +7514,7 @@ static void ir_emit_epilogue(ir_ctx *ctx)
 		} else {
 			offset = ctx->stack_frame_size + ctx->call_stack_size;
 		}
-		if (IR_REGSET_INTERSECTION((ir_regset)ctx->used_preserved_regs, IR_REGSET_GP)) {
-			int i;
-			ir_regset used_preserved_regs = IR_REGSET_INTERSECTION((ir_regset)ctx->used_preserved_regs, IR_REGSET_GP);
-
-			for (i = IR_REG_GP_LAST; i >= IR_REG_GP_FIRST; i--) {
-				if (IR_REGSET_IN(used_preserved_regs, i)) {
-					offset -= sizeof(void*);
-				}
-			}
-		}
+		offset -= IR_REGSET_COUNT(IR_REGSET_INTERSECTION(used_preserved_regs, IR_REGSET_GP)) * sizeof(void*);
 		if (ctx->flags & IR_USE_FRAME_POINTER) {
 			|	lea Ra(IR_REG_RSP), [Ra(IR_REG_RBP)+offset]
 		} else if (offset) {
@@ -7674,6 +7900,12 @@ static void ir_emit_mem_binop_int(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 				|	ASM_MEM_REG_OP xor, type, mem, op2_reg
 				break;
 		}
+	}
+
+	if (op_insn->op >= IR_ADD_OV && op_insn->op <= IR_MUL_OV
+	 && insn->op3 == def - 2
+	 && ctx->rules[def - 1] == (IR_MOVED | IR_OVERFLOW)) {
+		ir_emit_overflow(ctx, def - 1, op_insn + 1);
 	}
 }
 
@@ -8149,8 +8381,7 @@ static void ir_emit_shift_const(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	ir_reg op1_reg = ctx->regs[def][1];
 
 	IR_ASSERT(!IR_IS_SYM_CONST(ctx->ir_base[insn->op2].op));
-	IR_ASSERT(IR_IS_SIGNED_32BIT(ctx->ir_base[insn->op2].val.i64));
-	shift = ctx->ir_base[insn->op2].val.u8;
+	shift = ctx->ir_base[insn->op2].val.u8; /* ignore the high bits of the shift counter */
 	IR_ASSERT(def_reg != IR_REG_NONE);
 
 	if (op1_reg != IR_REG_NONE && IR_REG_SPILLED(op1_reg)) {
@@ -8199,8 +8430,7 @@ static void ir_emit_mem_shift_const(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 	IR_ASSERT(IR_IS_CONST_REF(op_insn->op2));
 	IR_ASSERT(!IR_IS_SYM_CONST(ctx->ir_base[op_insn->op2].op));
-	IR_ASSERT(IR_IS_SIGNED_32BIT(ctx->ir_base[op_insn->op2].val.i64));
-	shift = ctx->ir_base[op_insn->op2].val.i32;
+	shift = ctx->ir_base[op_insn->op2].val.i8; /* ignore the high bits of the shift counter */
 	if (insn->op == IR_STORE) {
 		mem = ir_fuse_mem(ctx, def, def, insn, ctx->regs[def][2]);
 	} else {
@@ -8567,6 +8797,118 @@ static void ir_emit_ctpop(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 	if (IR_REG_SPILLED(ctx->regs[def][0])) {
 		ir_emit_store(ctx, insn->type, def, def_reg);
+	}
+}
+
+static void ir_emit_bitreverse(ir_ctx *ctx, ir_ref def, ir_insn *insn)
+{
+	ir_backend_data *data = ctx->data;
+	dasm_State **Dst = &data->dasm_state;
+	ir_type type = insn->type;
+	ir_ref op1 = insn->op1;
+	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
+	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg tmp_reg = ctx->regs[def][2];
+|.if X64
+||	ir_reg const_reg = ctx->regs[def][3];
+|.endif
+
+	IR_ASSERT(def_reg != IR_REG_NONE && tmp_reg != IR_REG_NONE);
+	if (op1_reg == IR_REG_NONE) {
+		ir_emit_load(ctx, type, def_reg, op1);
+	} else {
+		if (IR_REG_SPILLED(op1_reg)) {
+			op1_reg = IR_REG_NUM(op1_reg);
+			ir_emit_load(ctx, type, op1_reg, op1);
+		}
+		ir_emit_mov(ctx, type, def_reg, op1_reg);
+	}
+
+	switch (ir_type_size[type]) {
+		default:
+			IR_ASSERT(0);
+		case 1:
+			|	rol Rb(def_reg), 4
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rb(tmp_reg), 0x33
+			|	shl Rb(tmp_reg), 2
+			|	shr Rb(def_reg), 2
+			|	and Rb(def_reg), 0x33
+			|	or  Rb(def_reg), Rb(tmp_reg)
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rb(tmp_reg), 0x55
+			|	add Rb(tmp_reg), Rb(tmp_reg)
+			|	shr Rb(def_reg), 1
+			|	and Rb(def_reg), 0x55
+			|	or  Rb(def_reg), Rb(tmp_reg)
+			break;
+		case 2:
+			|	rol Rw(def_reg), 8
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(tmp_reg), 0x0f0f
+			|	shl Rd(tmp_reg), 4
+			|	shr Rd(def_reg), 4
+			|	and Rd(def_reg), 0x0f0f
+			|	or  Rd(def_reg), Rd(tmp_reg)
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(def_reg), 0x3333
+			|	shr Rd(tmp_reg), 2
+			|	and Rd(tmp_reg), 0x3333
+			|	lea Rd(def_reg), [Rd(tmp_reg)+Rd(def_reg)*4]
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(tmp_reg), 0x5555
+			|	shr Rd(def_reg), 1
+			|	and Rd(def_reg), 0x5555
+			|	lea Rd(def_reg), [Rd(def_reg)+Rd(tmp_reg)*2]
+			break;
+		case 4:
+			|	bswap Rd(def_reg)
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(tmp_reg), 0x0f0f0f0f
+			|	shl Rd(tmp_reg), 4
+			|	shr Rd(def_reg), 4
+			|	and Rd(def_reg), 0x0f0f0f0f
+			|	or  Rd(def_reg), Rd(tmp_reg)
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(def_reg), 0x33333333
+			|	shr Rd(tmp_reg), 2
+			|	and Rd(tmp_reg), 0x33333333
+			|	lea Rd(def_reg), [Rd(tmp_reg)+Rd(def_reg)*4]
+			|	mov Rd(tmp_reg), Rd(def_reg)
+			|	and Rd(tmp_reg), 0x55555555
+			|	shr Rd(def_reg), 1
+			|	and Rd(def_reg), 0x55555555
+			|	lea Rd(def_reg), [Rd(def_reg)+Rd(tmp_reg)*2]
+			break;
+|.if X64
+||		case 8:
+||			IR_ASSERT(const_reg != IR_REG_NONE);
+			|	bswap Rq(def_reg)
+			|	mov Rq(tmp_reg), Rq(def_reg)
+			|	mov64 Rq(const_reg), 0x0f0f0f0f0f0f0f0f
+			|	and Rq(tmp_reg), Rq(const_reg)
+			|	shl Rq(tmp_reg), 4
+			|	shr Rq(def_reg), 4
+			|	and Rq(def_reg), Rq(const_reg)
+			|	or  Rq(def_reg), Rq(tmp_reg)
+			|	mov Rq(tmp_reg), Rq(def_reg)
+			|	mov64 Rq(const_reg), 0x3333333333333333
+			|	and Rq(def_reg), Rq(const_reg)
+			|	shr Rq(tmp_reg), 2
+			|	and Rq(tmp_reg), Rq(const_reg)
+			|	lea Rq(def_reg), [Rq(tmp_reg)+Rq(def_reg)*4]
+			|	mov Rq(tmp_reg), Rq(def_reg)
+			|	mov64 Rq(const_reg), 0x5555555555555555
+			|	and Rq(tmp_reg), Rq(const_reg)
+			|	shr Rq(def_reg), 1
+			|	and Rq(def_reg), Rq(const_reg)
+			|	lea Rq(def_reg), [Rq(def_reg)+Rq(tmp_reg)*2]
+||			break;
+|.endif
+	}
+
+	if (IR_REG_SPILLED(ctx->regs[def][0])) {
+		ir_emit_store(ctx, type, def, def_reg);
 	}
 }
 
@@ -9477,7 +9819,7 @@ static void ir_emit_test_int_common(ir_ctx *ctx, ir_ref root, ir_ref ref, ir_op 
 			} else if ((op == IR_EQ || op == IR_NE) && val == 0xffff) {
 				|	test Rw(op1_reg), Rw(op1_reg)
 			} else if ((op == IR_EQ || op == IR_NE) && val == -1) {
-				|	test Rd(op1_reg), Rd(op1_reg)
+				|	ASM_REG_REG_OP test, type, op1_reg, op1_reg
 			} else {
 				|	ASM_REG_IMM_OP test, type, op1_reg, val
 			}
@@ -10132,100 +10474,79 @@ static void ir_emit_cond(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 		return;
 	}
 
-	if (IR_IS_TYPE_INT(op1_type)) {
-		if (op1_reg != IR_REG_NONE) {
-			|	ASM_REG_REG_OP test, op1_type, op1_reg, op1_reg
-		} else {
-			ir_mem mem;
-
-			if (ir_rule(ctx, insn->op1) & IR_FUSED) {
-				mem = ir_fuse_load(ctx, def, insn->op1);
-			} else {
-				mem = ir_ref_spill_slot(ctx, insn->op1);
-			}
-
-			|	ASM_MEM_IMM_OP cmp, op1_type, mem, 0
-		}
-		if (IR_IS_TYPE_INT(type)) {
-			IR_ASSERT(op2_reg != IR_REG_NONE || op3_reg != IR_REG_NONE);
-			if (op3_reg != IR_REG_NONE) {
-				if (op3_reg == def_reg) {
-					IR_ASSERT(op2_reg != IR_REG_NONE);
-					|	ASM_REG_REG_OP2 cmovne, type, def_reg, op2_reg
-				} else {
-					if (op2_reg != IR_REG_NONE) {
-						if (def_reg != op2_reg) {
-							if (IR_IS_TYPE_INT(type)) {
-								ir_emit_mov(ctx, type, def_reg, op2_reg);
-							} else {
-								ir_emit_fp_mov(ctx, type, def_reg, op2_reg);
-							}
-						}
-					} else if (IR_IS_CONST_REF(op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2].op)) {
-						/* prevent "xor" and flags clobbering */
-						ir_emit_mov_imm_int(ctx, type, def_reg, ctx->ir_base[op2].val.i64);
-					} else {
-						ir_emit_load_ex(ctx, type, def_reg, op2, def);
-					}
-					|	ASM_REG_REG_OP2 cmove, type, def_reg, op3_reg
-				}
-			} else {
-				IR_ASSERT(op2_reg != IR_REG_NONE && op2_reg != def_reg);
-				if (IR_IS_CONST_REF(op3) && !IR_IS_SYM_CONST(ctx->ir_base[op3].op)) {
-					/* prevent "xor" and flags clobbering */
-					ir_emit_mov_imm_int(ctx, type, def_reg, ctx->ir_base[op3].val.i64);
-				} else {
-					ir_emit_load_ex(ctx, type, def_reg, op3, def);
-				}
-				|	ASM_REG_REG_OP2 cmovne, type, def_reg, op2_reg
-			}
-
-			if (IR_REG_SPILLED(ctx->regs[def][0])) {
-				ir_emit_store(ctx, type, def, def_reg);
-			}
-			return;
-		}
-		|	je >2
+	IR_ASSERT(IR_IS_TYPE_INT(op1_type));
+	if (op1_reg != IR_REG_NONE) {
+		|	ASM_REG_REG_OP test, op1_type, op1_reg, op1_reg
 	} else {
-		if (!data->double_zero_const) {
-			data->double_zero_const = 1;
-			ir_rodata(ctx);
-			|.align 16
-			|->double_zero_const:
-			|.dword 0, 0
-			|.code
+		ir_mem mem;
+
+		if (ir_rule(ctx, insn->op1) & IR_FUSED) {
+			mem = ir_fuse_load(ctx, def, insn->op1);
+		} else {
+			mem = ir_ref_spill_slot(ctx, insn->op1);
 		}
-		|	ASM_FP_REG_TXT_OP ucomis, op1_type, op1_reg, [->double_zero_const]
-		|	jp >1
-		|	je >2
-		|1:
+
+		|	ASM_MEM_IMM_OP cmp, op1_type, mem, 0
 	}
 
-	if (op2_reg != IR_REG_NONE) {
-		if (def_reg != op2_reg) {
-			if (IR_IS_TYPE_INT(type)) {
-				ir_emit_mov(ctx, type, def_reg, op2_reg);
+	if (IR_IS_TYPE_INT(type)) {
+		IR_ASSERT(op2_reg != IR_REG_NONE || op3_reg != IR_REG_NONE);
+		if (op3_reg != IR_REG_NONE) {
+			if (op3_reg == def_reg) {
+				IR_ASSERT(op2_reg != IR_REG_NONE);
+				|	ASM_REG_REG_OP2 cmovne, type, def_reg, op2_reg
 			} else {
+				if (op2_reg != IR_REG_NONE) {
+					if (def_reg != op2_reg) {
+						if (IR_IS_TYPE_INT(type)) {
+							ir_emit_mov(ctx, type, def_reg, op2_reg);
+						} else {
+							ir_emit_fp_mov(ctx, type, def_reg, op2_reg);
+						}
+					}
+				} else if (IR_IS_CONST_REF(op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2].op)) {
+					/* prevent "xor" and flags clobbering */
+					ir_emit_mov_imm_int(ctx, type, def_reg, ctx->ir_base[op2].val.i64);
+				} else {
+					ir_emit_load_ex(ctx, type, def_reg, op2, def);
+				}
+				|	ASM_REG_REG_OP2 cmove, type, def_reg, op3_reg
+			}
+		} else {
+			IR_ASSERT(op2_reg != IR_REG_NONE && op2_reg != def_reg);
+			if (IR_IS_CONST_REF(op3) && !IR_IS_SYM_CONST(ctx->ir_base[op3].op)) {
+				/* prevent "xor" and flags clobbering */
+				ir_emit_mov_imm_int(ctx, type, def_reg, ctx->ir_base[op3].val.i64);
+			} else {
+				ir_emit_load_ex(ctx, type, def_reg, op3, def);
+			}
+			|	ASM_REG_REG_OP2 cmovne, type, def_reg, op2_reg
+		}
+	} else {
+
+		|	je >2
+
+		if (op2_reg != IR_REG_NONE) {
+			if (def_reg != op2_reg) {
 				ir_emit_fp_mov(ctx, type, def_reg, op2_reg);
 			}
+		} else {
+			ir_emit_load_ex(ctx, type, def_reg, op2, def);
 		}
-	} else {
-		ir_emit_load_ex(ctx, type, def_reg, op2, def);
-	}
-	|	jmp >3
-	|2:
-	if (op3_reg != IR_REG_NONE) {
-		if (def_reg != op3_reg) {
-			if (IR_IS_TYPE_INT(type)) {
-				ir_emit_mov(ctx, type, def_reg, op3_reg);
-			} else {
+
+		|	jmp >3
+		|2:
+
+		if (op3_reg != IR_REG_NONE) {
+			if (def_reg != op3_reg) {
 				ir_emit_fp_mov(ctx, type, def_reg, op3_reg);
 			}
+		} else {
+			ir_emit_load_ex(ctx, type, def_reg, op3, def);
 		}
-	} else {
-		ir_emit_load_ex(ctx, type, def_reg, op3, def);
+
+		|3:
 	}
-	|3:
 
 	if (IR_REG_SPILLED(ctx->regs[def][0])) {
 		ir_emit_store(ctx, type, def, def_reg);
@@ -10865,6 +11186,19 @@ static void ir_emit_return_void(ir_ctx *ctx)
 	ir_backend_data *data = ctx->data;
 	dasm_State **Dst = &data->dasm_state;
 
+	if ((ctx->flags2 & IR_SHARE_EPILOGUE)
+	 && ((ctx->flags & IR_USE_FRAME_POINTER) || (ctx->call_stack_size == data->epilogue_call_stack_size))) {
+		uint32_t epilogue_label = ctx->cfg_blocks_count + ctx->consts_count + 4 + ctx->entries_count;
+
+		if (data->epilogue_label_set) {
+			|	jmp =>epilogue_label
+			return;
+		} else {
+			data->epilogue_label_set = 1;
+			|	=>epilogue_label:
+		}
+	}
+
 	ir_emit_epilogue(ctx);
 
 	if (data->ra_data.cc->cleanup_stack_by_callee && ctx->param_stack_size) {
@@ -11090,6 +11424,7 @@ static void ir_emit_sext(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 static bool ir_result_is_zero_extended(ir_ctx *ctx, ir_reg reg, ir_ref ref)
 {
+repeat:
 	if (!IR_IS_CONST_REF(ref)) {
 		uint32_t rule = ctx->rules[ref] & IR_RULE_MASK;
 
@@ -11145,9 +11480,12 @@ static bool ir_result_is_zero_extended(ir_ctx *ctx, ir_reg reg, ir_ref ref)
 			case IR_AND_ZEXT:
 				return 1;
 			case IR_COPY_INT:
-			case IR_TRUNC:
 			case IR_BITCAST:
-				return ctx->regs[ref][1] != reg;
+				if (ctx->regs[ref][1] != reg) return 1;
+				ref = ctx->ir_base[ref].op1;
+				goto repeat;
+			case IR_TRUNC:
+				return IR_REG_NUM(ctx->regs[ref][1]) != reg;
 		}
 	}
 
@@ -11197,7 +11535,8 @@ static void ir_emit_zext_common(ir_ctx *ctx, ir_ref def, ir_insn *insn, ir_type 
 			IR_ASSERT(ir_type_size[dst_type] == 8);
 			IR_ASSERT(sizeof(void*) == 8);
 |.if X64
-			if (force || op1_reg != def_reg || !ir_result_is_zero_extended(ctx, def_reg, insn->op1)) {
+			if (force || op1_reg != def_reg ||
+					(!IR_REG_SPILLED(ctx->regs[def][1]) && !ir_result_is_zero_extended(ctx, def_reg, insn->op1))) {
 				|	mov Rd(def_reg), Rd(op1_reg)
 			}
 |.endif
@@ -11563,6 +11902,7 @@ static void ir_emit_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	dasm_State **Dst = &data->dasm_state;
 	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
 	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg tmp_reg = ctx->regs[def][2];
 
 	IR_ASSERT(IR_IS_TYPE_INT(src_type));
 	IR_ASSERT(IR_IS_TYPE_FP(dst_type));
@@ -11574,8 +11914,6 @@ static void ir_emit_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	}
 
 	if (IR_IS_TYPE_UNSIGNED(src_type) && ir_type_size[src_type] >= sizeof(void*)) {
-		ir_reg tmp_reg = ctx->regs[def][2];
-
 		IR_ASSERT(tmp_reg != IR_REG_NONE);
 		if (op1_reg == IR_REG_NONE) {
 			if (IR_IS_CONST_REF(insn->op1)) {
@@ -11648,18 +11986,26 @@ static void ir_emit_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 			if (ir_type_size[src_type] < 4) {
 |.if X64
 ||				if (ir_type_size[src_type] == 1) {
-					| movsx Rq(op1_reg), Rb(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movsx Rq(tmp_reg), Rb(op1_reg)
+||					op1_reg = tmp_reg;
 ||				} else {
-					| movsx Rq(op1_reg), Rw(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movsx Rq(tmp_reg), Rw(op1_reg)
+||					op1_reg = tmp_reg;
 ||				}
 ||				src64 = 1;
 |.else
 ||				if (ir_type_size[src_type] == 1) {
-					| movsx Rd(op1_reg), Rb(op1_reg)
-||				} else if (op1_reg == IR_REG_RAX) {
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movsx Rd(tmp_reg), Rb(op1_reg)
+||					op1_reg = tmp_reg;
+||				} else if (op1_reg == IR_REG_RAX && tmp_reg == IR_REG_RAX) {
 					| cwde
 ||				} else {
-					| movsx Rd(op1_reg), Rw(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movsx Rd(tmp_reg), Rw(op1_reg)
+||					op1_reg = tmp_reg;
 ||				}
 |.endif
 			} else if (ir_type_size[src_type] > 4) {
@@ -11669,9 +12015,13 @@ static void ir_emit_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 			if (ir_type_size[src_type] < 8) {
 |.if X64
 ||				if (ir_type_size[src_type] == 1) {
-					| movzx Rq(op1_reg), Rb(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movzx Rq(tmp_reg), Rb(op1_reg)
+||					op1_reg = tmp_reg;
 ||				} else if (ir_type_size[src_type] == 2) {
-					| movzx Rq(op1_reg), Rw(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movzx Rq(tmp_reg), Rw(op1_reg)
+||					op1_reg = tmp_reg;;
 ||				} else if (ctx->ir_base[insn->op1].op == IR_TRUNC && IR_REG_NUM(ctx->regs[insn->op1][1]) == op1_reg) {
 					/* clear high bits (see: gcc/testsuite/gcc.dg/pr37544.c) */
 					| mov Rd(op1_reg), Rd(op1_reg)
@@ -11679,9 +12029,13 @@ static void ir_emit_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 ||				src64 = 1;
 |.else
 ||				if (ir_type_size[src_type] == 1) {
-					| movzx Rd(op1_reg), Rb(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movzx Rd(tmp_reg), Rb(op1_reg)
+||					op1_reg = tmp_reg;
 ||				} else if (ir_type_size[src_type] == 2) {
-					| movzx Rd(op1_reg), Rw(op1_reg)
+||					IR_ASSERT(tmp_reg != IR_REG_NONE);
+					| movzx Rd(tmp_reg), Rw(op1_reg)
+||					op1_reg = tmp_reg;
 ||				}
 |.endif
 			} else {
@@ -13205,6 +13559,7 @@ static void ir_emit_switch(ir_ctx *ctx, uint32_t b, ir_ref def, ir_insn *insn)
 	ir_val min, max;
 	ir_reg op2_reg = ctx->regs[def][2];
 	ir_reg tmp_reg = ctx->regs[def][3];
+	ir_reg ext_reg = ctx->regs[def][1];
 	bool has_case_range = 0;
 #if IR_X86_I64
 	ir_reg op2_reg_hi = IR_REG_NONE;
@@ -13306,32 +13661,44 @@ static void ir_emit_switch(ir_ctx *ctx, uint32_t b, ir_ref def, ir_insn *insn)
 			default:
 				IR_ASSERT(0 && "Unsupported type size");
 			case 1:
+				IR_ASSERT(ext_reg != IR_REG_NONE);
 				if (IR_IS_TYPE_SIGNED(type)) {
-					|	movsx Ra(op2_reg), Rb(op2_reg)
+					|	movsx Ra(ext_reg), Rb(op2_reg)
 				} else {
-					|	movzx Ra(op2_reg), Rb(op2_reg)
+					|	movzx Ra(ext_reg), Rb(op2_reg)
 				}
+				op2_reg = ext_reg;
 				break;
 			case 2:
+				IR_ASSERT(ext_reg != IR_REG_NONE);
 				if (IR_IS_TYPE_SIGNED(type)) {
-					|	movsx Ra(op2_reg), Rw(op2_reg)
+					|	movsx Ra(ext_reg), Rw(op2_reg)
 				} else {
-					|	movzx Ra(op2_reg), Rw(op2_reg)
+					|	movzx Ra(ext_reg), Rw(op2_reg)
 				}
+				op2_reg = ext_reg;
 				break;
 			case 4:
 |.if X64
-				if (IR_IS_TYPE_SIGNED(type)) {
-					if (op2_reg == IR_REG_RAX) {
+||				if (IR_IS_TYPE_SIGNED(type)) {
+||					IR_ASSERT(ext_reg != IR_REG_NONE);
+||					if (op2_reg == IR_REG_RAX && ext_reg == IR_REG_RAX) {
 						|	cdqe
-					} else {
-						|	movsxd Ra(op2_reg), Rd(op2_reg)
-					}
-				} else if (ctx->ir_base[insn->op2].op == IR_TRUNC && IR_REG_NUM(ctx->regs[insn->op2][1]) == op2_reg) {
-					/* Explicit zero extnsion need in very rare case. */
-					|	mov Rd(op2_reg), Rd(op2_reg)
-				}
-				break;
+||					} else {
+						|	movsxd Ra(ext_reg), Rd(op2_reg)
+||					}
+||					op2_reg = ext_reg;
+||				} else if (!IR_REG_SPILLED(ctx->regs[def][2]) &&
+||						(ctx->ir_base[insn->op2].op == IR_TRUNC ||
+||							ctx->ir_base[insn->op2].op == IR_BITCAST ||
+||							ctx->ir_base[insn->op2].op == IR_COPY_INT) &&
+||						!ir_result_is_zero_extended(ctx, op2_reg, insn->op2)) {
+||					/* Explicit zero extnsion need in very rare case. */
+||					IR_ASSERT(ext_reg != IR_REG_NONE);
+					|	mov Rd(ext_reg), Rd(op2_reg)
+||					op2_reg = ext_reg;
+||				}
+||				break;
 ||			case 8:
 |.endif
 				break;
@@ -13467,7 +13834,7 @@ static void ir_emit_switch(ir_ctx *ctx, uint32_t b, ir_ref def, ir_insn *insn)
 #endif
 				if (val->val.u64 == 0) {
 					|	ASM_REG_REG_OP test, type, op2_reg, op2_reg
-				} else if (IR_IS_32BIT(type, val->val)) {
+				} else if (IR_IS_SIGNED_32BIT(val->val.i64)) {
 					|	ASM_REG_IMM_OP cmp, type, op2_reg, val->val.i32
 				} else {
 					IR_ASSERT(sizeof(void*) == 8);
@@ -13494,7 +13861,7 @@ static void ir_emit_switch(ir_ctx *ctx, uint32_t b, ir_ref def, ir_insn *insn)
 					}
 				} else
 #endif
-				if (IR_IS_32BIT(type, val->val)) {
+				if (IR_IS_SIGNED_32BIT(val->val.i64)) {
 					|	ASM_REG_IMM_OP cmp, type, op2_reg, val->val.i32
 					if (IR_IS_TYPE_SIGNED(type)) {
 						|	jl >1
@@ -13531,7 +13898,7 @@ static void ir_emit_switch(ir_ctx *ctx, uint32_t b, ir_ref def, ir_insn *insn)
 					|	jmp =>label
 				} else
 #endif
-				if (IR_IS_32BIT(type, val->val)) {
+				if (IR_IS_SIGNED_32BIT(val->val.i64)) {
 					|	ASM_REG_IMM_OP cmp, type, op2_reg, val->val.i32
 					if (IR_IS_TYPE_SIGNED(type)) {
 						|	jle =>label
@@ -14776,10 +15143,10 @@ static bool ir_emit_guard_jcc(ir_ctx *ctx, uint32_t b, ir_ref def, uint32_t next
 				|	ja &addr
 				break;
 			case IR_ORDERED:
-				|	jp &addr
+				|	jnp &addr
 				break;
 			case IR_UNORDERED:
-				|	jnp &addr
+				|	jp &addr
 				break;
 		}
 	}
@@ -16710,6 +17077,83 @@ static void ir_emit_op_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	}
 }
 
+static void ir_emit_bitreverse_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
+{
+	ir_backend_data *data = ctx->data;
+	dasm_State **Dst = &data->dasm_state;
+	ir_ref op1 = insn->op1;
+	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
+	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg tmp_reg = ctx->regs[def][2];
+	ir_ref def_reg_hi, op1_reg_hi;
+
+	IR_ASSERT(def_reg != IR_REG_NONE);
+
+	IR_ASSERT(def_reg != IR_REG_NONE);
+	def_reg_hi = IR_REG_I64_HI(def_reg);
+	def_reg = IR_REG_I64_LO(def_reg);
+
+	if (op1_reg != IR_REG_NONE) {
+		if (IR_REG_SPILLED(op1_reg)) {
+			op1_reg = IR_REG_NUM(op1_reg);
+			op1_reg_hi = IR_REG_I64_HI(op1_reg);
+			op1_reg = IR_REG_I64_LO(op1_reg);
+			ir_emit_load_i64_lo(ctx, op1_reg, op1);
+			ir_emit_load_i64_hi(ctx, op1_reg_hi, op1);
+		} else {
+			op1_reg_hi = IR_REG_I64_HI(op1_reg);
+			op1_reg = IR_REG_I64_LO(op1_reg);
+		}
+	} else {
+		op1_reg_hi = IR_REG_NONE;
+	}
+
+	ir_emit_load_i64(ctx, def, def_reg, def_reg_hi, op1_reg, op1_reg_hi, op1);
+
+	|	bswap Rd(def_reg)
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(tmp_reg), 0x0f0f0f0f
+	|	shl Rd(tmp_reg), 4
+	|	shr Rd(def_reg), 4
+	|	and Rd(def_reg), 0x0f0f0f0f
+	|	or  Rd(def_reg), Rd(tmp_reg)
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(def_reg), 0x33333333
+	|	shr Rd(tmp_reg), 2
+	|	and Rd(tmp_reg), 0x33333333
+	|	lea Rd(def_reg), [Rd(tmp_reg)+Rd(def_reg)*4]
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(tmp_reg), 0x55555555
+	|	shr Rd(def_reg), 1
+	|	and Rd(def_reg), 0x55555555
+	|	lea Rd(def_reg), [Rd(def_reg)+Rd(tmp_reg)*2]
+
+	|	xchg Rd(def_reg), Rd(def_reg_hi)
+
+	|	bswap Rd(def_reg)
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(tmp_reg), 0x0f0f0f0f
+	|	shl Rd(tmp_reg), 4
+	|	shr Rd(def_reg), 4
+	|	and Rd(def_reg), 0x0f0f0f0f
+	|	or  Rd(def_reg), Rd(tmp_reg)
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(def_reg), 0x33333333
+	|	shr Rd(tmp_reg), 2
+	|	and Rd(tmp_reg), 0x33333333
+	|	lea Rd(def_reg), [Rd(tmp_reg)+Rd(def_reg)*4]
+	|	mov Rd(tmp_reg), Rd(def_reg)
+	|	and Rd(tmp_reg), 0x55555555
+	|	shr Rd(def_reg), 1
+	|	and Rd(def_reg), 0x55555555
+	|	lea Rd(def_reg), [Rd(def_reg)+Rd(tmp_reg)*2]
+
+	if (IR_REG_SPILLED(ctx->regs[def][0])) {
+		ir_emit_store_i64_lo(ctx, def, def_reg);
+		ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+	}
+}
+
 static void ir_emit_bool_not_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 {
 	ir_backend_data *data = ctx->data;
@@ -17594,6 +18038,7 @@ static void ir_emit_cond_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 		op3_reg_hi = IR_REG_NONE;
 	}
 
+	IR_ASSERT(IR_IS_TYPE_INT(op1_type));
 	if (op1_type == IR_I64 || op1_type == IR_U64) {
 		ir_reg op1_reg_hi, tmp_reg;
 
@@ -17631,7 +18076,7 @@ static void ir_emit_cond_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 			|	ASM_REG_MEM_OP or, IR_U32, tmp_reg, mem_hi
 		}
 		|	je >2
-	} else if (IR_IS_TYPE_INT(op1_type)) {
+	} else {
 		if (op1_reg != IR_REG_NONE && IR_REG_SPILLED(op1_reg)) {
 			op1_reg = IR_REG_NUM(op1_reg);
 			ir_emit_load(ctx, op1_type, op1_reg, op1);
@@ -17650,23 +18095,6 @@ static void ir_emit_cond_i64(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 			|	ASM_MEM_IMM_OP cmp, op1_type, mem, 0
 		}
 		|	je >2
-	} else {
-		if (op1_reg != IR_REG_NONE && IR_REG_SPILLED(op1_reg)) {
-			op1_reg = IR_REG_NUM(op1_reg);
-			ir_emit_load(ctx, op1_type, op1_reg, op1);
-		}
-		if (!data->double_zero_const) {
-			data->double_zero_const = 1;
-			ir_rodata(ctx);
-			|.align 16
-			|->double_zero_const:
-			|.dword 0, 0
-			|.code
-		}
-		|	ASM_FP_REG_TXT_OP ucomis, op1_type, op1_reg, [->double_zero_const]
-		|	jp >1
-		|	je >2
-		|1:
 	}
 
 	if (op2_reg != IR_REG_NONE) {
@@ -18071,7 +18499,7 @@ static void ir_emit_cond_i64_cmp_int(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 	if (ctx->ir_base[cmp_insn->op1].type == IR_I64 || ctx->ir_base[cmp_insn->op1].type == IR_U64) {
 		ir_reg tmp_reg = ctx->regs[def][1];
-		ir_reg tmp2_reg = ctx->regs[insn->op1][3];
+		ir_reg tmp2_reg;
 		ir_ref op1 = cmp_insn->op1;
 		ir_ref op2 = cmp_insn->op2;
 		ir_reg op1_reg, op2_reg;
@@ -18082,9 +18510,11 @@ static void ir_emit_cond_i64_cmp_int(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 		if (UNEXPECTED(ctx->rules[insn->op1] & IR_FUSED_REG)) {
 			op1_reg = ir_get_fused_reg(ctx, def, insn->op1, 1);
 			op2_reg = ir_get_fused_reg(ctx, def, insn->op1, 2);
+			tmp2_reg = ir_get_fused_reg(ctx, def, insn->op1, 3);
 		} else {
 			op1_reg = ctx->regs[insn->op1][1];
 			op2_reg = ctx->regs[insn->op1][2];
+			tmp2_reg = ctx->regs[insn->op1][3];
 		}
 
 		if (op1_reg != IR_REG_NONE) {
@@ -19063,8 +19493,8 @@ static void ir_emit_vector_replace(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 					|	movzx Rd(op3_reg), Rb(op3_reg)
 					|	pinsrb xmm(tmp_reg-IR_REG_FP_FIRST), Rd(op3_reg), (lane%16)
 				} else {
-					/* modify through stack memory */
-					int offset = width;
+					/* modify through stack memory (all 16 bytes of the register are stored) */
+					int offset = 16;
 
 					|	movdqu [Ra(IR_REG_RSP)-offset], xmm(tmp_reg-IR_REG_FP_FIRST)
 					|	mov [Ra(IR_REG_RSP)+((lane%16)-offset)], Rb(op3_reg)
@@ -19218,7 +19648,7 @@ static void ir_emit_vector_replace(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 		ir_mem mem = IR_MEM(IR_REG_RSP, offset, IR_REG_NONE, 1);
 		ir_mem mem2 = IR_MEM(IR_REG_RSP, offset, op2_reg, ir_type_size[element_type]);
 
-		ir_emit_store_mem_fp(ctx, insn->type, mem, op1_reg);
+		ir_emit_store_mem_fp(ctx, insn->type, mem, def_reg);
 		if (IR_IS_TYPE_INT(element_type)) {
 #if IR_X86_I64
 |.if not X64
@@ -19227,7 +19657,7 @@ static void ir_emit_vector_replace(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 				op3_reg = IR_REG_I64_LO(op3_reg);
 				ir_emit_store_mem_int(ctx, IR_U32, mem2, op3_reg);
-				ir_emit_store_mem_int(ctx, IR_U32, IR_MEM_I64_HI(mem), op3_reg_hi);
+				ir_emit_store_mem_int(ctx, IR_U32, IR_MEM_I64_HI(mem2), op3_reg_hi);
 			} else
 |.endif
 #endif
@@ -21063,7 +21493,7 @@ static void ir_emit_vector_binop_sse2(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 							|	pcmpeqd xmm(def_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST)
 						} else {
 							|	pcmpeqd xmm(tmp_reg-IR_REG_FP_FIRST), xmm(tmp_reg-IR_REG_FP_FIRST)
-							|	psllw xmm(tmp_reg-IR_REG_FP_FIRST), 31
+							|	pslld xmm(tmp_reg-IR_REG_FP_FIRST), 31
 							|	pxor xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp_reg-IR_REG_FP_FIRST)
 							|	pxor xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
 							|	pcmpgtd xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp_reg-IR_REG_FP_FIRST)
@@ -21512,6 +21942,42 @@ static void ir_emit_vector_binop_sse2(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 					IR_ASSERT(IR_IS_TYPE_FP(element_type));
 					|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 4
 				}
+				break;
+			case IR_LT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				if (def_reg != op1_reg) {
+					|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 1
+				break;
+			case IR_LE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				if (def_reg != op1_reg) {
+					|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 2
+				break;
+			case IR_UGT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				if (def_reg != op1_reg) {
+					|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 6
+				break;
+			case IR_UGE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				if (def_reg != op1_reg) {
+					|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 5
+				break;
+			case IR_ORDERED:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 7
+				break;
+			case IR_UNORDERED:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_SSE_FP_VEC_REG_MEM_TXT_OP cmpp, element_type, def_reg, mem, 3
 				break;
 		}
 	}
@@ -22062,7 +22528,7 @@ static void ir_emit_vector_binop_avx(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 					}
 				} else {
 					IR_ASSERT(IR_IS_TYPE_FP(element_type));
-					|	ASM_AVX_FP_VEC_REG_REG_REG_TXT_OP vcmpp, element_type, width, def_reg, op2_reg, op1_reg, 6
+					|	ASM_AVX_FP_VEC_REG_REG_REG_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, op2_reg, 9
 				}
 				break;
 			case IR_UGT:
@@ -22300,7 +22766,7 @@ static void ir_emit_vector_binop_avx(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 					}
 				} else {
 					IR_ASSERT(IR_IS_TYPE_FP(element_type));
-					|	ASM_AVX_FP_VEC_REG_REG_REG_TXT_OP vcmpp, element_type, width, def_reg, op2_reg, op1_reg, 5
+					|	ASM_AVX_FP_VEC_REG_REG_REG_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, op2_reg, 10
 				}
 				break;
 			case IR_UGE:
@@ -23201,6 +23667,46 @@ static void ir_emit_vector_binop_avx(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 					IR_ASSERT(IR_IS_TYPE_FP(element_type));
 					|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 4
 				}
+				break;
+			case IR_LT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 1
+				break;
+			case IR_GT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 14
+				break;
+			case IR_LE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 2
+				break;
+			case IR_GE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 13
+				break;
+			case IR_ULT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 9
+				break;
+			case IR_UGT:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 6
+				break;
+			case IR_ULE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 10
+				break;
+			case IR_UGE:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 5
+				break;
+			case IR_ORDERED:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 7
+				break;
+			case IR_UNORDERED:
+				IR_ASSERT(IR_IS_TYPE_FP(element_type));
+				|	ASM_AVX_FP_VEC_REG_REG_MEM_TXT_OP vcmpp, element_type, width, def_reg, op1_reg, mem, 3
 				break;
 		}
 	}
@@ -26789,6 +27295,107 @@ static void ir_emit_vector_int2fp(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 		ir_emit_store(ctx, insn->type, def, def_reg);
 	}
 }
+
+static void ir_emit_vector_cond(ir_ctx *ctx, ir_ref def, ir_insn *insn)
+{
+	ir_type type = insn->type;
+	ir_backend_data *data = ctx->data;
+	dasm_State **Dst = &data->dasm_state;
+	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
+	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg op2_reg = ctx->regs[def][2];
+	ir_reg op3_reg = ctx->regs[def][3];
+	uint32_t width, element_size;
+
+	IR_ASSERT(IR_IS_TYPE_VECTOR(type));
+	width = IR_VECTOR_SIZE(type);
+	element_size = ir_type_size[IR_VECTOR_BASE_TYPE(type)];
+
+	// TODO: COND with constant op1 may be implemented through PLENDPS/PLENDPD/PBLENDW/PBLENDD ???
+	// TODO: SSE4.1 may use BLENDVPS ???
+	// TODO: Fuze op2/op3 const/mem ???
+
+	IR_ASSERT(def_reg != IR_REG_NONE && op1_reg != IR_REG_NONE && op1_reg != IR_REG_NONE && op3_reg != IR_REG_NONE);
+
+	if (IR_REG_SPILLED(op1_reg)) {
+		op1_reg = IR_REG_NUM(op1_reg);
+		ir_emit_load(ctx, ctx->ir_base[insn->op1].type, op1_reg, insn->op1);
+	}
+	if (IR_REG_SPILLED(op2_reg)) {
+		op2_reg = IR_REG_NUM(op2_reg);
+		ir_emit_load(ctx, insn->type, op2_reg, insn->op2);
+	}
+	if (IR_REG_SPILLED(op3_reg)) {
+		op3_reg = IR_REG_NUM(op3_reg);
+		ir_emit_load(ctx, insn->type, op3_reg, insn->op3);
+	}
+
+	if (ctx->mflags & IR_X86_AVX) {
+		if (width == 32) {
+			if (element_size == 4) {
+				|	vblendvps ymm(def_reg-IR_REG_FP_FIRST), ymm(op3_reg-IR_REG_FP_FIRST), ymm(op2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+			} else if (element_size == 8) {
+				|	vblendvpd ymm(def_reg-IR_REG_FP_FIRST), ymm(op3_reg-IR_REG_FP_FIRST), ymm(op2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+			} else if (ctx->mflags & IR_X86_AVX2) {
+				IR_ASSERT(element_size == 1 || element_size == 2);
+				|	vpblendvb ymm(def_reg-IR_REG_FP_FIRST), ymm(op3_reg-IR_REG_FP_FIRST), ymm(op2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				ir_reg tmp_reg = ctx->tmp_regs[def];
+
+				IR_ASSERT(tmp_reg != IR_REG_NONE && tmp_reg != def_reg);
+
+				if (tmp_reg != op1_reg && tmp_reg != op3_reg) {
+					|	vpand   ymm(tmp_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op2_reg-IR_REG_FP_FIRST)
+					|	vpandn  ymm(def_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op3_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(def_reg != op1_reg && def_reg != op3_reg);
+					|	vpand   ymm(def_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op2_reg-IR_REG_FP_FIRST)
+					|	vpandn  ymm(tmp_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op3_reg-IR_REG_FP_FIRST)
+				}
+				|	vpor ymm(def_reg-IR_REG_FP_FIRST), ymm(def_reg-IR_REG_FP_FIRST), ymm(tmp_reg-IR_REG_FP_FIRST)
+			}
+		} else {
+			IR_ASSERT(width <= 16);
+			if (element_size == 4) {
+				|	vblendvps xmm(def_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else if (element_size == 8) {
+				|	vblendvpd xmm(def_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				IR_ASSERT(element_size == 1 || element_size == 2);
+				|	vpblendvb xmm(def_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			}
+		}
+	} else {
+		ir_reg tmp_reg = ctx->tmp_regs[def];
+
+		IR_ASSERT(width <= 16);
+		IR_ASSERT(tmp_reg != IR_REG_NONE && tmp_reg != def_reg && tmp_reg != op1_reg && tmp_reg != op2_reg && tmp_reg != op3_reg);
+		if (def_reg == op1_reg) {
+			|	movdqa xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pand   xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST)
+			|	pandn  xmm(def_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST)
+		} else if (def_reg == op2_reg) {
+			|	movdqa xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pand   xmm(op2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pandn  xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST)
+		} else if (def_reg == op3_reg) {
+			|	movdqa xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pandn  xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST)
+			|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pand   xmm(def_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST)
+		} else {
+			|	movdqa xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	movdqa xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+			|	pand   xmm(tmp_reg-IR_REG_FP_FIRST), xmm(op2_reg-IR_REG_FP_FIRST)
+			|	pandn  xmm(def_reg-IR_REG_FP_FIRST), xmm(op3_reg-IR_REG_FP_FIRST)
+		}
+		|	por xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp_reg-IR_REG_FP_FIRST)
+	}
+
+	if (IR_REG_SPILLED(ctx->regs[def][0])) {
+		ir_emit_store(ctx, insn->type, def, def_reg);
+	}
+}
 #endif
 
 static void ir_emit_exitcall(ir_ctx *ctx, ir_ref def, ir_insn *insn)
@@ -26801,8 +27408,6 @@ static void ir_emit_exitcall(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 #endif
 	dasm_State **Dst = &data->dasm_state;
 	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
-
-	IR_ASSERT(def_reg != IR_REG_NONE);
 
 	|.if X64
 	|	sub rsp, 16*8+16*8+8 /* CPU regs + SSE regs */
@@ -26895,11 +27500,13 @@ static void ir_emit_exitcall(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	|	add esp, 8*4+8*8+16 /* CPU regs + SSE regs */
 	|.endif
 
-	if (def_reg != cc->int_ret_reg) {
-		ir_emit_mov(ctx, insn->type, def_reg, cc->int_ret_reg);
-	}
-	if (IR_REG_SPILLED(ctx->regs[def][0])) {
-		ir_emit_store(ctx, insn->type, def, def_reg);
+	if (def_reg != IR_REG_NONE) {
+		if (def_reg != cc->int_ret_reg) {
+			ir_emit_mov(ctx, insn->type, def_reg, cc->int_ret_reg);
+		}
+		if (IR_REG_SPILLED(ctx->regs[def][0])) {
+			ir_emit_store(ctx, insn->type, def, def_reg);
+		}
 	}
 }
 
@@ -27189,14 +27796,32 @@ static void ir_preallocate_call_stack(ir_ctx *ctx)
 
 void ir_fix_stack_frame(ir_ctx *ctx)
 {
+	ir_backend_data *data = ctx->data;
+	const ir_call_conv_dsc *cc = data->ra_data.cc;
 	uint32_t additional_size = 0;
 
 	ctx->locals_area_size = ctx->stack_frame_size;
 
-	if ((ctx->flags & IR_VARARG_FUNC) && (ctx->flags2 & IR_HAS_VA_START)) {
-		ir_backend_data *data = ctx->data;
-		const ir_call_conv_dsc *cc = data->ra_data.cc;
+	if (ctx->used_preserved_regs) {
+		ir_regset used_preserved_regs = (ir_regset)ctx->used_preserved_regs;
 
+		if (cc
+		 && cc->preserve_16byte_fp_regs
+		 && IR_REGSET_INTERSECTION(used_preserved_regs, IR_REGSET_FP) != IR_REGSET_EMPTY) {
+			additional_size +=
+				IR_REGSET_COUNT(IR_REGSET_INTERSECTION(used_preserved_regs, IR_REGSET_GP)) * sizeof(void*);
+			if (ctx->flags & IR_USE_FRAME_POINTER) {
+				additional_size = IR_ALIGNED_SIZE(additional_size + sizeof(void*) * 2, 16) - sizeof(void*) * 2;
+			} else {
+				additional_size = IR_ALIGNED_SIZE(additional_size + sizeof(void*), 16) - sizeof(void*);
+			}
+			additional_size += IR_REGSET_COUNT(IR_REGSET_INTERSECTION(used_preserved_regs, IR_REGSET_FP)) * 16;
+		} else {
+			additional_size += IR_REGSET_COUNT(used_preserved_regs) * sizeof(void*);
+		}
+	}
+
+	if ((ctx->flags & IR_VARARG_FUNC) && (ctx->flags2 & IR_HAS_VA_START)) {
 		if (cc->sysv_varargs) {
 			ctx->flags2 |= IR_16B_FRAME_ALIGNMENT;
 			ctx->stack_frame_size = IR_ALIGNED_SIZE(ctx->stack_frame_size, 16);
@@ -27218,16 +27843,6 @@ void ir_fix_stack_frame(ir_ctx *ctx)
 		ctx->used_preserved_regs = tmp;
 	}
 #endif
-
-	if (ctx->used_preserved_regs) {
-		ir_regset used_preserved_regs = (ir_regset)ctx->used_preserved_regs;
-		ir_reg reg;
-		(void) reg;
-
-		IR_REGSET_FOREACH(used_preserved_regs, reg) {
-			additional_size += sizeof(void*);
-		} IR_REGSET_FOREACH_END();
-	}
 
 	ctx->stack_frame_size = IR_ALIGNED_SIZE(ctx->stack_frame_size, sizeof(void*));
 	ctx->stack_frame_size += additional_size;
@@ -27328,8 +27943,8 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 	dasm_init(&data.dasm_state, DASM_MAXSECTION);
 	dasm_setupglobal(&data.dasm_state, dasm_labels, ir_lb_MAX);
 	dasm_setup(&data.dasm_state, dasm_actions);
-	/* labels for each block + for each constant + rodata label + jmp_table label + for each entry */
-	dasm_growpc(&data.dasm_state, ctx->cfg_blocks_count + 1 + ctx->consts_count + 1 + 1 + 1 + ctx->entries_count);
+	/* labels for each block + for each constant + rodata label + jmp_table label + for each entry + shared epilogue */
+	dasm_growpc(&data.dasm_state, ctx->cfg_blocks_count + 1 + ctx->consts_count + 1 + 1 + 1 + ctx->entries_count + 1 + 1);
 	if (data.dasm_state->status != DASM_S_OK) {
 		IR_ASSERT(data.dasm_state->status == DASM_S_NOMEM);
 		dasm_free(&data.dasm_state);
@@ -27402,7 +28017,7 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 		rule = ctx->rules + i;
 
 		while (i <= bb->end) {
-			if (!((*rule) & (IR_FUSED|IR_SKIPPED)))
+			if (!((*rule) & (IR_FUSED|IR_SKIPPED|IR_MOVED)))
 			switch ((*rule) & IR_RULE_MASK) {
 				case IR_VAR:
 				case IR_PARAM:
@@ -27458,6 +28073,9 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 					break;
 				case IR_CTPOP:
 					ir_emit_ctpop(ctx, i, insn);
+					break;
+				case IR_BITREVERSE:
+					ir_emit_bitreverse(ctx, i, insn);
 					break;
 				case IR_INC:
 				case IR_DEC:
@@ -27887,6 +28505,9 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 				case IR_VECTOR_INT2FP:
 					ir_emit_vector_int2fp(ctx, i, insn);
 					break;
+				case IR_VECTOR_COND:
+					ir_emit_vector_cond(ctx, i, insn);
+					break;
 #endif
 #if IR_X86_I64
 				case IR_CMP_I64:
@@ -27915,6 +28536,9 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 					break;
 				case IR_OP_I64:
 					ir_emit_op_i64(ctx, i, insn);
+					break;
+				case IR_BITREVERSE_I64:
+					ir_emit_bitreverse_i64(ctx, i, insn);
 					break;
 				case IR_BOOL_NOT_I64:
 					ir_emit_bool_not_i64(ctx, i, insn);

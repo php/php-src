@@ -233,6 +233,12 @@ static bool ir_split_partially_dead_node(ir_ctx *ctx, ir_ref ref, uint32_t b)
 	uint32_t i;
 	ir_gcm_split_data *data = ctx->data;
 
+	if (ctx->ir_base[ref].op == IR_OVERFLOW
+	 || (ctx->ir_base[ref].op >= IR_ADD_OV && ctx->ir_base[ref].op <= IR_MUL_OV)) {
+		/* OVERFLOW must be handled toghether with related ADD/SUB/MUL_OV. Prefer not to split them. */
+		return 0;
+	}
+
 	IR_ASSERT(b > 0 && b <= ctx->cfg_blocks_count);
 
 	/* 1. Find a set of blocks where the node is TOTALLY_USEFUL (not PARTIALLY_DEAD)
@@ -619,20 +625,20 @@ static void ir_gcm_schedule_late(ir_ctx *ctx, ir_ref ref, uint32_t b)
 
 	if (lca != ctx->cfg_map[ref]) {
 		b = ir_gcm_select_best_block(ctx, ref, lca);
-
 		ctx->cfg_map[ref] = b;
+	}
 
-		/* OVERFLOW is a projection of ADD/SUB/MUL_OV and must be scheduled into the same block */
-		if (ctx->ir_base[ref].op >= IR_ADD_OV && ctx->ir_base[ref].op <= IR_MUL_OV) {
-			ir_use_list *use_list = &ctx->use_lists[ref];
-			ir_ref n, *p, use;
+	/* OVERFLOW is a projection of ADD/SUB/MUL_OV and must be scheduled into the same block */
+	if (ctx->ir_base[ref].op >= IR_ADD_OV && ctx->ir_base[ref].op <= IR_MUL_OV) {
+		ir_use_list *use_list = &ctx->use_lists[ref];
+		ir_ref n, *p, use;
 
-			for (n = use_list->count, p = &ctx->use_edges[use_list->refs]; n > 0; p++, n--) {
-				use = *p;
-				if (ctx->ir_base[use].op == IR_OVERFLOW) {
-					ctx->cfg_map[use] = b;
-					break;
-				}
+		b = ctx->cfg_map[ref];
+		for (n = use_list->count, p = &ctx->use_edges[use_list->refs]; n > 0; p++, n--) {
+			use = *p;
+			if (ctx->ir_base[use].op == IR_OVERFLOW) {
+				ctx->cfg_map[use] = b;
+				break;
 			}
 		}
 	}
@@ -1132,6 +1138,41 @@ restart:
 					}
 				} else if (input < IR_TRUE) {
 					*consts_count += ir_count_constant(ctx, _xlat, input);
+				}
+			}
+		}
+
+		if (insn->op == IR_OVERFLOW) {
+			IR_ASSERT(ctx->ir_base[insn->op1].op >= IR_ADD_OV && ctx->ir_base[insn->op1].op <= IR_MUL_OV);
+			if (ctx->ir_base[insn->op1].op >= IR_ADD_OV && ctx->ir_base[insn->op1].op <= IR_MUL_OV) {
+				IR_ASSERT(ctx->cfg_map[insn->op1] == b && "ADD_OV and OVERFLOW must be in the same block");
+				if (_xlat[insn->op1] != (*insns_count) - 1) {
+					ir_ref next = _next[i];
+					ir_ref root = insn->op1;
+
+					/* remove OVERFLOW */
+					_prev[_next[i]] = _prev[i];
+					_next[_prev[i]] = _next[i];
+
+					/* insert "use" after "phis" */
+					/* insert OVERFLOW right after ADD/SUB/MUL_OV */
+					_prev[i] = root;
+					_next[i] = _next[root];
+					_prev[_next[root]] = i;
+					_next[root] = i;
+
+					/* insert OVERFLOW into previously formed scheduling */
+					*insns_count += 1;
+					_xlat[i] = _xlat[root] + 1;
+					i = _next[i];
+					while (i != next) {
+						_xlat[i]++;
+						i = _next[i];
+					}
+					if (i == end) {
+						return;
+					}
+					goto restart;
 				}
 			}
 		}

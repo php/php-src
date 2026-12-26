@@ -76,6 +76,9 @@ extern "C" {
 #define ir_ULE(_op1, _op2)                ir_CMP_OP(IR_ULE, (_op1), (_op2))
 #define ir_UGT(_op1, _op2)                ir_CMP_OP(IR_UGT, (_op1), (_op2))
 
+#define ir_ORDERED(_op1, _op2)            ir_CMP_OP(IR_ORDERED, (_op1), (_op2))
+#define ir_UNORDERED(_op1, _op2)          ir_CMP_OP(IR_UNORDERED, (_op1), (_op2))
+
 #define ir_ADD(_type, _op1, _op2)         ir_BINARY_OP(IR_ADD, (_type), (_op1), (_op2))
 #define ir_ADD_U8(_op1, _op2)             ir_BINARY_OP_U8(IR_ADD, (_op1), (_op2))
 #define ir_ADD_U16(_op1, _op2)            ir_BINARY_OP_U16(IR_ADD, (_op1), (_op2))
@@ -389,6 +392,18 @@ extern "C" {
 #define ir_BSWAP_I32(_op1)                ir_UNARY_OP_I32(IR_BSWAP, (_op1))
 #define ir_BSWAP_I64(_op1)                ir_UNARY_OP_I64(IR_BSWAP, (_op1))
 
+#define ir_BITREVERSE(_type, _op1)        ir_UNARY_OP(IR_BITREVERSE, (_type), (_op1))
+#define ir_BITREVERSE_8(_op1)             ir_UNARY_OP_U8(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U16(_op1)           ir_UNARY_OP_U16(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U32(_op1)           ir_UNARY_OP_U32(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U64(_op1)           ir_UNARY_OP_U64(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_A(_op1)             ir_UNARY_OP_A(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_C(_op1)             ir_UNARY_OP_C(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I8(_op1)            ir_UNARY_OP_I8(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I16(_op1)           ir_UNARY_OP_I16(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I32(_op1)           ir_UNARY_OP_I32(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I64(_op1)           ir_UNARY_OP_I64(IR_BITREVERSE, (_op1))
+
 #define ir_CTPOP(_type, _op1)             ir_UNARY_OP(IR_CTPOP, (_type), (_op1))
 #define ir_CTPOP_8(_op1)                  ir_UNARY_OP_U8(IR_CTPOP, (_op1))
 #define ir_CTPOP_U16(_op1)                ir_UNARY_OP_U16(IR_CTPOP, (_op1))
@@ -493,6 +508,7 @@ extern "C" {
 #define ir_REPLACE(_type, _op1, _op2, _v) ir_fold3(_ir_CTX, IR_OPT(IR_REPLACE, (_type)), (_op1), (_op2), (_v))
 #define ir_SPLAT(_type, _op1)             ir_UNARY_OP(IR_SPLAT, (_type), (_op1))
 #define ir_SHUFFLE(_type, _op1, _op2, _m) ir_fold3(_ir_CTX, IR_OPT(IR_SHUFFLE, (_type)), (_op1), (_op2), (_m))
+#define ir_REDUCE(_type, _op1, _op2)      ir_fold2(_ir_CTX, IR_OPT(IR_REDUCE, (_type)), (_op1), (_op2))
 
 /* Unfoldable variant of COPY */
 #define ir_HARD_COPY(_type, _op1)         ir_emit2(_ir_CTX, IR_OPT(IR_COPY, (_type)), (_op1), IR_COPY_HARD)

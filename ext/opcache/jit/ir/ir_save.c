@@ -398,6 +398,9 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 							first = 0;
 						}
 						break;
+					case IR_OPND_OPC:
+						fprintf(f, "%s%s", first ? "(" : ", ", ir_op_name[ref]);
+						break;
 				}
 			} else if (opnd_kind == IR_OPND_NUM) {
 				fprintf(f, "%s%d", first ? "(" : ", ", ref);
