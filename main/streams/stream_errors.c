@@ -15,11 +15,11 @@
 #define ZEND_ENUM_StreamErrorCode_USE_NAME_TABLE
 #include "php.h"
 #include "php_globals.h"
+#include "php_network.h"
 #include "php_streams.h"
 #include "php_stream_errors.h"
 #include "zend_enum.h"
 #include "zend_exceptions.h"
-#include "ext/standard/file.h"
 #include "stream_errors_arginfo.h"
 
 /* Class entries */
