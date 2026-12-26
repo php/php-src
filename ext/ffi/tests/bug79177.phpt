@@ -22,7 +22,7 @@ echo "done\n";
 --EXPECTF--
 Warning: Uncaught RuntimeException: Not allowed in %s:%d
 Stack trace:
-#0 %s(%d): {closure:%s:%d}()
+#0 [internal function]: {closure:%s:%d}()
 #1 %s(%d): FFI->bug79177()
 #2 {main}
   thrown in %s on line %d

@@ -40,6 +40,11 @@ PHP                                                                        NEWS
 - FFI:
   . Cache prepared libffi CIFs and struct type descriptors across repeated
     non-variadic FFI function calls. (Dmitry Litvin)
+  . Fixed a buffer overflow when passing nested structs by value through FFI.
+    (Dmitry Litvin)
+  . Fixed passing long double arguments through FFI. (Dmitry Litvin)
+  . Fixed FFI continuing a C call after rejecting a char argument whose string
+    length is not 1. (Dmitry Litvin)
 
 - FPM:
   . Use recommended TYPE, HELP order for OpenMetrics metadata.

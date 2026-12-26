@@ -2713,6 +2713,33 @@ PHP_ZEND_TEST_API bug80847_02 ffi_bug80847(bug80847_02 s) {
 	return s;
 }
 
+typedef struct ffi_nested_struct_s {
+	struct {
+		struct {
+			int a, b, c;
+		} p;
+		int q;
+	} m;
+	struct {
+		int d, e;
+	} y;
+} ffi_nested_struct_s;
+
+PHP_ZEND_TEST_API int ffi_nested_struct_sum(ffi_nested_struct_s s) {
+	return s.m.p.a + s.m.p.b + s.m.p.c + s.m.q + s.y.d + s.y.e;
+}
+
+PHP_ZEND_TEST_API int ffi_char_call_count = 0;
+
+PHP_ZEND_TEST_API int ffi_identity_char(char c) {
+	ffi_char_call_count++;
+	return (unsigned char)c;
+}
+
+PHP_ZEND_TEST_API int ffi_sum9(int a, int b, int c, int d, int e, int f, int g, int h, int i) {
+	return a + b + c + d + e + f + g + h + i;
+}
+
 PHP_ZEND_TEST_API void (*bug_gh9090_void_none_ptr)(void) = NULL;
 PHP_ZEND_TEST_API void (*bug_gh9090_void_int_char_ptr)(int, char *) = NULL;
 PHP_ZEND_TEST_API void (*bug_gh9090_void_int_char_var_ptr)(int, char *, ...) = NULL;
