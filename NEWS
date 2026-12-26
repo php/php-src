@@ -142,6 +142,8 @@ PHP                                                                        NEWS
     in the function name. (Jorg Sowa)
   . Fixed tracing JIT crash on array access in functions using compact(),
     extract() or variable variables. (Jorg Sowa)
+  . Fixed bug GH-26518 (JIT: C1 - (C2 - $x) gives wrong results).
+    (Jack Worman)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a
