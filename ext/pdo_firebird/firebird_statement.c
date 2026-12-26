@@ -863,6 +863,12 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 							force_null = (Z_STRLEN_P(parameter) == 0);
 					}
 					if (!force_null) {
+						/* sqllen is a short: a longer string would be cut to its length modulo 64 KB */
+						if (Z_STRLEN_P(parameter) > SHRT_MAX) {
+							const char *msg = "String parameter is too long";
+							php_firebird_error_stmt_with_info(stmt, "22001", strlen("22001"), msg, strlen(msg));
+							return 0;
+						}
 						/* keep the allow-NULL flag */
 						var->sqltype = SQL_TEXT | (var->sqltype & 1);
 						var->sqldata = Z_STRVAL_P(parameter);
