@@ -900,6 +900,30 @@ static int is_valid_path(const char *path)
 }
 /* }}} */
 
+/* A regular file cannot have descendants. Try the common .php/ boundary
+ * before walking back through every component of PATH_INFO. */
+static char *fpm_find_script_end(char *path)
+{
+	struct stat st;
+	char *end = strstr(path, ".php/");
+	if (end) {
+		end += sizeof(".php") - 1;
+		*end = '\0';
+		if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+			return end;
+		}
+		*end = '/';
+	}
+
+	while ((end = strrchr(path, '/')) || (end = strrchr(path, '\\'))) {
+		*end = '\0';
+		if (stat(path, &st) == 0 && S_ISREG(st.st_mode)) {
+			return end;
+		}
+	}
+	return NULL;
+}
+
 /* {{{ init_request_info
 
   initializes request_info structure
@@ -1075,7 +1099,6 @@ static void init_request_info(void)
 		}
 
 		if (CGIG(fix_pathinfo)) {
-			struct stat st;
 			char *real_path = NULL;
 			char *env_redirect_url = FCGI_GETENV(request, "REDIRECT_URL");
 			char *env_document_root = FCGI_GETENV(request, "DOCUMENT_ROOT");
@@ -1123,153 +1146,144 @@ static void init_request_info(void)
 			) {
 				char *pt = estrndup(script_path_translated, script_path_translated_len);
 				int len = script_path_translated_len;
-				char *ptr;
+				char *ptr = fpm_find_script_end(pt);
 
-				if (pt) {
-					while ((ptr = strrchr(pt, '/')) || (ptr = strrchr(pt, '\\'))) {
-						*ptr = 0;
-						if (stat(pt, &st) == 0 && S_ISREG(st.st_mode)) {
-							/*
-							 * okay, we found the base script!
-							 * work out how many chars we had to strip off;
-							 * then we can modify PATH_INFO
-							 * accordingly
-							 *
-							 * we now have the makings of
-							 * PATH_INFO=/test
-							 * SCRIPT_FILENAME=/docroot/info.php
-							 *
-							 * we now need to figure out what docroot is.
-							 * if DOCUMENT_ROOT is set, this is easy, otherwise,
-							 * we have to play the game of hide and seek to figure
-							 * out what SCRIPT_NAME should be
-							 */
-							int ptlen = strlen(pt);
-							int slen = len - ptlen;
-							int pilen = env_path_info ? strlen(env_path_info) : 0;
-							int tflag = 0;
-							char *path_info;
-							if (apache_was_here) {
-								/* recall that PATH_INFO won't exist */
-								path_info = script_path_translated + ptlen;
-								tflag = (slen != 0 && (!orig_path_info || strcmp(orig_path_info, path_info) != 0));
+				if (ptr) {
+					/*
+					 * okay, we found the base script!
+					 * work out how many chars we had to strip off;
+					 * then we can modify PATH_INFO
+					 * accordingly
+					 *
+					 * we now have the makings of
+					 * PATH_INFO=/test
+					 * SCRIPT_FILENAME=/docroot/info.php
+					 *
+					 * we now need to figure out what docroot is.
+					 * if DOCUMENT_ROOT is set, this is easy, otherwise,
+					 * we have to play the game of hide and seek to figure
+					 * out what SCRIPT_NAME should be
+					 */
+					int ptlen = ptr - pt;
+					int slen = len - ptlen;
+					int pilen = env_path_info ? strlen(env_path_info) : 0;
+					int tflag = 0;
+					char *path_info;
+					if (apache_was_here) {
+						/* recall that PATH_INFO won't exist */
+						path_info = script_path_translated + ptlen;
+						tflag = (slen != 0 && (!orig_path_info || strcmp(orig_path_info, path_info) != 0));
+					} else {
+						path_info = (env_path_info && pilen > slen) ? env_path_info + pilen - slen : NULL;
+						tflag = path_info && (orig_path_info != path_info);
+					}
+
+					if (tflag) {
+						char *decoded_path_info = NULL;
+						if (orig_path_info) {
+							char old;
+
+							FCGI_PUTENV(request, "ORIG_PATH_INFO", orig_path_info);
+							old = path_info[0];
+							path_info[0] = 0;
+							if (!orig_script_name ||
+								strcmp(orig_script_name, env_path_info) != 0) {
+								if (orig_script_name) {
+									FCGI_PUTENV(request, "ORIG_SCRIPT_NAME", orig_script_name);
+								}
+								SG(request_info).request_uri = FCGI_PUTENV(request, "SCRIPT_NAME", env_path_info);
 							} else {
-								path_info = (env_path_info && pilen > slen) ? env_path_info + pilen - slen : NULL;
-								tflag = path_info && (orig_path_info != path_info);
+								SG(request_info).request_uri = orig_script_name;
 							}
-
-							if (tflag) {
-								char *decoded_path_info = NULL;
-								if (orig_path_info) {
-									char old;
-
-									FCGI_PUTENV(request, "ORIG_PATH_INFO", orig_path_info);
-									old = path_info[0];
-									path_info[0] = 0;
-									if (!orig_script_name ||
-										strcmp(orig_script_name, env_path_info) != 0) {
-										if (orig_script_name) {
-											FCGI_PUTENV(request, "ORIG_SCRIPT_NAME", orig_script_name);
-										}
-										SG(request_info).request_uri = FCGI_PUTENV(request, "SCRIPT_NAME", env_path_info);
-									} else {
-										SG(request_info).request_uri = orig_script_name;
-									}
-									path_info[0] = old;
-								} else if (apache_was_here && env_script_name) {
-									/* Using mod_proxy_fcgi and ProxyPass, apache cannot set PATH_INFO
-									 * As we can extract PATH_INFO from PATH_TRANSLATED
-									 * it is probably also in SCRIPT_NAME and need to be removed
-									 */
-									size_t decoded_path_info_len = 0;
-									if (CGIG(fcgi_script_path_encoded) && strchr(path_info, '%')) {
-										decoded_path_info = estrdup(path_info);
-										decoded_path_info_len = php_raw_url_decode(decoded_path_info, strlen(path_info));
-									}
-									size_t snlen = strlen(env_script_name);
-									size_t env_script_file_info_start = 0;
-									if (
-										(
-											snlen > slen &&
-											!strcmp(env_script_name + (env_script_file_info_start = snlen - slen), path_info)
-										) ||
-										(
-											decoded_path_info &&
-											snlen > decoded_path_info_len &&
-											!strcmp(env_script_name + (env_script_file_info_start = snlen - decoded_path_info_len), decoded_path_info)
-										)
-									) {
-										FCGI_PUTENV(request, "ORIG_SCRIPT_NAME", orig_script_name);
-										env_script_name[env_script_file_info_start] = 0;
-										SG(request_info).request_uri = FCGI_PUTENV(request, "SCRIPT_NAME", env_script_name);
-									}
-								}
-								if (decoded_path_info) {
-									env_path_info = FCGI_PUTENV(request, "PATH_INFO", decoded_path_info);
-									efree(decoded_path_info);
-								} else {
-									env_path_info = FCGI_PUTENV(request, "PATH_INFO", path_info);
-								}
-							}
-							if (!orig_script_filename ||
-								strcmp(orig_script_filename, pt) != 0) {
-								if (orig_script_filename) {
-									FCGI_PUTENV(request, "ORIG_SCRIPT_FILENAME", orig_script_filename);
-								}
-								script_path_translated = FCGI_PUTENV(request, "SCRIPT_FILENAME", pt);
-							}
-
-							/* figure out docroot
-							 * SCRIPT_FILENAME minus SCRIPT_NAME
+							path_info[0] = old;
+						} else if (apache_was_here && env_script_name) {
+							/* Using mod_proxy_fcgi and ProxyPass, apache cannot set PATH_INFO
+							 * As we can extract PATH_INFO from PATH_TRANSLATED
+							 * it is probably also in SCRIPT_NAME and need to be removed
 							 */
-							if (env_document_root) {
-								int l = strlen(env_document_root);
-								int path_translated_len = 0;
-								char *path_translated = NULL;
-
-								if (l && env_document_root[l - 1] == '/') {
-									--l;
-								}
-
-								/* we have docroot, so we should have:
-								 * DOCUMENT_ROOT=/docroot
-								 * SCRIPT_FILENAME=/docroot/info.php
-								 */
-
-								/* PATH_TRANSLATED = DOCUMENT_ROOT + PATH_INFO */
-								path_translated_len = l + (env_path_info ? strlen(env_path_info) : 0);
-								path_translated = zend_cstr_concat(
-									env_document_root, l,
-									env_path_info, path_translated_len - l);
-								if (orig_path_translated) {
-									FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
-								}
-								env_path_translated = FCGI_PUTENV(request, "PATH_TRANSLATED", path_translated);
-								efree(path_translated);
-							} else if (	env_script_name &&
-										strstr(pt, env_script_name)
-							) {
-								/* PATH_TRANSLATED = PATH_TRANSLATED - SCRIPT_NAME + PATH_INFO */
-								int ptlen = strlen(pt) - strlen(env_script_name);
-								int path_translated_len = ptlen + (env_path_info ? strlen(env_path_info) : 0);
-								char *path_translated = NULL;
-
-								path_translated = zend_cstr_concat(
-									pt, ptlen,
-									env_path_info, path_translated_len - ptlen);
-								if (orig_path_translated) {
-									FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
-								}
-								env_path_translated = FCGI_PUTENV(request, "PATH_TRANSLATED", path_translated);
-								efree(path_translated);
+							size_t decoded_path_info_len = 0;
+							if (CGIG(fcgi_script_path_encoded) && strchr(path_info, '%')) {
+								decoded_path_info = estrdup(path_info);
+								decoded_path_info_len = php_raw_url_decode(decoded_path_info, strlen(path_info));
 							}
-							break;
+							size_t snlen = strlen(env_script_name);
+							size_t env_script_file_info_start = 0;
+							if (
+								(
+									snlen > slen &&
+									!strcmp(env_script_name + (env_script_file_info_start = snlen - slen), path_info)
+								) ||
+								(
+									decoded_path_info &&
+									snlen > decoded_path_info_len &&
+									!strcmp(env_script_name + (env_script_file_info_start = snlen - decoded_path_info_len), decoded_path_info)
+								)
+							) {
+								FCGI_PUTENV(request, "ORIG_SCRIPT_NAME", orig_script_name);
+								env_script_name[env_script_file_info_start] = 0;
+								SG(request_info).request_uri = FCGI_PUTENV(request, "SCRIPT_NAME", env_script_name);
+							}
+						}
+						if (decoded_path_info) {
+							env_path_info = FCGI_PUTENV(request, "PATH_INFO", decoded_path_info);
+							efree(decoded_path_info);
+						} else {
+							env_path_info = FCGI_PUTENV(request, "PATH_INFO", path_info);
 						}
 					}
+					if (!orig_script_filename ||
+						strcmp(orig_script_filename, pt) != 0) {
+						if (orig_script_filename) {
+							FCGI_PUTENV(request, "ORIG_SCRIPT_FILENAME", orig_script_filename);
+						}
+						script_path_translated = FCGI_PUTENV(request, "SCRIPT_FILENAME", pt);
+					}
+
+					/* figure out docroot
+					 * SCRIPT_FILENAME minus SCRIPT_NAME
+					 */
+					if (env_document_root) {
+						int l = strlen(env_document_root);
+						int path_translated_len = 0;
+						char *path_translated = NULL;
+
+						if (l && env_document_root[l - 1] == '/') {
+							--l;
+						}
+
+						/* we have docroot, so we should have:
+						 * DOCUMENT_ROOT=/docroot
+						 * SCRIPT_FILENAME=/docroot/info.php
+						 */
+
+						/* PATH_TRANSLATED = DOCUMENT_ROOT + PATH_INFO */
+						path_translated_len = l + (env_path_info ? strlen(env_path_info) : 0);
+						path_translated = zend_cstr_concat(
+							env_document_root, l,
+							env_path_info, path_translated_len - l);
+						if (orig_path_translated) {
+							FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
+						}
+						env_path_translated = FCGI_PUTENV(request, "PATH_TRANSLATED", path_translated);
+						efree(path_translated);
+					} else if (	env_script_name &&
+								strstr(pt, env_script_name)
+					) {
+						/* PATH_TRANSLATED = PATH_TRANSLATED - SCRIPT_NAME + PATH_INFO */
+						int ptlen = strlen(pt) - strlen(env_script_name);
+						int path_translated_len = ptlen + (env_path_info ? strlen(env_path_info) : 0);
+						char *path_translated = NULL;
+
+						path_translated = zend_cstr_concat(
+							pt, ptlen,
+							env_path_info, path_translated_len - ptlen);
+						if (orig_path_translated) {
+							FCGI_PUTENV(request, "ORIG_PATH_TRANSLATED", orig_path_translated);
+						}
+						env_path_translated = FCGI_PUTENV(request, "PATH_TRANSLATED", path_translated);
+						efree(path_translated);
+					}
 				} else {
-					ptr = NULL;
-				}
-				if (!ptr) {
 					/*
 					 * if we stripped out all the '/' and still didn't find
 					 * a valid path... we will fail, badly. of course we would

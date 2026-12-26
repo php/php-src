@@ -33,13 +33,15 @@ $tester = new FPM\Tester($cfg, $code);
 [$sourceFilePath, $scriptName] = $tester->createSourceFileAndScriptName();
 $tester->start();
 $tester->expectLogStartNotices();
-$tester
-    ->request(
-        uri: $scriptName . '/pinfo',
-        scriptFilename: "proxy:fcgi://" . $tester->getAddr() . $sourceFilePath . '/pinfo',
-        scriptName: $scriptName . '/pinfo'
-    )
-    ->expectBody([$scriptName, $scriptName . '/pinfo', $sourceFilePath, '/pinfo', $scriptName . '/pinfo']);
+foreach (['/pinfo', '/api/v1/products/42/reviews'] as $pathInfo) {
+    $tester
+        ->request(
+            uri: $scriptName . $pathInfo,
+            scriptFilename: "proxy:fcgi://" . $tester->getAddr() . $sourceFilePath . $pathInfo,
+            scriptName: $scriptName . $pathInfo
+        )
+        ->expectBody([$scriptName, $scriptName . $pathInfo, $sourceFilePath, $pathInfo, $scriptName . $pathInfo]);
+}
 $tester->terminate();
 $tester->close();
 
