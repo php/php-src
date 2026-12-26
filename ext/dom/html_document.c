@@ -422,7 +422,7 @@ static dom_character_encoding_data dom_determine_encoding(const char *source, si
 	if (entry == NULL) {
 		goto fallback;
 	}
-	result.encoding_data = lxb_encoding_data_by_pre_name(entry->name, entry->end - entry->name);
+	result.encoding_data = lxb_encoding_data_prescan_validate(entry->name, entry->end - entry->name);
 	if (!result.encoding_data) {
 		goto fallback;
 	}

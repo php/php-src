@@ -70,6 +70,8 @@ PHP                                                                        NEWS
     (Jorg Sowa)
 
 - Intl:
+  . Added Locale::getParent(). (Weilin Du)
+  . Added Locale::getName() and Locale::getBaseName(). (Weilin Du)
   . Added Locale::getISOLanguages() and Locale::getISOCountries(). (Weilin Du)
   . Added Locale::getISO3Language() and Locale::getISO3Country(). (Weilin Du)
   . Added IntlCalendar::getTemporalMonthCode(). (Weilin Du)
@@ -112,6 +114,10 @@ PHP                                                                        NEWS
     on 64-bit Windows (GH-26334). (Xuyang Zhang)
   . NumberFormatter::setPattern() and numfmt_set_pattern() now set the global
     intl error code on failure (GH-26371). (Xuyang Zhang)
+  . Normalizer::normalize() and normalizer_normalize() now parse arguments
+    faster and avoid copying ASCII input on the fast path. (Xuyang Zhang)
+  . Improved performance of grapheme_strrev() for long strings containing
+    multibyte characters. (Weilin Du)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
@@ -159,6 +165,9 @@ PHP                                                                        NEWS
     failed reconnection. (Kamil Tekiela)
   . Fixed memory leak when closing a prepared statement after its connection
     was killed. (Kamil Tekiela)
+  . Fixed crash in mysqli_execute_query() on persistent connections. (Kamil Tekiela)
+  . Fixed mysqli_execute_query() not reporting a missing index for statements
+    without a result set. (Kamil Tekiela)
 
 - MySQLnd:
   . Fixed field_count not resetting on OK packet. (Kamil Tekiela)
@@ -178,6 +187,9 @@ PHP                                                                        NEWS
   . Fixed OSS-Fuzz #545352966 (default value AST of an SHM-persisted partial).
     (ndossche)
   . Fixed JIT ignoring exceptions from typed property set hooks. (David Carlier)
+  . Fixed bug GH-26388 (JIT and optimizer ignoring exceptions and diagnostics
+    from NAN coercion, untyped property set hooks, 0 ** -1 and bitwise compound
+    assignments). (David Carlier, Jiang Yuancheng)
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
@@ -274,6 +286,8 @@ PHP                                                                        NEWS
     rmdir(), touch(), chmod() or stat(). (Ilia Alshanetsky)
 
 - Standard:
+  . Fixed proc_open() pipe handling when extensions store non-stream
+    resources in proc->pipes. (Levi Morrison)
   . Made extension names in ini_get_all() case-insensitive. (Weilin Du)
   . Fixed bug GH-25387 (Uploaded files leak in request_parse_body()).
     (Kévin Dunglas)
@@ -308,6 +322,8 @@ PHP                                                                        NEWS
     password_needs_rehash() stricter. (Andrey Andreev)
   . Improved performance of array_chunk() when not preserving keys.
     (mehmetcansahin)
+  . Improved performance of chunk_split() when $separator is empty or
+    $length equals the input string length. (Weilin Du)
   . Improved performance of resolving the charset of HTML functions,
     especially UTF-8. (Nicolas Grekas)
   . Improved performance of htmlspecialchars() when nothing needs encoding.
@@ -319,17 +335,22 @@ PHP                                                                        NEWS
     searching for a string. (Alexander Danilov)
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length. (Weilin Du)
+  . Improved performance of similar_text() when either string is empty or
+    one string contains the other. (Weilin Du)
   . Fixed bug GH-25960 (getimagesize() accepts a JPEG 2000 header with missing
     component descriptors). (kid-lxy)
   . Fixed bug GH-25964 (getimagesize() accepts WebP VP8 and VP8L headers with
     invalid signatures). (Lazizbek Ergashev)
   . Improved performance of the string.toupper and string.tolower stream
     filters. (Alexander Danilov)
+  . Improved performance of ucwords() when $separators is empty. (Weilin Du)
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)
   . Fixed bug GH-25967 (umask() now throws a ValueError for masks outside
     0..07777). (Sanket Patel, Weilin Du)
+  . Improved performance of array_unique() with SORT_STRING on
+    integer-heavy arrays. (Ilia Alshanetsky, Weilin Du)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

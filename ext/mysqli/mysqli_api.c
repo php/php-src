@@ -453,10 +453,10 @@ PHP_FUNCTION(mysqli_stmt_execute)
 		RETVAL_FALSE;
 	} else {
 		RETVAL_TRUE;
-	}
 
-	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		}
 	}
 }
 /* }}} */
@@ -465,9 +465,6 @@ void close_stmt_and_copy_errors(MY_STMT *stmt, MY_MYSQL *mysql)
 {
 	/* mysql_stmt_close() clears errors, so we have to store them temporarily */
 	MYSQLND_ERROR_INFO error_info = *stmt->stmt->data->error_info;
-	stmt->stmt->data->error_info->error_list.head = NULL;
-	stmt->stmt->data->error_info->error_list.tail = NULL;
-	stmt->stmt->data->error_info->error_list.count = 0;
 
 	/* we also remember affected_rows which gets cleared too */
 	uint64_t affected_rows = mysql->mysql->data->upsert_status->affected_rows;
@@ -477,8 +474,11 @@ void close_stmt_and_copy_errors(MY_STMT *stmt, MY_MYSQL *mysql)
 	php_clear_stmt_bind(stmt);
 
 	/* restore error messages, but into the mysql object */
-	zend_llist_clean(&mysql->mysql->data->error_info->error_list);
-	*mysql->mysql->data->error_info = error_info;
+	MYSQLND_ERROR_INFO *conn_error_info = mysql->mysql->data->error_info;
+	conn_error_info->m->reset(conn_error_info);
+	if (error_info.error_no) {
+		conn_error_info->m->set_client_error(conn_error_info, error_info.error_no, error_info.sqlstate, error_info.error);
+	}
 	mysql->mysql->data->upsert_status->affected_rows = affected_rows;
 }
 
@@ -575,22 +575,18 @@ PHP_FUNCTION(mysqli_execute_query)
 	if (mysql_stmt_execute(stmt->stmt)) {
 		MYSQLI_REPORT_STMT_ERROR(stmt->stmt);
 
-		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
-		}
-
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_FALSE;
 	}
 
 	if (!mysql_stmt_field_count(stmt->stmt)) {
 		/* no result set - not a SELECT */
+		if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+			php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
+		}
+
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_TRUE;
-	}
-
-	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
-		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
 	}
 
 	/* get result */
@@ -599,6 +595,10 @@ PHP_FUNCTION(mysqli_execute_query)
 
 		close_stmt_and_copy_errors(stmt, mysql);
 		RETURN_FALSE;
+	}
+
+	if (MyG(report_mode) & MYSQLI_REPORT_INDEX) {
+		php_mysqli_report_index(stmt->query, mysqli_stmt_server_status(stmt->stmt));
 	}
 
 	mysqli_resource = (MYSQLI_RESOURCE *)ecalloc (1, sizeof(MYSQLI_RESOURCE));

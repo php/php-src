@@ -4941,6 +4941,66 @@ ZEND_API zend_result zend_ssa_inference(zend_arena **arena, const zend_op_array 
 /* Key types whose conversion to an array offset may emit a diagnostic */
 #define MAY_BE_THROWING_KEY (MAY_BE_NULL|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)
 
+static bool zend_binary_op_may_throw(uint8_t opcode, const zend_op *opline, const zend_ssa_op *ssa_op, const zend_op_array *op_array, const zend_ssa *ssa, uint32_t t1, uint32_t t2)
+{
+	switch (opcode) {
+		case ZEND_ADD:
+			if ((t1 & MAY_BE_ANY) == MAY_BE_ARRAY
+			 && (t2 & MAY_BE_ANY) == MAY_BE_ARRAY) {
+				return false;
+			}
+			return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
+				(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
+		case ZEND_DIV:
+			if (!OP2_HAS_RANGE() ||
+				(OP2_MIN_RANGE() <= 0 && OP2_MAX_RANGE() >= 0)) {
+				/* Division by zero */
+				return true;
+			}
+			ZEND_FALLTHROUGH;
+		case ZEND_SUB:
+		case ZEND_MUL:
+		case ZEND_POW:
+			if (opcode == ZEND_POW
+			 && !((t1 & MAY_BE_ANY) == MAY_BE_LONG && OP1_HAS_RANGE()
+					&& (OP1_MIN_RANGE() > 0 || OP1_MAX_RANGE() < 0))
+			 && !((t2 & MAY_BE_ANY) == MAY_BE_LONG && OP2_HAS_RANGE() && OP2_MIN_RANGE() >= 0)) {
+				return true;
+			}
+			return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
+				(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
+		/* Ops may throw if not an integer */
+		case ZEND_MOD:
+			if (!OP2_HAS_RANGE() ||
+				(OP2_MIN_RANGE() <= 0 && OP2_MAX_RANGE() >= 0)) {
+				/* Division by zero */
+				return true;
+			}
+			ZEND_FALLTHROUGH;
+		case ZEND_SL:
+		case ZEND_SR:
+			return (t1 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
+				(t2 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
+				!OP2_HAS_RANGE() ||
+				OP2_MIN_RANGE() < 0;
+		case ZEND_CONCAT:
+		case ZEND_FAST_CONCAT:
+			return (t1 & (MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT)) ||
+				(t2 & (MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT));
+		case ZEND_BW_OR:
+		case ZEND_BW_AND:
+		case ZEND_BW_XOR:
+			if ((t1 & MAY_BE_ANY) == MAY_BE_STRING
+			 && (t2 & MAY_BE_ANY) == MAY_BE_STRING) {
+				return false;
+			}
+			return (t1 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
+				(t2 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
+		default:
+			return true;
+	}
+}
+
 ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op, const zend_op_array *op_array, const zend_ssa *ssa, uint32_t t1, uint32_t t2)
 {
 	if (opline->op1_type == IS_CV) {
@@ -5073,51 +5133,19 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 			}
 			return false;
 		case ZEND_ADD:
-			if ((t1 & MAY_BE_ANY) == MAY_BE_ARRAY
-			 && (t2 & MAY_BE_ANY) == MAY_BE_ARRAY) {
-				return false;
-			}
-			return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-				(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-		case ZEND_DIV:
-			if (!OP2_HAS_RANGE() ||
-				(OP2_MIN_RANGE() <= 0 && OP2_MAX_RANGE() >= 0)) {
-				/* Division by zero */
-				return true;
-			}
-			ZEND_FALLTHROUGH;
 		case ZEND_SUB:
 		case ZEND_MUL:
+		case ZEND_DIV:
 		case ZEND_POW:
-			return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-				(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-		/* Ops may throw if not an integer */
 		case ZEND_MOD:
-			if (!OP2_HAS_RANGE() ||
-				(OP2_MIN_RANGE() <= 0 && OP2_MAX_RANGE() >= 0)) {
-				/* Division by zero */
-				return true;
-			}
-			ZEND_FALLTHROUGH;
 		case ZEND_SL:
 		case ZEND_SR:
-			return (t1 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-				(t2 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-				!OP2_HAS_RANGE() ||
-				OP2_MIN_RANGE() < 0;
 		case ZEND_CONCAT:
 		case ZEND_FAST_CONCAT:
-			return (t1 & (MAY_BE_ARRAY|MAY_BE_OBJECT)) ||
-				(t2 & (MAY_BE_ARRAY|MAY_BE_OBJECT));
 		case ZEND_BW_OR:
 		case ZEND_BW_AND:
 		case ZEND_BW_XOR:
-			if ((t1 & MAY_BE_ANY) == MAY_BE_STRING
-			 && (t2 & MAY_BE_ANY) == MAY_BE_STRING) {
-				return false;
-			}
-			return (t1 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-				(t2 & (MAY_BE_STRING|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
+			return zend_binary_op_may_throw(opline->opcode, opline, ssa_op, op_array, ssa, t1, t2);
 		case ZEND_BW_NOT:
 			return (t1 & (MAY_BE_NULL|MAY_BE_FALSE|MAY_BE_TRUE|MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
 		case ZEND_PRE_INC:
@@ -5145,7 +5173,8 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 			/* NAN Cast to bool will warn, but if we have a range it is fine */
 			return (t1 & MAY_BE_OBJECT) || ((t1 & MAY_BE_DOUBLE) && !OP1_HAS_RANGE());
 		case ZEND_BOOL_XOR:
-			return (t1 & MAY_BE_OBJECT) || (t2 & MAY_BE_OBJECT);
+			/* NAN cast to bool will warn */
+			return (t1 & (MAY_BE_OBJECT|MAY_BE_DOUBLE)) || (t2 & (MAY_BE_OBJECT|MAY_BE_DOUBLE));
 		case ZEND_IS_EQUAL:
 		case ZEND_IS_NOT_EQUAL:
 		case ZEND_IS_SMALLER:
@@ -5158,47 +5187,7 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 			}
 			return (t1 & (MAY_BE_OBJECT|MAY_BE_ARRAY_OF_ARRAY|MAY_BE_ARRAY_OF_OBJECT)) || (t2 & (MAY_BE_OBJECT|MAY_BE_ARRAY_OF_ARRAY|MAY_BE_ARRAY_OF_OBJECT));
 		case ZEND_ASSIGN_OP:
-			if (opline->extended_value == ZEND_ADD) {
-				if ((t1 & MAY_BE_ANY) == MAY_BE_ARRAY
-				 && (t2 & MAY_BE_ANY) == MAY_BE_ARRAY) {
-					return false;
-				}
-				return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-			} else if (opline->extended_value == ZEND_DIV ||
-				opline->extended_value == ZEND_MOD) {
-				if (!OP2_HAS_RANGE() ||
-					(OP2_MIN_RANGE() <= 0 && OP2_MAX_RANGE() >= 0)) {
-					/* Division by zero */
-					return true;
-				}
-				return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-			} else if (opline->extended_value == ZEND_SUB ||
-				opline->extended_value == ZEND_MUL ||
-				opline->extended_value == ZEND_POW) {
-				return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-			} else if (opline->extended_value == ZEND_SL ||
-				opline->extended_value == ZEND_SR) {
-				return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					!OP2_HAS_RANGE() ||
-					OP2_MIN_RANGE() < 0;
-			} else if (opline->extended_value == ZEND_CONCAT) {
-				return (t1 & (MAY_BE_ARRAY|MAY_BE_OBJECT)) ||
-					(t2 & (MAY_BE_ARRAY|MAY_BE_OBJECT));
-			} else if (opline->extended_value == ZEND_BW_OR ||
-				opline->extended_value == ZEND_BW_AND ||
-				opline->extended_value == ZEND_BW_XOR) {
-				if ((t1 & MAY_BE_ANY) == MAY_BE_STRING
-				 && (t2 & MAY_BE_ANY) == MAY_BE_STRING) {
-					return false;
-				}
-				return (t1 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE)) ||
-					(t2 & (MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_OBJECT|MAY_BE_RESOURCE));
-			}
-			return true;
+			return zend_binary_op_may_throw(opline->extended_value, opline, ssa_op, op_array, ssa, t1, t2);
 		case ZEND_ASSIGN:
 			if (t1 & MAY_BE_REF) {
 				return true;
@@ -5260,6 +5249,9 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 				const zend_property_info *prop_info =
 					zend_hash_find_ptr(&ce->properties_info, prop_name);
 				if (prop_info) {
+					if (prop_info->hooks) {
+						return true;
+					}
 					if (ZEND_TYPE_IS_SET(prop_info->type)) {
 						uint32_t type_mask = ZEND_TYPE_PURE_MASK(prop_info->type);
 
@@ -5267,7 +5259,6 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 						 * and the value already has this type: the old value has no destructor.
 						 * If the property holds a reference, all its type sources accept this type because they accept the current value. */
 						if ((prop_info->flags & (ZEND_ACC_READONLY|ZEND_ACC_PPP_SET_MASK))
-						 || prop_info->hooks
 						 || ZEND_TYPE_IS_COMPLEX(prop_info->type)
 						 || (type_mask & ~(MAY_BE_NULL|MAY_BE_BOOL|MAY_BE_LONG|MAY_BE_DOUBLE|MAY_BE_STRING))
 						 /* single type, this excludes bool too as a reference can exist to true or false standalone types. */
@@ -5286,7 +5277,7 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 		case ZEND_ROPE_INIT:
 		case ZEND_ROPE_ADD:
 		case ZEND_ROPE_END:
-			return t2 & (MAY_BE_ARRAY|MAY_BE_OBJECT);
+			return t2 & (MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT);
 		case ZEND_INIT_ARRAY:
 			return (opline->op2_type != IS_UNUSED) && (t2 & MAY_BE_THROWING_KEY);
 		case ZEND_ADD_ARRAY_ELEMENT:
@@ -5329,11 +5320,11 @@ ZEND_API bool zend_may_throw_ex(const zend_op *opline, const zend_ssa_op *ssa_op
 				case IS_DOUBLE:
 					return (t1 & MAY_BE_OBJECT);
 				case IS_STRING:
-					return (t1 & (MAY_BE_ARRAY|MAY_BE_OBJECT));
+					return (t1 & (MAY_BE_DOUBLE|MAY_BE_ARRAY|MAY_BE_OBJECT));
 				case IS_ARRAY:
-					return (t1 & MAY_BE_OBJECT);
+					return (t1 & (MAY_BE_DOUBLE|MAY_BE_OBJECT));
 				case IS_OBJECT:
-					return false;
+					return (t1 & MAY_BE_DOUBLE);
 				default: ZEND_UNREACHABLE();
 			}
 			/* GCC is getting confused here for the Wimplicit-fallthrough warning with

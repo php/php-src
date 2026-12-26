@@ -223,6 +223,12 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getParent() and locale_get_parent() to retrieve the parent
+    locale ID. ICU truncates the ID at the last underscore, so "zh_Hant_TW"
+    yields "zh_Hant". An ID without an underscore yields an empty string.
+  . Added Locale::getName() and locale_get_name() to normalize a locale ID
+    while retaining its keywords. Locale::getBaseName() and
+    locale_get_base_name() return the normalized ID without keywords.
   . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
     ICU's lists of language and country codes. The language list includes
     two-letter codes and selected three-letter codes. The country list uses
@@ -358,7 +364,9 @@ PHP 8.7 UPGRADE NOTES
 
 - Intl:
   . Normalizer::normalize() and Normalizer::isNormalized() return directly for
-    ASCII input, in every form but Normalizer::NFKC_CF.
+    ASCII input in all forms except Normalizer::NFKC_CF. In these cases,
+    Normalizer::normalize() and normalizer_normalize() return the input
+    string without copying it.
   . Improved performance of Collator::sort() and Collator::asort() with
     Collator::SORT_REGULAR when comparing non-numeric strings.
   . Improved performance of the Locale getters (Locale::getPrimaryLanguage(),
@@ -367,6 +375,8 @@ PHP 8.7 UPGRADE NOTES
     throughout the extension.
   . Improved performance of IntlDateFormatter::format() and
     IntlChar::charName().
+  . Improved performance of grapheme_strrev() for long strings containing
+    multibyte characters.
 
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
@@ -375,11 +385,16 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
+  . chunk_split() now returns the input string without copying it when
+    $separator is empty. It also skips the splitting loop when $length
+    equals the input string length.
   . Improved performance of array_key_last().
   . Improved performance of array_splice() when inserting without removing
     elements.
   . Improved performance of str_replace() when the search string is longer than
     one byte and the replacement has a different length.
+  . similar_text() now stops searching as soon as a match spans the shorter
+    string. It returns immediately if either string is empty.
   . Improved performance of str_rot13().
   . Improved performance of pack() for large strings using the a, A and Z
     formats.
@@ -392,6 +407,10 @@ PHP 8.7 UPGRADE NOTES
     searching for a string.
   . Improved performance of the string.toupper and string.tolower stream
     filters.
+  . When $separators is empty, ucwords() now checks only the first byte of
+    the input string.
+  . Improved performance of array_unique() with SORT_STRING on
+    integer-heavy arrays.
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII

@@ -2,6 +2,7 @@
 GH-25305 (NULL dereference in lxb_dom_document_destroy on lexbor document init failure)
 --CREDITS--
 YuanchengJiang
+Benyamin Beyzaei
 --EXTENSIONS--
 dom
 --SKIPIF--

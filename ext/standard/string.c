@@ -2324,7 +2324,11 @@ PHP_FUNCTION(chunk_split)
 		RETURN_THROWS();
 	}
 
-	if ((size_t)chunklen > ZSTR_LEN(str)) {
+	if (endlen == 0) {
+		RETURN_STR_COPY(str);
+	}
+
+	if ((size_t)chunklen >= ZSTR_LEN(str)) {
 		/* to maintain BC, we must return original string + ending */
 		result = zend_string_safe_falloc(ZSTR_LEN(str), 1, endlen, 0, /* fallible */ true);
 		if (UNEXPECTED(!result)) {
@@ -2334,10 +2338,6 @@ PHP_FUNCTION(chunk_split)
 		memcpy(ZSTR_VAL(result) + ZSTR_LEN(str), end, endlen);
 		ZSTR_VAL(result)[ZSTR_LEN(result)] = '\0';
 		RETURN_NEW_STR(result);
-	}
-
-	if (!ZSTR_LEN(str)) {
-		RETURN_EMPTY_STRING();
 	}
 
 	result = php_chunk_split(ZSTR_VAL(str), ZSTR_LEN(str), end, endlen, (size_t)chunklen);
@@ -2904,6 +2904,10 @@ PHP_FUNCTION(ucwords)
 
 	if (!ZSTR_LEN(str)) {
 		RETURN_EMPTY_STRING();
+	}
+
+	if (delims_len == 0) {
+		RETURN_STR(php_ucfirst(str));
 	}
 
 	php_charmask((const unsigned char *) delims, delims_len, mask);
@@ -3784,6 +3788,9 @@ static void php_similar_str(const char *txt1, size_t len1, const char *txt2, siz
 				*count += 1;
 				*pos1 = p - txt1;
 				*pos2 = q - txt2;
+				if (l == MIN(len1, len2)) {
+					return;
+				}
 			}
 		}
 	}
@@ -3827,7 +3834,7 @@ PHP_FUNCTION(similar_text)
 		Z_PARAM_ZVAL(percent)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (ZSTR_LEN(t1) + ZSTR_LEN(t2) == 0) {
+	if (ZSTR_LEN(t1) == 0 || ZSTR_LEN(t2) == 0) {
 		if (compute_percentage) {
 			ZEND_TRY_ASSIGN_REF_DOUBLE(percent, 0);
 		}

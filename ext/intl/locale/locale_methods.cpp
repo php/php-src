@@ -193,12 +193,19 @@ struct char_deleter {
 	}
 };
 
+/* Older ICU versions can return incorrect lengths for uloc_getScript() and
+ * uloc_getDisplayScript() when called with a zero-capacity buffer. */
 template <typename F>
 static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_FAILURE(status) ? nullptr : ZSTR_EMPTY_ALLOC();
+	char buf[ULOC_FULLNAME_CAPACITY];
+	int32_t len = f(buf, ULOC_FULLNAME_CAPACITY, &status);
+	if (status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+		return U_FAILURE(status) ? nullptr : zend_string_init_fast(buf, len);
+	}
+	if (UNEXPECTED(len == INT32_MAX)) {
+		status = U_BUFFER_OVERFLOW_ERROR;
+		return nullptr;
 	}
 
 	status = U_ZERO_ERROR;
@@ -214,22 +221,32 @@ static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 }
 
 template <typename F>
-static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status)
+static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status, int32_t padding = 1)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_SUCCESS(status);
-	}
+	int32_t min_capacity = padding;
+	for (;;) {
+		UChar *buf = out.getBuffer(min_capacity);
+		if (buf == nullptr) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+			return false;
+		}
 
-	status = U_ZERO_ERROR;
-	UChar *buf = out.getBuffer(len);
-	if (buf == nullptr) {
-		status = U_MEMORY_ALLOCATION_ERROR;
-		return false;
+		const int32_t capacity = out.getCapacity();
+		int32_t len = f(buf, capacity, &status);
+		/* An exact fit can overwrite the last character with NUL on older ICU. */
+		if (len <= capacity - padding || (U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR)) {
+			out.releaseBuffer(U_SUCCESS(status) ? len : 0);
+			return U_SUCCESS(status);
+		}
+		out.releaseBuffer(0);
+
+		if (UNEXPECTED(len > INT32_MAX - padding)) {
+			status = U_BUFFER_OVERFLOW_ERROR;
+			return false;
+		}
+		min_capacity = len + padding;
+		status = U_ZERO_ERROR;
 	}
-	len = f(buf, len, &status);
-	out.releaseBuffer(U_SUCCESS(status) ? len : 0);
-	return U_SUCCESS(status);
 }
 
 /* returns true if a is an ID separator, false otherwise */
@@ -618,8 +635,6 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 	size_t      disp_loc_name_len   = 0;
 	int         free_loc_name       = 0;
 
-	icu::UnicodeString disp_name;
-
 	std::unique_ptr<char, char_deleter> mod_loc_name;
 
 	UErrorCode  status          	= U_ZERO_ERROR;
@@ -646,7 +661,8 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		loc_name = const_cast<char *>(intl_locale_get_default());
 	}
 
-	if( strcmp(tag_name, DISP_NAME) != 0 ){
+	const bool is_display_name = strcmp(tag_name, DISP_NAME) == 0;
+	if (!is_display_name) {
 		/* Handle grandfathered languages */
 		int grOffset = findOffset( LOC_GRANDFATHERED , loc_name );
 		if( grOffset >= 0 ){
@@ -669,7 +685,14 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		free_loc_name = 1;
 	}
 
-	/* Get the disp_value for the given locale */
+	/* Most display names fit here without a second ICU call or a heap allocation. */
+	UChar disp_name_buffer[ULOC_FULLNAME_CAPACITY];
+	icu::UnicodeString disp_name(disp_name_buffer, 0, ULOC_FULLNAME_CAPACITY);
+
+	/* uloc_getDisplayName() temporarily appends a separator after the last
+	 * component (e.g. " uß " in ksh). Without room for it, ICU silently
+	 * skips replacing parentheses in that component with brackets. */
+	const int32_t padding = is_display_name ? 4 : 1;
 	const char *p_mod_loc_name = mod_loc_name.get();
 	bool ok = locale_icu_ustring([&](UChar *buf, int32_t cap, UErrorCode *err) -> int32_t {
 		if (strcmp(tag_name, LOC_LANG_TAG) == 0) {
@@ -684,11 +707,11 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		if (strcmp(tag_name, LOC_VARIANT_TAG) == 0) {
 			return uloc_getDisplayVariant(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
-		if (strcmp(tag_name, DISP_NAME) == 0) {
+		if (is_display_name) {
 			return uloc_getDisplayName(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
 		return 0;
-	}, disp_name, status);
+	}, disp_name, status, padding);
 
 	if (free_loc_name) {
 		efree(disp_loc_name);
@@ -2023,7 +2046,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 	RETURN_BOOL(uloc_isRightToLeft(locale));
 }
 
-U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_add_likely_subtags)
 {
 	char *locale, maximized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -2046,7 +2069,7 @@ U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
 	RETURN_STRINGL(maximized_locale, maximized_locale_len);
 }
 
-U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_minimize_subtags)
 {
 	char *locale, minimized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -2067,4 +2090,45 @@ U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
 	}
 
 	RETURN_STRINGL(minimized_locale, minimized_locale_len);
+}
+
+template <typename F>
+static void locale_get_id(INTERNAL_FUNCTION_PARAMETERS, F getter, const char *error_message)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(ZSTR_LEN(locale) >= INT32_MAX)) {
+		zend_argument_value_error(1, "must be less than %" PRId32 " bytes", INT32_MAX);
+		RETURN_THROWS();
+	}
+
+	UErrorCode status = U_ZERO_ERROR;
+	zend_string *result = locale_icu_string([&](char *buf, int32_t cap, UErrorCode *err) {
+		return getter(ZSTR_VAL(locale), buf, cap, err);
+	}, status);
+	if (result == nullptr) {
+		intl_error_set(nullptr, status, error_message);
+		RETURN_FALSE;
+	}
+
+	RETURN_STR(result);
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getName, "Failed to get locale name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_base_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getBaseName, "Failed to get locale base name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_parent)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getParent, "Failed to get parent locale");
 }
