@@ -184,6 +184,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
   . Fixed bug GH-26529 (pg_version() segfault on a connection whose startup has
     not completed). (David Carlier, chibinz)
+  . Fixed an infinite loop when a connection left in a COPY is used again or
+    closed. (KentarouTakeda)
 
 - Phar:
   . Fixed rewriting a phar silently dropping data when reading an entry fails.
