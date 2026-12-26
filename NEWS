@@ -126,6 +126,8 @@ PHP                                                                        NEWS
     dropped). (merrillh, Ilia Alshanetsky)
 
 - Opcache:
+  . Fixed bug GH-26520 (Tracing JIT on aarch64: ir_patch() scans jump tables
+    as code and abort()s when linking a side trace). (chatora-mikan)
   . Fixed bug GH-25926 (Cross-request UAF read in opcache_get_configuration()
     via dangling JIT_G(options) after runtime ini_set('opcache.jit')).
     (David Carlier)

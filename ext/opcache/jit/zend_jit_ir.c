@@ -16694,6 +16694,15 @@ static void *zend_jit_finish(zend_jit_ctx *jit)
 				}
 			}
 
+			/* ir_patch() must not scan the constants and jump tables
+			 * that follow the code. */
+			if (jit->ctx.rodata_offset && size > jit->ctx.rodata_offset) {
+				size = jit->ctx.rodata_offset;
+			}
+			if (jit->ctx.jmp_table_offset && size > jit->ctx.jmp_table_offset) {
+				size = jit->ctx.jmp_table_offset;
+			}
+
 			zend_jit_trace_add_code(entry, size);
 		}
 	}
