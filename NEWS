@@ -221,6 +221,12 @@ PHP                                                                        NEWS
   . Fixed bug GH-26454 (round() with RoundingMode::TowardsZero can round away
     from zero). (tilaven)
 
+- Streams:
+  . Fixed bug GH-26162 (Heap buffer overflow when a stream is read from its
+    own notification callback). (Graham Campbell)
+  . Fixed bug GH-26163 (Use-after-free when a stream filter reads from its
+    stream during stream_filter_append()). (Graham Campbell)
+
 - Sysvmsg:
   . Fixed msg_receive() reading past the end of the received message when
     unserializing it. (Sebastian Bergmann)
