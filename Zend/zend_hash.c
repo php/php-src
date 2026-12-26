@@ -2042,7 +2042,7 @@ ZEND_ATTRIBUTE_NONNULL ZEND_API void ZEND_FASTCALL zend_hash_destroy(HashTable *
 	pefree(HT_GET_DATA_ADDR(ht), GC_FLAGS(ht) & IS_ARRAY_PERSISTENT);
 }
 
-ZEND_ATTRIBUTE_NONNULL ZEND_API void ZEND_FASTCALL zend_array_destroy(HashTable *ht)
+static zend_always_inline void zend_array_destroy_impl(HashTable *ht)
 {
 	IS_CONSISTENT(ht);
 	HT_ASSERT(ht, GC_REFCOUNT(ht) <= 1);
@@ -2105,6 +2105,26 @@ free_ht:
 	zend_hash_iterators_remove(ht);
 	FREE_HASHTABLE(ht);
 }
+
+ZEND_ATTRIBUTE_NONNULL ZEND_API void ZEND_FASTCALL zend_array_destroy(HashTable *ht)
+{
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (ZEND_GARBAGE_NEAR_STACK_LIMIT()) {
+		zend_defer_garbage((zend_refcounted*) ht);
+		return;
+	}
+#endif
+	zend_array_destroy_impl(ht);
+}
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+/* Destroys the array in the calling frame, without the near-stack-limit deferral.
+ * Only for zend_defer_garbage(). */
+ZEND_ATTRIBUTE_NONNULL void ZEND_FASTCALL zend_array_destroy_now(HashTable *ht)
+{
+	zend_array_destroy_impl(ht);
+}
+#endif
 
 ZEND_ATTRIBUTE_NONNULL ZEND_API void ZEND_FASTCALL zend_hash_clean(HashTable *ht)
 {
