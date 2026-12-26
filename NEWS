@@ -281,6 +281,8 @@ PHP                                                                        NEWS
 - Streams:
   . Applied the so_linger, so_rcvbuf and so_sndbuf context options to unix
     sockets. (David Carlier)
+  . The https:// wrapper now negotiates TLS 1.3 by default through a proxy
+    (GH-26167). (Graham Campbell)
   . Fixed a use-after-free when a user stream wrapper unregisters itself from
     its constructor, destructor or __set() during unlink(), rename(), mkdir(),
     rmdir(), touch(), chmod() or stat(). (Ilia Alshanetsky)
