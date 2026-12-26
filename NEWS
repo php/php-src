@@ -63,6 +63,8 @@ PHP                                                                        NEWS
     percent-encoded byte from 0xA0 to 0xFF. (trestoncuzzort)
 
 - FPM:
+  . Fixed bug GH-16042 (Requests with FastCGI params split over several records
+    are dropped). (Claniel)
   . Fixed bug GH-26069 (getenv() does not find FastCGI params with
     3-character names). (Harp404)
   . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
