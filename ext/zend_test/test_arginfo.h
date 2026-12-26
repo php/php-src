@@ -1,5 +1,5 @@
 /* This is a generated file, edit the .stub.php file instead.
- * Stub hash: a37d99a2ffb58e76d93e3fd260f33fe2c0c4c10e */
+ * Stub hash: d06be74609fa712d3aef1108fa0d8879590d2745 */
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_trigger_bailout, 0, 0, IS_NEVER, 0)
 ZEND_END_ARG_INFO()
@@ -240,6 +240,8 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_ZendTestNS2_namespaced_deprecated_aliased_func arginfo_zend_test_void_return
 
+#define arginfo_ZendTestNS2_namespaced_nodiscard_func arginfo_zend_test_parameter_with_attribute
+
 #define arginfo_ZendTestNS2_ZendSubNS_namespaced_func arginfo_zend_test_is_pcre_bundled
 
 #define arginfo_ZendTestNS2_ZendSubNS_namespaced_deprecated_func arginfo_zend_test_void_return
@@ -386,6 +388,7 @@ static ZEND_FUNCTION(zend_new_singleton_array);
 static ZEND_FUNCTION(zend_test_set_local_var);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_func);
 static ZEND_FUNCTION(ZendTestNS2_namespaced_deprecated_func);
+static ZEND_FUNCTION(ZendTestNS2_namespaced_nodiscard_func);
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_func);
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_deprecated_func);
 static ZEND_METHOD(_ZendTestClass, is_object);
@@ -552,6 +555,15 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_deprecated_aliased_func"), zif_zend_test_void_return, arginfo_ZendTestNS2_namespaced_deprecated_aliased_func, ZEND_ACC_DEPRECATED)
 #endif
 #if (PHP_VERSION_ID >= 80400)
+#if (PHP_VERSION_ID >= 80500)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_nodiscard_func"), zif_ZendTestNS2_namespaced_nodiscard_func, arginfo_ZendTestNS2_namespaced_nodiscard_func, ZEND_ACC_NODISCARD, NULL, NULL)
+#elif (PHP_VERSION_ID >= 80400)
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_nodiscard_func"), zif_ZendTestNS2_namespaced_nodiscard_func, arginfo_ZendTestNS2_namespaced_nodiscard_func, 0, NULL, NULL)
+#endif
+#else
+	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2", "namespaced_nodiscard_func"), zif_ZendTestNS2_namespaced_nodiscard_func, arginfo_ZendTestNS2_namespaced_nodiscard_func, 0)
+#endif
+#if (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2\\ZendSubNS", "namespaced_func"), zif_ZendTestNS2_ZendSubNS_namespaced_func, arginfo_ZendTestNS2_ZendSubNS_namespaced_func, 0, NULL, NULL)
 #else
 	ZEND_RAW_FENTRY(ZEND_NS_NAME("ZendTestNS2\\ZendSubNS", "namespaced_func"), zif_ZendTestNS2_ZendSubNS_namespaced_func, arginfo_ZendTestNS2_ZendSubNS_namespaced_func, 0)
@@ -713,6 +725,17 @@ static void register_test_symbols(int module_number)
 	zend_string *attribute_ZendTestAttributeWithArguments_func_zend_test_attribute_with_named_argument_0_arg0_str = zend_string_init("foo", strlen("foo"), 1);
 	ZVAL_STR(&attribute_ZendTestAttributeWithArguments_func_zend_test_attribute_with_named_argument_0->args[0].value, attribute_ZendTestAttributeWithArguments_func_zend_test_attribute_with_named_argument_0_arg0_str);
 	attribute_ZendTestAttributeWithArguments_func_zend_test_attribute_with_named_argument_0->args[0].name = zend_string_init_interned("arg", sizeof("arg") - 1, 1);
+
+	zend_string *attribute_name_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0 = zend_string_init_interned("NoDiscard", sizeof("NoDiscard") - 1, 1);
+	zend_attribute *attribute_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0 = zend_add_function_attribute(zend_hash_str_find_ptr(CG(function_table), "zendtestns2\\namespaced_nodiscard_func", sizeof("zendtestns2\\namespaced_nodiscard_func") - 1), attribute_name_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0, 1);
+	zend_string_release(attribute_name_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0);
+	ZVAL_STR_COPY(&attribute_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0->args[0].value, attribute_Deprecated_func_zend_test_deprecated_attr_0_arg0_str);
+	attribute_NoDiscard_func_zendtestns2_namespaced_nodiscard_func_0->args[0].name = ZSTR_KNOWN(ZEND_STR_MESSAGE);
+
+	zend_string *attribute_name_ZendTestParameterAttribute_func_zendtestns2_namespaced_nodiscard_func_arg0_0 = zend_string_init_interned("ZendTestParameterAttribute", sizeof("ZendTestParameterAttribute") - 1, 1);
+	zend_attribute *attribute_ZendTestParameterAttribute_func_zendtestns2_namespaced_nodiscard_func_arg0_0 = zend_add_parameter_attribute(zend_hash_str_find_ptr(CG(function_table), "zendtestns2\\namespaced_nodiscard_func", sizeof("zendtestns2\\namespaced_nodiscard_func") - 1), 0, attribute_name_ZendTestParameterAttribute_func_zendtestns2_namespaced_nodiscard_func_arg0_0, 1);
+	zend_string_release(attribute_name_ZendTestParameterAttribute_func_zendtestns2_namespaced_nodiscard_func_arg0_0);
+	ZVAL_STR(&attribute_ZendTestParameterAttribute_func_zendtestns2_namespaced_nodiscard_func_arg0_0->args[0].value, ZSTR_KNOWN(ZEND_STR_VALUE));
 
 #if (PHP_VERSION_ID >= 80500)
 	zend_constant *const_ZEND_TEST_ATTRIBUTED_CONSTANT = zend_hash_str_find_ptr(EG(zend_constants), "ZEND_TEST_ATTRIBUTED_CONSTANT", sizeof("ZEND_TEST_ATTRIBUTED_CONSTANT") - 1);

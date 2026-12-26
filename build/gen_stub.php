@@ -5442,10 +5442,14 @@ function generateFunctionAttributeInitialization(iterable $funcInfos, array $all
                 $useDeclared = &$declaredStrings;
             }
 
+            $functionName = $funcInfo->name->getNameForAttributes();
+            $escapedFunctionName = addcslashes($functionName, "\\");
+            $functionVarName = strtr($functionName, "\\", "_");
+
             foreach ($funcInfo->attributes as $key => $attribute) {
                 $code .= $attribute->generateCode(
-                    "zend_add_function_attribute(zend_hash_str_find_ptr($functionTable, \"" . $funcInfo->name->getNameForAttributes() . "\", sizeof(\"" . $funcInfo->name->getNameForAttributes() . "\") - 1)",
-                    "func_" . $funcInfo->name->getNameForAttributes() . "_$key",
+                    "zend_add_function_attribute(zend_hash_str_find_ptr($functionTable, \"$escapedFunctionName\", sizeof(\"$escapedFunctionName\") - 1)",
+                    "func_{$functionVarName}_$key",
                     $allConstInfos,
                     $phpVersionIdMinimumCompatibility,
                     $useDeclared
@@ -5455,8 +5459,8 @@ function generateFunctionAttributeInitialization(iterable $funcInfos, array $all
             foreach ($funcInfo->args as $index => $arg) {
                 foreach ($arg->attributes as $key => $attribute) {
                     $code .= $attribute->generateCode(
-                        "zend_add_parameter_attribute(zend_hash_str_find_ptr($functionTable, \"" . $funcInfo->name->getNameForAttributes() . "\", sizeof(\"" . $funcInfo->name->getNameForAttributes() . "\") - 1), $index",
-                        "func_{$funcInfo->name->getNameForAttributes()}_arg{$index}_$key",
+                        "zend_add_parameter_attribute(zend_hash_str_find_ptr($functionTable, \"$escapedFunctionName\", sizeof(\"$escapedFunctionName\") - 1), $index",
+                        "func_{$functionVarName}_arg{$index}_$key",
                         $allConstInfos,
                         $phpVersionIdMinimumCompatibility,
                         $useDeclared
