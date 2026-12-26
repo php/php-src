@@ -643,7 +643,8 @@ static int stream_array_to_fd_set(zval *stream_array, fd_set *fds, php_socket_t 
 		ZVAL_DEREF(elem);
 		php_stream_from_zval_no_verify(stream, elem);
 		if (stream == NULL) {
-			continue;
+			/* A TypeError has been thrown */
+			return -1;
 		}
 		/* get the fd.
 		 * NB: Most other code will NOT use the PHP_STREAM_CAST_INTERNAL flag
@@ -790,6 +791,9 @@ PHP_FUNCTION(stream_select)
 
 	if (r_array != NULL) {
 		set_count = stream_array_to_fd_set(r_array, &rfds, &max_fd);
+		if (set_count < 0) {
+			RETURN_THROWS();
+		}
 		if (set_count > max_set_count)
 			max_set_count = set_count;
 		sets += set_count;
@@ -797,6 +801,9 @@ PHP_FUNCTION(stream_select)
 
 	if (w_array != NULL) {
 		set_count = stream_array_to_fd_set(w_array, &wfds, &max_fd);
+		if (set_count < 0) {
+			RETURN_THROWS();
+		}
 		if (set_count > max_set_count)
 			max_set_count = set_count;
 		sets += set_count;
@@ -804,6 +811,9 @@ PHP_FUNCTION(stream_select)
 
 	if (e_array != NULL) {
 		set_count = stream_array_to_fd_set(e_array, &efds, &max_fd);
+		if (set_count < 0) {
+			RETURN_THROWS();
+		}
 		if (set_count > max_set_count)
 			max_set_count = set_count;
 		sets += set_count;
