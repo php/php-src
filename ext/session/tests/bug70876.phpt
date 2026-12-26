@@ -3,10 +3,7 @@ Bug #70876 Segmentation fault when regenerating session id with strict mode
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
---INI--
-html_errors=0
-session.save_handler=files
+<?php include 'skipif.inc'; ?>
 --FILE--
 <?php
 ini_set('session.use_strict_mode', true);

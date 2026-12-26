@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Author: Wez Furlong <wez@php.net>                                    |
   +----------------------------------------------------------------------+
@@ -31,10 +29,19 @@
 int _pdo_sqlite_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *file, int line) /* {{{ */
 {
 	pdo_sqlite_db_handle *H = (pdo_sqlite_db_handle *)dbh->driver_data;
+	int errcode = sqlite3_errcode(H->db);
+	const char *errmsg = errcode == SQLITE_OK ? NULL : sqlite3_errmsg(H->db);
+	return _pdo_sqlite_error_code(dbh, stmt, errcode, errmsg, file, line);
+}
+
+int _pdo_sqlite_error_code(pdo_dbh_t *dbh, pdo_stmt_t *stmt, int errcode, const char *errmsg,
+		const char *file, int line)
+{
+	pdo_sqlite_db_handle *H = (pdo_sqlite_db_handle *)dbh->driver_data;
 	pdo_error_type *pdo_err = stmt ? &stmt->error_code : &dbh->error_code;
 	pdo_sqlite_error_info *einfo = &H->einfo;
 
-	einfo->errcode = sqlite3_errcode(H->db);
+	einfo->errcode = errcode;
 	einfo->file = file;
 	einfo->line = line;
 
@@ -42,7 +49,7 @@ int _pdo_sqlite_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *file, int li
 		if (einfo->errmsg) {
 			pefree(einfo->errmsg, dbh->is_persistent);
 		}
-		einfo->errmsg = pestrdup((char*)sqlite3_errmsg(H->db), dbh->is_persistent);
+		einfo->errmsg = pestrdup(errmsg, dbh->is_persistent);
 	} else { /* no error */
 		strncpy(*pdo_err, PDO_ERR_NONE, sizeof(*pdo_err));
 		return 0;
@@ -159,11 +166,7 @@ static void sqlite_handle_closer(pdo_dbh_t *dbh) /* {{{ */
 
 		pdo_sqlite_cleanup_callbacks(H);
 		if (H->db) {
-#ifdef HAVE_SQLITE3_CLOSE_V2
 			sqlite3_close_v2(H->db);
-#else
-			sqlite3_close(H->db);
-#endif
 			H->db = NULL;
 		}
 		if (einfo->errmsg) {
@@ -243,7 +246,7 @@ static zend_string* sqlite_handle_quoter(pdo_dbh_t *dbh, const zend_string *unqu
 		return NULL;
 	}
 
-	quoted = safe_emalloc(2, ZSTR_LEN(unquoted), 3);
+	quoted = safe_emalloc(ZSTR_LEN(unquoted) * 2, sizeof(char), 3);
 	/* TODO use %Q format? */
 	sqlite3_snprintf(2*ZSTR_LEN(unquoted) + 3, quoted, "'%q'", ZSTR_VAL(unquoted));
 	zend_string *quoted_str = zend_string_init(quoted, strlen(quoted), 0);
@@ -403,7 +406,11 @@ static int do_callback(zend_fcall_info_cache *fcc, int argc, sqlite3_value **arg
 		/* get the value */
 		switch (sqlite3_value_type(argv[i])) {
 			case SQLITE_INTEGER:
+#ifdef ZEND_ENABLE_ZVAL_LONG64
+				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int64(argv[i]));
+#else
 				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int(argv[i]));
+#endif
 				break;
 
 			case SQLITE_FLOAT:
@@ -441,7 +448,11 @@ static int do_callback(zend_fcall_info_cache *fcc, int argc, sqlite3_value **arg
 		if (!Z_ISUNDEF(retval)) {
 			switch (Z_TYPE(retval)) {
 				case IS_LONG:
+#ifdef ZEND_ENABLE_ZVAL_LONG64
+					sqlite3_result_int64(context, Z_LVAL(retval));
+#else
 					sqlite3_result_int(context, Z_LVAL(retval));
+#endif
 					break;
 
 				case IS_NULL:

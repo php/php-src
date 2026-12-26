@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (Common data structures and non public definitions)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  */
 
@@ -14,8 +14,13 @@
 #ifdef IR_DEBUG
 # include <assert.h>
 # define IR_ASSERT(x) assert(x)
+# define IR_ABORT(msg) do { \
+		fprintf(stderr, "INTERNAL ERROR: %s\n", msg); \
+		abort(); \
+	} while (0)
 #else
 # define IR_ASSERT(x)
+# define IR_ABORT(msg)
 #endif
 
 #ifdef _WIN32
@@ -69,42 +74,42 @@
 
 IR_ALWAYS_INLINE uint8_t ir_rol8(uint8_t op1, uint8_t op2)
 {
-	return (op1 << op2) | (op1 >> (8 - op2));
+	return (op1 << (op2 & 7)) | (op1 >> (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_rol16(uint16_t op1, uint16_t op2)
 {
-	return (op1 << op2) | (op1 >> (16 - op2));
+	return (op1 << (op2 & 15)) | (op1 >> (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_rol32(uint32_t op1, uint32_t op2)
 {
-	return (op1 << op2) | (op1 >> (32 - op2));
+	return (op1 << (op2 & 31)) | (op1 >> (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_rol64(uint64_t op1, uint64_t op2)
 {
-	return (op1 << op2) | (op1 >> (64 - op2));
+	return (op1 << (op2 & 63)) | (op1 >> (-op2 & 63));
 }
 
 IR_ALWAYS_INLINE uint8_t ir_ror8(uint8_t op1, uint8_t op2)
 {
-	return (op1 >> op2) | (op1 << (8 - op2));
+	return (op1 >> (op2 & 7)) | (op1 << (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_ror16(uint16_t op1, uint16_t op2)
 {
-	return (op1 >> op2) | (op1 << (16 - op2));
+	return (op1 >> (op2 & 15)) | (op1 << (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_ror32(uint32_t op1, uint32_t op2)
 {
-	return (op1 >> op2) | (op1 << (32 - op2));
+	return (op1 >> (op2 & 31)) | (op1 << (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_ror64(uint64_t op1, uint64_t op2)
 {
-	return (op1 >> op2) | (op1 << (64 - op2));
+	return (op1 >> (op2 & 63)) | (op1 << (-op2 & 63));
 }
 
 /* Number of trailing zero bits (0x01 -> 0; 0x40 -> 6; 0x00 -> LEN) */
@@ -238,6 +243,7 @@ IR_ALWAYS_INLINE ir_arena* ir_arena_create(size_t size)
 
 	IR_ASSERT(size >= IR_ALIGNED_SIZE(sizeof(ir_arena), 8));
 	arena = (ir_arena*)ir_mem_malloc(size);
+	if (UNEXPECTED(!arena))return NULL;
 	arena->ptr = (char*) arena + IR_ALIGNED_SIZE(sizeof(ir_arena), 8);
 	arena->end = (char*) arena + size;
 	arena->prev = NULL;
@@ -253,28 +259,41 @@ IR_ALWAYS_INLINE void ir_arena_free(ir_arena *arena)
 	} while (arena);
 }
 
-IR_ALWAYS_INLINE void* ir_arena_alloc(ir_arena **arena_ptr, size_t size)
+IR_ALWAYS_INLINE void* ir_arena_alloc_aligned(ir_arena **arena_ptr, size_t size, size_t align)
 {
 	ir_arena *arena = *arena_ptr;
-	char *ptr = (char*)IR_ALIGNED_SIZE((uintptr_t)arena->ptr, 8);
+	char *ptr;
 
+	if (align < 8) {
+		align = 8;
+	}
+	ptr = (char*)IR_ALIGNED_SIZE((uintptr_t)arena->ptr, align);
 	if (EXPECTED((ptrdiff_t)size <= (ptrdiff_t)(arena->end - ptr))) {
 		arena->ptr = ptr + size;
 	} else {
+		size_t hdr_size = IR_ALIGNED_SIZE(sizeof(ir_arena), align);
 		size_t arena_size =
-			UNEXPECTED((size + IR_ALIGNED_SIZE(sizeof(ir_arena), 8)) > (size_t)(arena->end - (char*) arena)) ?
-				(size + IR_ALIGNED_SIZE(sizeof(ir_arena), 8)) :
-				(size_t)(arena->end - (char*) arena);
-		ir_arena *new_arena = (ir_arena*)ir_mem_malloc(arena_size);
+			UNEXPECTED((size + hdr_size) > (size_t)(arena->end - (char*) arena)) ?
+				(size + hdr_size) :
+				(size_t)(arena->end - (char*)arena);
+		ir_arena *new_arena;
 
-		ptr = (char*) new_arena + IR_ALIGNED_SIZE(sizeof(ir_arena), 8);
-		new_arena->ptr = (char*) new_arena + IR_ALIGNED_SIZE(sizeof(ir_arena), 8) + size;
+		if (align > 16) arena_size += IR_ALIGNED_SIZE(align, 16);
+		new_arena = (ir_arena*)ir_mem_malloc(arena_size);
+		if (UNEXPECTED(!new_arena)) return NULL;
+		ptr = (char*)IR_ALIGNED_SIZE((uintptr_t)new_arena + sizeof(ir_arena), align);
+		new_arena->ptr = (char*) ptr + size;
 		new_arena->end = (char*) new_arena + arena_size;
 		new_arena->prev = arena;
 		*arena_ptr = new_arena;
 	}
 
 	return (void*) ptr;
+}
+
+IR_ALWAYS_INLINE void* ir_arena_alloc(ir_arena **arena_ptr, size_t size)
+{
+	return ir_arena_alloc_aligned(arena_ptr, size, 8);
 }
 
 IR_ALWAYS_INLINE void* ir_arena_checkpoint(ir_arena *arena)
@@ -493,9 +512,12 @@ typedef struct _ir_sparse_set {
 
 IR_ALWAYS_INLINE void ir_sparse_set_init(ir_sparse_set *set, uint32_t size)
 {
+	size_t alloc_size = (size_t)size * 2 * sizeof(*set->data);
+
 	set->size = size;
 	set->len = 0;
-	set->data = (uint32_t*)ir_mem_malloc(sizeof(uint32_t) * 2 * size) + size;
+	IR_ASSERT(!size || alloc_size / size == 2 * sizeof(*set->data));
+	set->data = (uint32_t*)ir_mem_malloc(alloc_size) + size;
 #ifdef IR_DEBUG
 	/* initialize sparse part to avoid valgrind warnings */
 	memset(&IR_SPARSE_SET_SPARSE(set, size - 1), 0, size * sizeof(uint32_t));
@@ -873,11 +895,34 @@ void ir_addrtab_free(ir_hashtab *tab);
 ir_ref ir_addrtab_find(const ir_hashtab *tab, uint64_t key);
 void ir_addrtab_set(ir_hashtab *tab, uint64_t key, ir_ref val);
 
-/*** IR OP info ***/
+/*** IR Type info ***/
 extern const uint8_t ir_type_flags[IR_LAST_TYPE];
 extern const char *ir_type_name[IR_LAST_TYPE];
 extern const char *ir_type_cname[IR_LAST_TYPE];
 extern const uint8_t ir_type_size[IR_LAST_TYPE];
+
+#define IR_VECTOR_SIZE(t)                 (ir_type_size[IR_VECTOR_BASE_TYPE(t)] * IR_VECTOR_LENGTH(t))
+#define IR_MAKE_VECTOR_TYPE(base, length) ir_make_vector_type(base, length)
+
+IR_ALWAYS_INLINE ir_type ir_make_vector_type(ir_type base, uint8_t length)
+{
+	IR_ASSERT(IR_IS_TYPE_SCALAR(base) && base != IR_ADDR && length > 0 && length <= 64 && (length & (length - 1)) == 0);
+
+	if (base == IR_CHAR) {
+		base = IR_I8;
+	}
+	return base | ((ir_ntz(length) + 1) << 4);
+}
+
+IR_ALWAYS_INLINE uint32_t ir_get_type_size(ir_type type)
+{
+#if IR_SIMD
+	if (IR_IS_TYPE_VECTOR(type)) return IR_VECTOR_SIZE(type);
+#endif
+	return ir_type_size[type];
+}
+
+/*** IR OP info ***/
 extern const uint32_t ir_op_flags[IR_LAST_OP];
 extern const char *ir_op_name[IR_LAST_OP];
 
@@ -885,7 +930,7 @@ void ir_print_escaped_str(const char *s, size_t len, FILE *f);
 
 #define IR_IS_CONST_OP(op)       ((op) > IR_NOP && (op) <= IR_C_FLOAT)
 #define IR_IS_FOLDABLE_OP(op)    ((op) <= IR_LAST_FOLDABLE_OP)
-#define IR_IS_SYM_CONST(op)      ((op) == IR_STR || (op) == IR_SYM || (op) == IR_FUNC)
+#define IR_IS_SYM_CONST(op)      ((op) == IR_STR || (op) == IR_SYM || (op) == IR_FUNC || (op) == IR_LABEL)
 
 ir_ref ir_const_ex(ir_ctx *ctx, ir_val val, uint8_t type, uint32_t optx);
 
@@ -906,7 +951,7 @@ IR_ALWAYS_INLINE bool ir_const_is_true(const ir_insn *v)
 	return 0;
 }
 
-IR_ALWAYS_INLINE bool ir_ref_is_true(ir_ctx *ctx, ir_ref ref)
+IR_ALWAYS_INLINE bool ir_ref_is_true(const ir_ctx *ctx, ir_ref ref)
 {
 	if (ref == IR_TRUE) {
 		return 1;
@@ -915,6 +960,39 @@ IR_ALWAYS_INLINE bool ir_ref_is_true(ir_ctx *ctx, ir_ref ref)
 	} else {
 		IR_ASSERT(IR_IS_CONST_REF(ref));
 		return ir_const_is_true(&ctx->ir_base[ref]);
+	}
+}
+
+IR_ALWAYS_INLINE bool ir_neg_is_safe(ir_type type, int64_t val)
+{
+	return val != (INT64_MIN >> ((8 - ir_type_size[type]) * 8));
+}
+
+/* Clear the "uvisible" high bits */
+IR_ALWAYS_INLINE uint64_t ir_fix_unsigned(ir_type type, uint64_t val)
+{
+	uint64_t shift;
+
+	shift = (8 - ir_type_size[type]) * 8;
+	return (val << shift) >> shift;
+}
+
+/* Sign extend the value into the "uvisible" high bits */
+IR_ALWAYS_INLINE uint64_t ir_fix_signed(ir_type type, uint64_t val)
+{
+	uint64_t shift;
+
+	shift = (8 - ir_type_size[type]) * 8;
+	return (int64_t)(val << shift) >> shift;
+}
+
+IR_ALWAYS_INLINE uint64_t ir_fix_int(ir_type type, uint64_t val)
+{
+	IR_ASSERT(IR_IS_TYPE_INT(type));
+	if (IR_IS_TYPE_SIGNED(type)) {
+		return ir_fix_signed(type, val);
+	} else {
+		return ir_fix_unsigned(type, val);
 	}
 }
 
@@ -935,21 +1013,26 @@ IR_ALWAYS_INLINE bool ir_ref_is_true(ir_ctx *ctx, ir_ref ref)
 #define IR_OP_FLAG_TERMINATOR     (1<<14)
 #define IR_OP_FLAG_PINNED         (1<<15)
 
-#define IR_OP_FLAG_MEM_LOAD       ((0<<6)|(0<<7))
-#define IR_OP_FLAG_MEM_STORE      ((0<<6)|(1<<7))
-#define IR_OP_FLAG_MEM_CALL       ((1<<6)|(0<<7))
-#define IR_OP_FLAG_MEM_ALLOC      ((1<<6)|(1<<7))
+#define IR_OP_FLAG_MEM_CALL       ((0<<6)|(0<<7))
+#define IR_OP_FLAG_MEM_LOAD       ((0<<6)|(1<<7)) /* no side effect (may be removed if not used) */
+#define IR_OP_FLAG_MEM_STORE      ((1<<6)|(0<<7))
+#define IR_OP_FLAG_MEM_ALLOC      ((1<<6)|(1<<7)) /* no side effect (may be removed if not used) */
 #define IR_OP_FLAG_MEM_MASK       ((1<<6)|(1<<7))
 
-#define IR_OPND_UNUSED            0x0
-#define IR_OPND_DATA              0x1
-#define IR_OPND_CONTROL           0x2
-#define IR_OPND_CONTROL_DEP       0x3
-#define IR_OPND_CONTROL_REF       0x4
-#define IR_OPND_STR               0x5
-#define IR_OPND_NUM               0x6
-#define IR_OPND_PROB              0x7
-#define IR_OPND_PROTO             0x8
+#define IR_OP_FLAG_NO_SIDE_EFFECT ((0<<6)|(1<<7))
+
+
+#define IR_OPND_UNUSED            0x0U
+#define IR_OPND_DATA              0x1U
+#define IR_OPND_CONTROL           0x2U
+#define IR_OPND_LABEL_REF         0x3U
+#define IR_OPND_CONTROL_DEP       0x4U
+#define IR_OPND_CONTROL_REF       0x5U
+#define IR_OPND_CONTROL_GUARD     0x6U
+#define IR_OPND_STR               0x7U
+#define IR_OPND_NUM               0x8U
+#define IR_OPND_OPT               0x9U /* optional number (flags, branch propability, align, size+align) */
+#define IR_OPND_PROTO             0xaU
 
 #define IR_OP_FLAGS(op_flags, op1_flags, op2_flags, op3_flags) \
 	((op_flags) | ((op1_flags) << 20) | ((op2_flags) << 24) | ((op3_flags) << 28))
@@ -963,7 +1046,7 @@ IR_ALWAYS_INLINE bool ir_ref_is_true(ir_ctx *ctx, ir_ref ref)
 	(((flags) >> (16 + (4 * (((i) > 3) ? 3 : (i))))) & 0xf)
 
 #define IR_IS_REF_OPND_KIND(kind) \
-	((kind) >= IR_OPND_DATA && (kind) <= IR_OPND_CONTROL_REF)
+	((kind) >= IR_OPND_DATA && (kind) <= IR_OPND_CONTROL_GUARD)
 
 IR_ALWAYS_INLINE ir_ref ir_operands_count(const ir_ctx *ctx, const ir_insn *insn)
 {
@@ -1011,6 +1094,11 @@ IR_ALWAYS_INLINE uint32_t ir_insn_len(const ir_insn *insn)
 #define IR_HAS_VA_ARG_FP       (1<<9)
 #define IR_HAS_FP_RET_SLOT     (1<<10)
 #define IR_16B_FRAME_ALIGNMENT (1<<11)
+#define IR_HAS_BLOCK_ADDR      (1<<12)
+#define IR_PREALLOCATED_STACK  (1<<13)
+#define IR_RECURSIVE_TAILCALL  (1<<14)
+#define IR_HAS_MEMCPY          (1<<15)
+#define IR_HAS_LONG_CONSTANTS  (1<<16)
 
 /* Temporary: MEM2SSA -> SCCP */
 #define IR_MEM2SSA_VARS        (1<<25)
@@ -1041,7 +1129,6 @@ void ir_use_list_remove_one(ir_ctx *ctx, ir_ref def, ir_ref use);
 void ir_use_list_replace_all(ir_ctx *ctx, ir_ref def, ir_ref use, ir_ref new_use);
 void ir_use_list_replace_one(ir_ctx *ctx, ir_ref def, ir_ref use, ir_ref new_use);
 bool ir_use_list_add(ir_ctx *ctx, ir_ref def, ir_ref use);
-void ir_use_list_sort(ir_ctx *ctx, ir_ref def);
 
 IR_ALWAYS_INLINE ir_ref ir_next_control(const ir_ctx *ctx, ir_ref ref)
 {
@@ -1080,6 +1167,12 @@ IR_ALWAYS_INLINE ir_ref ir_next_control(const ir_ctx *ctx, ir_ref ref)
 		_ref2 = _tmp; \
 	} while (0)
 
+#define SWAP_REGS(_reg1, _reg2) do { \
+		ir_reg _tmp = _reg1; \
+		_reg1 = _reg2; \
+		_reg2 = _tmp; \
+	} while (0)
+
 #define SWAP_INSNS(_insn1, _insn2) do { \
 		ir_insn *_tmp = _insn1; \
 		_insn1 = _insn2; \
@@ -1090,9 +1183,18 @@ void ir_replace(ir_ctx *ctx, ir_ref ref, ir_ref new_ref);
 void ir_update_op(ir_ctx *ctx, ir_ref ref, uint32_t idx, ir_ref new_val);
 
 /*** Iterative Optimization ***/
+void ir_iter_add_uses(ir_ctx *ctx, ir_ref ref, ir_bitqueue *worklist);
 void ir_iter_replace(ir_ctx *ctx, ir_ref ref, ir_ref new_ref, ir_bitqueue *worklist);
-void ir_iter_update_op(ir_ctx *ctx, ir_ref ref, uint32_t idx, ir_ref new_val, ir_bitqueue *worklist);
 void ir_iter_opt(ir_ctx *ctx, ir_bitqueue *worklist);
+void ir_iter_cleanup(ir_ctx *ctx);
+
+IR_ALWAYS_INLINE bool ir_is_dead_load(const ir_ctx *ctx, ir_ref ref)
+{
+	if (ctx->use_lists[ref].count == 1) {
+		return (ir_op_flags[ctx->ir_base[ref].op] & IR_OP_FLAG_NO_SIDE_EFFECT) != 0;
+	}
+	return 0;
+}
 
 /*** IR Basic Blocks info ***/
 #define IR_IS_BB_START(op) \
@@ -1104,25 +1206,30 @@ void ir_iter_opt(ir_ctx *ctx, ir_bitqueue *worklist);
 #define IR_IS_BB_END(op) \
 	((ir_op_flags[op] & IR_OP_FLAG_BB_END) != 0)
 
-#define IR_BB_UNREACHABLE      (1<<0)
-#define IR_BB_START            (1<<1)
-#define IR_BB_ENTRY            (1<<2)
-#define IR_BB_LOOP_HEADER      (1<<3)
-#define IR_BB_IRREDUCIBLE_LOOP (1<<4)
-#define IR_BB_DESSA_MOVES      (1<<5) /* translation out of SSA requires MOVEs */
-#define IR_BB_EMPTY            (1<<6)
-#define IR_BB_PREV_EMPTY_ENTRY (1<<7)
-#define IR_BB_OSR_ENTRY_LOADS  (1<<8) /* OSR Entry-point with register LOADs   */
-#define IR_BB_LOOP_WITH_ENTRY  (1<<9) /* set together with LOOP_HEADER if there is an ENTRY in the loop */
+#define IR_BB_UNREACHABLE       (1<<0)
+#define IR_BB_START             (1<<1)
+#define IR_BB_ENTRY             (1<<2)
+#define IR_BB_LOOP_HEADER       (1<<3)
+#define IR_BB_IRREDUCIBLE_LOOP  (1<<4)
+#define IR_BB_IRREDUCIBLE_ENTRY (1<<5)
+#define IR_BB_DESSA_MOVES       (1<<6) /* translation out of SSA requires MOVEs */
+#define IR_BB_EMPTY             (1<<7)
+#define IR_BB_PREV_EMPTY_ENTRY  (1<<8)
+#define IR_BB_OSR_ENTRY_LOADS   (1<<9) /* OSR Entry-point with register LOADs   */
+#define IR_BB_LOOP_WITH_ENTRY   (1<<10) /* set together with LOOP_HEADER if there is an ENTRY in the loop */
+#define IR_BB_LOOP_WITH_ENTRY_IN_PREDS (1<<18) /* set together with LOOP_HEADER if an ENTRY reaches the loop bypassing its immediate dominator */
 
 /* The following flags are set by GCM */
-#define IR_BB_HAS_PHI          (1<<10)
-#define IR_BB_HAS_PI           (1<<11)
-#define IR_BB_HAS_PARAM        (1<<12)
-#define IR_BB_HAS_VAR          (1<<13)
+#define IR_BB_HAS_PHI           (1<<11)
+#define IR_BB_HAS_PI            (1<<12)
+#define IR_BB_HAS_PARAM         (1<<13)
+#define IR_BB_HAS_VAR           (1<<14)
 
 /* The following flags are set by BB scheduler */
-#define IR_BB_ALIGN_LOOP       (1<<14)
+#define IR_BB_ALIGN_LOOP        (1<<15)
+
+#define IR_BB_DESSA_TMP_INT     (1<<16) /* translation out of SSA may need temporary genral purpose register */
+#define IR_BB_DESSA_TMP_FP      (1<<17) /* translation out of SSA may need temporary floating point register */
 
 struct _ir_block {
 	uint32_t flags;
@@ -1138,12 +1245,16 @@ struct _ir_block {
 	};
 	union {
 		uint32_t dom_depth;      /* depth from the root of the dominators tree */
-		uint32_t postnum;        /* used temporary during tree constructon     */
+		uint32_t postnum;        /* used temporary for iterative Post Ordering */
 	};
 	uint32_t     dom_child;      /* first dominated blocks                     */
 	uint32_t     dom_next_child; /* next dominated block (linked list)         */
 	uint32_t     loop_header;
-	uint32_t     loop_depth;
+	union {
+		uint32_t loop_depth;
+		uint32_t next_succ;      /* used temporary for iterative Post Ordering */
+		uint32_t next_loop;      /* used temporary for loop nesting tree       */
+	};
 };
 
 void ir_build_prev_refs(ir_ctx *ctx);
@@ -1173,16 +1284,17 @@ typedef enum _ir_fold_action {
 	IR_FOLD_DO_CONST
 } ir_fold_action;
 
-ir_ref ir_folding(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3, ir_insn *op1_insn, ir_insn *op2_insn, ir_insn *op3_insn);
+ir_ref ir_folding(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3,
+                  const ir_insn *op1_insn, const ir_insn *op2_insn, const ir_insn *op3_insn);
 
 /*** Alias Analyzes (see ir.c) ***/
-ir_ref ir_find_aliasing_load(ir_ctx *ctx, ir_ref ref, ir_type type, ir_ref addr);
-ir_ref ir_find_aliasing_vload(ir_ctx *ctx, ir_ref ref, ir_type type, ir_ref var);
+ir_ref ir_find_aliasing_load(const ir_ctx *ctx, ir_ref ref, ir_type type, ir_ref addr);
+ir_ref ir_find_aliasing_vload(const ir_ctx *ctx, ir_ref ref, ir_type type, ir_ref var);
 ir_ref ir_find_aliasing_store(ir_ctx *ctx, ir_ref ref, ir_ref addr, ir_ref val);
 ir_ref ir_find_aliasing_vstore(ir_ctx *ctx, ir_ref ref, ir_ref addr, ir_ref val);
 
 /*** Predicates (see ir.c) ***/
-ir_ref ir_check_dominating_predicates(ir_ctx *ctx, ir_ref ref, ir_ref condition);
+ir_ref ir_check_dominating_predicates(const ir_ctx *ctx, ir_ref ref, ir_ref condition);
 
 /*** IR Live Info ***/
 typedef ir_ref                   ir_live_pos;
@@ -1210,20 +1322,32 @@ typedef struct _ir_use_pos       ir_use_pos;
 /* ir_use_pos.flags bits */
 #define IR_USE_MUST_BE_IN_REG            (1<<0)
 #define IR_USE_SHOULD_BE_IN_REG          (1<<1)
-#define IR_DEF_REUSES_OP1_REG            (1<<2)
-#define IR_DEF_CONFLICTS_WITH_INPUT_REGS (1<<3)
+#define IR_HINT_TWO_REGS                 (1<<2)
+#define IR_HINT_NEEDS_HOLE               (1<<3) /* create a fake hole in live ranges to avoid conflict with fxed reg */
+
+#define IR_DEF_REUSES_OP1_REG            (1<<3)
+#define IR_DEF_CONFLICTS_WITH_INPUT_REGS (1<<4)
+#define IR_EXTEND_INPUTS_TO_NEXT         (1<<5) /* used for SNAPSHOT followed by GUARD */
 
 #define IR_FUSED_USE                     (1<<6)
 #define IR_PHI_USE                       (1<<7)
 
-#define IR_OP1_MUST_BE_IN_REG            (1<<8)
-#define IR_OP1_SHOULD_BE_IN_REG          (1<<9)
-#define IR_OP2_MUST_BE_IN_REG            (1<<10)
-#define IR_OP2_SHOULD_BE_IN_REG          (1<<11)
-#define IR_OP3_MUST_BE_IN_REG            (1<<12)
-#define IR_OP3_SHOULD_BE_IN_REG          (1<<13)
+#define IR_CALL_WITH_ARGS                (1<<8)
 
-#define IR_USE_FLAGS(def_flags, op_num)  (((def_flags) >> (6 + (IR_MIN((op_num), 3) * 2))) & 3)
+#define IR_OP1_MUST_BE_IN_REG            (1<<16)
+#define IR_OP1_SHOULD_BE_IN_REG          (1<<17)
+#define IR_OP1_HINT_TWO_REGS             (1<<18)
+#define IR_OP1_HINT_NEEDS_HOLE           (1<<19)
+#define IR_OP2_MUST_BE_IN_REG            (1<<20)
+#define IR_OP2_SHOULD_BE_IN_REG          (1<<21)
+#define IR_OP2_HINT_TWO_REGS             (1<<22)
+#define IR_OP2_HINT_NEEDS_HOLE           (1<<23)
+#define IR_OP3_MUST_BE_IN_REG            (1<<24)
+#define IR_OP3_SHOULD_BE_IN_REG          (1<<25)
+#define IR_OP3_HINT_TWO_REGS             (1<<26)
+#define IR_OP3_HINT_NEEDS_HOLE           (1<<27)
+
+#define IR_USE_FLAGS(def_flags, op_num) (((def_flags) >> (12 + (IR_MIN((op_num), 3) * 4))) & 15)
 
 struct _ir_use_pos {
 	uint16_t       op_num; /* 0 - means result */
@@ -1245,16 +1369,25 @@ struct _ir_live_range {
 #define IR_LIVE_INTERVAL_TEMP            (1<<1)
 #define IR_LIVE_INTERVAL_HAS_HINT_REGS   (1<<2)
 #define IR_LIVE_INTERVAL_HAS_HINT_REFS   (1<<3)
-#define IR_LIVE_INTERVAL_MEM_PARAM       (1<<4)
-#define IR_LIVE_INTERVAL_MEM_LOAD        (1<<5)
-#define IR_LIVE_INTERVAL_COALESCED       (1<<6)
-#define IR_LIVE_INTERVAL_SPILL_SPECIAL   (1<<7) /* spill slot is pre-allocated in a special area (see ir_ctx.spill_reserved_base) */
-#define IR_LIVE_INTERVAL_SPILLED         (1<<8)
-#define IR_LIVE_INTERVAL_SPLIT_CHILD     (1<<9)
+#define IR_LIVE_INTERVAL_MEM_PARAM       (1<<4) /* PARAM passed on stack */
+#define IR_LIVE_INTERVAL_COALESCED       (1<<5)
+#define IR_LIVE_INTERVAL_SPILL_SPECIAL   (1<<6) /* spill slot is pre-allocated in a special area (see ir_ctx.spill_reserved_base) */
+#define IR_LIVE_INTERVAL_SPILLED         (1<<7)
+#define IR_LIVE_INTERVAL_SPLIT_CHILD     (1<<8)
+#define IR_LIVE_INTERVAL_TWO_REGS        (1<<9)
+#define IR_LIVE_INTERVAL_VAR_MEM_PARAM   (1<<10) /* PARAM stack slot reused by VAR used in VSTORE(_, VAR, PARAM) */
+
+/* macros to encode and decode stack offset stored in ctx->vregs[] */
+#define IR_VREG_IS_STACK_SLOT(vreg)      ((vreg) < 0)
+#define IR_VREG_TO_STACK_SLOT(vreg)      ((vreg) + 0x40000000)
+#define IR_STACK_SLOT_TO_VREG(offset)    ((int32_t)0xc0000000 + (offset))
 
 struct _ir_live_interval {
 	uint8_t           type;
 	int8_t            reg;
+#if IR_X86_I64
+	int8_t            reg_hi;
+#endif
 	uint16_t          flags;
 	union {
 		int32_t       vreg;
@@ -1272,9 +1405,9 @@ struct _ir_live_interval {
 	ir_live_interval *list_next; /* linked list of active, inactive or unhandled intervals */
 };
 
-typedef int (*emit_copy_t)(ir_ctx *ctx, uint8_t type, ir_ref from, ir_ref to);
+typedef int (*emit_copy_t)(ir_ctx *ctx, uint8_t type, ir_ref from, ir_ref to, void *data);
 
-int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy);
+int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *data);
 
 #if defined(IR_REGSET_64BIT)
 
@@ -1360,25 +1493,75 @@ IR_ALWAYS_INLINE ir_reg ir_regset_pop_first(ir_regset *set)
 
 #endif /* defined(IR_REGSET_64BIT) */
 
+/*** Calling Conventions ***/
+#if defined(IR_REGSET_64BIT)
+struct _ir_call_conv_dsc {
+	bool          cleanup_stack_by_callee: 1; /* use "retn $size" to return */
+	bool          pass_struct_by_val: 1;      /* pass aggreagate by value, otherwise their copies are passed by ref */
+	bool          sysv_varargs: 1;            /* Use SysV varargs ABI */
+	bool          shadow_param_regs: 1;       /* registers for INT and FP parametrs shadow each other */
+	                                          /* (WIN64: 1-st arg is passed in %rcx/%xmm0, 2-nd in %rdx/%xmm1) */
+	uint8_t       shadow_store_size;          /* reserved stack space to keep arguemnts passed in registers (WIN64) */
+	uint8_t       int_param_regs_count;       /* number of registers for INT parameters */
+	uint8_t       fp_param_regs_count;        /* number of registers for FP parameters */
+	uint8_t       vector_param_regs_count;    /* number of registers for SIMD vector parameters */
+	int8_t        int_ret_reg;                /* register to return INT value */
+	int8_t        int_ret2_reg;               /* register to return second INT value (used to return I64 on 32-bit) */
+	int8_t        fp_ret_reg;                 /* register to return FP value */
+	int8_t        fp_ret2_reg;                /* register to return second FP value */
+	int8_t        vector_ret_reg;             /* register to return SIMD vector value */
+	int8_t        vector_ret2_reg;            /* register to return second SIMD vector value */
+	int8_t        fp_varargs_reg;             /* register to pass number of fp register arguments into vararg func */
+	int8_t        scratch_reg;                /* pseudo register to reffer srcatch regset (clobbered by call) */
+	const int8_t *int_param_regs;             /* registers for INT parameters */
+	const int8_t *fp_param_regs;              /* registers for FP parameters */
+	const int8_t *vector_param_regs;          /* registers for SIMD vector parameters */
+	ir_regset     preserved_regs;             /* preserved or callee-saved registers */
+};
+
+extern const ir_regset ir_scratch_regset[];
+#endif
+
+typedef struct _ir_call_conv_dsc ir_call_conv_dsc;
+
+const ir_call_conv_dsc *ir_get_call_conv_dsc(uint32_t flags);
+
 /*** IR Register Allocation ***/
 /* Flags for ctx->regs[][] (low bits are used for register number itself) */
 typedef struct _ir_reg_alloc_data {
+	const ir_call_conv_dsc *cc;
 	int32_t unused_slot_4;
 	int32_t unused_slot_2;
 	int32_t unused_slot_1;
 	ir_live_interval **handled;
 } ir_reg_alloc_data;
 
-int32_t ir_allocate_spill_slot(ir_ctx *ctx, ir_type type, ir_reg_alloc_data *data);
+int32_t ir_allocate_spill_slot(ir_ctx *ctx, size_t size, size_t align);
+void ir_dump_reg(const ir_ctx *ctx, int8_t reg, ir_ref ref, bool store, FILE *f);
 
 IR_ALWAYS_INLINE void ir_set_alocated_reg(ir_ctx *ctx, ir_ref ref, int op_num, int8_t reg)
 {
 	int8_t *regs = ctx->regs[ref];
 
-	if (op_num > 0) {
-		/* regs[] is not limited by the declared boundary 4, the real boundary checked below */
-		IR_ASSERT(op_num <= IR_MAX(3, ctx->ir_base[ref].inputs_count));
+	/* regs[] is not limited by the declared boundary 4, the real boundary checked below */
+	IR_ASSERT(op_num >=0 && op_num <= IR_MAX(3, ctx->ir_base[ref].inputs_count));
+	regs[op_num] = reg;
+}
+
+IR_ALWAYS_INLINE void ir_set_alocated_tmp_reg(ir_ctx *ctx, ir_ref ref, int op_num, int8_t reg)
+{
+	int8_t *regs = ctx->regs[ref];
+
+	if (UNEXPECTED(op_num == 4)) {
+		/* Used for COND(I64, _, _) and SIMD instructions */
+		if (!ctx->tmp_regs) {
+			ctx->tmp_regs = ir_mem_malloc(ctx->insns_count);
+			memset(ctx->tmp_regs, -1, ctx->insns_count);
+		}
+		ctx->tmp_regs[ref] = reg;
+		return;
 	}
+	IR_ASSERT(op_num >= 0 && op_num <= 3);
 	regs[op_num] = reg;
 }
 
@@ -1387,7 +1570,7 @@ IR_ALWAYS_INLINE int8_t ir_get_alocated_reg(const ir_ctx *ctx, ir_ref ref, int o
 	int8_t *regs = ctx->regs[ref];
 
 	/* regs[] is not limited by the declared boundary 4, the real boundary checked below */
-	IR_ASSERT(op_num <= IR_MAX(3, ctx->ir_base[ref].inputs_count));
+	IR_ASSERT(op_num >= 0 && op_num <= IR_MAX(3, ctx->ir_base[ref].inputs_count));
 	return regs[op_num];
 }
 
@@ -1396,30 +1579,51 @@ IR_ALWAYS_INLINE int8_t ir_get_alocated_reg(const ir_ctx *ctx, ir_ref ref, int o
 /* ctx->rules[] flags */
 #define IR_FUSED     (1U<<31) /* Insn is fused into others (code is generated as part of the fusion root) */
 #define IR_SKIPPED   (1U<<30) /* Insn is skipped (code is not generated) */
-#define IR_SIMPLE    (1U<<29) /* Insn doesn't have any target constraints */
-#define IR_FUSED_REG (1U<<28) /* Register assignemnt may be stored in ctx->fused_regs instead of ctx->regs */
-#define IR_MAY_SWAP  (1U<<27) /* Allow swapping operands for better register allocation */
-#define IR_MAY_REUSE (1U<<26) /* Result may reuse register of the source */
+#define IR_NO_REG    (1U<<29) /* Result doesn't need register (used for TAILCALL) */
+#define IR_SIMPLE    (1U<<28) /* Insn doesn't have any target constraints */
+#define IR_FUSED_REG (1U<<27) /* Register assignemnt may be stored in ctx->fused_regs instead of ctx->regs */
+#define IR_MAY_SWAP  (1U<<26) /* Allow swapping operands for better register allocation */
+#define IR_MAY_REUSE (1U<<25) /* Result may reuse register of the source */
+#define IR_TWO_REGS  (1U<<24) /* Result needs two registers (used for 64-bit integers on x86) */
 
-#define IR_RULE_MASK 0xff
+#define IR_STATIC_ALLOCA   (IR_SKIPPED | IR_FUSED | IR_SIMPLE | IR_ALLOCA)
+
+#define IR_RULE_MASK 0xffff
+
+#define IR_MAX_REG_ARGS 64
 
 extern const char *ir_rule_name[];
 
-typedef struct _ir_target_constraints ir_target_constraints;
+typedef struct _ir_tmp_reg {
+	union {
+		uint8_t num;
+		int8_t  reg;
+	};
+	uint8_t     type;
+	int8_t      start;
+	int8_t      end;
+} ir_tmp_reg;
+
+typedef struct {
+	int8_t      def_reg;
+	uint8_t     tmps_count;
+	uint8_t     hints_count;
+	ir_tmp_reg  tmp_regs[4];
+	int8_t      hints[IR_MAX_REG_ARGS + 3];
+} ir_target_constraints;
 
 #define IR_TMP_REG(_num, _type, _start, _end) \
 	(ir_tmp_reg){.num=(_num), .type=(_type), .start=(_start), .end=(_end)}
 #define IR_SCRATCH_REG(_reg, _start, _end) \
 	(ir_tmp_reg){.reg=(_reg), .type=IR_VOID, .start=(_start), .end=(_end)}
 
-int ir_get_target_constraints(ir_ctx *ctx, ir_ref ref, ir_target_constraints *constraints);
 
+int ir_get_target_constraints(ir_ctx *ctx, ir_ref ref, ir_target_constraints *constraints);
+void ir_set_fused_reg(ir_ctx *ctx, ir_ref root, ir_ref ref, ir_ref op, int8_t reg);
 void ir_fix_stack_frame(ir_ctx *ctx);
 
 /* Utility */
-ir_type ir_get_return_type(ir_ctx *ctx);
-bool ir_is_fastcall(const ir_ctx *ctx, const ir_insn *insn);
-bool ir_is_vararg(const ir_ctx *ctx, ir_insn *insn);
+const ir_proto_t *ir_call_proto(const ir_ctx *ctx, const ir_insn *insn);
 
 //#define IR_BITSET_LIVENESS
 

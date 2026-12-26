@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Authors: Derick Rethans <derick@php.net>                             |
   +----------------------------------------------------------------------+
@@ -25,7 +23,7 @@ typedef unsigned long filter_map[256];
 /* }}} */
 
 /* {{{ HELPER FUNCTIONS */
-static void php_filter_encode_html(zval *value, const unsigned char *chars)
+static bool php_filter_encode_html(zval *value, const unsigned char *chars)
 {
 	smart_str str = {0};
 	size_t len = Z_STRLEN_P(value);
@@ -34,7 +32,7 @@ static void php_filter_encode_html(zval *value, const unsigned char *chars)
 	unsigned char *last_output = s;
 
 	if (Z_STRLEN_P(value) == 0) {
-		return;
+		return true;
 	}
 
 	while (s < e) {
@@ -46,12 +44,20 @@ static void php_filter_encode_html(zval *value, const unsigned char *chars)
 			last_output = s + 1;
 		}
 		s++;
+
+		if (ZEND_HAS_OOM()) {
+			smart_str_free(&str);
+			zval_ptr_dtor(value);
+			ZVAL_EMPTY_STRING(value);
+			return false;
+		}
 	}
 
 	smart_str_appendl(&str, (const char *) last_output, s - last_output);
 
 	zval_ptr_dtor(value);
 	ZVAL_NEW_STR(value, smart_str_extract(&str));
+	return true;
 }
 
 static const unsigned char hexchars[] = "0123456789ABCDEF";
@@ -70,13 +76,18 @@ static void php_filter_encode_url(zval *value, const unsigned char* chars, const
 	const unsigned char *e = s + char_len;
 	zend_string *str;
 
-	memset(tmp, 1, sizeof(tmp)-1);
+	memset(tmp, 1, sizeof(tmp));
 
 	while (s < e) {
 		tmp[*s++] = '\0';
 	}
 
-	str = zend_string_safe_alloc(Z_STRLEN_P(value), 3, 0, 0);
+	str = zend_string_safe_falloc(Z_STRLEN_P(value), 3, 0, /* persistent */ false, /* fallible */ true);
+	if (!str) {
+		zval_ptr_dtor(value);
+		ZVAL_EMPTY_STRING(value);
+		return;
+	}
 	p = (unsigned char*)ZSTR_VAL(str);
 	s = (const unsigned char*)Z_STRVAL_P(value);
 	e = s + Z_STRLEN_P(value);
@@ -193,7 +204,9 @@ zend_result php_filter_string(PHP_INPUT_FILTER_PARAM_DECL)
 		memset(enc + 127, 1, sizeof(enc) - 127);
 	}
 
-	php_filter_encode_html(value, enc);
+	if (!php_filter_encode_html(value, enc)) {
+		return FAILURE;
+	}
 
 	/* strip tags, implicitly also removes \0 chars */
 	new_len = php_strip_tags_ex(Z_STRVAL_P(value), Z_STRLEN_P(value), NULL, 0, 1);

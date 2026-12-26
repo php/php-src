@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Dmitry Stogov <dmitry@zend.com>                              |
    +----------------------------------------------------------------------+
@@ -36,11 +34,9 @@
 
 #ifdef HAVE_LIBDL
 #ifdef PHP_WIN32
-#include "win32/param.h"
 #include "win32/winutil.h"
 #define GET_DL_ERROR()  php_win_err()
 #else
-#include <sys/param.h>
 #define GET_DL_ERROR()  DL_ERROR()
 #endif
 #endif
@@ -274,24 +270,24 @@ static bool zend_ffi_func_ptr_are_compatible(const zend_ffi_type *dst_type, cons
 
 	/* Ensure calling convention matches */
 	if (dst_type->func.abi != src_type->func.abi) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure variadic attr matches */
 	if ((dst_type->attr & ZEND_FFI_ATTR_VARIADIC) != (src_type->attr & ZEND_FFI_ATTR_VARIADIC)) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure same arg count */
 	dst_argc = dst_type->func.args ? zend_hash_num_elements(dst_type->func.args) : 0;
 	src_argc = src_type->func.args ? zend_hash_num_elements(src_type->func.args) : 0;
 	if (dst_argc != src_argc) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure compatible ret_type */
 	if (!zend_ffi_is_compatible_type(dst_type->func.ret_type, src_type->func.ret_type)) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure compatible args */
@@ -299,11 +295,11 @@ static bool zend_ffi_func_ptr_are_compatible(const zend_ffi_type *dst_type, cons
 		dst_arg = zend_hash_index_find_ptr(dst_type->func.args, i);
 		src_arg = zend_hash_index_find_ptr(src_type->func.args, i);
 		if (!zend_ffi_is_compatible_type(ZEND_FFI_TYPE(dst_arg), ZEND_FFI_TYPE(src_arg))) {
-			return 0;
+			return false;
 		}
 	}
 
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -311,16 +307,16 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 {
 	while (1) {
 		if (dst_type == src_type) {
-			return 1;
+			return true;
 		} else if (dst_type->kind == src_type->kind) {
 			if (dst_type->kind < ZEND_FFI_TYPE_POINTER) {
-				return 1;
+				return true;
 			} else if (dst_type->kind == ZEND_FFI_TYPE_POINTER) {
 				dst_type = ZEND_FFI_TYPE(dst_type->pointer.type);
 				src_type = ZEND_FFI_TYPE(src_type->pointer.type);
 				if (dst_type->kind == ZEND_FFI_TYPE_VOID ||
 				    src_type->kind == ZEND_FFI_TYPE_VOID) {
-				    return 1;
+				    return true;
 				} else if (dst_type->kind == ZEND_FFI_TYPE_FUNC &&
 				           src_type->kind == ZEND_FFI_TYPE_FUNC) {
 				    return zend_ffi_func_ptr_are_compatible(dst_type, src_type);
@@ -338,13 +334,13 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 			dst_type = ZEND_FFI_TYPE(dst_type->pointer.type);
 			src_type = ZEND_FFI_TYPE(src_type->array.type);
 			if (dst_type->kind == ZEND_FFI_TYPE_VOID) {
-			    return 1;
+			    return true;
 			}
 		} else {
 			break;
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -353,7 +349,11 @@ static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_typ
 	zend_ffi_field *field;
 
 	ZEND_HASH_MAP_FOREACH_PTR(&type->record.fields, field) {
-		switch (ZEND_FFI_TYPE(field->type)->kind) {
+		zend_ffi_type_kind field_kind = ZEND_FFI_TYPE(field->type)->kind;
+		if (field_kind == ZEND_FFI_TYPE_ENUM) {
+			field_kind = ZEND_FFI_TYPE(field->type)->enumeration.kind;
+		}
+		switch (field_kind) {
 			case ZEND_FFI_TYPE_FLOAT:
 				t->elements[(*i)++] = &ffi_type_float;
 				break;
@@ -884,15 +884,15 @@ static zend_always_inline zend_string *zend_ffi_mangled_func_name(zend_string *n
 	switch (type->func.abi) {
 # ifdef HAVE_FFI_FASTCALL
 		case FFI_FASTCALL:
-			return strpprintf(0, "@%s@%zu", ZSTR_VAL(name), zend_ffi_arg_size(type));
+			return strpprintf(0, "@%pS@%zu", name, zend_ffi_arg_size(type));
 # endif
 # ifdef HAVE_FFI_STDCALL
 		case FFI_STDCALL:
-			return strpprintf(0, "_%s@%zu", ZSTR_VAL(name), zend_ffi_arg_size(type));
+			return strpprintf(0, "_%pS@%zu", name, zend_ffi_arg_size(type));
 # endif
 # ifdef HAVE_FFI_VECTORCALL_PARTIAL
 		case FFI_VECTORCALL_PARTIAL:
-			return strpprintf(0, "%s@@%zu", ZSTR_VAL(name), zend_ffi_arg_size(type));
+			return strpprintf(0, "%pS@@%zu", name, zend_ffi_arg_size(type));
 # endif
 		default:
 			/* other calling conventions don't apply name mangling */
@@ -920,9 +920,7 @@ static void zend_ffi_callback_hash_dtor(zval *zv) /* {{{ */
 	zend_ffi_callback_data *callback_data = Z_PTR_P(zv);
 
 	ffi_closure_free(callback_data->callback);
-	if (callback_data->fcc.function_handler->common.fn_flags & ZEND_ACC_CLOSURE) {
-		OBJ_RELEASE(ZEND_CLOSURE_OBJECT(callback_data->fcc.function_handler));
-	}
+	zend_fcc_dtor(&callback_data->fcc);
 	for (uint32_t i = 0; i < callback_data->arg_count; ++i) {
 		if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
 			efree(callback_data->arg_types[i]);
@@ -938,18 +936,12 @@ static void zend_ffi_callback_hash_dtor(zval *zv) /* {{{ */
 static void zend_ffi_callback_trampoline(ffi_cif* cif, void* ret, void** args, void* data) /* {{{ */
 {
 	zend_ffi_callback_data *callback_data = (zend_ffi_callback_data*)data;
-	zend_fcall_info fci;
+	zval *params;
 	zend_ffi_type *ret_type;
 	zval retval;
 	ALLOCA_FLAG(use_heap)
 
-	fci.size = sizeof(zend_fcall_info);
-	ZVAL_UNDEF(&fci.function_name);
-	fci.retval = &retval;
-	fci.params = do_alloca(sizeof(zval) *callback_data->arg_count, use_heap);
-	fci.object = NULL;
-	fci.param_count = callback_data->arg_count;
-	fci.named_params = NULL;
+	params = do_alloca(sizeof(zval) *callback_data->arg_count, use_heap);
 
 	if (callback_data->type->func.args) {
 		int n = 0;
@@ -957,22 +949,18 @@ static void zend_ffi_callback_trampoline(ffi_cif* cif, void* ret, void** args, v
 
 		ZEND_HASH_PACKED_FOREACH_PTR(callback_data->type->func.args, arg_type) {
 			arg_type = ZEND_FFI_TYPE(arg_type);
-			zend_ffi_cdata_to_zval(NULL, args[n], arg_type, BP_VAR_R, &fci.params[n], (zend_ffi_flags)(arg_type->attr & ZEND_FFI_ATTR_CONST), 0, 0);
+			zend_ffi_cdata_to_zval(NULL, args[n], arg_type, BP_VAR_R, &params[n], (zend_ffi_flags)(arg_type->attr & ZEND_FFI_ATTR_CONST),
+					       false, false);
 			n++;
 		} ZEND_HASH_FOREACH_END();
 	}
 
-	ZVAL_UNDEF(&retval);
-	if (zend_call_function(&fci, &callback_data->fcc) != SUCCESS) {
-		zend_throw_error(zend_ffi_exception_ce, "Cannot call callback");
-	}
+	zend_call_known_fcc(&callback_data->fcc, &retval, callback_data->arg_count, params, NULL);
 
-	if (callback_data->arg_count) {
-		for (uint32_t n = 0; n < callback_data->arg_count; n++) {
-			zval_ptr_dtor(&fci.params[n]);
-		}
+	for (uint32_t n = 0; n < callback_data->arg_count; n++) {
+		zval_ptr_dtor(&params[n]);
 	}
-	free_alloca(fci.params, use_heap);
+	free_alloca(params, use_heap);
 
 	if (EG(exception)) {
 		zend_error_noreturn(E_ERROR, "Throwing from FFI callbacks is not allowed");
@@ -1022,7 +1010,7 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 		return NULL;
 	}
 
-	if (!zend_is_callable_ex(value, NULL, 0, NULL, &fcc, &error)) {
+	if (!zend_is_callable(value, &fcc, &error)) {
 		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign an invalid callback, %s", error);
 		return NULL;
 	}
@@ -1030,12 +1018,14 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 	arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
 	if (arg_count < fcc.function_handler->common.required_num_args) {
 		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign an invalid callback, insufficient number of arguments");
+		zend_release_fcall_info_cache(&fcc);
 		return NULL;
 	}
 
 	callback = ffi_closure_alloc(sizeof(ffi_closure), &code);
 	if (!callback) {
 		zend_throw_error(zend_ffi_exception_ce, "Cannot allocate callback");
+		zend_release_fcall_info_cache(&fcc);
 		return NULL;
 	}
 
@@ -1062,6 +1052,7 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 				}
 				efree(callback_data);
 				ffi_closure_free(callback);
+				zend_release_fcall_info_cache(&fcc);
 				return NULL;
 			}
 			n++;
@@ -1077,6 +1068,7 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 		}
 		efree(callback_data);
 		ffi_closure_free(callback);
+		zend_release_fcall_info_cache(&fcc);
 		return NULL;
 	}
 
@@ -1098,6 +1090,7 @@ free_on_failure: ;
 		}
 		efree(callback_data);
 		ffi_closure_free(callback);
+		zend_release_fcall_info_cache(&fcc);
 		return NULL;
 	}
 
@@ -1107,9 +1100,7 @@ free_on_failure: ;
 	}
 	zend_hash_next_index_insert_ptr(FFI_G(callbacks), callback_data);
 
-	if (fcc.function_handler->common.fn_flags & ZEND_ACC_CLOSURE) {
-		GC_ADDREF(ZEND_CLOSURE_OBJECT(fcc.function_handler));
-	}
+	zend_fcc_addref(&callback_data->fcc);
 
 	return code;
 }
@@ -1133,7 +1124,7 @@ static zval *zend_ffi_cdata_get(zend_object *obj, zend_string *member, int read_
 		return &EG(uninitialized_zval);
 	}
 
-	zend_ffi_cdata_to_zval(cdata, cdata->ptr, type, BP_VAR_R, rv, 0, 0, 0);
+	zend_ffi_cdata_to_zval(cdata, cdata->ptr, type, BP_VAR_R, rv, 0, false, false);
 	return rv;
 }
 /* }}} */
@@ -1252,15 +1243,13 @@ static zval *zend_ffi_cdata_read_field(zend_object *obj, zend_string *field_name
 			type = ZEND_FFI_TYPE(type->pointer.type);
 		}
 		if (UNEXPECTED(type->kind != ZEND_FFI_TYPE_STRUCT)) {
-			if (UNEXPECTED(type->kind != ZEND_FFI_TYPE_STRUCT)) {
-				zend_throw_error(zend_ffi_exception_ce, "Attempt to read field '%s' of non C struct/union", ZSTR_VAL(field_name));
-				return &EG(uninitialized_zval);
-			}
+			zend_throw_error(zend_ffi_exception_ce, "Attempt to read field '%pS' of non C struct/union", field_name);
+			return &EG(uninitialized_zval);
 		}
 
 		field = zend_hash_find_ptr(&type->record.fields, field_name);
 		if (UNEXPECTED(!field)) {
-			zend_throw_error(zend_ffi_exception_ce, "Attempt to read undefined field '%s' of C struct/union", ZSTR_VAL(field_name));
+			zend_throw_error(zend_ffi_exception_ce, "Attempt to read undefined field '%pS' of C struct/union", field_name);
 			return &EG(uninitialized_zval);
 		}
 
@@ -1302,7 +1291,8 @@ static zval *zend_ffi_cdata_read_field(zend_object *obj, zend_string *field_name
 			}
 		}
 		ptr = (void*)(((char*)ptr) + field->offset);
-		zend_ffi_cdata_to_zval(NULL, ptr, field_type, read_type, rv, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)field->is_const, 0, 0);
+		zend_ffi_cdata_to_zval(NULL, ptr, field_type, read_type, rv, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)field->is_const,
+				       false, false);
 	} else {
 		zend_ffi_bit_field_to_zval(ptr, field, rv);
 	}
@@ -1322,22 +1312,20 @@ static zval *zend_ffi_cdata_write_field(zend_object *obj, zend_string *field_nam
 		field = *(cache_slot + 1);
 	} else {
 		if (UNEXPECTED(type == NULL)) {
-			zend_throw_error(zend_ffi_exception_ce, "Attempt to assign field '%s' to uninitialized FFI\\CData object", ZSTR_VAL(field_name));
+			zend_throw_error(zend_ffi_exception_ce, "Attempt to assign field '%pS' to uninitialized FFI\\CData object", field_name);
 			return value;
 		}
 		if (type->kind == ZEND_FFI_TYPE_POINTER) {
 			type = ZEND_FFI_TYPE(type->pointer.type);
 		}
 		if (UNEXPECTED(type->kind != ZEND_FFI_TYPE_STRUCT)) {
-			if (UNEXPECTED(type->kind != ZEND_FFI_TYPE_STRUCT)) {
-				zend_throw_error(zend_ffi_exception_ce, "Attempt to assign field '%s' of non C struct/union", ZSTR_VAL(field_name));
-				return value;
-			}
+			zend_throw_error(zend_ffi_exception_ce, "Attempt to assign field '%pS' of non C struct/union", field_name);
+			return value;
 		}
 
 		field = zend_hash_find_ptr(&type->record.fields, field_name);
 		if (UNEXPECTED(!field)) {
-			zend_throw_error(zend_ffi_exception_ce, "Attempt to assign undefined field '%s' of C struct/union", ZSTR_VAL(field_name));
+			zend_throw_error(zend_ffi_exception_ce, "Attempt to assign undefined field '%pS' of C struct/union", field_name);
 			return value;
 		}
 
@@ -1371,7 +1359,7 @@ static zval *zend_ffi_cdata_write_field(zend_object *obj, zend_string *field_nam
 		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign read-only location");
 		return value;
 	} else if (UNEXPECTED(field->is_const)) {
-		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign read-only field '%s'", ZSTR_VAL(field_name));
+		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign read-only field '%pS'", field_name);
 		return value;
 	}
 
@@ -1438,7 +1426,7 @@ static zval *zend_ffi_cdata_read_dim(zend_object *obj, zval *offset, int read_ty
 		return &EG(uninitialized_zval);
 	}
 
-	zend_ffi_cdata_to_zval(NULL, ptr, dim_type, read_type, rv, is_const, 0, 0);
+	zend_ffi_cdata_to_zval(NULL, ptr, dim_type, read_type, rv, is_const, false, false);
 	return rv;
 }
 /* }}} */
@@ -1507,27 +1495,27 @@ static bool zend_ffi_ctype_name_prepend(zend_ffi_ctype_name_buf *buf, const char
 {
 	buf->start -= len;
 	if (buf->start < buf->buf) {
-		return 0;
+		return false;
 	}
 	memcpy(buf->start, str, len);
-	return 1;
+	return true;
 }
 /* }}} */
 
 static bool zend_ffi_ctype_name_append(zend_ffi_ctype_name_buf *buf, const char *str, size_t len) /* {{{ */
 {
 	if (buf->end + len > buf->buf + MAX_TYPE_NAME_LEN) {
-		return 0;
+		return false;
 	}
 	buf->end = zend_mempcpy(buf->end, str, len);
-	return 1;
+	return true;
 }
 /* }}} */
 
 static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_type *type) /* {{{ */
 {
 	const char *name = NULL;
-	bool is_ptr = 0;
+	bool is_ptr = false;
 
 	while (1) {
 		switch (type->kind) {
@@ -1585,50 +1573,50 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 				break;
 			case ZEND_FFI_TYPE_POINTER:
 				if (!zend_ffi_ctype_name_prepend(buf, "*", 1)) {
-					return 0;
+					return false;
 				}
-				is_ptr = 1;
+				is_ptr = true;
 				type = ZEND_FFI_TYPE(type->pointer.type);
 				break;
 			case ZEND_FFI_TYPE_FUNC:
 				if (is_ptr) {
-					is_ptr = 0;
+					is_ptr = false;
 					if (!zend_ffi_ctype_name_prepend(buf, "(", 1)
 					 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "(", 1)
 				 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-					return 0;
+					return false;
 				}
 				type = ZEND_FFI_TYPE(type->func.ret_type);
 				break;
 			case ZEND_FFI_TYPE_ARRAY:
 				if (is_ptr) {
-					is_ptr = 0;
+					is_ptr = false;
 					if (!zend_ffi_ctype_name_prepend(buf, "(", 1)
 					 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "[", 1)) {
-					return 0;
+					return false;
 				}
 				if (type->attr & ZEND_FFI_ATTR_VLA) {
 					if (!zend_ffi_ctype_name_append(buf, "*", 1)) {
-						return 0;
+						return false;
 					}
 				} else if (!(type->attr & ZEND_FFI_ATTR_INCOMPLETE_ARRAY)) {
 					char str[MAX_LENGTH_OF_LONG + 1];
 					char *s = zend_print_long_to_buf(str + sizeof(str) - 1, type->array.length);
 
 					if (!zend_ffi_ctype_name_append(buf, s, strlen(s))) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "]", 1)) {
-					return 0;
+					return false;
 				}
 				type = ZEND_FFI_TYPE(type->array.type);
 				break;
@@ -1659,7 +1647,7 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 
 //	if (buf->start != buf->end && *buf->start != '[') {
 //		if (!zend_ffi_ctype_name_prepend(buf, " ", 1)) {
-//			return 0;
+//			return false;
 //		}
 //	}
 	return zend_ffi_ctype_name_prepend(buf, name, strlen(name));
@@ -1698,7 +1686,7 @@ static ZEND_COLD void zend_ffi_pass_incompatible(const zval *arg, const zend_ffi
 
 	buf1.start = buf1.end = buf1.buf + ((MAX_TYPE_NAME_LEN * 3) / 4);
 	if (!zend_ffi_ctype_name(&buf1, type)) {
-		zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%s'", n + 1, ZSTR_VAL(EX(func)->internal_function.function_name));
+		zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%pS'", n + 1, EX(func)->internal_function.function_name);
 	} else {
 		*buf1.end = 0;
 		if (Z_TYPE_P(arg) == IS_OBJECT && Z_OBJCE_P(arg) == zend_ffi_cdata_ce) {
@@ -1707,13 +1695,13 @@ static ZEND_COLD void zend_ffi_pass_incompatible(const zval *arg, const zend_ffi
 			type = ZEND_FFI_TYPE(cdata->type);
 			buf2.start = buf2.end = buf2.buf + ((MAX_TYPE_NAME_LEN * 3) / 4);
 			if (!zend_ffi_ctype_name(&buf2, type)) {
-				zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%s', expecting '%s'", n + 1, ZSTR_VAL(EX(func)->internal_function.function_name), buf1.start);
+				zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%pS', expecting '%s'", n + 1, EX(func)->internal_function.function_name, buf1.start);
 			} else {
 				*buf2.end = 0;
-				zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%s', expecting '%s', found '%s'", n + 1, ZSTR_VAL(EX(func)->internal_function.function_name), buf1.start, buf2.start);
+				zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%pS', expecting '%s', found '%s'", n + 1, EX(func)->internal_function.function_name, buf1.start, buf2.start);
 			}
 		} else {
-			zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%s', expecting '%s', found PHP '%s'", n + 1, ZSTR_VAL(EX(func)->internal_function.function_name), buf1.start, zend_zval_value_name(arg));
+			zend_throw_error(zend_ffi_exception_ce, "Passing incompatible argument %d of C function '%pS', expecting '%s', found PHP '%s'", n + 1, EX(func)->internal_function.function_name, buf1.start, zend_zval_value_name(arg));
 		}
 	}
 }
@@ -1984,7 +1972,8 @@ static zval *zend_ffi_cdata_it_get_current_data(zend_object_iterator *it) /* {{{
 	ptr = (void*)((char*)cdata->ptr + dim_type->size * iter->it.index);
 
 	zval_ptr_dtor(&iter->value);
-	zend_ffi_cdata_to_zval(NULL, ptr, dim_type, iter->by_ref ? BP_VAR_RW : BP_VAR_R, &iter->value, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST), 0, 0);
+	zend_ffi_cdata_to_zval(NULL, ptr, dim_type, iter->by_ref ? BP_VAR_RW : BP_VAR_R, &iter->value, (cdata->flags & ZEND_FFI_FLAG_CONST) | (zend_ffi_flags)(type->attr & ZEND_FFI_ATTR_CONST),
+			       false, false);
 	return &iter->value;
 }
 /* }}} */
@@ -2082,12 +2071,11 @@ static HashTable *zend_ffi_cdata_get_debug_info(zend_object *obj, int *is_temp) 
 		case ZEND_FFI_TYPE_SINT32:
 		case ZEND_FFI_TYPE_UINT64:
 		case ZEND_FFI_TYPE_SINT64:
-			zend_ffi_cdata_to_zval(cdata, ptr, type, BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST, 0, 0);
+			zend_ffi_cdata_to_zval(cdata, ptr, type, BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST, false, false);
 			ht = zend_new_array(1);
 			zend_hash_str_add(ht, "cdata", sizeof("cdata")-1, &tmp);
 			*is_temp = 1;
 			return ht;
-			break;
 		case ZEND_FFI_TYPE_POINTER:
 			if (*(void**)ptr == NULL) {
 				ZVAL_NULL(&tmp);
@@ -2102,7 +2090,8 @@ static HashTable *zend_ffi_cdata_get_debug_info(zend_object *obj, int *is_temp) 
 				*is_temp = 1;
 				return ht;
 			} else {
-				zend_ffi_cdata_to_zval(NULL, *(void**)ptr, ZEND_FFI_TYPE(type->pointer.type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST, 0, 0);
+				zend_ffi_cdata_to_zval(NULL, *(void**)ptr, ZEND_FFI_TYPE(type->pointer.type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST,
+						       false, false);
 				ht = zend_new_array(1);
 				zend_hash_index_add_new(ht, 0, &tmp);
 				*is_temp = 1;
@@ -2115,7 +2104,8 @@ static HashTable *zend_ffi_cdata_get_debug_info(zend_object *obj, int *is_temp) 
 				if (key) {
 					if (!f->bits) {
 						void *f_ptr = (void*)(((char*)ptr) + f->offset);
-						zend_ffi_cdata_to_zval(NULL, f_ptr, ZEND_FFI_TYPE(f->type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST, 0, type->attr & ZEND_FFI_ATTR_UNION);
+						zend_ffi_cdata_to_zval(NULL, f_ptr, ZEND_FFI_TYPE(f->type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST,
+								       false, type->attr & ZEND_FFI_ATTR_UNION);
 						zend_hash_add(ht, key, &tmp);
 					} else {
 						zend_ffi_bit_field_to_zval(ptr, f, &tmp);
@@ -2128,7 +2118,8 @@ static HashTable *zend_ffi_cdata_get_debug_info(zend_object *obj, int *is_temp) 
 		case ZEND_FFI_TYPE_ARRAY:
 			ht = zend_new_array(type->array.length);
 			for (n = 0; n < type->array.length; n++) {
-				zend_ffi_cdata_to_zval(NULL, ptr, ZEND_FFI_TYPE(type->array.type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST, 0, 0);
+				zend_ffi_cdata_to_zval(NULL, ptr, ZEND_FFI_TYPE(type->array.type), BP_VAR_R, &tmp, ZEND_FFI_FLAG_CONST,
+						       false, false);
 				zend_hash_index_add(ht, n, &tmp);
 				ptr = (void*)(((char*)ptr) + ZEND_FFI_TYPE(type->array.type)->size);
 			}
@@ -2139,7 +2130,6 @@ static HashTable *zend_ffi_cdata_get_debug_info(zend_object *obj, int *is_temp) 
 			// TODO: function name ???
 			*is_temp = 1;
 			return ht;
-			break;
 		default:
 			ZEND_UNREACHABLE();
 			break;
@@ -2177,13 +2167,14 @@ static zend_result zend_ffi_cdata_get_closure(zend_object *obj, zend_class_entry
 	if (EXPECTED(EG(trampoline).common.function_name == NULL)) {
 		func = &EG(trampoline);
 	} else {
-		func = ecalloc(1, sizeof(zend_internal_function));
+		func = (zend_function *)(uintptr_t)ecalloc(1, sizeof(zend_internal_function));
 	}
 	func->type = ZEND_INTERNAL_FUNCTION;
 	func->common.arg_flags[0] = 0;
 	func->common.arg_flags[1] = 0;
 	func->common.arg_flags[2] = 0;
 	func->common.fn_flags = ZEND_ACC_CALL_VIA_TRAMPOLINE;
+	func->common.fn_flags2 = 0;
 	func->common.function_name = ZSTR_KNOWN(ZEND_STR_MAGIC_INVOKE);
 	/* set to 0 to avoid arg_info[] allocation, because all values are passed by value anyway */
 	func->common.num_args = 0;
@@ -2236,16 +2227,16 @@ static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_typ
 {
 	while (1) {
 		if (type1 == type2) {
-			return 1;
+			return true;
 		} else if (type1->kind == type2->kind) {
 			if (type1->kind < ZEND_FFI_TYPE_POINTER) {
-				return 1;
+				return true;
 			} else if (type1->kind == ZEND_FFI_TYPE_POINTER) {
 				type1 = ZEND_FFI_TYPE(type1->pointer.type);
 				type2 = ZEND_FFI_TYPE(type2->pointer.type);
 				if (type1->kind == ZEND_FFI_TYPE_VOID ||
 				    type2->kind == ZEND_FFI_TYPE_VOID) {
-				    return 1;
+				    return true;
 				}
 			} else if (type1->kind == ZEND_FFI_TYPE_ARRAY &&
 			           type1->array.length == type2->array.length) {
@@ -2258,7 +2249,7 @@ static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_typ
 			break;
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -2307,7 +2298,7 @@ static zend_object *zend_ffi_new(zend_class_entry *class_type) /* {{{ */
 	ffi->lib = NULL;
 	ffi->symbols = NULL;
 	ffi->tags = NULL;
-	ffi->persistent = 0;
+	ffi->persistent = false;
 
 	return &ffi->std;
 }
@@ -2504,12 +2495,13 @@ static zval *zend_ffi_read_var(zend_object *obj, zend_string *var_name, int read
 		}
 	}
 	if (!sym) {
-		zend_throw_error(zend_ffi_exception_ce, "Attempt to read undefined C variable '%s'", ZSTR_VAL(var_name));
+		zend_throw_error(zend_ffi_exception_ce, "Attempt to read undefined C variable '%pS'", var_name);
 		return &EG(uninitialized_zval);
 	}
 
 	if (sym->kind == ZEND_FFI_SYM_VAR) {
-		zend_ffi_cdata_to_zval(NULL, sym->addr, ZEND_FFI_TYPE(sym->type), read_type, rv, (zend_ffi_flags)sym->is_const, 0, 0);
+		zend_ffi_cdata_to_zval(NULL, sym->addr, ZEND_FFI_TYPE(sym->type), read_type, rv, (zend_ffi_flags)sym->is_const,
+				       false, false);
 	} else if (sym->kind == ZEND_FFI_SYM_FUNC) {
 		zend_ffi_cdata *cdata;
 		zend_ffi_type *new_type = emalloc(sizeof(zend_ffi_type));
@@ -2547,12 +2539,12 @@ static zval *zend_ffi_write_var(zend_object *obj, zend_string *var_name, zval *v
 		}
 	}
 	if (!sym) {
-		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign undefined C variable '%s'", ZSTR_VAL(var_name));
+		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign undefined C variable '%pS'", var_name);
 		return value;
 	}
 
 	if (sym->is_const) {
-		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign read-only C variable '%s'", ZSTR_VAL(var_name));
+		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign read-only C variable '%pS'", var_name);
 		return value;
 	}
 
@@ -2772,7 +2764,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 	arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
 	if (type->attr & ZEND_FFI_ATTR_VARIADIC) {
 		if (arg_count > EX_NUM_ARGS()) {
-			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%s', expecting at least %d parameter%s", ZSTR_VAL(EX(func)->internal_function.function_name), arg_count, (arg_count != 1) ? "s" : "");
+			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting at least %d parameter%s", EX(func)->internal_function.function_name, arg_count, (arg_count != 1) ? "s" : "");
 			goto exit;
 		}
 		if (EX_NUM_ARGS()) {
@@ -2817,7 +2809,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 		}
 	} else {
 		if (arg_count != EX_NUM_ARGS()) {
-			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%s', expecting exactly %d parameter%s", ZSTR_VAL(EX(func)->internal_function.function_name), arg_count, (arg_count != 1) ? "s" : "");
+			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting exactly %d parameter%s", EX(func)->internal_function.function_name, arg_count, (arg_count != 1) ? "s" : "");
 			goto exit;
 		}
 		if (EX_NUM_ARGS()) {
@@ -2945,7 +2937,7 @@ static zend_function *zend_ffi_get_func(zend_object **obj, zend_string *name, co
 		}
 	}
 	if (!sym) {
-		zend_throw_error(zend_ffi_exception_ce, "Attempt to call undefined C function '%s'", ZSTR_VAL(name));
+		zend_throw_error(zend_ffi_exception_ce, "Attempt to call undefined C function '%pS'", name);
 		return NULL;
 	}
 
@@ -2955,13 +2947,14 @@ static zend_function *zend_ffi_get_func(zend_object **obj, zend_string *name, co
 	if (EXPECTED(EG(trampoline).common.function_name == NULL)) {
 		func = &EG(trampoline);
 	} else {
-		func = ecalloc(1, sizeof(zend_internal_function));
+		func = (zend_function *)(uintptr_t)ecalloc(1, sizeof(zend_internal_function));
 	}
 	func->common.type = ZEND_INTERNAL_FUNCTION;
 	func->common.arg_flags[0] = 0;
 	func->common.arg_flags[1] = 0;
 	func->common.arg_flags[2] = 0;
 	func->common.fn_flags = ZEND_ACC_CALL_VIA_TRAMPOLINE;
+	func->common.fn_flags2 = 0;
 	func->common.function_name = zend_string_copy(name);
 	/* set to 0 to avoid arg_info[] allocation, because all values are passed by value anyway */
 	func->common.num_args = 0;
@@ -3001,10 +2994,10 @@ static zend_always_inline bool zend_ffi_validate_api_restriction(const zend_exec
 		 || (execute_data->prev_execute_data
 		  && (execute_data->prev_execute_data->func->common.fn_flags & ZEND_ACC_PRELOADED))
 		 || (CG(compiler_options) & ZEND_COMPILE_PRELOAD)) {
-			return 1;
+			return true;
 		}
 	} else if (EXPECTED(FFI_G(restriction) == ZEND_FFI_ENABLED)) {
-		return 1;
+		return true;
 	}
 	return zend_ffi_disabled();
 }
@@ -3071,13 +3064,13 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 			char *err = GET_DL_ERROR();
 #ifdef PHP_WIN32
 			if (err && err[0]) {
-				zend_throw_error(zend_ffi_exception_ce, "Failed loading '%s' (%s)", ZSTR_VAL(lib), err);
+				zend_throw_error(zend_ffi_exception_ce, "Failed loading '%pS' (%s)", lib, err);
 				php_win32_error_msg_free(err);
 			} else {
-				zend_throw_error(zend_ffi_exception_ce, "Failed loading '%s' (Unknown reason)", ZSTR_VAL(lib));
+				zend_throw_error(zend_ffi_exception_ce, "Failed loading '%pS' (Unknown reason)", lib);
 			}
 #else
-			zend_throw_error(zend_ffi_exception_ce, "Failed loading '%s' (%s)", ZSTR_VAL(lib), err);
+			zend_throw_error(zend_ffi_exception_ce, "Failed loading '%pS' (%s)", lib, err);
 			GET_DL_ERROR(); /* free the buffer storing the error */
 #endif
 			RETURN_THROWS();
@@ -3098,17 +3091,7 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 		FFI_G(default_type_attr) = ZEND_FFI_ATTR_STORED;
 
 		if (zend_ffi_parse_decl(ZSTR_VAL(code), ZSTR_LEN(code)) == FAILURE) {
-			if (FFI_G(symbols)) {
-				zend_hash_destroy(FFI_G(symbols));
-				efree(FFI_G(symbols));
-				FFI_G(symbols) = NULL;
-			}
-			if (FFI_G(tags)) {
-				zend_hash_destroy(FFI_G(tags));
-				efree(FFI_G(tags));
-				FFI_G(tags) = NULL;
-			}
-			RETURN_THROWS();
+			goto cleanup;
 		}
 
 		if (FFI_G(symbols)) {
@@ -3120,8 +3103,8 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 				if (sym->kind == ZEND_FFI_SYM_VAR) {
 					addr = DL_FETCH_SYMBOL(handle, ZSTR_VAL(name));
 					if (!addr) {
-						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C variable '%s'", ZSTR_VAL(name));
-						RETURN_THROWS();
+						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C variable '%pS'", name);
+						goto cleanup;
 					}
 					sym->addr = addr;
 				} else if (sym->kind == ZEND_FFI_SYM_FUNC) {
@@ -3130,8 +3113,8 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 					addr = DL_FETCH_SYMBOL(handle, ZSTR_VAL(mangled_name));
 					zend_string_release(mangled_name);
 					if (!addr) {
-						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C function '%s'", ZSTR_VAL(name));
-						RETURN_THROWS();
+						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C function '%pS'", name);
+						goto cleanup;
 					}
 					sym->addr = addr;
 				}
@@ -3148,20 +3131,36 @@ ZEND_METHOD(FFI, cdef) /* {{{ */
 	FFI_G(tags) = NULL;
 
 	RETURN_OBJ(&ffi->std);
+
+cleanup:
+	if (lib && handle) {
+		DL_UNLOAD(handle);
+	}
+	if (FFI_G(symbols)) {
+		zend_hash_destroy(FFI_G(symbols));
+		efree(FFI_G(symbols));
+		FFI_G(symbols) = NULL;
+	}
+	if (FFI_G(tags)) {
+		zend_hash_destroy(FFI_G(tags));
+		efree(FFI_G(tags));
+		FFI_G(tags) = NULL;
+	}
+	RETURN_THROWS();
 }
 /* }}} */
 
 static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *type) /* {{{ */
 {
 	if (old == type) {
-		return 1;
+		return true;
 	}
 
 	if (old->kind != type->kind
 	 || old->size != type->size
 	 || old->align != type->align
 	 || old->attr != type->attr) {
-		return 0;
+		return false;
 	}
 
 	switch (old->kind) {
@@ -3174,7 +3173,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			return zend_ffi_same_types(ZEND_FFI_TYPE(old->pointer.type), ZEND_FFI_TYPE(type->pointer.type));
 		case ZEND_FFI_TYPE_STRUCT:
 			if (zend_hash_num_elements(&old->record.fields) != zend_hash_num_elements(&type->record.fields)) {
-				return 0;
+				return false;
 			} else {
 				zend_ffi_field *old_field, *field;
 				zend_string *key;
@@ -3187,10 +3186,10 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 					if (key) {
 						if (!b->key
 						 || !zend_string_equals(key, b->key)) {
-							return 0;
+							return false;
 						}
 					} else if (b->key) {
-						return 0;
+						return false;
 					}
 					field = Z_PTR(b->val);
 					if (old_field->offset != field->offset
@@ -3199,7 +3198,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 					 || old_field->first_bit != field->first_bit
 					 || old_field->bits != field->bits
 					 || !zend_ffi_same_types(ZEND_FFI_TYPE(old_field->type), ZEND_FFI_TYPE(field->type))) {
-						return 0;
+						return false;
 					}
 					b++;
 				} ZEND_HASH_FOREACH_END();
@@ -3209,7 +3208,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			if (old->func.abi != type->func.abi
 			 || ((old->func.args ? zend_hash_num_elements(old->func.args) : 0) != (type->func.args ? zend_hash_num_elements(type->func.args) : 0))
 			 || !zend_ffi_same_types(ZEND_FFI_TYPE(old->func.ret_type), ZEND_FFI_TYPE(type->func.ret_type))) {
-				return 0;
+				return false;
 			} else if (old->func.args) {
 				zend_ffi_type *arg_type;
 				const zval *zv = type->func.args->arPacked;
@@ -3219,7 +3218,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 						zv++;
 					}
 					if (!zend_ffi_same_types(ZEND_FFI_TYPE(arg_type), ZEND_FFI_TYPE(Z_PTR_P(zv)))) {
-						return 0;
+						return false;
 					}
 					zv++;
 				} ZEND_HASH_FOREACH_END();
@@ -3229,19 +3228,19 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			break;
 	}
 
-	return 1;
+	return true;
 }
 /* }}} */
 
 static bool zend_ffi_same_symbols(const zend_ffi_symbol *old, const zend_ffi_symbol *sym) /* {{{ */
 {
 	if (old->kind != sym->kind || old->is_const != sym->is_const) {
-		return 0;
+		return false;
 	}
 
 	if (old->kind == ZEND_FFI_SYM_CONST) {
 		if (old->value != sym->value) {
-			return 0;
+			return false;
 		}
 	}
 
@@ -3252,7 +3251,7 @@ static bool zend_ffi_same_symbols(const zend_ffi_symbol *old, const zend_ffi_sym
 static bool zend_ffi_same_tags(const zend_ffi_tag *old, const zend_ffi_tag *tag) /* {{{ */
 {
 	if (old->kind != tag->kind) {
-		return 0;
+		return false;
 	}
 
 	return zend_ffi_same_types(ZEND_FFI_TYPE(old->type), ZEND_FFI_TYPE(tag->type));
@@ -3266,7 +3265,7 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 
 	if (ZEND_FFI_TYPE(*dcl) == type) {
 		*dcl = old;
-		return 1;
+		return true;
 	}
 	dcl_type = *dcl;
 	switch (dcl_type->kind) {
@@ -3276,14 +3275,14 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 			return zend_ffi_subst_old_type(&dcl_type->array.type, old, type);
 		case ZEND_FFI_TYPE_FUNC:
 			if (zend_ffi_subst_old_type(&dcl_type->func.ret_type, old, type)) {
-				return 1;
+				return true;
 			}
 			if (dcl_type->func.args) {
 				zval *zv;
 
 				ZEND_HASH_PACKED_FOREACH_VAL(dcl_type->func.args, zv) {
 					if (zend_ffi_subst_old_type((zend_ffi_type**)&Z_PTR_P(zv), old, type)) {
-						return 1;
+						return true;
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
@@ -3291,14 +3290,14 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 		case ZEND_FFI_TYPE_STRUCT:
 			ZEND_HASH_MAP_FOREACH_PTR(&dcl_type->record.fields, field) {
 				if (zend_ffi_subst_old_type(&field->type, old, type)) {
-					return 1;
+					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
 			break;
 		default:
 			break;
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 static void zend_ffi_cleanup_type(zend_ffi_type *old, zend_ffi_type *type) /* {{{ */
@@ -3455,9 +3454,9 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 				addr = DL_FETCH_SYMBOL(handle, ZSTR_VAL(name));
 				if (!addr) {
 					if (preload) {
-						zend_error(E_WARNING, "FFI: failed pre-loading '%s', cannot resolve C variable '%s'", filename, ZSTR_VAL(name));
+						zend_error(E_WARNING, "FFI: failed pre-loading '%s', cannot resolve C variable '%pS'", filename, name);
 					} else {
-						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C variable '%s'", ZSTR_VAL(name));
+						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C variable '%pS'", name);
 					}
 					if (lib) {
 						DL_UNLOAD(handle);
@@ -3472,9 +3471,9 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 				zend_string_release(mangled_name);
 				if (!addr) {
 					if (preload) {
-						zend_error(E_WARNING, "failed pre-loading '%s', cannot resolve C function '%s'", filename, ZSTR_VAL(name));
+						zend_error(E_WARNING, "failed pre-loading '%s', cannot resolve C function '%pS'", filename, name);
 					} else {
-						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C function '%s'", ZSTR_VAL(name));
+						zend_throw_error(zend_ffi_exception_ce, "Failed resolving C function '%pS'", name);
 					}
 					if (lib) {
 						DL_UNLOAD(handle);
@@ -3495,7 +3494,7 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 							zend_ffi_type_dtor(type);
 						}
 					} else {
-						zend_error(E_WARNING, "FFI: failed pre-loading '%s', redefinition of '%s'", filename, ZSTR_VAL(name));
+						zend_error(E_WARNING, "FFI: failed pre-loading '%s', redefinition of '%pS'", filename, name);
 						if (lib) {
 							DL_UNLOAD(handle);
 						}
@@ -3520,7 +3519,7 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 							zend_ffi_type_dtor(type);
 						}
 					} else {
-						zend_error(E_WARNING, "FFI: failed pre-loading '%s', redefinition of '%s %s'", filename, zend_ffi_tag_kind_name[tag->kind], ZSTR_VAL(name));
+						zend_error(E_WARNING, "FFI: failed pre-loading '%s', redefinition of '%s %pS'", filename, zend_ffi_tag_kind_name[tag->kind], name);
 						if (lib) {
 							DL_UNLOAD(handle);
 						}
@@ -3581,7 +3580,7 @@ static zend_ffi *zend_ffi_load(const char *filename, bool preload) /* {{{ */
 		}
 		ffi->symbols = scope->symbols;
 		ffi->tags = scope->tags;
-		ffi->persistent = 1;
+		ffi->persistent = true;
 	} else {
 		ffi = (zend_ffi*)zend_ffi_new(zend_ffi_ce);
 		ffi->lib = handle;
@@ -3652,7 +3651,7 @@ ZEND_METHOD(FFI, scope) /* {{{ */
 	}
 
 	if (!scope) {
-		zend_throw_error(zend_ffi_exception_ce, "Failed loading scope '%s'", ZSTR_VAL(scope_name));
+		zend_throw_error(zend_ffi_exception_ce, "Failed loading scope '%pS'", scope_name);
 		RETURN_THROWS();
 	}
 
@@ -3678,18 +3677,22 @@ void zend_ffi_cleanup_dcl(zend_ffi_dcl *dcl) /* {{{ */
 static void zend_ffi_throw_parser_error(const char *format, ...) /* {{{ */
 {
 	va_list va;
-	char *message = NULL;
 
-	va_start(va, format);
-	zend_vspprintf(&message, 0, format, va);
-
-	if (EG(current_execute_data)) {
-		zend_throw_exception(zend_ffi_parser_exception_ce, message, 0);
-	} else {
-		zend_error(E_WARNING, "FFI Parser: %s", message);
+	if (FFI_G(parse_failed)) {
+		/* An error was already reported, parsing only continues to unwind cleanly */
+		return;
 	}
 
-	efree(message);
+	va_start(va, format);
+	zend_string *message = zend_vstrpprintf(0, format, va);
+
+	if (EG(current_execute_data)) {
+		zend_throw_exception_ex(zend_ffi_parser_exception_ce, 0, "%pS", message);
+	} else {
+		zend_error(E_WARNING, "FFI Parser: %pS", message);
+	}
+
+	zend_string_release(message);
 	va_end(va);
 }
 /* }}} */
@@ -3714,11 +3717,11 @@ static zend_result zend_ffi_validate_incomplete_type(const zend_ffi_type *type, 
 			ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(FFI_G(tags), key, tag) {
 				if (ZEND_FFI_TYPE(tag->type) == type) {
 					if (type->kind == ZEND_FFI_TYPE_ENUM) {
-						zend_ffi_throw_parser_error("Incomplete enum \"%s\" at line %d", ZSTR_VAL(key), FFI_G(line));
+						zend_ffi_throw_parser_error("Incomplete enum \"%pS\" at line %d", key, FFI_G(line));
 					} else if (type->attr & ZEND_FFI_ATTR_UNION) {
-						zend_ffi_throw_parser_error("Incomplete union \"%s\" at line %d", ZSTR_VAL(key), FFI_G(line));
+						zend_ffi_throw_parser_error("Incomplete union \"%pS\" at line %d", key, FFI_G(line));
 					} else {
-						zend_ffi_throw_parser_error("Incomplete struct \"%s\" at line %d", ZSTR_VAL(key), FFI_G(line));
+						zend_ffi_throw_parser_error("Incomplete struct \"%pS\" at line %d", key, FFI_G(line));
 					}
 					return FAILURE;
 				}
@@ -3730,7 +3733,7 @@ static zend_result zend_ffi_validate_incomplete_type(const zend_ffi_type *type, 
 
 			ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(FFI_G(symbols), key, sym) {
 				if (type == ZEND_FFI_TYPE(sym->type)) {
-					zend_ffi_throw_parser_error("Incomplete C type %s at line %d", ZSTR_VAL(key), FFI_G(line));
+					zend_ffi_throw_parser_error("Incomplete C type %pS at line %d", key, FFI_G(line));
 					return FAILURE;
 				}
 			} ZEND_HASH_FOREACH_END();
@@ -3764,14 +3767,14 @@ static zend_result zend_ffi_validate_var_type(const zend_ffi_type *type, bool al
 		zend_ffi_throw_parser_error("function type is not allowed at line %d", FFI_G(line));
 		return FAILURE;
 	}
-	return zend_ffi_validate_type(type, 0, allow_incomplete_array);
+	return zend_ffi_validate_type(type, false, allow_incomplete_array);
 }
 /* }}} */
 
 void zend_ffi_validate_type_name(zend_ffi_dcl *dcl) /* {{{ */
 {
 	zend_ffi_finalize_type(dcl);
-	if (zend_ffi_validate_var_type(ZEND_FFI_TYPE(dcl->type), 0) == FAILURE) {
+	if (zend_ffi_validate_var_type(ZEND_FFI_TYPE(dcl->type), false) == FAILURE) {
 		zend_ffi_cleanup_dcl(dcl);
 		LONGJMP(FFI_G(bailout), FAILURE);
 	}
@@ -3785,7 +3788,7 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 
 	if (*dcl == type) {
 		*dcl = ZEND_FFI_TYPE_MAKE_OWNED(type);
-		return 1;
+		return true;
 	}
 	dcl_type = *dcl;
 	switch (dcl_type->kind) {
@@ -3795,14 +3798,14 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 			return zend_ffi_subst_type(&dcl_type->array.type, type);
 		case ZEND_FFI_TYPE_FUNC:
 			if (zend_ffi_subst_type(&dcl_type->func.ret_type, type)) {
-				return 1;
+				return true;
 			}
 			if (dcl_type->func.args) {
 				zval *zv;
 
 				ZEND_HASH_PACKED_FOREACH_VAL(dcl_type->func.args, zv) {
 					if (zend_ffi_subst_type((zend_ffi_type**)&Z_PTR_P(zv), type)) {
-						return 1;
+						return true;
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
@@ -3810,14 +3813,14 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 		case ZEND_FFI_TYPE_STRUCT:
 			ZEND_HASH_MAP_FOREACH_PTR(&dcl_type->record.fields, field) {
 				if (zend_ffi_subst_type(&field->type, type)) {
-					return 1;
+					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
 			break;
 		default:
 			break;
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 static void zend_ffi_tags_cleanup(zend_ffi_dcl *dcl) /* {{{ */
@@ -4486,6 +4489,11 @@ ZEND_METHOD(FFI, memcpy) /* {{{ */
 		Z_PARAM_LONG(size)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (UNEXPECTED(size < 0)) {
+		zend_argument_value_error(3, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
+
 	cdata1 = (zend_ffi_cdata*)Z_OBJ_P(zv1);
 	type1 = ZEND_FFI_TYPE(cdata1->type);
 	if (type1->kind == ZEND_FFI_TYPE_POINTER) {
@@ -4541,6 +4549,11 @@ ZEND_METHOD(FFI, memcmp) /* {{{ */
 		Z_PARAM_ZVAL(zv2);
 		Z_PARAM_LONG(size)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(size < 0)) {
+		zend_argument_value_error(3, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
 
 	ZVAL_DEREF(zv1);
 	if (Z_TYPE_P(zv1) == IS_STRING) {
@@ -4616,6 +4629,11 @@ ZEND_METHOD(FFI, memset) /* {{{ */
 		Z_PARAM_LONG(size)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (UNEXPECTED(size < 0)) {
+		zend_argument_value_error(3, "must be greater than or equal to 0");
+		RETURN_THROWS();
+	}
+
 	cdata = (zend_ffi_cdata*)Z_OBJ_P(zv);
 	type = ZEND_FFI_TYPE(cdata->type);
 	if (type->kind == ZEND_FFI_TYPE_POINTER) {
@@ -4651,6 +4669,10 @@ ZEND_METHOD(FFI, string) /* {{{ */
 	cdata = (zend_ffi_cdata*)Z_OBJ_P(zv);
 	type = ZEND_FFI_TYPE(cdata->type);
 	if (!size_is_null) {
+		if (UNEXPECTED(size < 0)) {
+			zend_argument_value_error(2, "must be greater than or equal to 0");
+			RETURN_THROWS();
+		}
 		if (type->kind == ZEND_FFI_TYPE_POINTER) {
 			ptr = *(void**)cdata->ptr;
 		} else {
@@ -4708,9 +4730,8 @@ ZEND_METHOD(FFI, isNull) /* {{{ */
 ZEND_METHOD(FFI_CType, getName) /* {{{ */
 {
 	zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	zend_ffi_ctype_name_buf buf;
 
@@ -4730,9 +4751,7 @@ ZEND_METHOD(FFI_CType, getKind) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	RETURN_LONG(type->kind);
@@ -4744,9 +4763,7 @@ ZEND_METHOD(FFI_CType, getSize) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	RETURN_LONG(type->size);
@@ -4758,9 +4775,7 @@ ZEND_METHOD(FFI_CType, getAlignment) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	RETURN_LONG(type->align);
@@ -4772,9 +4787,7 @@ ZEND_METHOD(FFI_CType, getAttributes) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	RETURN_LONG(type->attr);
@@ -4786,9 +4799,7 @@ ZEND_METHOD(FFI_CType, getEnumKind) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_ENUM) {
@@ -4805,9 +4816,7 @@ ZEND_METHOD(FFI_CType, getArrayElementType) /* {{{ */
 	zend_ffi_type *type;
 	zend_ffi_ctype *ret;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_ARRAY) {
@@ -4826,9 +4835,7 @@ ZEND_METHOD(FFI_CType, getArrayLength) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_ARRAY) {
@@ -4845,9 +4852,7 @@ ZEND_METHOD(FFI_CType, getPointerType) /* {{{ */
 	zend_ffi_ctype *ret;
 	zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_POINTER) {
@@ -4869,9 +4874,7 @@ ZEND_METHOD(FFI_CType, getStructFieldNames) /* {{{ */
 	zend_string* name;
 	zval zv;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_STRUCT) {
@@ -4949,9 +4952,7 @@ ZEND_METHOD(FFI_CType, getFuncABI) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_FUNC) {
@@ -4968,9 +4969,7 @@ ZEND_METHOD(FFI_CType, getFuncReturnType) /* {{{ */
 	zend_ffi_ctype *ret;
 	zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_FUNC) {
@@ -4989,9 +4988,7 @@ ZEND_METHOD(FFI_CType, getFuncParameterCount) /* {{{ */
 	const zend_ffi_ctype *ctype = (zend_ffi_ctype*)(Z_OBJ_P(ZEND_THIS));
 	const zend_ffi_type *type;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	type = ZEND_FFI_TYPE(ctype->type);
 	if (type->kind != ZEND_FFI_TYPE_FUNC) {
@@ -5142,14 +5139,14 @@ static char *zend_ffi_parse_directives(const char *filename, char *code_pos, cha
 
 static ZEND_COLD zend_function *zend_fake_get_constructor(zend_object *object) /* {{{ */
 {
-	zend_throw_error(NULL, "Instantiation of %s is not allowed", ZSTR_VAL(object->ce->name));
+	zend_throw_error(NULL, "Instantiation of %pS is not allowed", object->ce->name);
 	return NULL;
 }
 /* }}} */
 
 static ZEND_COLD zend_never_inline void zend_bad_array_access(zend_class_entry *ce) /* {{{ */
 {
-	zend_throw_error(NULL, "Cannot use object of type %s as array", ZSTR_VAL(ce->name));
+	zend_throw_error(NULL, "Cannot use object of type %pS as array", ce->name);
 }
 /* }}} */
 
@@ -5181,7 +5178,7 @@ static ZEND_COLD void zend_fake_unset_dimension(zend_object *obj, zval *offset) 
 
 static ZEND_COLD zend_never_inline void zend_bad_property_access(zend_class_entry *ce) /* {{{ */
 {
-	zend_throw_error(NULL, "Cannot access property of object of type %s", ZSTR_VAL(ce->name));
+	zend_throw_error(NULL, "Cannot access property of object of type %pS", ce->name);
 }
 /* }}} */
 
@@ -5221,7 +5218,7 @@ static zval *zend_fake_get_property_ptr_ptr(zend_object *obj, zend_string *membe
 static ZEND_COLD zend_function *zend_fake_get_method(zend_object **obj_ptr, zend_string *method_name, const zval *key) /* {{{ */
 {
 	zend_class_entry *ce = (*obj_ptr)->ce;
-	zend_throw_error(NULL, "Object of type %s does not support method calls", ZSTR_VAL(ce->name));
+	zend_throw_error(NULL, "Object of type %pS does not support method calls", ce->name);
 	return NULL;
 }
 /* }}} */
@@ -5369,7 +5366,7 @@ static zend_result zend_ffi_preload_glob(const char *filename) /* {{{ */
 		/* pass */
 	} else {
 		for(i=0 ; i<globbuf.gl_pathc; i++) {
-			zend_ffi *ffi = zend_ffi_load(globbuf.gl_pathv[i], 1);
+			zend_ffi *ffi = zend_ffi_load(globbuf.gl_pathv[i], true);
 			if (!ffi) {
 				php_globfree(&globbuf);
 				return FAILURE;
@@ -5387,7 +5384,7 @@ static zend_result zend_ffi_preload(char *preload) /* {{{ */
 {
 	zend_ffi *ffi;
 	char *s = NULL, *e, *filename;
-	bool is_glob = 0;
+	bool is_glob = false;
 
 	e = preload;
 	while (*e) {
@@ -5397,7 +5394,7 @@ static zend_result zend_ffi_preload(char *preload) /* {{{ */
 					filename = estrndup(s, e-s);
 					s = NULL;
 					if (!is_glob) {
-						ffi = zend_ffi_load(filename, 1);
+						ffi = zend_ffi_load(filename, true);
 						efree(filename);
 						if (!ffi) {
 							return FAILURE;
@@ -5410,14 +5407,14 @@ static zend_result zend_ffi_preload(char *preload) /* {{{ */
 						if (ret == FAILURE) {
 							return FAILURE;
 						}
-						is_glob = 0;
+						is_glob = false;
 					}
 				}
 				break;
 			case '*':
 			case '?':
 			case '[':
-				is_glob = 1;
+				is_glob = true;
 				break;
 			default:
 				if (!s) {
@@ -5430,7 +5427,7 @@ static zend_result zend_ffi_preload(char *preload) /* {{{ */
 	if (s) {
 		filename = estrndup(s, e-s);
 		if (!is_glob) {
-			ffi = zend_ffi_load(filename, 1);
+			ffi = zend_ffi_load(filename, true);
 			efree(filename);
 			if (!ffi) {
 				return FAILURE;
@@ -5762,7 +5759,7 @@ zend_module_entry ffi_module_entry = {
 	ZEND_RSHUTDOWN(ffi),	/* ZEND_RSHUTDOWN - Request shutdown */
 	ZEND_MINFO(ffi),		/* ZEND_MINFO - Module info */
 	PHP_VERSION,			/* Version */
-	ZEND_MODULE_GLOBALS(ffi),
+	ZEND_MODULE_GLOBALS_EX(ffi),
 	ZEND_GINIT(ffi),
 	ZEND_GSHUTDOWN(ffi),
 	NULL,
@@ -5780,20 +5777,21 @@ ZEND_GET_MODULE(ffi)
 /* parser callbacks */
 void zend_ffi_parser_error(const char *format, ...) /* {{{ */
 {
-	va_list va;
-	char *message = NULL;
+	if (!FFI_G(parse_failed)) {
+		va_list va;
 
-	va_start(va, format);
-	zend_vspprintf(&message, 0, format, va);
+		va_start(va, format);
+		zend_string *message = zend_vstrpprintf(0, format, va);
 
-	if (EG(current_execute_data)) {
-		zend_throw_exception(zend_ffi_parser_exception_ce, message, 0);
-	} else {
-		zend_error(E_WARNING, "FFI Parser: %s", message);
+		if (EG(current_execute_data)) {
+			zend_throw_exception_ex(zend_ffi_parser_exception_ce, 0, "%pS", message);
+		} else {
+			zend_error(E_WARNING, "FFI Parser: %pS", message);
+		}
+
+		zend_string_release(message);
+		va_end(va);
 	}
-
-	efree(message);
-	va_end(va);
 
 	LONGJMP(FFI_G(bailout), FAILURE);
 }
@@ -5879,10 +5877,16 @@ static void zend_ffi_finalize_type(zend_ffi_dcl *dcl) /* {{{ */
 			case ZEND_FFI_DCL_FLOAT|ZEND_FFI_DCL_COMPLEX:
 			case ZEND_FFI_DCL_DOUBLE|ZEND_FFI_DCL_COMPLEX:
 			case ZEND_FFI_DCL_DOUBLE|ZEND_FFI_DCL_LONG|ZEND_FFI_DCL_COMPLEX:
-				zend_ffi_parser_error("Unsupported type _Complex at line %d", FFI_G(line));
+				zend_ffi_throw_parser_error("Unsupported type _Complex at line %d", FFI_G(line));
+				/* Do not bail out here: callers may hold memory that is not owned by dcl yet.
+				 * Continue with a placeholder type, zend_ffi_parse_*() report the failure. */
+				FFI_G(parse_failed) = 1;
+				dcl->type = (zend_ffi_type*)&zend_ffi_type_sint32;
 				break;
 			default:
-				zend_ffi_parser_error("Unsupported type specifier combination at line %d", FFI_G(line));
+				zend_ffi_throw_parser_error("Unsupported type specifier combination at line %d", FFI_G(line));
+				FFI_G(parse_failed) = 1;
+				dcl->type = (zend_ffi_type*)&zend_ffi_type_sint32;
 				break;
 		}
 		dcl->flags &= ~ZEND_FFI_DCL_TYPE_SPECIFIERS;
@@ -5904,9 +5908,9 @@ bool zend_ffi_is_typedef_name(const char *name, size_t name_len) /* {{{ */
 	}
 	type = zend_hash_str_find_ptr(&FFI_G(types), name, name_len);
 	if (type) {
-		return 1;
+		return true;
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -5998,7 +6002,7 @@ void zend_ffi_add_enum_val(zend_ffi_dcl *enum_dcl, const char *name, size_t name
 	const zend_ffi_type *sym_type;
 	int64_t value;
 	zend_ffi_type *enum_type = ZEND_FFI_TYPE(enum_dcl->type);
-	bool overflow = 0;
+	bool overflow = false;
 	bool is_signed =
 		(enum_type->enumeration.kind == ZEND_FFI_TYPE_SINT8 ||
 		 enum_type->enumeration.kind == ZEND_FFI_TYPE_SINT16 ||
@@ -6009,36 +6013,36 @@ void zend_ffi_add_enum_val(zend_ffi_dcl *enum_dcl, const char *name, size_t name
 	if (val->kind == ZEND_FFI_VAL_EMPTY) {
 		if (is_signed) {
 			if (*last == 0x7FFFFFFFFFFFFFFFLL) {
-				overflow = 1;
+				overflow = true;
 			}
 		} else {
 			if ((*min != 0 || *max != 0)
 			 && (uint64_t)*last == 0xFFFFFFFFFFFFFFFFULL) {
-				overflow = 1;
+				overflow = true;
 			}
 		}
 		value = *last + 1;
 	} else if (val->kind == ZEND_FFI_VAL_CHAR) {
 		if (!is_signed && val->ch < 0) {
 			if ((uint64_t)*max > 0x7FFFFFFFFFFFFFFFULL) {
-				overflow = 1;
+				overflow = true;
 			} else {
-				is_signed = 1;
+				is_signed = true;
 			}
 		}
 		value = val->ch;
 	} else if (val->kind == ZEND_FFI_VAL_INT32 || val->kind == ZEND_FFI_VAL_INT64) {
 		if (!is_signed && val->i64 < 0) {
 			if ((uint64_t)*max > 0x7FFFFFFFFFFFFFFFULL) {
-				overflow = 1;
+				overflow = true;
 			} else {
-				is_signed = 1;
+				is_signed = true;
 			}
 		}
 		value = val->i64;
 	} else if (val->kind == ZEND_FFI_VAL_UINT32 || val->kind == ZEND_FFI_VAL_UINT64) {
 		if (is_signed && val->u64 > 0x7FFFFFFFFFFFFFFFULL) {
-			overflow = 1;
+			overflow = true;
 		}
 		value = val->u64;
 	} else {
@@ -6142,7 +6146,7 @@ static zend_result zend_ffi_validate_field_type(const zend_ffi_type *type, zend_
 	if (type == struct_type) {
 		zend_ffi_throw_parser_error("Struct/union can't contain an instance of itself at line %d", FFI_G(line));
 		return FAILURE;
-	} else if (zend_ffi_validate_var_type(type, 1) == FAILURE) {
+	} else if (zend_ffi_validate_var_type(type, true) == FAILURE) {
 		return FAILURE;
 	} else if (struct_type->attr & ZEND_FFI_ATTR_UNION) {
 		if (type->attr & ZEND_FFI_ATTR_INCOMPLETE_ARRAY) {
@@ -6185,7 +6189,7 @@ void zend_ffi_add_field(zend_ffi_dcl *struct_dcl, const char *name, size_t name_
 	}
 	field->type = field_dcl->type;
 	field->is_const = (bool)(field_dcl->attr & ZEND_FFI_ATTR_CONST);
-	field->is_nested = 0;
+	field->is_nested = false;
 	field->first_bit = 0;
 	field->bits = 0;
 	field_dcl->type = field_type; /* reset "owned" flag */
@@ -6238,7 +6242,7 @@ void zend_ffi_add_anonymous_field(zend_ffi_dcl *struct_dcl, zend_ffi_dcl *field_
 		}
 		new_field->type = field->type;
 		new_field->is_const = field->is_const;
-		new_field->is_nested = 1;
+		new_field->is_nested = true;
 		new_field->first_bit = field->first_bit;
 		new_field->bits = field->bits;
 		field->type = ZEND_FFI_TYPE(field->type); /* reset "owned" flag */
@@ -6247,7 +6251,7 @@ void zend_ffi_add_anonymous_field(zend_ffi_dcl *struct_dcl, zend_ffi_dcl *field_
 			if (!zend_hash_add_ptr(&struct_type->record.fields, key, new_field)) {
 				zend_ffi_type_dtor(new_field->type);
 				pefree(new_field, FFI_G(persistent));
-				zend_ffi_parser_error("Duplicate field name \"%s\" at line %d", ZSTR_VAL(key), FFI_G(line));
+				zend_ffi_parser_error("Duplicate field name \"%pS\" at line %d", key, FFI_G(line));
 				return;
 			}
 		} else {
@@ -6353,7 +6357,7 @@ void zend_ffi_add_bit_field(zend_ffi_dcl *struct_dcl, const char *name, size_t n
 	}
 	field->type = field_dcl->type;
 	field->is_const = (bool)(field_dcl->attr & ZEND_FFI_ATTR_CONST);
-	field->is_nested = 0;
+	field->is_nested = false;
 	field_dcl->type = field_type; /* reset "owned" flag */
 
 	if (name) {
@@ -6412,7 +6416,7 @@ static zend_result zend_ffi_validate_array_element_type(const zend_ffi_type *typ
 		zend_ffi_throw_parser_error("Only the leftmost array can be undimensioned at line %d", FFI_G(line));
 		return FAILURE;
 	}
-	return zend_ffi_validate_type(type, 0, 1);
+	return zend_ffi_validate_type(type, false, true);
 }
 /* }}} */
 
@@ -6472,7 +6476,7 @@ static zend_result zend_ffi_validate_func_ret_type(const zend_ffi_type *type) /*
 		zend_ffi_throw_parser_error("Function returning array is not allowed at line %d", FFI_G(line));
 		return FAILURE;
 	}
-	return zend_ffi_validate_incomplete_type(type, 1, 0);
+	return zend_ffi_validate_incomplete_type(type, true, false);
 }
 /* }}} */
 
@@ -6646,7 +6650,7 @@ void zend_ffi_add_arg(HashTable **args, const char *name, size_t name_len, zend_
 		new_type->pointer.type = arg_dcl->type;
 		arg_dcl->type = ZEND_FFI_TYPE_MAKE_OWNED(new_type);
 	}
-	if (zend_ffi_validate_incomplete_type(type, 1, 1) == FAILURE) {
+	if (zend_ffi_validate_incomplete_type(type, true, true) == FAILURE) {
 		zend_ffi_cleanup_dcl(arg_dcl);
 		zend_hash_destroy(*args);
 		pefree(*args, FFI_G(persistent));
@@ -6725,7 +6729,7 @@ void zend_ffi_declare(const char *name, size_t name_len, zend_ffi_dcl *dcl) /* {
 			zend_ffi_type *type;
 
 			type = ZEND_FFI_TYPE(dcl->type);
-			if (zend_ffi_validate_type(type, (dcl->flags & ZEND_FFI_DCL_STORAGE_CLASS) == ZEND_FFI_DCL_EXTERN, 1) == FAILURE) {
+			if (zend_ffi_validate_type(type, (dcl->flags & ZEND_FFI_DCL_STORAGE_CLASS) == ZEND_FFI_DCL_EXTERN, true) == FAILURE) {
 				zend_ffi_cleanup_dcl(dcl);
 				LONGJMP(FFI_G(bailout), FAILURE);
 			}
@@ -7100,7 +7104,6 @@ static zend_result zend_ffi_nested_type(zend_ffi_type *type, zend_ffi_type *nest
 			nested_type->size = nested_type->array.length * ZEND_FFI_TYPE(nested_type->array.type)->size;
 			nested_type->align = ZEND_FFI_TYPE(nested_type->array.type)->align;
 			return SUCCESS;
-			break;
 		case ZEND_FFI_TYPE_FUNC:
 			/* "char" is used as a terminator of nested declaration */
 			if (nested_type->func.ret_type == &zend_ffi_type_char) {

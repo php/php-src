@@ -55,7 +55,7 @@ var_dump($phar['a']->getMetadata(['allowed_classes' => true]));
 try {
     var_dump($phar['a']->setMetadata(new ThrowsOnSerialize()));
 } catch (RuntimeException $e) {
-    echo "Caught {$e->getMessage()} at {$e->getFile()}:{$e->getLine()}\n";
+    echo $e::class, ': ', $e->getMessage(), ' in ', $e->getFile(), ' on line ', $e->getLine(), "\n";
     unset($e);
 }
 var_dump($phar['a']->getMetadata([]));
@@ -68,9 +68,6 @@ unlink(__DIR__ . '/' . basename(__FILE__, '.clean.php') . '.phar.php');
 unlink(__DIR__ . '/' . basename(__FILE__, '.clean.php') . '.phar.php.copy.php');
 ?>
 --EXPECTF--
-Deprecated: The __wakeup() serialization magic method has been deprecated. Implement __unserialize() instead (or in addition, if support for old PHP versions is necessary) in %s on line %d
-
-Deprecated: The __sleep() serialization magic method has been deprecated. Implement __serialize() instead (or in addition, if support for old PHP versions is necessary) in %s on line %d
 In __destruct 1
 string(1) "a"
 Loading metadata for 'a' without allowed_classes
@@ -93,7 +90,7 @@ In __wakeup 2
 object(EchoesOnWakeup)#2 (0) {
 }
 In __destruct 2
-Caught In sleep at %sphar_metadata_write4.php:12
+RuntimeException: In sleep in %sphar_metadata_write4.php on line 12
 In __wakeup 3
 object(EchoesOnWakeup)#3 (0) {
 }

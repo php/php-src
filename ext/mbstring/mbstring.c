@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Tsukada Takuya <tsukada@fminn.nagano.nagano.jp>              |
    |         Rui Hirokawa <hirokawa@php.net>                              |
@@ -48,7 +46,6 @@
 
 #include "php_globals.h"
 #include "rfc1867.h"
-#include "php_content_types.h"
 #include "SAPI.h"
 #include "php_unicode.h"
 #include "TSRM.h"
@@ -56,6 +53,7 @@
 #include "mb_gpc.h"
 
 #ifdef HAVE_MBREGEX
+# include "zend_attributes.h"
 # include "php_mbregex.h"
 #endif
 
@@ -116,7 +114,8 @@ static const enum mbfl_no_encoding php_mb_default_identify_list_cn[] = {
 	mbfl_no_encoding_ascii,
 	mbfl_no_encoding_utf8,
 	mbfl_no_encoding_euc_cn,
-	mbfl_no_encoding_cp936
+	mbfl_no_encoding_cp936,
+	mbfl_no_encoding_gb18030_2022
 };
 
 static const enum mbfl_no_encoding php_mb_default_identify_list_tw_hk[] = {
@@ -208,14 +207,6 @@ zend_module_entry mbstring_module_entry = {
 };
 /* }}} */
 
-/* {{{ static sapi_post_entry php_post_entries[] */
-static const sapi_post_entry php_post_entries[] = {
-	{ DEFAULT_POST_CONTENT_TYPE, sizeof(DEFAULT_POST_CONTENT_TYPE)-1, sapi_read_standard_form_data,	php_std_post_handler },
-	{ MULTIPART_CONTENT_TYPE,    sizeof(MULTIPART_CONTENT_TYPE)-1,    NULL,                         rfc1867_post_handler },
-	{ NULL, 0, NULL, NULL }
-};
-/* }}} */
-
 #ifdef COMPILE_DL_MBSTRING
 #ifdef ZTS
 ZEND_TSRMLS_CACHE_DEFINE()
@@ -242,7 +233,7 @@ static const mbfl_encoding *php_mb_get_encoding(zend_string *encoding_name, uint
 
 		encoding = mbfl_name2encoding(ZSTR_VAL(encoding_name));
 		if (!encoding) {
-			zend_argument_value_error(arg_num, "must be a valid encoding, \"%s\" given", ZSTR_VAL(encoding_name));
+			zend_argument_value_error(arg_num, "must be a valid encoding, \"%pS\" given", encoding_name);
 			return NULL;
 		} else if (encoding->no_encoding <= mbfl_no_encoding_qprint) {
 			if (encoding == &mbfl_encoding_base64) {
@@ -268,7 +259,7 @@ static const mbfl_encoding *php_mb_get_encoding(zend_string *encoding_name, uint
 }
 
 static const mbfl_encoding *php_mb_get_encoding_or_pass(const char *encoding_name, size_t encoding_name_len) {
-	if (strncmp(encoding_name, "pass", encoding_name_len) == 0) {
+	if (encoding_name_len == strlen("pass") && strncmp(encoding_name, "pass", encoding_name_len) == 0) {
 		return &mbfl_encoding_pass;
 	}
 
@@ -313,7 +304,7 @@ static zend_result php_mb_parse_encoding_list(const char *value, size_t value_le
 		list = (const mbfl_encoding **)pecalloc(size, sizeof(mbfl_encoding*), persistent);
 		entry = list;
 		n = 0;
-		included_auto = 0;
+		included_auto = false;
 		p1 = tmpstr;
 		while (1) {
 			const char *comma = memchr(p1, ',', endp - p1);
@@ -328,12 +319,12 @@ static zend_result php_mb_parse_encoding_list(const char *value, size_t value_le
 			}
 			size_t p1_length = p - p1 + 1;
 			/* convert to the encoding number and check encoding */
-			if (strncasecmp(p1, "auto", p1_length) == 0) {
+			if (p1_length == strlen("auto") && strncasecmp(p1, "auto", p1_length) == 0) {
 				if (!included_auto) {
 					const enum mbfl_no_encoding *src = MBSTRG(default_detect_order_list);
 					const size_t identify_list_size = MBSTRG(default_detect_order_list_size);
 					size_t i;
-					included_auto = 1;
+					included_auto = true;
 					for (i = 0; i < identify_list_size; i++) {
 						*entry++ = mbfl_no2encoding(*src++);
 						n++;
@@ -379,7 +370,7 @@ static zend_result php_mb_parse_encoding_array(HashTable *target_hash, const mbf
 	size_t size = zend_hash_num_elements(target_hash) + MBSTRG(default_detect_order_list_size);
 	const mbfl_encoding **list = ecalloc(size, sizeof(mbfl_encoding*));
 	const mbfl_encoding **entry = list;
-	bool included_auto = 0;
+	bool included_auto = false;
 	size_t n = 0;
 	zval *hash_entry;
 	ZEND_HASH_FOREACH_VAL(target_hash, hash_entry) {
@@ -396,7 +387,7 @@ static zend_result php_mb_parse_encoding_array(HashTable *target_hash, const mbf
 				const size_t identify_list_size = MBSTRG(default_detect_order_list_size);
 				size_t j;
 
-				included_auto = 1;
+				included_auto = true;
 				for (j = 0; j < identify_list_size; j++) {
 					*entry++ = mbfl_no2encoding(*src++);
 					n++;
@@ -408,7 +399,7 @@ static zend_result php_mb_parse_encoding_array(HashTable *target_hash, const mbf
 				*entry++ = encoding;
 				n++;
 			} else {
-				zend_argument_value_error(arg_num, "contains invalid encoding \"%s\"", ZSTR_VAL(encoding_str));
+				zend_argument_value_error(arg_num, "contains invalid encoding \"%pS\"", encoding_str);
 				zend_tmp_string_release(tmp_encoding_str);
 				efree(ZEND_VOIDP(list));
 				return FAILURE;
@@ -601,8 +592,10 @@ static char *php_mb_rfc1867_getword(const zend_encoding *encoding, char **line, 
 				++pos;
 			}
 		} else {
-			pos += php_mb_mbchar_bytes(pos, (const mbfl_encoding *)encoding);
-
+			size_t len = php_mb_mbchar_bytes(pos, (const mbfl_encoding *)encoding);
+			while (len-- > 0 && *pos) {
+				++pos;
+			}
 		}
 	}
 	if (*pos == '\0') {
@@ -614,7 +607,10 @@ static char *php_mb_rfc1867_getword(const zend_encoding *encoding, char **line, 
 	res = estrndup(*line, pos - *line);
 
 	while (*pos == stop) {
-		pos += php_mb_mbchar_bytes(pos, (const mbfl_encoding *)encoding);
+		size_t len = php_mb_mbchar_bytes(pos, (const mbfl_encoding *)encoding);
+		while (len-- > 0 && *pos) {
+			++pos;
+		}
 	}
 
 	*line = pos;
@@ -624,7 +620,7 @@ static char *php_mb_rfc1867_getword(const zend_encoding *encoding, char **line, 
 
 static char *php_mb_rfc1867_getword_conf(const zend_encoding *encoding, char *str) /* {{{ */
 {
-	while (*str && isspace(*(unsigned char *)str)) {
+	while (*str && isspace((unsigned char)*str)) {
 		++str;
 	}
 
@@ -640,7 +636,7 @@ static char *php_mb_rfc1867_getword_conf(const zend_encoding *encoding, char *st
 	} else {
 		char *strend = str;
 
-		while (*strend && !isspace(*(unsigned char *)strend)) {
+		while (*strend && !isspace((unsigned char)*strend)) {
 			++strend;
 		}
 		return php_mb_rfc1867_substring_conf(encoding, str, strend - str, 0);
@@ -718,6 +714,11 @@ static PHP_INI_MH(OnUpdate_mbstring_detect_order)
 	}
 	MBSTRG(detect_order_list) = list;
 	MBSTRG(detect_order_list_size) = size;
+
+	if (stage == PHP_INI_STAGE_RUNTIME) {
+		php_mb_populate_current_detect_order_list();
+	}
+
 	return SUCCESS;
 }
 /* }}} */
@@ -729,7 +730,7 @@ static zend_result _php_mb_ini_mbstring_http_input_set(const char *new_value, si
 		list = (const mbfl_encoding**)pecalloc(1, sizeof(mbfl_encoding*), 1);
 		*list = &mbfl_encoding_pass;
 		size = 1;
-	} else if (FAILURE == php_mb_parse_encoding_list(new_value, new_value_length, &list, &size, /* persistent */ 1, /* arg_num */ 0) || size == 0) {
+	} else if (FAILURE == php_mb_parse_encoding_list(new_value, new_value_length, &list, &size, /* persistent */ true, /* arg_num */ 0) || size == 0) {
 		return FAILURE;
 	}
 	if (MBSTRG(http_input_list)) {
@@ -1210,17 +1211,17 @@ PHP_FUNCTION(mb_language)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (name == NULL) {
-		RETVAL_STRING((char *)mbfl_no_language2name(MBSTRG(language)));
+		RETVAL_STRING(mbfl_no_language2name(MBSTRG(language)));
 	} else {
-		zend_string *ini_name = ZSTR_INIT_LITERAL("mbstring.language", 0);
+		zend_string *ini_name = ZSTR_INIT_LITERAL("mbstring.language", false);
 		if (FAILURE == zend_alter_ini_entry(ini_name, name, PHP_INI_USER, PHP_INI_STAGE_RUNTIME)) {
-			zend_argument_value_error(1, "must be a valid language, \"%s\" given", ZSTR_VAL(name));
-			zend_string_release_ex(ini_name, 0);
+			zend_argument_value_error(1, "must be a valid language, \"%pS\" given", name);
+			zend_string_release_ex(ini_name, false);
 			RETURN_THROWS();
 		}
 		// TODO Make return void
 		RETVAL_TRUE;
-		zend_string_release_ex(ini_name, 0);
+		zend_string_release_ex(ini_name, false);
 	}
 }
 /* }}} */
@@ -1503,7 +1504,7 @@ PHP_FUNCTION(mb_preferred_mime_name)
 		php_error_docref(NULL, E_WARNING, "No MIME preferred name corresponding to \"%s\"", name);
 		RETVAL_FALSE;
 	} else {
-		RETVAL_STRING((char *)preferred_name);
+		RETVAL_STRING(preferred_name);
 	}
 }
 /* }}} */
@@ -1658,6 +1659,10 @@ PHP_FUNCTION(mb_str_split)
 		RETURN_THROWS();
 	}
 
+	if (split_len > ZSTR_LEN(str)) {
+		split_len = ZSTR_LEN(str);
+	}
+
 	const mbfl_encoding *enc = php_mb_get_encoding(encoding, 3);
 	if (!enc) {
 		RETURN_THROWS();
@@ -1673,16 +1678,23 @@ PHP_FUNCTION(mb_str_split)
 	if (char_len) {
 		unsigned int chunk_len = char_len * split_len;
 		unsigned int chunks = ((ZSTR_LEN(str) / chunk_len) + split_len - 1) / split_len; /* round up */
-		array_init_size(return_value, chunks);
+		if (UNEXPECTED(!array_finit_size_packed(return_value, chunks))) {
+			RETURN_OOM();
+		}
 		while (p < e) {
 			add_next_index_stringl(return_value, (const char*)p, MIN(chunk_len, e - p));
 			p += chunk_len;
+			if (ZEND_HAS_OOM()) {
+				RETURN_OOM();
+			}
 		}
 	} else if (enc->mblen_table) {
 		unsigned char const *mbtab = enc->mblen_table;
 
 		/* Assume that we have 1-byte characters */
-		array_init_size(return_value, (ZSTR_LEN(str) + split_len - 1) / split_len);
+		if (UNEXPECTED(!array_finit_size_packed(return_value, (ZSTR_LEN(str) + split_len - 1) / split_len))) {
+			RETURN_OOM();
+		}
 
 		while (p < e) {
 			unsigned char *chunk = p; /* start of chunk */
@@ -1694,10 +1706,15 @@ PHP_FUNCTION(mb_str_split)
 				p = e; /* ensure chunk is in bounds */
 			}
 			add_next_index_stringl(return_value, (const char*)chunk, p - chunk);
+			if (ZEND_HAS_OOM()) {
+				RETURN_OOM();
+			}
 		}
 	} else {
 		/* Assume that we have 1-byte characters */
-		array_init_size(return_value, (ZSTR_LEN(str) + split_len - 1) / split_len);
+		if (UNEXPECTED(!array_finit_size_packed(return_value, (ZSTR_LEN(str) + split_len - 1) / split_len))) {
+			RETURN_OOM();
+		}
 
 		uint32_t wchar_buf[128];
 		size_t in_len = ZSTR_LEN(str);
@@ -1706,6 +1723,10 @@ PHP_FUNCTION(mb_str_split)
 		mb_convert_buf buf;
 
 		while (in_len) {
+			if (ZEND_HAS_OOM()) {
+				RETURN_OOM();
+			}
+
 			size_t out_len = enc->to_wchar(&p, &in_len, wchar_buf, 128, &state);
 			ZEND_ASSERT(out_len <= 128);
 			size_t i = 0;
@@ -1729,6 +1750,10 @@ PHP_FUNCTION(mb_str_split)
 			}
 
 			while (i < out_len) {
+				if (ZEND_HAS_OOM()) {
+					RETURN_OOM();
+				}
+
 				/* Prepare for the next chunk */
 				mb_convert_buf_init(&buf, split_len, MBSTRG(current_filter_illegal_substchar), MBSTRG(current_filter_illegal_mode));
 
@@ -1831,7 +1856,7 @@ static size_t mb_get_strlen(zend_string *string, const mbfl_encoding *encoding)
 	unsigned int char_len = encoding->flag & (MBFL_ENCTYPE_SBCS | MBFL_ENCTYPE_WCS2 | MBFL_ENCTYPE_WCS4);
 	if (char_len) {
 		return ZSTR_LEN(string) / char_len;
-	} else if (php_mb_is_no_encoding_utf8(encoding->no_encoding) && ZSTR_IS_VALID_UTF8(string)) {
+	} else if (php_mb_is_no_encoding_utf8(encoding->no_encoding) && mb_check_str_encoding(string, &mbfl_encoding_utf8)) {
 		return mb_fast_strlen_utf8((unsigned char*)ZSTR_VAL(string), ZSTR_LEN(string));
 	}
 
@@ -1874,7 +1899,9 @@ static inline bool php_mb_is_no_encoding_utf8(enum mbfl_no_encoding no_enc)
 	return (no_enc >= mbfl_no_encoding_utf8 && no_enc <= mbfl_no_encoding_utf8_sb);
 }
 
-static unsigned char* offset_to_pointer_utf8(unsigned char *str, unsigned char *end, ssize_t offset) {
+#define IS_UTF8_CONTINUATION_BYTE(c) (((c) & 0xC0) == 0x80)
+
+static unsigned char* offset_to_pointer_utf8(unsigned char *str, unsigned char *end, ssize_t offset, bool is_valid_utf8) {
 	if (offset < 0) {
 		unsigned char *pos = end;
 		while (offset < 0) {
@@ -1883,7 +1910,7 @@ static unsigned char* offset_to_pointer_utf8(unsigned char *str, unsigned char *
 			}
 
 			unsigned char c = *--pos;
-			if (c < 0x80 || (c & 0xC0) != 0x80) {
+			if (!IS_UTF8_CONTINUATION_BYTE(c)) {
 				offset++;
 			}
 		}
@@ -1891,11 +1918,29 @@ static unsigned char* offset_to_pointer_utf8(unsigned char *str, unsigned char *
 	} else {
 		const unsigned char *u8_tbl = mbfl_encoding_utf8.mblen_table;
 		unsigned char *pos = str;
+		if (is_valid_utf8) {
+			while (offset > 256 && (size_t)(end - pos) >= 256) {
+				offset -= mb_fast_strlen_utf8(pos, 256);
+				pos += 256;
+			}
+			for (; pos < end; pos++) {
+				if (!IS_UTF8_CONTINUATION_BYTE(*pos)) {
+					if (offset == 0) {
+						return pos;
+					}
+					offset--;
+				}
+			}
+			return offset == 0 ? end : NULL;
+		}
 		while (offset-- > 0) {
 			if (pos >= end) {
 				return NULL;
 			}
 			pos += u8_tbl[*pos];
+		}
+		if (pos > end) {
+			pos = end;
 		}
 		return pos;
 	}
@@ -1920,7 +1965,7 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 		needle_u8 = needle;
 	}
 
-	offset_pointer = offset_to_pointer_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), offset);
+	offset_pointer = offset_to_pointer_utf8((unsigned char*)ZSTR_VAL(haystack_u8), (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), offset, ZSTR_IS_VALID_UTF8(haystack_u8));
 	if (!offset_pointer) {
 		result = MBFL_ERROR_OFFSET;
 		goto out;
@@ -1937,8 +1982,8 @@ static size_t mb_find_strpos(zend_string *haystack, zend_string *needle, const m
 	} else if (offset >= 0) {
 		found_pos = zend_memnrstr((const char*)offset_pointer, ZSTR_VAL(needle_u8), ZSTR_LEN(needle_u8), ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8));
 	} else {
-		size_t needle_len = pointer_to_offset_utf8((unsigned char*)ZSTR_VAL(needle), (unsigned char*)ZSTR_VAL(needle) + ZSTR_LEN(needle));
-		offset_pointer = offset_to_pointer_utf8(offset_pointer, (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), needle_len);
+		size_t needle_len = pointer_to_offset_utf8((unsigned char*)ZSTR_VAL(needle_u8), (unsigned char*)ZSTR_VAL(needle_u8) + ZSTR_LEN(needle_u8));
+		offset_pointer = offset_to_pointer_utf8(offset_pointer, (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8), needle_len, ZSTR_IS_VALID_UTF8(haystack_u8));
 		if (!offset_pointer) {
 			offset_pointer = (unsigned char*)ZSTR_VAL(haystack_u8) + ZSTR_LEN(haystack_u8);
 		}
@@ -2101,8 +2146,34 @@ static zend_string* mb_get_substr_slow(unsigned char *in, size_t in_len, size_t 
 	uint32_t wchar_buf[128];
 	unsigned int state = 0;
 
+	/* For the below call to mb_convert_buf_init, we need to estimate how many bytes the output of this operation will need.
+	 * If possible, we want to initialize the output buffer with enough space, so it is not necessary to grow it dynamically;
+	 * At the same time, we don't want to make it huge and waste a lot of memory.
+	 *
+	 * `len` is the requested number of codepoints; we optimistically guess that each codepoint can be encoded in one byte.
+	 * However, the caller may have requested a huge number of codepoints, more than are actually present in the input string;
+	 * so we also use a 2nd estimate to avoid unnecessary, huge allocations:
+	 *
+	 * `in_len` is the number of input bytes, `from` is the number of codepoints to skip; again, if each leading codepoint is
+	 * encoded in one byte, then there may be as many as `in_len - from` bytes remaining after skipping leading codepoints;
+	 * that gives our 2nd estimate of the needed output buffer size.
+	 *
+	 * If `len == MBFL_SUBSTR_UNTIL_END`, then `len` will be the largest possible `size_t` value, and the `in_len - from`
+	 * estimate will certainly be used instead. */
+
+	size_t initial_buf_size;
+	if (from > in_len) {
+		/* Normally, if `from > in_len`, then the output will definitely be empty, and in fact, `mb_get_substr` uses
+		 * this fact to (usually) just return an empty string in such situations.
+		 * But for SJIS-Mac, one byte can decode to more than one codepoint, so we can't assume the output will
+		 * definitely be empty. If it's not... then our output buffer will be dynamically resized. */
+		initial_buf_size = 0;
+	} else {
+		initial_buf_size = MIN(len, in_len - from);
+	}
+
 	mb_convert_buf buf;
-	mb_convert_buf_init(&buf, MIN(len, in_len - from), MBSTRG(current_filter_illegal_substchar), MBSTRG(current_filter_illegal_mode));
+	mb_convert_buf_init(&buf, initial_buf_size, MBSTRG(current_filter_illegal_substchar), MBSTRG(current_filter_illegal_mode));
 
 	while (in_len && len) {
 		size_t out_len = enc->to_wchar(&in, &in_len, wchar_buf, 128, &state);
@@ -2149,6 +2220,27 @@ static zend_string* mb_get_substr(zend_string *input, size_t from, size_t len, c
 			len = in_len;
 		}
 		return zend_string_init_fast((const char*)in, len);
+	}
+
+	if (enc == &mbfl_encoding_utf8 && ZSTR_IS_VALID_UTF8(input)) {
+		/* Valid UTF-8 can be sliced on codepoint boundaries without decoding it */
+		unsigned char *end = in + in_len;
+		unsigned char *start = offset_to_pointer_utf8(in, end, from, true);
+		if (!start) {
+			return zend_empty_string;
+		}
+		unsigned char *stop = end;
+		if (len < (size_t)(end - start)) {
+			stop = offset_to_pointer_utf8(start, end, len, true);
+			if (!stop) {
+				stop = end;
+			}
+		}
+		zend_string *result = zend_string_init_fast((const char*)start, stop - start);
+		if (!ZSTR_IS_INTERNED(result)) {
+			GC_ADD_FLAGS(result, IS_STR_VALID_UTF8);
+		}
+		return result;
 	}
 
 	return mb_get_substr_slow(in, in_len, from, len, enc);
@@ -2442,7 +2534,7 @@ PHP_FUNCTION(mb_strcut)
 		if (len > string.len - from) {
 			len = string.len - from;
 		}
-		RETURN_STR(zend_string_init_fast((const char*)(string.val + from), len & -char_len));
+		RETURN_STRINGL_FAST((const char*)(string.val + from), len & -char_len);
 	}
 
 	if (enc->mblen_table) {
@@ -2465,12 +2557,14 @@ PHP_FUNCTION(mb_strcut)
 			}
 			end = p;
 		}
-		RETURN_STR(zend_string_init_fast((const char*)start, end - start));
+		RETURN_STRINGL_FAST((const char*)start, end - start);
 	}
 
 	ret = mbfl_strcut(&string, &result, from, len);
-	ZEND_ASSERT(ret != NULL);
-	RETVAL_STRINGL((char *)ret->val, ret->len); /* the string is already strdup()'ed */
+	if (UNEXPECTED(ret == NULL)) {
+		RETURN_OOM();
+	}
+	RETVAL_FSTRINGL((char *)ret->val, ret->len); /* the string is already strdup()'ed */
 	efree(ret->val);
 }
 /* }}} */
@@ -2643,7 +2737,9 @@ dont_restart_conversion:
 
 append_trim_marker:
 	if (ZSTR_LEN(marker) > 0) {
-		MB_CONVERT_BUF_ENSURE((&buf), buf.out, buf.limit, ZSTR_LEN(marker));
+		if (!MB_CONVERT_BUF_ENSURE_EX((&buf), buf.out, buf.limit, ZSTR_LEN(marker))) {
+			return mb_convert_buf_result(&buf, enc);
+		}
 		buf.out = zend_mempcpy(buf.out, ZSTR_VAL(marker), ZSTR_LEN(marker));
 	}
 
@@ -2700,7 +2796,12 @@ PHP_FUNCTION(mb_strimwidth)
 		}
 	}
 
-	RETVAL_STR(mb_trim_string(str, trimmarker, enc, from, width));
+	zend_string *ret = mb_trim_string(str, trimmarker, enc, from, width);
+	if (UNEXPECTED(ret == NULL)) {
+		RETURN_OOM();
+	}
+
+	RETVAL_STR(ret);
 }
 
 
@@ -2741,6 +2842,17 @@ MBSTRING_API zend_string* php_mb_convert_encoding(const char *input, size_t leng
 	return php_mb_convert_encoding_ex(input, length, to_encoding, from_encoding);
 }
 
+static zend_always_inline bool mb_check_stack_limit(void)
+{
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (UNEXPECTED(zend_call_stack_overflowed(EG(stack_limit)))) {
+		zend_call_stack_size_error();
+		return true;
+	}
+#endif
+	return false;
+}
+
 MBSTRING_API HashTable *php_mb_convert_encoding_recursive(HashTable *input, const mbfl_encoding *to_encoding, const mbfl_encoding **from_encodings, size_t num_from_encodings)
 {
 	HashTable *output, *chash;
@@ -2749,6 +2861,10 @@ MBSTRING_API HashTable *php_mb_convert_encoding_recursive(HashTable *input, cons
 	zval *entry, entry_tmp;
 
 	if (!input) {
+		return NULL;
+	}
+
+	if (mb_check_stack_limit()) {
 		return NULL;
 	}
 
@@ -2788,13 +2904,20 @@ try_again:
 			case IS_FALSE:
 			case IS_LONG:
 			case IS_DOUBLE:
-				ZVAL_COPY(&entry_tmp, entry);
+				ZVAL_COPY_VALUE(&entry_tmp, entry);
 				break;
 			case IS_ARRAY:
 				chash = php_mb_convert_encoding_recursive(
 					Z_ARRVAL_P(entry), to_encoding, from_encodings, num_from_encodings);
 				if (chash) {
 					ZVAL_ARR(&entry_tmp, chash);
+				} else if (UNEXPECTED(EG(exception))) {
+					if (key) {
+						zend_string_release(key);
+					}
+					GC_TRY_UNPROTECT_RECURSION(input);
+					zend_array_destroy(output);
+					return NULL;
 				} else {
 					ZVAL_EMPTY_ARRAY(&entry_tmp);
 				}
@@ -2900,7 +3023,9 @@ PHP_FUNCTION(mb_convert_encoding)
 		HashTable *tmp;
 		tmp = php_mb_convert_encoding_recursive(
 			input_ht, to_encoding, from_encodings, num_from_encodings);
-		RETVAL_ARR(tmp);
+		if (tmp) {
+			RETVAL_ARR(tmp);
+		}
 	}
 
 	if (free_from_encodings) {
@@ -3382,8 +3507,9 @@ MBSTRING_API const mbfl_encoding* mb_guess_encoding_for_strings(const unsigned c
 		return *elist;
 	}
 
-	/* Allocate on stack; when we return, this array is automatically freed */
-	struct candidate *array = alloca(elist_size * sizeof(struct candidate));
+	/* Allocate on stack or heap */
+	ALLOCA_FLAG(use_heap)
+	struct candidate *array = do_alloca(elist_size * sizeof(struct candidate), use_heap);
 	elist_size = init_candidate_array(array, elist_size, elist, strings, str_lengths, n, strict, order_significant);
 
 	while (n--) {
@@ -3391,6 +3517,7 @@ MBSTRING_API const mbfl_encoding* mb_guess_encoding_for_strings(const unsigned c
 		elist_size = count_demerits(array, elist_size, strict);
 		if (elist_size == 0) {
 			/* All candidates were eliminated */
+			free_alloca(array, use_heap);
 			return NULL;
 		}
 	}
@@ -3402,7 +3529,10 @@ MBSTRING_API const mbfl_encoding* mb_guess_encoding_for_strings(const unsigned c
 			best = i;
 		}
 	}
-	return array[best].enc;
+
+	const mbfl_encoding *result = array[best].enc;
+	free_alloca(array, use_heap);
+	return result;
 }
 
 /* When doing 'strict' detection, any string which is invalid in the candidate encoding
@@ -3480,7 +3610,7 @@ PHP_FUNCTION(mb_detect_encoding)
 		RETURN_FALSE;
 	}
 
-	RETVAL_STRING((char *)ret->name);
+	RETVAL_STRING(ret->name);
 }
 /* }}} */
 
@@ -3493,8 +3623,7 @@ PHP_FUNCTION(mb_list_encodings)
 		/* Initialize shared array of supported encoding names
 		 * This is done so that we can check if `mb_list_encodings()` is being
 		 * passed to other mbstring functions using a cheap pointer equality check */
-		HashTable *array = emalloc(sizeof(HashTable));
-		zend_hash_init(array, 80, NULL, zval_ptr_dtor_str, false);
+		HashTable *array = zend_new_array(80);
 		for (const mbfl_encoding **encodings = mbfl_get_supported_encodings(); *encodings; encodings++) {
 			zval tmp;
 			ZVAL_STRING(&tmp, (*encodings)->name);
@@ -3526,7 +3655,7 @@ PHP_FUNCTION(mb_encoding_aliases)
 	array_init(return_value);
 	if (encoding->aliases != NULL) {
 		for (const char **alias = encoding->aliases; *alias; ++alias) {
-			add_next_index_string(return_value, (char *)*alias);
+			add_next_index_string(return_value, *alias);
 		}
 	}
 }
@@ -3697,10 +3826,14 @@ next_option:
 	RETVAL_STR(jp_kana_convert(str, enc, opt));
 }
 
-static unsigned int mb_recursive_count_strings(zval *var)
+static uint64_t mb_recursive_count_strings(zval *var)
 {
-	unsigned int count = 0;
+	uint64_t count = 0;
 	ZVAL_DEREF(var);
+
+	if (mb_check_stack_limit()) {
+		return 0;
+	}
 
 	if (Z_TYPE_P(var) == IS_STRING) {
 		count++;
@@ -3728,9 +3861,13 @@ static unsigned int mb_recursive_count_strings(zval *var)
 	return count;
 }
 
-static bool mb_recursive_find_strings(zval *var, const unsigned char **val_list, size_t *len_list, unsigned int *count)
+static bool mb_recursive_find_strings(zval *var, const unsigned char **val_list, size_t *len_list, size_t *count)
 {
 	ZVAL_DEREF(var);
+
+	if (mb_check_stack_limit()) {
+		return true;
+	}
 
 	if (Z_TYPE_P(var) == IS_STRING) {
 		val_list[*count] = (const unsigned char*)Z_STRVAL_P(var);
@@ -3765,9 +3902,13 @@ static bool mb_recursive_find_strings(zval *var, const unsigned char **val_list,
 	return false;
 }
 
-static bool mb_recursive_convert_variable(zval *var, const mbfl_encoding* from_encoding, const mbfl_encoding* to_encoding)
+static bool mb_recursive_convert_variable(uint32_t arg_num, zval *var, const mbfl_encoding* from_encoding, const mbfl_encoding* to_encoding)
 {
 	zval *entry, *orig_var;
+
+	if (mb_check_stack_limit()) {
+		return true;
+	}
 
 	orig_var = var;
 	ZVAL_DEREF(var);
@@ -3776,18 +3917,38 @@ static bool mb_recursive_convert_variable(zval *var, const mbfl_encoding* from_e
 		zend_string *ret = php_mb_convert_encoding_ex(Z_STRVAL_P(var), Z_STRLEN_P(var), to_encoding, from_encoding);
 		zval_ptr_dtor(orig_var);
 		ZVAL_STR(orig_var, ret);
-	} else if (Z_TYPE_P(var) == IS_ARRAY || Z_TYPE_P(var) == IS_OBJECT) {
-		if (Z_TYPE_P(var) == IS_ARRAY) {
-			SEPARATE_ARRAY(var);
+		if (ZEND_HAS_OOM()) {
+			return true;
 		}
-		if (Z_REFCOUNTED_P(var)) {
-			if (Z_IS_RECURSIVE_P(var)) {
+	} else if (Z_TYPE_P(var) == IS_ARRAY || Z_TYPE_P(var) == IS_OBJECT) {
+		if (Z_TYPE_P(var) == IS_OBJECT) {
+			php_error_docref(NULL, E_DEPRECATED,
+				"Passing an object for argument #%" PRIu32 " $vars to mb_convert_variables() is deprecated, call get_object_vars() first instead",
+				arg_num
+			);
+			if (UNEXPECTED(EG(exception))) {
 				return true;
 			}
-			Z_PROTECT_RECURSION_P(var);
+		}
+		HashTable *ht = HASH_OF(var);
+		HashTable *orig_ht = ht;
+
+		if (ht) {
+			if (GC_IS_RECURSIVE(ht)) {
+				return true;
+			}
+
+			GC_TRY_PROTECT_RECURSION(ht);
 		}
 
-		HashTable *ht = HASH_OF(var);
+		if (Z_TYPE_P(var) == IS_ARRAY) {
+			SEPARATE_ARRAY(var);
+			ht = Z_ARRVAL_P(var);
+
+			if (ht && ht != orig_ht && !GC_IS_RECURSIVE(ht)) {
+				GC_TRY_PROTECT_RECURSION(ht);
+			}
+		}
 		if (ht != NULL) {
 			ZEND_HASH_FOREACH_VAL(ht, entry) {
 				/* Can be a typed property declaration, in which case we need to remove the reference from the source list.
@@ -3805,17 +3966,31 @@ static bool mb_recursive_convert_variable(zval *var, const mbfl_encoding* from_e
 					}
 				}
 
-				if (mb_recursive_convert_variable(entry, from_encoding, to_encoding)) {
-					if (Z_REFCOUNTED_P(var)) {
-						Z_UNPROTECT_RECURSION_P(var);
+				if (mb_recursive_convert_variable(arg_num, entry, from_encoding, to_encoding)) {
+					if (ht && ht != orig_ht) {
+						GC_TRY_UNPROTECT_RECURSION(ht);
+					}
+					if (orig_ht) {
+						GC_TRY_UNPROTECT_RECURSION(orig_ht);
 					}
 					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
 		}
 
-		if (Z_REFCOUNTED_P(var)) {
-			Z_UNPROTECT_RECURSION_P(var);
+		if (ht && ht != orig_ht) {
+			GC_TRY_UNPROTECT_RECURSION(ht);
+		}
+		if (orig_ht) {
+			GC_TRY_UNPROTECT_RECURSION(orig_ht);
+		}
+	} else if (Z_TYPE_P(var) != IS_UNDEF) { /* Ignore unset properties */
+		php_error_docref(NULL, E_WARNING,
+			"Argument #%" PRIu32 " must be of type string|array|object or only contain entries of type string|array|object, %s given",
+			arg_num, zend_zval_type_name(var)
+		);
+		if (UNEXPECTED(EG(exception))) {
+			return true;
 		}
 	}
 
@@ -3875,21 +4050,28 @@ PHP_FUNCTION(mb_convert_variables)
 		from_encoding = *elist;
 	} else {
 		/* auto detect */
-		unsigned int num = 0;
+		uint64_t num = 0;
 		for (size_t n = 0; n < argc; n++) {
 			zval *zv = &args[n];
 			num += mb_recursive_count_strings(zv);
 		}
+		if (UNEXPECTED(num > SIZE_MAX / sizeof(char *))) {
+			efree(ZEND_VOIDP(elist));
+			php_error_docref(NULL, E_WARNING, "Input contains too many strings");
+			RETURN_FALSE;
+		}
 		const unsigned char **val_list = (const unsigned char**)ecalloc(num, sizeof(char *));
 		size_t *len_list = (size_t*)ecalloc(num, sizeof(size_t));
-		unsigned int i = 0;
+		size_t i = 0;
 		for (size_t n = 0; n < argc; n++) {
 			zval *zv = &args[n];
 			if (mb_recursive_find_strings(zv, val_list, len_list, &i)) {
 				efree(ZEND_VOIDP(elist));
 				efree(ZEND_VOIDP(val_list));
 				efree(len_list);
-				php_error_docref(NULL, E_WARNING, "Cannot handle recursive references");
+				if (!EG(exception)) {
+					php_error_docref(NULL, E_WARNING, "Cannot handle recursive references");
+				}
 				RETURN_FALSE;
 			}
 		}
@@ -3910,8 +4092,10 @@ PHP_FUNCTION(mb_convert_variables)
 	for (size_t n = 0; n < argc; n++) {
 		zval *zv = &args[n];
 		ZVAL_DEREF(zv);
-		if (mb_recursive_convert_variable(zv, from_encoding, to_encoding)) {
-			php_error_docref(NULL, E_WARNING, "Cannot handle recursive references");
+		if (mb_recursive_convert_variable(n + 3, zv, from_encoding, to_encoding)) {
+			if (!EG(exception)) {
+				php_error_docref(NULL, E_WARNING, "Cannot handle recursive references");
+			}
 			RETURN_FALSE;
 		}
 	}
@@ -4404,12 +4588,14 @@ static int _php_mbstr_parse_mail_headers(HashTable *ht, const char *str, size_t 
 								fld_val = zend_string_init(token, token_pos, 0);
 							}
 
-							if (fld_name != NULL && fld_val != NULL) {
-								zval val;
-								zend_str_tolower(ZSTR_VAL(fld_name), ZSTR_LEN(fld_name));
-								ZVAL_STR(&val, fld_val);
+							if (fld_name != NULL) {
+								if (fld_val != NULL) {
+									zval val;
+									zend_str_tolower(ZSTR_VAL(fld_name), ZSTR_LEN(fld_name));
+									ZVAL_STR(&val, fld_val);
 
-								zend_hash_update(ht, fld_name, &val);
+									zend_hash_update(ht, fld_name, &val);
+								}
 
 								zend_string_release_ex(fld_name, 0);
 							}
@@ -4450,11 +4636,13 @@ out:
 		if(token && token_pos > 0) {
 			fld_val = zend_string_init(token, token_pos, 0);
 		}
-		if (fld_name != NULL && fld_val != NULL) {
-			zval val;
-			zend_str_tolower(ZSTR_VAL(fld_name), ZSTR_LEN(fld_name));
-			ZVAL_STR(&val, fld_val);
-			zend_hash_update(ht, fld_name, &val);
+		if (fld_name != NULL) {
+			if (fld_val != NULL) {
+				zval val;
+				zend_str_tolower(ZSTR_VAL(fld_name), ZSTR_LEN(fld_name));
+				ZVAL_STR(&val, fld_val);
+				zend_hash_update(ht, fld_name, &val);
+			}
 
 			zend_string_release_ex(fld_name, 0);
 		}
@@ -4573,7 +4761,7 @@ PHP_FUNCTION(mb_send_mail)
 				break;
 
 			default:
-				php_error_docref(NULL, E_WARNING, "Unsupported transfer encoding \"%s\" - will be regarded as 8bit", Z_STRVAL_P(s));
+				php_error_docref(NULL, E_WARNING, "Unsupported transfer encoding \"%pS\" - will be regarded as 8bit", Z_STR_P(s));
 				body_enc =	&mbfl_encoding_8bit;
 				break;
 		}
@@ -4618,6 +4806,9 @@ PHP_FUNCTION(mb_send_mail)
 	size_t line_sep_len = strlen(line_sep);
 
 	subject = mb_mime_header_encode(subject, enc, tran_cs, head_enc == &mbfl_encoding_base64, (char*)line_sep, line_sep_len, strlen("Subject: [PHP-jp nnnnnnnn]") + line_sep_len);
+	if (UNEXPECTED(!subject)) {
+		RETURN_OOM();
+	}
 
 	/* message body */
 	const mbfl_encoding *msg_enc = MBSTRG(current_internal_encoding);
@@ -4690,14 +4881,14 @@ PHP_FUNCTION(mb_send_mail)
 
 	str_headers = smart_str_extract(&str);
 
-	zend_string *force_extra_parameters = zend_ini_str_ex("mail.force_extra_parameters", strlen("mail.force_extra_parameters"), false, NULL);
+	zend_string *force_extra_parameters = zend_ini_str_ex(ZEND_STRL("mail.force_extra_parameters"), false, NULL);
 	if (force_extra_parameters) {
 		extra_cmd = php_escape_shell_cmd(force_extra_parameters);
 	} else if (extra_cmd) {
 		extra_cmd = php_escape_shell_cmd(extra_cmd);
 	}
 
-	RETVAL_BOOL(php_mail(to_r, ZSTR_VAL(subject), message, ZSTR_VAL(str_headers), extra_cmd ? ZSTR_VAL(extra_cmd) : NULL));
+	RETVAL_BOOL(php_mail(to_r, ZSTR_VAL(subject), message, ZSTR_VAL(str_headers), extra_cmd));
 
 	if (extra_cmd) {
 		zend_string_release_ex(extra_cmd, 0);
@@ -4726,7 +4917,7 @@ PHP_FUNCTION(mb_get_info)
 {
 	zend_string *type = NULL;
 	size_t n;
-	char *name;
+	const char *name;
 	zval row;
 	const mbfl_encoding **entry;
 	const mbfl_language *lang = mbfl_no2language(MBSTRG(language));
@@ -4741,26 +4932,26 @@ PHP_FUNCTION(mb_get_info)
 	if (!type || zend_string_equals_literal_ci(type, "all")) {
 		array_init(return_value);
 		if (MBSTRG(current_internal_encoding)) {
-			add_assoc_string(return_value, "internal_encoding", (char *)MBSTRG(current_internal_encoding)->name);
+			add_assoc_string(return_value, "internal_encoding", MBSTRG(current_internal_encoding)->name);
 		}
 		if (MBSTRG(http_input_identify)) {
-			add_assoc_string(return_value, "http_input", (char *)MBSTRG(http_input_identify)->name);
+			add_assoc_string(return_value, "http_input", MBSTRG(http_input_identify)->name);
 		}
 		if (MBSTRG(current_http_output_encoding)) {
-			add_assoc_string(return_value, "http_output", (char *)MBSTRG(current_http_output_encoding)->name);
+			add_assoc_string(return_value, "http_output", MBSTRG(current_http_output_encoding)->name);
 		}
 
 		add_assoc_str(return_value, "http_output_conv_mimetypes",
-			zend_ini_str("mbstring.http_output_conv_mimetypes", sizeof("mbstring.http_output_conv_mimetypes") - 1, 0)
+			zend_string_copy(zend_ini_str_literal("mbstring.http_output_conv_mimetypes"))
 		);
 
-		name = (char *)mbfl_no_encoding2name(lang->mail_charset);
+		name = mbfl_no_encoding2name(lang->mail_charset);
 		add_assoc_string(return_value, "mail_charset", name);
 
-		name = (char *)mbfl_no_encoding2name(lang->mail_header_encoding);
+		name = mbfl_no_encoding2name(lang->mail_header_encoding);
 		add_assoc_string(return_value, "mail_header_encoding", name);
 
-		name = (char *)mbfl_no_encoding2name(lang->mail_body_encoding);
+		name = mbfl_no_encoding2name(lang->mail_body_encoding);
 		add_assoc_string(return_value, "mail_body_encoding", name);
 
 		add_assoc_long(return_value, "illegal_chars", MBSTRG(illegalchars));
@@ -4771,7 +4962,7 @@ PHP_FUNCTION(mb_get_info)
 			add_assoc_string(return_value, "encoding_translation", "Off");
 		}
 
-		name = (char *)mbfl_no_language2name(MBSTRG(language));
+		name = mbfl_no_language2name(MBSTRG(language));
 		add_assoc_string(return_value, "language", name);
 
 		// TODO Seems to always have one entry at least?
@@ -4802,31 +4993,25 @@ PHP_FUNCTION(mb_get_info)
 		}
 	} else if (zend_string_equals_literal_ci(type, "internal_encoding")) {
 		ZEND_ASSERT(MBSTRG(current_internal_encoding));
-		RETURN_STRING((char *)MBSTRG(current_internal_encoding)->name);
+		RETURN_STRING(MBSTRG(current_internal_encoding)->name);
 	} else if (zend_string_equals_literal_ci(type, "http_input")) {
 		if (MBSTRG(http_input_identify)) {
-			RETURN_STRING((char *)MBSTRG(http_input_identify)->name);
+			RETURN_STRING(MBSTRG(http_input_identify)->name);
 		}
 		RETURN_NULL();
 	} else if (zend_string_equals_literal_ci(type, "http_output")) {
 		ZEND_ASSERT(MBSTRG(current_http_output_encoding));
-		RETURN_STRING((char *)MBSTRG(current_http_output_encoding)->name);
+		RETURN_STRING(MBSTRG(current_http_output_encoding)->name);
 	} else if (zend_string_equals_literal_ci(type, "http_output_conv_mimetypes")) {
-		RETURN_STR(
-			zend_ini_str(
-				"mbstring.http_output_conv_mimetypes",
-				sizeof("mbstring.http_output_conv_mimetypes") - 1,
-				false
-			)
-		);
+		RETURN_STR_COPY(zend_ini_str_literal("mbstring.http_output_conv_mimetypes"));
 	} else if (zend_string_equals_literal_ci(type, "mail_charset")) {
-		name = (char *)mbfl_no_encoding2name(lang->mail_charset);
+		name = mbfl_no_encoding2name(lang->mail_charset);
 		RETURN_STRING(name);
 	} else if (zend_string_equals_literal_ci(type, "mail_header_encoding")) {
-		name = (char *)mbfl_no_encoding2name(lang->mail_header_encoding);
+		name = mbfl_no_encoding2name(lang->mail_header_encoding);
 		RETURN_STRING(name);
 	} else if (zend_string_equals_literal_ci(type, "mail_body_encoding")) {
-		name = (char *)mbfl_no_encoding2name(lang->mail_body_encoding);
+		name = mbfl_no_encoding2name(lang->mail_body_encoding);
 		RETURN_STRING(name);
 	} else if (zend_string_equals_literal_ci(type, "illegal_chars")) {
 		RETURN_LONG(MBSTRG(illegalchars));
@@ -4837,7 +5022,7 @@ PHP_FUNCTION(mb_get_info)
 			RETURN_STRING("Off");
 		}
 	} else if (zend_string_equals_literal_ci(type, "language")) {
-		name = (char *)mbfl_no_language2name(MBSTRG(language));
+		name = mbfl_no_language2name(MBSTRG(language));
 		RETURN_STRING(name);
 	} else if (zend_string_equals_literal_ci(type, "detect_order")) {
 		// TODO Seems to always have one entry at least?
@@ -4916,15 +5101,210 @@ MBSTRING_API bool php_mb_check_encoding(const char *input, size_t length, const 
 # define MBSTRING_BROKEN_X86_MSVC_INTRINSICS
 #endif
 
+#if defined(ZEND_INTRIN_AVX2_NATIVE) || defined(ZEND_INTRIN_AVX2_RESOLVER) || defined(__aarch64__) || defined(_M_ARM64)
+
+/* UTF-8 validation following the "lookup" algorithm of
+ * John Keiser and Daniel Lemire, "Validating UTF-8 In Less Than One Instruction Per Byte",
+ * Software: Practice and Experience 51 (5), 2021. https://doi.org/10.1002/spe.2940
+ * The code is adapted from the simdutf library (https://github.com/simdutf/simdutf).
+ *
+ * Each byte is checked together with the byte which precedes it: three table lookups,
+ * on the high nibble of the previous byte, the low nibble of the previous byte and the
+ * high nibble of the current byte, each return a set of possible errors. A bit which is
+ * set in all three results is an actual error. The only error which cannot be detected
+ * from two successive bytes is a missing third or fourth byte of a multi-byte sequence;
+ * it is found by checking the bytes two and three positions back. */
+#define MB_UTF8_TOO_SHORT  (1 << 0) /* 11______ 0_______ or 11______ 11______ */
+#define MB_UTF8_TOO_LONG   (1 << 1) /* 0_______ 10______ */
+#define MB_UTF8_OVERLONG_3 (1 << 2) /* 11100000 100_____ */
+#define MB_UTF8_TOO_LARGE  (1 << 3) /* 11110100 1001____ and above */
+#define MB_UTF8_SURROGATE  (1 << 4) /* 11101101 101_____ */
+#define MB_UTF8_OVERLONG_2 (1 << 5) /* 1100000_ 10______ */
+#define MB_UTF8_TOO_LARGE_1000 (1 << 6) /* 11110101 1000____ and above */
+#define MB_UTF8_OVERLONG_4 (1 << 6) /* 11110000 1000____ */
+/* Bit 7 (0x80); written as -128 since _mm_setr_epi8 and friends take signed chars */
+#define MB_UTF8_TWO_CONTS  (-128) /* 10______ 10______ */
+#define MB_UTF8_CARRY (MB_UTF8_TOO_SHORT | MB_UTF8_TOO_LONG | MB_UTF8_TWO_CONTS)
+
+/* Lookup table indexed by the high nibble of the previous byte */
+#define MB_UTF8_BYTE_1_HIGH \
+	MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, \
+	MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, MB_UTF8_TOO_LONG, \
+	MB_UTF8_TWO_CONTS, MB_UTF8_TWO_CONTS, MB_UTF8_TWO_CONTS, MB_UTF8_TWO_CONTS, \
+	MB_UTF8_TOO_SHORT | MB_UTF8_OVERLONG_2, \
+	MB_UTF8_TOO_SHORT, \
+	MB_UTF8_TOO_SHORT | MB_UTF8_OVERLONG_3 | MB_UTF8_SURROGATE, \
+	MB_UTF8_TOO_SHORT | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000 | MB_UTF8_OVERLONG_4
+
+/* Lookup table indexed by the low nibble of the previous byte */
+#define MB_UTF8_BYTE_1_LOW \
+	MB_UTF8_CARRY | MB_UTF8_OVERLONG_3 | MB_UTF8_OVERLONG_2 | MB_UTF8_OVERLONG_4, \
+	MB_UTF8_CARRY | MB_UTF8_OVERLONG_2, \
+	MB_UTF8_CARRY, \
+	MB_UTF8_CARRY, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000 | MB_UTF8_SURROGATE, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000, \
+	MB_UTF8_CARRY | MB_UTF8_TOO_LARGE | MB_UTF8_TOO_LARGE_1000
+
+/* Lookup table indexed by the high nibble of the current byte */
+#define MB_UTF8_BYTE_2_HIGH \
+	MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, \
+	MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, \
+	MB_UTF8_TOO_LONG | MB_UTF8_OVERLONG_2 | MB_UTF8_TWO_CONTS | MB_UTF8_OVERLONG_3 | MB_UTF8_TOO_LARGE_1000 | MB_UTF8_OVERLONG_4, \
+	MB_UTF8_TOO_LONG | MB_UTF8_OVERLONG_2 | MB_UTF8_TWO_CONTS | MB_UTF8_OVERLONG_3 | MB_UTF8_TOO_LARGE, \
+	MB_UTF8_TOO_LONG | MB_UTF8_OVERLONG_2 | MB_UTF8_TWO_CONTS | MB_UTF8_SURROGATE | MB_UTF8_TOO_LARGE, \
+	MB_UTF8_TOO_LONG | MB_UTF8_OVERLONG_2 | MB_UTF8_TWO_CONTS | MB_UTF8_SURROGATE | MB_UTF8_TOO_LARGE, \
+	MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT, MB_UTF8_TOO_SHORT
+
+/* mb_utf8_keep_mask[i] is 0xFF if i >= 64, 0 otherwise; loading a vector from
+ * mb_utf8_keep_mask + k gives a mask which clears its first 64 - k bytes */
+static const unsigned char mb_utf8_keep_mask[96] = {
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+	0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF
+};
+
+#endif
+
 /* If we are building an AVX2-only binary, don't compile the next function */
 #ifndef ZEND_INTRIN_AVX2_NATIVE
 
-/* SSE2-based function for validating UTF-8 strings
- * A faster implementation which uses AVX2 instructions follows */
+/* Function for validating UTF-8 strings, using NEON on ARM64 or SSE2 on x86
+ * Faster implementations which use AVX2 or AVX-512 instructions follow */
 static bool mb_fast_check_utf8_default(zend_string *str)
 {
 	unsigned char *p = (unsigned char*)ZSTR_VAL(str);
-# ifdef XSSE2
+# if defined(__aarch64__) || defined(_M_ARM64)
+	/* NEON version of the "lookup" algorithm; see mb_fast_check_utf8_avx2 */
+#  define MB_UTF8_CHECK_NEON(input, prev) do { \
+		uint8x16_t prev1 = vextq_u8((prev), (input), 15); \
+		uint8x16_t sc = vandq_u8(vandq_u8( \
+			vqtbl1q_u8(byte_1_high, vshrq_n_u8(prev1, 4)), \
+			vqtbl1q_u8(byte_1_low, vandq_u8(prev1, v_0f))), \
+			vqtbl1q_u8(byte_2_high, vshrq_n_u8((input), 4))); \
+		uint8x16_t must23 = vorrq_u8( \
+			vcgeq_u8(vextq_u8((prev), (input), 14), v_e0), \
+			vcgeq_u8(vextq_u8((prev), (input), 13), v_f0)); \
+		error = vorrq_u8(error, veorq_u8(vandq_u8(must23, v_80), sc)); \
+	} while (0)
+
+	static const int8_t byte_1_high_table[16] = { MB_UTF8_BYTE_1_HIGH };
+	static const int8_t byte_1_low_table[16] = { MB_UTF8_BYTE_1_LOW };
+	static const int8_t byte_2_high_table[16] = { MB_UTF8_BYTE_2_HIGH };
+	/* A block ending with any of these is incomplete: ... 1111____ 111_____ 11______ */
+	static const uint8_t max_value_table[16] = { 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0xF0 - 1, 0xE0 - 1, 0xC0 - 1 };
+
+	const unsigned char *e = p + ZSTR_LEN(str);
+	const uint8x16_t byte_1_high = vreinterpretq_u8_s8(vld1q_s8(byte_1_high_table));
+	const uint8x16_t byte_1_low = vreinterpretq_u8_s8(vld1q_s8(byte_1_low_table));
+	const uint8x16_t byte_2_high = vreinterpretq_u8_s8(vld1q_s8(byte_2_high_table));
+	const uint8x16_t max_value = vld1q_u8(max_value_table);
+	const uint8x16_t v_0f = vdupq_n_u8(0x0F);
+	const uint8x16_t v_80 = vdupq_n_u8(0x80);
+	const uint8x16_t v_e0 = vdupq_n_u8(0xE0);
+	const uint8x16_t v_f0 = vdupq_n_u8(0xF0);
+
+	uint8x16_t error = vdupq_n_u8(0);
+	uint8x16_t prev_input = vdupq_n_u8(0);
+	uint8x16_t prev_incomplete = vdupq_n_u8(0);
+
+	/* Align the loads on 64-byte boundaries for long strings, as in mb_fast_check_utf8_avx512 */
+	uintptr_t misalignment = (uintptr_t)p % 64;
+	if (e - p >= 2048 && misalignment != 0 && misalignment <= 61) {
+		uint8x16_t in0 = vld1q_u8(p);
+		uint8x16_t in1 = vld1q_u8(p + 16);
+		uint8x16_t in2 = vld1q_u8(p + 32);
+		uint8x16_t in3 = vld1q_u8(p + 48);
+		MB_UTF8_CHECK_NEON(in0, prev_input);
+		MB_UTF8_CHECK_NEON(in1, in0);
+		MB_UTF8_CHECK_NEON(in2, in1);
+		MB_UTF8_CHECK_NEON(in3, in2);
+		p += 64 - misalignment;
+		uint8_t ctx[16] = {0};
+		memcpy(ctx + 13, p - 3, 3);
+		prev_input = vld1q_u8(ctx);
+		prev_incomplete = vqsubq_u8(prev_input, max_value);
+	}
+
+	while (e - p >= 64) {
+		/* The error vector is sticky, so it suffices to test it once in a while */
+		const unsigned char *stop = (e - p >= 1024 + 64) ? p + 1024 : e - 63;
+		do {
+			uint8x16_t in0 = vld1q_u8(p);
+			uint8x16_t in1 = vld1q_u8(p + 16);
+			uint8x16_t in2 = vld1q_u8(p + 32);
+			uint8x16_t in3 = vld1q_u8(p + 48);
+			if (EXPECTED(vmaxvq_u8(vorrq_u8(vorrq_u8(in0, in1), vorrq_u8(in2, in3))) < 0x80)) {
+				/* All ASCII; only need to check that the previous block was complete */
+				error = vorrq_u8(error, prev_incomplete);
+			} else {
+				MB_UTF8_CHECK_NEON(in0, prev_input);
+				MB_UTF8_CHECK_NEON(in1, in0);
+				MB_UTF8_CHECK_NEON(in2, in1);
+				MB_UTF8_CHECK_NEON(in3, in2);
+				prev_incomplete = vqsubq_u8(in3, max_value);
+				prev_input = in3;
+			}
+			p += 64;
+		} while (p < stop);
+		if (UNEXPECTED(vmaxvq_u8(error))) {
+			return false;
+		}
+	}
+
+	while (e - p >= 16) {
+		uint8x16_t in = vld1q_u8(p);
+		if (vmaxvq_u8(in) < 0x80) {
+			error = vorrq_u8(error, prev_incomplete);
+		} else {
+			MB_UTF8_CHECK_NEON(in, prev_input);
+			prev_incomplete = vqsubq_u8(in, max_value);
+			prev_input = in;
+		}
+		p += 16;
+	}
+
+	if (p < e) {
+		/* Check the last 16 bytes of the string, using the 16 bytes before them as context.
+		 * Some of these bytes may have been checked already; checking them again is harmless. */
+		size_t len = ZSTR_LEN(str);
+		uint8x16_t in, prev;
+		if (len >= 32) {
+			in = vld1q_u8(e - 16);
+			prev = vld1q_u8(e - 32);
+		} else {
+			/* Short string: we may read up to 16 bytes before the start of the string, which
+			 * belong to the zend_string header, and clear them */
+			in = vld1q_u8(e - 16);
+			if (len >= 16) {
+				prev = vandq_u8(vld1q_u8(e - 32), vld1q_u8(mb_utf8_keep_mask + 32 + len));
+			} else {
+				in = vandq_u8(in, vld1q_u8(mb_utf8_keep_mask + 48 + len));
+				prev = vdupq_n_u8(0);
+			}
+		}
+		if (vmaxvq_u8(in) < 0x80) {
+			error = vorrq_u8(error, prev_incomplete);
+		} else {
+			MB_UTF8_CHECK_NEON(in, prev);
+			prev_incomplete = vqsubq_u8(in, max_value);
+		}
+	}
+
+	error = vorrq_u8(error, prev_incomplete);
+	return vmaxvq_u8(error) == 0;
+#  undef MB_UTF8_CHECK_NEON
+# elif defined(XSSE2)
 	/* `e` points 1 byte past the last full 16-byte block of string content
 	 * Note that we include the terminating null byte which is included in each zend_string
 	 * as part of the content to check; this ensures that multi-byte characters which are
@@ -5188,7 +5568,7 @@ finish_up_remaining_bytes:
 			}
 			break;
 
-			EMPTY_SWITCH_DEFAULT_CASE();
+			default: ZEND_UNREACHABLE();
 		}
 	}
 
@@ -5197,6 +5577,14 @@ finish_up_remaining_bytes:
 }
 
 #endif /* #ifndef ZEND_INTRIN_AVX2_NATIVE */
+
+/* Only use the AVX-512 function when the AVX2 function is also selected at runtime */
+#if (defined(__x86_64__) || defined(_M_X64)) && defined(ZEND_INTRIN_AVX2_FUNC_PROTO) && defined(ZEND_INTRIN_AVX512_FUNC_PROTO)
+# define MBSTRING_INTRIN_AVX512_FUNC_PROTO 1
+#endif
+#if (defined(__x86_64__) || defined(_M_X64)) && defined(ZEND_INTRIN_AVX2_FUNC_PTR) && defined(ZEND_INTRIN_AVX512_FUNC_PTR)
+# define MBSTRING_INTRIN_AVX512_FUNC_PTR 1
+#endif
 
 #ifdef ZEND_INTRIN_AVX2_NATIVE
 
@@ -5216,6 +5604,9 @@ finish_up_remaining_bytes:
  * resolve symbols accordingly */
 
 ZEND_INTRIN_AVX2_FUNC_DECL(bool mb_fast_check_utf8_avx2(zend_string *str));
+#  ifdef MBSTRING_INTRIN_AVX512_FUNC_PROTO
+ZEND_INTRIN_AVX512_FUNC_DECL(bool mb_fast_check_utf8_avx512(zend_string *str));
+#  endif
 
 bool mb_fast_check_utf8(zend_string *str) __attribute__((ifunc("resolve_check_utf8")));
 
@@ -5225,6 +5616,11 @@ ZEND_NO_SANITIZE_ADDRESS
 ZEND_ATTRIBUTE_UNUSED
 static check_utf8_func_t resolve_check_utf8(void)
 {
+#  ifdef MBSTRING_INTRIN_AVX512_FUNC_PROTO
+	if (zend_cpu_supports_avx512()) {
+		return mb_fast_check_utf8_avx512;
+	}
+#  endif
 	if (zend_cpu_supports_avx2()) {
 		return mb_fast_check_utf8_avx2;
 	}
@@ -5239,8 +5635,14 @@ static check_utf8_func_t resolve_check_utf8(void)
 
 #ifdef HAVE_FUNC_ATTRIBUTE_TARGET
 static bool mb_fast_check_utf8_avx2(zend_string *str) __attribute__((target("avx2")));
+# ifdef MBSTRING_INTRIN_AVX512_FUNC_PTR
+static bool mb_fast_check_utf8_avx512(zend_string *str) __attribute__((target("avx512f,avx512cd,avx512vl,avx512dq,avx512bw")));
+# endif
 #else
 static bool mb_fast_check_utf8_avx2(zend_string *str);
+# ifdef MBSTRING_INTRIN_AVX512_FUNC_PTR
+static bool mb_fast_check_utf8_avx512(zend_string *str);
+# endif
 #endif
 
 static bool (*check_utf8_ptr)(zend_string *str) = NULL;
@@ -5252,6 +5654,12 @@ static bool mb_fast_check_utf8(zend_string *str)
 
 static void init_check_utf8(void)
 {
+#ifdef MBSTRING_INTRIN_AVX512_FUNC_PTR
+	if (zend_cpu_supports_avx512()) {
+		check_utf8_ptr = mb_fast_check_utf8_avx512;
+		return;
+	}
+#endif
 	if (zend_cpu_supports_avx2()) {
 		check_utf8_ptr = mb_fast_check_utf8_avx2;
 	} else {
@@ -5269,294 +5677,238 @@ static void init_check_utf8(void)
 
 #if defined(ZEND_INTRIN_AVX2_NATIVE) || defined(ZEND_INTRIN_AVX2_RESOLVER)
 
-/* GCC prior to version 8 does not define all intrinsics. See GH-11514.
- * Use a workaround from https://stackoverflow.com/questions/32630458/setting-m256i-to-the-value-of-two-m128i-values */
-#if defined(__GNUC__) && !defined(__llvm__) && !defined(__INTEL_COMPILER) && __GNUC__ < 8
-# define _mm256_set_m128i(v0, v1)  _mm256_insertf128_si256(_mm256_castsi128_si256(v1), (v0), 1)
-#endif
+/* The 32 bytes ending N bytes before the start of `input`, taken from `prev` and `input` */
+#define MB_UTF8_PREV_AVX2(input, prev, N) \
+	_mm256_alignr_epi8((input), _mm256_permute2x128_si256((prev), (input), 0x21), 16 - (N))
 
-/* Take (256-bit) `hi` and `lo` as a 512-bit value, shift down by some
- * number of bytes, then take the low 256 bits
- * This is used to take some number of trailing bytes from the previous 32-byte
- * block followed by some number of leading bytes from the current 32-byte block
- *
- * _mm256_alignr_epi8 (VPALIGNR) is used to shift out bytes from a 256-bit
- * YMM register while shifting in bytes from another YMM register... but
- * it works separately on respective 128-bit halves of the YMM registers,
- * which is not what we want.
- * To make it work as desired, we first do _mm256_permute2x128_si256
- * (VPERM2I128) to combine the low 128 bits from the previous block and
- * the high 128 bits of the current block in one YMM register.
- * Then VPALIGNR will do what is needed. */
-#define _mm256_shift_epi8(hi, lo, shift) _mm256_alignr_epi8(lo, _mm256_permute2x128_si256(hi, lo, 33), 16 - shift)
+/* OR the errors found in the 32-byte block `input` into `error`; `prev` is the preceding block */
+#define MB_UTF8_CHECK_AVX2(input, prev) do { \
+		__m256i prev1 = MB_UTF8_PREV_AVX2(input, prev, 1); \
+		__m256i sc = _mm256_and_si256(_mm256_and_si256( \
+			_mm256_shuffle_epi8(byte_1_high, _mm256_and_si256(_mm256_srli_epi16(prev1, 4), v_0f)), \
+			_mm256_shuffle_epi8(byte_1_low, _mm256_and_si256(prev1, v_0f))), \
+			_mm256_shuffle_epi8(byte_2_high, _mm256_and_si256(_mm256_srli_epi16(input, 4), v_0f))); \
+		/* A byte must be a continuation byte if it is the 3rd byte of a 3/4-byte sequence or \
+		 * the 4th byte of a 4-byte sequence; only such positions get the high bit set here */ \
+		__m256i must23 = _mm256_or_si256( \
+			_mm256_subs_epu8(MB_UTF8_PREV_AVX2(input, prev, 2), v_third), \
+			_mm256_subs_epu8(MB_UTF8_PREV_AVX2(input, prev, 3), v_fourth)); \
+		error = _mm256_or_si256(error, _mm256_xor_si256(_mm256_and_si256(must23, v_80), sc)); \
+	} while (0)
 
-/* AVX2-based UTF-8 validation function; validates text in 32-byte chunks
- *
- * Some parts of this function are the same as `mb_fast_check_utf8`; code comments
- * are not repeated, so consult `mb_fast_check_utf8` for information on uncommented
- * sections. */
 #ifdef ZEND_INTRIN_AVX2_FUNC_PROTO
 ZEND_API bool mb_fast_check_utf8_avx2(zend_string *str)
 #else
 static bool mb_fast_check_utf8_avx2(zend_string *str)
 #endif
 {
-	unsigned char *p = (unsigned char*)ZSTR_VAL(str);
-	unsigned char *e = p + ((ZSTR_LEN(str) + 1) & ~(sizeof(__m256i) - 1));
+	const unsigned char *p = (const unsigned char*)ZSTR_VAL(str);
+	const unsigned char *e = p + ZSTR_LEN(str);
 
-	/* The algorithm used here for UTF-8 validation is partially adapted from the
-	 * paper "Validating UTF-8 In Less Than One Instruction Per Byte", by John Keiser
-	 * and Daniel Lemire.
-	 * Ref: https://arxiv.org/pdf/2010.03090.pdf
-	 *
-	 * Most types of invalid UTF-8 text can be detected by examining pairs of
-	 * successive bytes. Specifically:
-	 *
-	 * • Overlong 2-byte code units start with 0xC0 or 0xC1.
-	 *   No valid UTF-8 string ever uses these byte values.
-	 * • Overlong 3-byte code units start with 0xE0, followed by a byte < 0xA0.
-	 * • Overlong 4-byte code units start with 0xF0, followed by a byte < 0x90.
-	 * • 5-byte or 6-byte code units, which should never be used, start with
-	 *   0xF8-FE.
-	 * • A codepoint value higher than U+10FFFF, which is the highest value for
-	 *   any Unicode codepoint, would either start with 0xF4, followed by a
-	 *   byte >= 0x90, or else would start with 0xF5-F7, followed by any value.
-	 * • A codepoint value from U+D800-DFFF, which are reserved and should never
-	 *   be used, would start with 0xED, followed by a byte >= 0xA0.
-	 * • The byte value 0xFF is also illegal and is never used in valid UTF-8.
-	 *
-	 * To detect all these problems, for each pair of successive bytes, we do
-	 * table lookups using the high nibble of the first byte, the low nibble of
-	 * the first byte, and the high nibble of the second byte. Each table lookup
-	 * retrieves a bitmask, in which each 1 bit indicates a possible invalid
-	 * combination; AND those three bitmasks together, and any 1 bit in the result
-	 * will indicate an actual invalid byte combination was found.
-	 */
+	const __m256i byte_1_high = _mm256_setr_epi8(MB_UTF8_BYTE_1_HIGH, MB_UTF8_BYTE_1_HIGH);
+	const __m256i byte_1_low = _mm256_setr_epi8(MB_UTF8_BYTE_1_LOW, MB_UTF8_BYTE_1_LOW);
+	const __m256i byte_2_high = _mm256_setr_epi8(MB_UTF8_BYTE_2_HIGH, MB_UTF8_BYTE_2_HIGH);
+	const __m256i v_0f = _mm256_set1_epi8(0x0F);
+	const __m256i v_80 = _mm256_set1_epi8((char)0x80);
+	const __m256i v_third = _mm256_set1_epi8((char)(0xE0 - 0x80)); /* only 111_____ will be >= 0x80 */
+	const __m256i v_fourth = _mm256_set1_epi8((char)(0xF0 - 0x80)); /* only 1111____ will be >= 0x80 */
+	/* A block ending with any of these is incomplete: ... 1111____ 111_____ 11______ */
+	const __m256i max_value = _mm256_setr_epi8(
+		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+		-1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1, -1,
+		(char)(0xF0 - 1), (char)(0xE0 - 1), (char)(0xC0 - 1));
 
-#define BAD_BYTE 0x1
-#define OVERLONG_2BYTE 0x2
-#define _1BYTE (BAD_BYTE | OVERLONG_2BYTE)
-#define OVERLONG_3BYTE 0x4
-#define SURROGATE 0x8
-#define OVERLONG_4BYTE 0x10
-#define INVALID_CP 0x20
+	__m256i error = _mm256_setzero_si256();
+	__m256i prev_input = _mm256_setzero_si256();
+	__m256i prev_incomplete = _mm256_setzero_si256();
 
-	/* Each of these are 16-entry tables, repeated twice; this is required by the
-	 * VPSHUFB instruction which we use to perform 32 table lookups in parallel
-	 * The first entry is for 0xF, the second is for 0xE, and so on down to 0x0
-	 *
-	 * So, for example, notice that the 4th entry in the 1st table is OVERLONG_2BYTE;
-	 * that means that high nibble 0xC is consistent with the byte pair being part of
-	 * an overlong 2-byte code unit */
-	const __m256i bad_hi_nibble2 = _mm256_set_epi8(
-		BAD_BYTE | OVERLONG_4BYTE | INVALID_CP, OVERLONG_3BYTE | SURROGATE, 0, OVERLONG_2BYTE,
-		0, 0, 0, 0,
-		0, 0, 0, 0,
-		0, 0, 0, 0,
-		BAD_BYTE | OVERLONG_4BYTE | INVALID_CP, OVERLONG_3BYTE | SURROGATE, 0, OVERLONG_2BYTE,
-		0, 0, 0, 0,
-		0, 0, 0, 0,
-		0, 0, 0, 0);
-	const __m256i bad_lo_nibble2 = _mm256_set_epi8(
-		BAD_BYTE, BAD_BYTE, BAD_BYTE | SURROGATE, BAD_BYTE,
-		BAD_BYTE, BAD_BYTE, BAD_BYTE, BAD_BYTE,
-		BAD_BYTE, BAD_BYTE, BAD_BYTE, INVALID_CP,
-		0, 0, OVERLONG_2BYTE, OVERLONG_2BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		BAD_BYTE, BAD_BYTE, BAD_BYTE | SURROGATE, BAD_BYTE,
-		BAD_BYTE, BAD_BYTE, BAD_BYTE, BAD_BYTE,
-		BAD_BYTE, BAD_BYTE, BAD_BYTE, INVALID_CP,
-		0, 0, OVERLONG_2BYTE, OVERLONG_2BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE);
-	const __m256i bad_hi_nibble = _mm256_set_epi8(
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | OVERLONG_3BYTE | INVALID_CP, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | SURROGATE | INVALID_CP, _1BYTE | SURROGATE | INVALID_CP,
-		_1BYTE | OVERLONG_3BYTE | INVALID_CP, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE,
-		_1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE, _1BYTE | OVERLONG_3BYTE | OVERLONG_4BYTE);
+	/* Align the loads on 64-byte boundaries for long strings, as in mb_fast_check_utf8_avx512 */
+	uintptr_t misalignment = (uintptr_t)p % 64;
+	if (e - p >= 2048 && misalignment != 0 && misalignment <= 61) {
+		__m256i in0 = _mm256_loadu_si256((const __m256i*)p);
+		__m256i in1 = _mm256_loadu_si256((const __m256i*)(p + 32));
+		MB_UTF8_CHECK_AVX2(in0, prev_input);
+		MB_UTF8_CHECK_AVX2(in1, in0);
+		p += 64 - misalignment;
+		uint32_t ctx = 0;
+		memcpy(&ctx, p - 3, 3);
+		prev_input = _mm256_inserti128_si256(_mm256_setzero_si256(), _mm_slli_si128(_mm_cvtsi32_si128(ctx), 13), 1);
+		prev_incomplete = _mm256_subs_epu8(prev_input, max_value);
+	}
 
-	const __m256i find_continuation = _mm256_set1_epi8(-64);
-	const __m256i _b = _mm256_set1_epi8(0xB);
-	const __m256i _d = _mm256_set1_epi8(0xD);
-	const __m256i _f = _mm256_set1_epi8(0xF);
-
-	__m256i last_hi_nibbles = _mm256_setzero_si256(), last_lo_nibbles = _mm256_setzero_si256();
-	__m256i operand;
-
-	while (p < e) {
-		operand = _mm256_loadu_si256((__m256i*)p);
-
-check_operand:
-		if (!_mm256_movemask_epi8(operand)) {
-			/* Entire 32-byte block is ASCII characters; the only thing we need to validate is that
-			 * the previous block didn't end with an incomplete multi-byte character
-			 * (This will also confirm that the previous block didn't end with a bad byte like 0xFF) */
-			__m256i bad_mask = _mm256_set_epi8(0xB, 0xD, 0xE, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127);
-			__m256i bad = _mm256_cmpgt_epi8(last_hi_nibbles, bad_mask);
-			if (_mm256_movemask_epi8(bad)) {
-				return false;
+	while (e - p >= 64) {
+		/* The error vector is sticky, so it suffices to test it once in a while */
+		const unsigned char *stop = (e - p >= 1024 + 64) ? p + 1024 : e - 63;
+		do {
+			__m256i in0 = _mm256_loadu_si256((const __m256i*)p);
+			__m256i in1 = _mm256_loadu_si256((const __m256i*)(p + 32));
+			if (!_mm256_movemask_epi8(_mm256_or_si256(in0, in1))) {
+				/* All ASCII; only need to check that the previous block was complete.
+				 * `prev_input` is left alone: if it ends with an incomplete character, an error
+				 * is recorded here; otherwise it gives the same results as ASCII context would */
+				error = _mm256_or_si256(error, prev_incomplete);
+			} else {
+				MB_UTF8_CHECK_AVX2(in0, prev_input);
+				MB_UTF8_CHECK_AVX2(in1, in0);
+				prev_incomplete = _mm256_subs_epu8(in1, max_value);
+				prev_input = in1;
 			}
-
-			/* Consume as many full blocks of single-byte characters as we can */
-			while (true) {
-				p += sizeof(__m256i);
-				if (p >= e) {
-					goto finish_up_remaining_bytes;
-				}
-				operand = _mm256_loadu_si256((__m256i*)p);
-				if (_mm256_movemask_epi8(operand)) {
-					break;
-				}
-			}
-		}
-
-		__m256i hi_nibbles = _mm256_and_si256(_mm256_srli_epi16(operand, 4), _f);
-		__m256i lo_nibbles = _mm256_and_si256(operand, _f);
-
-		__m256i lo_nibbles2 = _mm256_shift_epi8(last_lo_nibbles, lo_nibbles, 1);
-		__m256i hi_nibbles2 = _mm256_shift_epi8(last_hi_nibbles, hi_nibbles, 1);
-
-		/* Do parallel table lookups in all 3 tables */
-		__m256i bad = _mm256_cmpgt_epi8(
-			_mm256_and_si256(
-				_mm256_and_si256(
-					_mm256_shuffle_epi8(bad_lo_nibble2, lo_nibbles2),
-					_mm256_shuffle_epi8(bad_hi_nibble2, hi_nibbles2)),
-				_mm256_shuffle_epi8(bad_hi_nibble, hi_nibbles)),
-			_mm256_setzero_si256());
-
-		__m256i cont_mask = _mm256_cmpgt_epi8(hi_nibbles2, _b);
-		__m256i hi_nibbles3 = _mm256_shift_epi8(last_hi_nibbles, hi_nibbles, 2);
-		cont_mask = _mm256_or_si256(cont_mask, _mm256_cmpgt_epi8(hi_nibbles3, _d));
-		__m256i hi_nibbles4 = _mm256_shift_epi8(last_hi_nibbles, hi_nibbles, 3);
-		cont_mask = _mm256_or_si256(cont_mask, _mm256_cmpeq_epi8(hi_nibbles4, _f));
-
-		__m256i continuation = _mm256_cmpgt_epi8(find_continuation, operand);
-		bad = _mm256_or_si256(bad, _mm256_xor_si256(continuation, cont_mask));
-
-		if (_mm256_movemask_epi8(bad)) {
+			p += 64;
+		} while (p < stop);
+		if (UNEXPECTED(!_mm256_testz_si256(error, error))) {
 			return false;
 		}
-
-		last_hi_nibbles = hi_nibbles;
-		last_lo_nibbles = lo_nibbles;
-		p += sizeof(__m256i);
 	}
 
-finish_up_remaining_bytes:
-	if (p == e) {
-		uint8_t remaining_bytes = ZSTR_LEN(str) & (sizeof(__m256i) - 1); /* Not including terminating null */
-
-		switch (remaining_bytes) {
-		case 0: ;
-			/* No actual data bytes are remaining */
-			__m256i bad_mask = _mm256_set_epi8(0xB, 0xD, 0xE, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127, 127);
-			__m256i bad = _mm256_cmpgt_epi8(last_hi_nibbles, bad_mask);
-			return _mm256_movemask_epi8(bad) == 0;
-		case 1:
-		case 2:
-			operand = _mm256_set_epi16(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, *((int16_t*)p));
-			goto check_operand;
-		case 3:
-		case 4:
-			operand = _mm256_set_epi32(0, 0, 0, 0, 0, 0, 0, *((int32_t*)p));
-			goto check_operand;
-		case 5:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 10)), 10));
-			goto check_operand;
-		case 6:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 9)), 9));
-			goto check_operand;
-		case 7:
-		case 8:
-#ifdef MBSTRING_BROKEN_X86_MSVC_INTRINSICS
-			operand = _mm256_set_epi32(0, 0, 0, 0, 0, 0, ((int32_t*)p)[1], ((int32_t*)p)[0]);
-#else
-			operand = _mm256_set_epi64x(0, 0, 0, *((int64_t*)p));
-#endif
-			goto check_operand;
-		case 9:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 6)), 6));
-			goto check_operand;
-		case 10:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 5)), 5));
-			goto check_operand;
-		case 11:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 4)), 4));
-			goto check_operand;
-		case 12:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 3)), 3));
-			goto check_operand;
-		case 13:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 2)), 2));
-			goto check_operand;
-		case 14:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_srli_si128(_mm_loadu_si128((__m128i*)(p - 1)), 1));
-			goto check_operand;
-		case 15:
-		case 16:
-			operand = _mm256_set_m128i(_mm_setzero_si128(), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 17:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 2)), 14), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 18:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 3)), 13), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 19:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 4)), 12), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 20:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 5)), 11), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 21:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 6)), 10), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 22:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 7)), 9), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 23:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 8)), 8), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 24:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 9)), 7), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 25:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 10)), 6), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 26:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 11)), 5), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 27:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 12)), 4), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 28:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 13)), 3), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 29:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 14)), 2), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 30:
-			operand = _mm256_set_m128i(_mm_srli_si128(_mm_loadu_si128((__m128i*)(p + 15)), 1), _mm_loadu_si128((__m128i*)p));
-			goto check_operand;
-		case 31:
-			return true;
+	if (e - p >= 32) {
+		__m256i in = _mm256_loadu_si256((const __m256i*)p);
+		if (!_mm256_movemask_epi8(in)) {
+			error = _mm256_or_si256(error, prev_incomplete);
+		} else {
+			MB_UTF8_CHECK_AVX2(in, prev_input);
+			prev_incomplete = _mm256_subs_epu8(in, max_value);
+			prev_input = in;
 		}
-
-		ZEND_UNREACHABLE();
+		p += 32;
 	}
 
-	return true;
+	if (p < e) {
+		/* Check the last 32 bytes of the string, using the 32 bytes before them as context.
+		 * Some of these bytes may have been checked already; checking them again is harmless. */
+		size_t len = ZSTR_LEN(str);
+		__m256i in, prev;
+		if (len >= 64) {
+			in = _mm256_loadu_si256((const __m256i*)(e - 32));
+			prev = _mm256_loadu_si256((const __m256i*)(e - 64));
+		} else {
+			/* Short string: we may read up to 16 bytes before the start of the string, which
+			 * belong to the zend_string header, and clear them */
+			if (len >= 32) {
+				in = _mm256_loadu_si256((const __m256i*)(e - 32));
+				/* Only the last 3 bytes of the context matter */
+				uint32_t ctx;
+				memcpy(&ctx, e - 36, sizeof(ctx));
+				prev = _mm256_inserti128_si256(_mm256_setzero_si256(), _mm_slli_si128(_mm_cvtsi32_si128(ctx), 12), 1);
+				prev = _mm256_and_si256(prev, _mm256_loadu_si256((const __m256i*)(mb_utf8_keep_mask + len)));
+			} else {
+				if (len >= 16) {
+					in = _mm256_loadu_si256((const __m256i*)(e - 32));
+				} else {
+					in = _mm256_inserti128_si256(_mm256_setzero_si256(), _mm_loadu_si128((const __m128i*)(e - 16)), 1);
+				}
+				in = _mm256_and_si256(in, _mm256_loadu_si256((const __m256i*)(mb_utf8_keep_mask + 32 + len)));
+				prev = _mm256_setzero_si256();
+			}
+		}
+		if (!_mm256_movemask_epi8(in)) {
+			error = _mm256_or_si256(error, prev_incomplete);
+			prev_incomplete = _mm256_setzero_si256();
+		} else {
+			MB_UTF8_CHECK_AVX2(in, prev);
+			prev_incomplete = _mm256_subs_epu8(in, max_value);
+		}
+	}
+
+	error = _mm256_or_si256(error, prev_incomplete);
+	return _mm256_testz_si256(error, error);
 }
+
+#if defined(MBSTRING_INTRIN_AVX512_FUNC_PROTO) || defined(MBSTRING_INTRIN_AVX512_FUNC_PTR)
+
+/* The 64 bytes ending N bytes before the start of `input`, taken from `prev` and `input` */
+#define MB_UTF8_PREV_AVX512(input, prev, N) \
+	_mm512_alignr_epi8((input), _mm512_permutex2var_epi32((input), prev_shuffle, (prev)), 16 - (N))
+
+#define MB_UTF8_CHECK_AVX512(input, prev) do { \
+		__m512i prev1 = MB_UTF8_PREV_AVX512(input, prev, 1); \
+		__m512i sc = _mm512_ternarylogic_epi64( \
+			_mm512_shuffle_epi8(byte_1_high, _mm512_and_si512(_mm512_srli_epi16(prev1, 4), v_0f)), \
+			_mm512_shuffle_epi8(byte_1_low, _mm512_and_si512(prev1, v_0f)), \
+			_mm512_shuffle_epi8(byte_2_high, _mm512_and_si512(_mm512_srli_epi16(input, 4), v_0f)), \
+			0x80); /* a & b & c */ \
+		__m512i must23 = _mm512_or_si512( \
+			_mm512_subs_epu8(MB_UTF8_PREV_AVX512(input, prev, 2), v_third), \
+			_mm512_subs_epu8(MB_UTF8_PREV_AVX512(input, prev, 3), v_fourth)); \
+		/* error |= (must23 & 0x80) ^ sc */ \
+		error = _mm512_or_si512(error, _mm512_ternarylogic_epi64(must23, v_80, sc, 0x6A)); \
+	} while (0)
+
+# ifdef MBSTRING_INTRIN_AVX512_FUNC_PROTO
+ZEND_API bool mb_fast_check_utf8_avx512(zend_string *str)
+# else
+static bool mb_fast_check_utf8_avx512(zend_string *str)
+# endif
+{
+	const unsigned char *p = (const unsigned char*)ZSTR_VAL(str);
+	const unsigned char *e = p + ZSTR_LEN(str);
+
+	const __m512i byte_1_high = _mm512_broadcast_i32x4(_mm_setr_epi8(MB_UTF8_BYTE_1_HIGH));
+	const __m512i byte_1_low = _mm512_broadcast_i32x4(_mm_setr_epi8(MB_UTF8_BYTE_1_LOW));
+	const __m512i byte_2_high = _mm512_broadcast_i32x4(_mm_setr_epi8(MB_UTF8_BYTE_2_HIGH));
+	const __m512i v_0f = _mm512_set1_epi8(0x0F);
+	const __m512i v_80 = _mm512_set1_epi8((char)0x80);
+	const __m512i v_third = _mm512_set1_epi8((char)(0xE0 - 0x80));
+	const __m512i v_fourth = _mm512_set1_epi8((char)(0xF0 - 0x80));
+	/* A block ending with any of these is incomplete: ... 1111____ 111_____ 11______
+	 * (bytes 61-63 are 0xEF, 0xDF, 0xBF; there is no _mm512_setr_epi8) */
+	const __m512i max_value = _mm512_setr_epi64(-1, -1, -1, -1, -1, -1, -1, (int64_t)0xBFDFEFFFFFFFFFFFULL);
+	/* Brings the last 16 bytes of `prev` in front of the first 48 bytes of `input` */
+	const __m512i prev_shuffle = _mm512_setr_epi32(28, 29, 30, 31, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11);
+
+	__m512i error = _mm512_setzero_si512();
+	__m512i prev_input = _mm512_setzero_si512();
+	__m512i prev_incomplete = _mm512_setzero_si512();
+
+	/* Align the loads on 64-byte boundaries for long strings: check one unaligned block, then
+	 * continue from the next boundary, taking the 3 bytes before it as context */
+	uintptr_t misalignment = (uintptr_t)p % 64;
+	if (e - p >= 2048 && misalignment != 0 && misalignment <= 61) {
+		__m512i in = _mm512_loadu_si512((const void*)p);
+		MB_UTF8_CHECK_AVX512(in, prev_input);
+		p += 64 - misalignment;
+		/* The 3 bytes before p belong to the string: misalignment <= 61, so
+		 * p - 3 does not step back past the start. They occupy the last 3 lanes. */
+		uint32_t ctx = 0;
+		memcpy(&ctx, p - 3, 3);
+		__m128i ctxv = _mm_slli_si128(_mm_cvtsi32_si128(ctx), 13);
+		prev_input = _mm512_inserti64x2(_mm512_setzero_si512(), ctxv, 3);
+		prev_incomplete = _mm512_subs_epu8(prev_input, max_value);
+	}
+
+	while (e - p >= 64) {
+		const unsigned char *stop = (e - p >= 1024 + 64) ? p + 1024 : e - 63;
+		do {
+			__m512i in = _mm512_loadu_si512((const void*)p);
+			if (EXPECTED(!_mm512_movepi8_mask(in))) {
+				error = _mm512_or_si512(error, prev_incomplete);
+			} else {
+				MB_UTF8_CHECK_AVX512(in, prev_input);
+				prev_incomplete = _mm512_subs_epu8(in, max_value);
+				prev_input = in;
+			}
+			p += 64;
+		} while (p < stop);
+		if (UNEXPECTED(_mm512_test_epi8_mask(error, error))) {
+			return false;
+		}
+	}
+
+	if (p < e) {
+		/* Bytes past the end of the string are loaded as zero (ASCII NUL) */
+		__m512i in = _mm512_maskz_loadu_epi8(~0ULL >> (64 - (e - p)), (const void*)p);
+		if (!_mm512_movepi8_mask(in)) {
+			error = _mm512_or_si512(error, prev_incomplete);
+		} else {
+			MB_UTF8_CHECK_AVX512(in, prev_input);
+			prev_incomplete = _mm512_subs_epu8(in, max_value);
+		}
+	}
+
+	error = _mm512_or_si512(error, prev_incomplete);
+	return !_mm512_test_epi8_mask(error, error);
+}
+
+#endif /* defined(MBSTRING_INTRIN_AVX512_FUNC_PROTO) || defined(MBSTRING_INTRIN_AVX512_FUNC_PTR) */
 
 #endif /* defined(ZEND_INTRIN_AVX2_NATIVE) || defined(ZEND_INTRIN_AVX2_RESOLVER) */
 
@@ -5578,19 +5930,20 @@ static bool mb_check_str_encoding(zend_string *str, const mbfl_encoding *encodin
 
 static bool php_mb_check_encoding_recursive(HashTable *vars, const mbfl_encoding *encoding)
 {
-	zend_long idx;
 	zend_string *key;
 	zval *entry;
 	bool valid = true;
 
-	(void)(idx); /* Suppress spurious compiler warning that `idx` is not used */
+	if (mb_check_stack_limit()) {
+		return false;
+	}
 
 	if (GC_IS_RECURSIVE(vars)) {
 		php_error_docref(NULL, E_WARNING, "Cannot not handle circular references");
 		return false;
 	}
 	GC_TRY_PROTECT_RECURSION(vars);
-	ZEND_HASH_FOREACH_KEY_VAL(vars, idx, key, entry) {
+	ZEND_HASH_FOREACH_STR_KEY_VAL(vars, key, entry) {
 		ZVAL_DEREF(entry);
 		if (key) {
 			if (!mb_check_str_encoding(key, encoding)) {
@@ -5607,6 +5960,10 @@ static bool php_mb_check_encoding_recursive(HashTable *vars, const mbfl_encoding
 				break;
 			case IS_ARRAY:
 				if (!php_mb_check_encoding_recursive(Z_ARRVAL_P(entry), encoding)) {
+					if (UNEXPECTED(EG(exception))) {
+						GC_TRY_UNPROTECT_RECURSION(vars);
+						return false;
+					}
 					valid = false;
 					break;
 				}
@@ -5814,6 +6171,28 @@ PHP_FUNCTION(mb_chr)
 }
 /* }}} */
 
+static char *php_mb_str_pad_fill(char *buffer, const zend_string *pad, size_t pad_bytes)
+{
+	if (pad_bytes == 0) {
+		return buffer;
+	}
+	if (ZSTR_LEN(pad) == 1) {
+		memset(buffer, ZSTR_VAL(pad)[0], pad_bytes);
+		return buffer + pad_bytes;
+	}
+
+	const char *start = buffer;
+	const char *end = buffer + pad_bytes;
+	buffer = zend_mempcpy(buffer, ZSTR_VAL(pad), ZSTR_LEN(pad));
+
+	/* Double the filled area on each iteration. */
+	while (buffer < end) {
+		size_t len = MIN(buffer - start, end - buffer);
+		buffer = zend_mempcpy(buffer, start, len);
+	}
+	return buffer;
+}
+
 PHP_FUNCTION(mb_str_pad)
 {
 	zend_string *input, *encoding_str = NULL, *pad = ZSTR_CHAR(' ');
@@ -5853,6 +6232,11 @@ PHP_FUNCTION(mb_str_pad)
 	}
 
 	size_t pad_length = mb_get_strlen(pad, encoding);
+	if (pad_length == 0) {
+		/* Possible with invalidly encoded padding string. */
+		zend_argument_must_not_be_empty_error(3);
+		RETURN_THROWS();
+	}
 
 	size_t num_mb_pad_chars = pad_to_length - input_length;
 
@@ -5905,13 +6289,16 @@ PHP_FUNCTION(mb_str_pad)
 		goto overflow;
 	}
 
-	zend_string *result = zend_string_alloc(ZSTR_LEN(input) + left_pad_bytes + right_pad_bytes, false);
+	zend_string *result = zend_string_safe_falloc(1, ZSTR_LEN(input), left_pad_bytes + right_pad_bytes, false, /* fallible */ true);
+	if (UNEXPECTED(!result)) {
+		zend_string_release_ex(remaining_left_pad_str, false);
+		zend_string_release_ex(remaining_right_pad_str, false);
+		RETURN_OOM();
+	}
 	char *buffer = ZSTR_VAL(result);
 
 	/* First we pad the left. */
-	for (size_t i = 0; i < full_left_pad_copies; i++, buffer += ZSTR_LEN(pad)) {
-		memcpy(buffer, ZSTR_VAL(pad), ZSTR_LEN(pad));
-	}
+	buffer = php_mb_str_pad_fill(buffer, pad, full_left_pad_bytes);
 	memcpy(buffer, ZSTR_VAL(remaining_left_pad_str), ZSTR_LEN(remaining_left_pad_str));
 	buffer += ZSTR_LEN(remaining_left_pad_str);
 
@@ -5920,9 +6307,7 @@ PHP_FUNCTION(mb_str_pad)
 	buffer += ZSTR_LEN(input);
 
 	/* Finally, we pad on the right. */
-	for (size_t i = 0; i < full_right_pad_copies; i++, buffer += ZSTR_LEN(pad)) {
-		memcpy(buffer, ZSTR_VAL(pad), ZSTR_LEN(pad));
-	}
+	buffer = php_mb_str_pad_fill(buffer, pad, full_right_pad_bytes);
 	memcpy(buffer, ZSTR_VAL(remaining_right_pad_str), ZSTR_LEN(remaining_right_pad_str));
 
 	ZSTR_VAL(result)[ZSTR_LEN(result)] = '\0';
@@ -5984,6 +6369,11 @@ static void php_mb_populate_current_detect_order_list(void)
 			entry[i] = mbfl_no2encoding(src[i]);
 		}
 	}
+
+	if (MBSTRG(current_detect_order_list) != NULL) {
+		efree(ZEND_VOIDP(MBSTRG(current_detect_order_list)));
+	}
+
 	MBSTRG(current_detect_order_list) = entry;
 	MBSTRG(current_detect_order_list_size) = nentries;
 }
@@ -6255,13 +6645,17 @@ no_passthrough: ;
 				 * right now */
 feed_and_mime_encode:
 				if (mb_convert_buf_len(&buf) - line_start + indent + strlen(outcode->mime_name) > 55) {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_appendn(buf.out, linefeed, linefeed_len);
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 					indent = 0;
 					line_start = mb_convert_buf_len(&buf);
 				} else if (mb_convert_buf_len(&buf) > 0) {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 				}
 				p = word_start; /* Back up to where MIME encoding of input chars should start */
@@ -6269,13 +6663,17 @@ feed_and_mime_encode:
 			} else if (w == ' ') {
 				/* When we see a space, check whether we should insert a line break */
 				if (mb_convert_buf_len(&buf) - line_start + (p - word_start) + indent > 75) {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_appendn(buf.out, linefeed, linefeed_len);
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 					indent = 0;
 					line_start = mb_convert_buf_len(&buf);
 				} else if (mb_convert_buf_len(&buf) > 0) {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, (e - word_start) + 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, (e - word_start) + 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 				}
 				/* Output one (space-delimited) word as plain ASCII */
@@ -6310,11 +6708,15 @@ feed_and_mime_encode:
 				 * consider adding a line feed if necessary to prevent output lines from
 				 * being too long */
 				if (mb_convert_buf_len(&buf) - line_start + (p - word_start) + indent > 74) {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, (e - word_start) + linefeed_len + 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_appendn(buf.out, linefeed, linefeed_len);
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 				} else {
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, (e - word_start) + 1);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, (e - word_start) + 1)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_add(buf.out, ' ');
 				}
 			}
@@ -6354,7 +6756,9 @@ refill_wchar_buf: ;
 		e = wchar_buf + offset + out_len;
 
 start_new_line: ;
-		MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, strlen(outcode->mime_name) + 5);
+		if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, strlen(outcode->mime_name) + 5)) {
+			return NULL;
+		}
 		buf.out = mb_convert_buf_add2(buf.out, '=', '?');
 		buf.out = mb_convert_buf_appends(buf.out, outcode->mime_name);
 		buf.out = mb_convert_buf_add3(buf.out, '?', base64 ? 'B' : 'Q', '?');
@@ -6396,7 +6800,9 @@ start_new_line: ;
 					 * of the input string which needs to be processed */
 					ZEND_ASSERT(!in_len);
 					transfer_encode_mime_bytes(&tmpbuf, &buf, base64);
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, 2);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, 2)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_add2(buf.out, '?', '=');
 					mb_convert_buf_free(&tmpbuf);
 					return mb_convert_buf_result(&buf, &mbfl_encoding_utf8);
@@ -6419,7 +6825,9 @@ start_new_line: ;
 					transfer_encode_mime_bytes(&tmpbuf, &buf, base64);
 					tmpbuf.state = 0;
 
-					MB_CONVERT_BUF_ENSURE(&buf, buf.out, buf.limit, 3 + linefeed_len);
+					if (!MB_CONVERT_BUF_ENSURE_EX(&buf, buf.out, buf.limit, 3 + linefeed_len)) {
+						return NULL;
+					}
 					buf.out = mb_convert_buf_add2(buf.out, '?', '=');
 
 					indent = 0; /* Indent argument must only affect the first line */
@@ -6474,7 +6882,7 @@ PHP_FUNCTION(mb_encode_mimeheader)
 		if (!charset) {
 			RETURN_THROWS();
 		} else if (charset->mime_name == NULL || charset->mime_name[0] == '\0' || charset == &mbfl_encoding_qprint) {
-			zend_argument_value_error(2, "\"%s\" cannot be used for MIME header encoding", ZSTR_VAL(charset_name));
+			zend_argument_value_error(2, "\"%pS\" cannot be used for MIME header encoding", charset_name);
 			RETURN_THROWS();
 		}
 	} else {
@@ -6496,7 +6904,12 @@ PHP_FUNCTION(mb_encode_mimeheader)
 		}
 	}
 
-	RETURN_STR(mb_mime_header_encode(str, MBSTRG(current_internal_encoding), charset, base64, linefeed, linefeed_len, indent));
+	zend_string *ret = mb_mime_header_encode(str, MBSTRG(current_internal_encoding), charset, base64, linefeed, linefeed_len, indent);
+	if (UNEXPECTED(ret == NULL)) {
+		RETURN_OOM();
+	}
+
+	RETURN_STR(ret);
 }
 
 static int8_t decode_base64(unsigned char c)
@@ -6667,13 +7080,15 @@ static zend_string* mb_mime_header_decode(zend_string *input, const mbfl_encodin
 					p = temp;
 					/* Decoding of MIME encoded word was successful;
 					 * Try to collapse a run of whitespace */
-					if (p < e && (*p == '\n' || *p == '\r')) {
+					if (p < e && (*p == '\n' || *p == '\r' || *p == '\t' || *p == ' ')) {
 						do {
 							p++;
 						} while (p < e && (*p == '\n' || *p == '\r' || *p == '\t' || *p == ' '));
 						/* We will only actually output a space if this is not immediately followed
 						 * by another valid encoded word */
 						space_pending = true;
+					} else {
+						space_pending = false;
 					}
 					continue;
 				}

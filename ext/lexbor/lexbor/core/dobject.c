@@ -32,6 +32,16 @@ lexbor_dobject_init(lexbor_dobject_t *dobject,
         return LXB_STATUS_ERROR_WRONG_ARGS;
     }
 
+    if (struct_size > lexbor_mem_align_floor(SIZE_MAX)) {
+        return LXB_STATUS_ERROR_OVERFLOW;
+    }
+
+    struct_size = lexbor_mem_align(struct_size);
+
+    if (chunk_size > SIZE_MAX / struct_size) {
+        return LXB_STATUS_ERROR_OVERFLOW;
+    }
+
     /* Set params */
     dobject->allocated = 0UL;
     dobject->struct_size = struct_size;
@@ -39,8 +49,7 @@ lexbor_dobject_init(lexbor_dobject_t *dobject,
     /* Init memory */
     dobject->mem = lexbor_mem_create();
 
-    status = lexbor_mem_init(dobject->mem,
-                           lexbor_mem_align(chunk_size * dobject->struct_size));
+    status = lexbor_mem_init(dobject->mem, chunk_size * struct_size);
     if (status) {
         return status;
     }
@@ -66,9 +75,48 @@ lexbor_dobject_clean(lexbor_dobject_t *dobject)
     if (dobject != NULL) {
         dobject->allocated = 0UL;
 
-        lexbor_mem_clean(dobject->mem);
+        if (dobject->mem != NULL && dobject->mem->chunk != NULL) {
+            lexbor_mem_clean(dobject->mem);
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+            ASAN_POISON_MEMORY_REGION(dobject->mem->chunk->data,
+                                      dobject->mem->chunk->size);
+#endif
+        }
+
         lexbor_array_clean(dobject->cache);
     }
+}
+
+void
+lexbor_dobject_rewind(lexbor_dobject_t *dobject)
+{
+    lexbor_mem_t *mem;
+    lexbor_mem_chunk_t *chunk, *prev;
+
+    mem = dobject->mem;
+    chunk = mem->chunk->prev;
+
+    while (chunk != NULL) {
+        prev = chunk->prev;
+
+        lexbor_mem_chunk_destroy(mem, chunk, true);
+
+        chunk = prev;
+    }
+
+    mem->chunk->prev = NULL;
+    mem->chunk->length = 0;
+
+    mem->chunk_first = mem->chunk;
+    mem->chunk_length = 1;
+
+    dobject->cache->length = 0;
+    dobject->allocated = 0UL;
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    ASAN_POISON_MEMORY_REGION(mem->chunk->data, mem->chunk->size);
+#endif
 }
 
 lexbor_dobject_t *
@@ -91,23 +139,48 @@ void *
 lexbor_dobject_alloc(lexbor_dobject_t *dobject)
 {
     void *data;
+    lexbor_mem_t *mem;
+    lexbor_array_t *cache;
+    lexbor_mem_chunk_t *chunk;
 
-    if (lexbor_array_length(dobject->cache) != 0) {
+    cache = dobject->cache;
+
+    if (cache->length != 0) {
         dobject->allocated++;
 
+        cache->length--;
+        data = cache->list[cache->length];
+
 #if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-        data = lexbor_array_pop(dobject->cache);
         ASAN_UNPOISON_MEMORY_REGION(data, dobject->struct_size);
+#endif
 
         return data;
-#else
-        return lexbor_array_pop(dobject->cache);
-#endif
     }
 
-    data = lexbor_mem_alloc(dobject->mem, dobject->struct_size);
-    if (data == NULL) {
-        return NULL;
+    mem = dobject->mem;
+    chunk = mem->chunk;
+
+    if ((chunk->length + dobject->struct_size) > chunk->size) {
+        if (chunk->size <= SIZE_MAX / 2) {
+            mem->chunk_min_size = chunk->size * 2;
+        }
+        else {
+            mem->chunk_min_size = chunk->size;
+        }
+
+        data = lexbor_mem_alloc(mem, dobject->struct_size);
+        if (data == NULL) {
+            return NULL;
+        }
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+        ASAN_POISON_MEMORY_REGION(mem->chunk->data, mem->chunk->size);
+#endif
+    }
+    else {
+        data = &chunk->data[chunk->length];
+        chunk->length += dobject->struct_size;
     }
 
 #if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
@@ -134,6 +207,8 @@ lexbor_dobject_calloc(lexbor_dobject_t *dobject)
 void *
 lexbor_dobject_free(lexbor_dobject_t *dobject, void *data)
 {
+    lexbor_array_t *cache;
+
     if (data == NULL) {
         return NULL;
     }
@@ -142,33 +217,71 @@ lexbor_dobject_free(lexbor_dobject_t *dobject, void *data)
     ASAN_POISON_MEMORY_REGION(data, dobject->struct_size);
 #endif
 
-    if (lexbor_array_push(dobject->cache, data) == LXB_STATUS_OK) {
-        dobject->allocated--;
-        return NULL;
+    cache = dobject->cache;
+
+    if (cache->length < cache->size) {
+        cache->list[cache->length] = data;
+        cache->length++;
+    }
+    else if (lexbor_array_push(cache, data) != LXB_STATUS_OK) {
+        return data;
     }
 
-    return data;
+    dobject->allocated--;
+
+    return NULL;
+}
+
+void *
+lexbor_dobject_rewind_alloc(lexbor_dobject_t *dobject)
+{
+#if !defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    lexbor_mem_chunk_t *chunk;
+
+    chunk = dobject->mem->chunk;
+
+    if (chunk == dobject->mem->chunk_first) {
+        chunk->length = dobject->struct_size;
+
+        dobject->cache->length = 0;
+        dobject->allocated = 1UL;
+
+        return chunk->data;
+    }
+#endif
+
+    lexbor_dobject_rewind(dobject);
+
+    return lexbor_dobject_alloc(dobject);
 }
 
 void *
 lexbor_dobject_by_absolute_position(lexbor_dobject_t *dobject, size_t pos)
 {
-    size_t chunk_idx, chunk_pos, i;
+    size_t chunk_pos;
     lexbor_mem_chunk_t *chunk;
 
-    if (pos >= dobject->allocated) {
+    if (pos > (SIZE_MAX / dobject->struct_size)) {
         return NULL;
     }
 
-    chunk = dobject->mem->chunk_first;
     chunk_pos = pos * dobject->struct_size;
-    chunk_idx = chunk_pos / dobject->mem->chunk_min_size;
+    chunk = dobject->mem->chunk_first;
 
-    for (i = 0; i < chunk_idx; i++) {
+    while (chunk_pos >= chunk->size) {
+        chunk_pos -= chunk->size;
         chunk = chunk->next;
+
+        if (chunk == NULL) {
+            return NULL;
+        }
     }
 
-    return &chunk->data[chunk_pos % chunk->size];
+    if (chunk_pos >= chunk->length) {
+        return NULL;
+    }
+
+    return &chunk->data[chunk_pos];
 }
 
 /*

@@ -1,11 +1,15 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (GDB interface)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  *
  * Based on Mike Pall's implementation of GDB interface for LuaJIT.
  */
+
+#ifndef _GNU_SOURCE
+# define _GNU_SOURCE
+#endif
 
 #include <stddef.h>
 #include <stdlib.h>
@@ -194,9 +198,12 @@ static uint32_t ir_gdbjit_strz(ir_gdbjit_ctx *ctx, const char *str)
 {
 	uint8_t *p = ctx->p;
 	uint32_t ofs = (uint32_t)(p - ctx->startp);
-	do {
-		*p++ = (uint8_t)*str;
-	} while (*str++);
+	while (*str) {
+		IR_ASSERT(p < ctx->obj.space + sizeof(ctx->obj.space));
+		*p++ = (uint8_t)*str++;
+	}
+	IR_ASSERT(p < ctx->obj.space + sizeof(ctx->obj.space));
+	*p++ = '\0';
 	ctx->p = p;
 	return ofs;
 }
@@ -205,6 +212,7 @@ static uint32_t ir_gdbjit_strz(ir_gdbjit_ctx *ctx, const char *str)
 static void ir_gdbjit_uleb128(ir_gdbjit_ctx *ctx, uint32_t v)
 {
 	uint8_t *p = ctx->p;
+	IR_ASSERT(p + 5 <= ctx->obj.space + sizeof(ctx->obj.space));
 	for (; v >= 0x80; v >>= 7)
 		*p++ = (uint8_t)((v & 0x7f) | 0x80);
 	*p++ = (uint8_t)v;
@@ -215,6 +223,7 @@ static void ir_gdbjit_uleb128(ir_gdbjit_ctx *ctx, uint32_t v)
 static void ir_gdbjit_sleb128(ir_gdbjit_ctx *ctx, int32_t v)
 {
 	uint8_t *p = ctx->p;
+	IR_ASSERT(p + 5 <= ctx->obj.space + sizeof(ctx->obj.space));
 	for (; (uint32_t)(v+0x40) >= 0x80; v >>= 7)
 		*p++ = (uint8_t)((v & 0x7f) | 0x80);
 	*p++ = (uint8_t)(v & 0x7f);
@@ -225,6 +234,7 @@ static void ir_gdbjit_secthdr(ir_gdbjit_ctx *ctx)
 {
 	ir_elf_sectheader *sect;
 
+	IR_ASSERT(ctx->p < ctx->obj.space + sizeof(ctx->obj.space));
 	*ctx->p++ = '\0';
 
 #define SECTDEF(id, tp, al)                       \
@@ -263,6 +273,7 @@ static void ir_gdbjit_symtab(ir_gdbjit_ctx *ctx)
 {
 	ir_elf_symbol *sym;
 
+	IR_ASSERT(ctx->p < ctx->obj.space + sizeof(ctx->obj.space));
 	*ctx->p++ = '\0';
 
 	sym = &ctx->obj.sym[GDBJIT_SYM_FILE];
@@ -455,6 +466,7 @@ static void ir_gdbjit_initsect(ir_gdbjit_ctx *ctx, int sect)
 static void ir_gdbjit_initsect_done(ir_gdbjit_ctx *ctx, int sect)
 {
 	ctx->obj.sect[sect].size = (uintptr_t)(ctx->p - ctx->startp);
+	IR_ASSERT(ctx->p <= ctx->obj.space + sizeof(ctx->obj.space));
 }
 
 static void ir_gdbjit_buildobj(ir_gdbjit_ctx *ctx, uint32_t sp_offset, uint32_t sp_adjustment)
@@ -517,6 +529,8 @@ IR_NEVER_INLINE void __jit_debug_register_code(void)
 static bool ir_gdb_register_code(const void *object, size_t size)
 {
 	ir_gdbjit_code_entry *entry;
+	ir_elf_header *elf_header;
+	ir_elf_sectheader *elf_section, *elf_section_end;
 
 	entry = malloc(sizeof(ir_gdbjit_code_entry) + size);
 	if (entry == NULL) {
@@ -527,6 +541,17 @@ static bool ir_gdb_register_code(const void *object, size_t size)
 	entry->symfile_size = size;
 
 	memcpy((char *)entry->symfile_addr, object, size);
+
+	elf_header = (ir_elf_header*)entry->symfile_addr;
+	elf_section = (ir_elf_sectheader*)(entry->symfile_addr + elf_header->shofs);
+	elf_section_end = (ir_elf_sectheader*)((char*)elf_section + (elf_header->shentsize * elf_header->shnum));
+
+	while (elf_section < elf_section_end) {
+		if ((elf_section->flags & ELFSECT_FLAGS_ALLOC) && elf_section->addr == 0) {
+			elf_section->addr = (uintptr_t)(entry->symfile_addr + elf_section->ofs);
+		}
+		elf_section = (ir_elf_sectheader*)((char*)elf_section + elf_header->shentsize);
+	}
 
 	entry->prev_entry = NULL;
 	entry->next_entry = __jit_debug_descriptor.first_entry;

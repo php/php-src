@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Authors: Wez Furlong <wez@thebrainroom.com>                          |
   |          Sara Golemon <pollita@php.net>                              |
@@ -16,13 +14,14 @@
 */
 
 #include "php.h"
-#include "ext/standard/flock_compat.h"
+#include "main/flock_compat.h"
 #include "ext/standard/file.h"
 #include "ext/standard/basic_functions.h"
 #include "php_ini.h"
 #include "streamsfuncs.h"
 #include "php_network.h"
 #include "php_string.h"
+#include "streams/php_streams_int.h"
 #ifdef HAVE_UNISTD_H
 #include <unistd.h>
 #endif
@@ -50,11 +49,15 @@ PHP_FUNCTION(stream_socket_pair)
 	zend_long domain, type, protocol;
 	php_stream *s1, *s2;
 	php_socket_t pair[2];
+	zval *zcontext = NULL;
+	php_stream_context *context = NULL;
 
-	ZEND_PARSE_PARAMETERS_START(3, 3)
+	ZEND_PARSE_PARAMETERS_START(3, 4)
 		Z_PARAM_LONG(domain)
 		Z_PARAM_LONG(type)
 		Z_PARAM_LONG(protocol)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (0 != socketpair((int)domain, (int)type, (int)protocol, pair)) {
@@ -64,10 +67,14 @@ PHP_FUNCTION(stream_socket_pair)
 		RETURN_FALSE;
 	}
 
+	php_stream_error_operation_begin();
+	context = php_stream_context_from_zval(zcontext, 0);
+
     s1 = php_stream_sock_open_from_socket(pair[0], 0);
     if (s1 == NULL) {
         close(pair[0]);
         close(pair[1]);
+		php_stream_error_operation_end(context);
         php_error_docref(NULL, E_WARNING, "Failed to open stream from socketpair");
         RETURN_FALSE;
     }
@@ -75,6 +82,7 @@ PHP_FUNCTION(stream_socket_pair)
     if (s2 == NULL) {
         php_stream_free(s1, PHP_STREAM_FREE_CLOSE);
         close(pair[1]);
+		php_stream_error_operation_end(context);
         php_error_docref(NULL, E_WARNING, "Failed to open stream from socketpair");
         RETURN_FALSE;
     }
@@ -88,6 +96,8 @@ PHP_FUNCTION(stream_socket_pair)
 
 	add_next_index_resource(return_value, s1->res);
 	add_next_index_resource(return_value, s2->res);
+
+	php_stream_error_operation_end(context);
 }
 /* }}} */
 #endif
@@ -102,7 +112,7 @@ PHP_FUNCTION(stream_socket_client)
 	struct timeval tv;
 	char *hashkey = NULL;
 	php_stream *stream = NULL;
-	int err;
+	int err = 0;
 	zend_long flags = PHP_STREAM_CLIENT_CONNECT;
 	zend_string *errstr = NULL;
 	php_stream_context *context = NULL;
@@ -120,16 +130,19 @@ PHP_FUNCTION(stream_socket_client)
 	RETVAL_FALSE;
 
 	if (timeout_is_null) {
-		timeout = (double)FG(default_socket_timeout);
+		timeout = (double)PG(default_socket_timeout);
 	} else if (!zend_finite(timeout)) {
 		zend_argument_value_error(4, "must be a finite value");
 		RETURN_THROWS();
 	}
 
+	php_stream_error_operation_begin();
 	context = php_stream_context_from_zval(zcontext, flags & PHP_FILE_NO_DEFAULT_CONTEXT);
 
 	if (flags & PHP_STREAM_CLIENT_PERSISTENT) {
-		spprintf(&hashkey, 0, "stream_socket_client__%s", ZSTR_VAL(host));
+		zend_string *escaped = php_stream_escape_persistent_key(ZSTR_VAL(host), ZSTR_LEN(host));
+		spprintf(&hashkey, 0, "stream_socket_client__%s", ZSTR_VAL(escaped));
+		zend_string_release_ex(escaped, false);
 	}
 
 	/* prepare the timeout value for use */
@@ -160,12 +173,13 @@ PHP_FUNCTION(stream_socket_client)
 			(flags & PHP_STREAM_CLIENT_ASYNC_CONNECT ? STREAM_XPORT_CONNECT_ASYNC : 0),
 			hashkey, tv_pointer, context, &errstr, &err);
 
+	php_stream_error_operation_end(context);
 
 	if (stream == NULL) {
 		/* host might contain binary characters */
 		zend_string *quoted_host = php_addslashes(host);
 
-		php_error_docref(NULL, E_WARNING, "Unable to connect to %s (%s)", ZSTR_VAL(quoted_host), errstr == NULL ? "Unknown error" : ZSTR_VAL(errstr));
+		php_error_docref(NULL, E_WARNING, "Unable to connect to %pS (%s)", quoted_host, errstr == NULL ? "Unknown error" : ZSTR_VAL(errstr));
 		zend_string_release_ex(quoted_host, 0);
 	}
 
@@ -217,6 +231,7 @@ PHP_FUNCTION(stream_socket_server)
 		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
+	php_stream_error_operation_begin();
 	context = php_stream_context_from_zval(zcontext, flags & PHP_FILE_NO_DEFAULT_CONTEXT);
 
 	if (zerrno) {
@@ -229,6 +244,8 @@ PHP_FUNCTION(stream_socket_server)
 	stream = php_stream_xport_create(host, host_len, REPORT_ERRORS,
 			STREAM_XPORT_SERVER | (int)flags,
 			NULL, NULL, context, &errstr, &err);
+
+	php_stream_error_operation_end(context);
 
 	if (stream == NULL) {
 		php_error_docref(NULL, E_WARNING, "Unable to connect to %s (%s)", host, errstr == NULL ? "Unknown error" : ZSTR_VAL(errstr));
@@ -273,7 +290,7 @@ PHP_FUNCTION(stream_socket_accept)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (timeout_is_null) {
-		timeout = (double)FG(default_socket_timeout);
+		timeout = (double)PG(default_socket_timeout);
 	} else if (!zend_finite(timeout)) {
 		zend_argument_value_error(2, "must be a finite value");
 		RETURN_THROWS();
@@ -295,6 +312,8 @@ PHP_FUNCTION(stream_socket_accept)
 		tv_pointer = &tv;
 	}
 
+	php_stream_error_operation_begin();
+
 	if (0 == php_stream_xport_accept(stream, &clistream,
 				zpeername ? &peername : NULL,
 				NULL, NULL,
@@ -309,9 +328,11 @@ PHP_FUNCTION(stream_socket_accept)
 		if (peername) {
 			zend_string_release(peername);
 		}
-		php_error_docref(NULL, E_WARNING, "Accept failed: %s", errstr ? ZSTR_VAL(errstr) : "Unknown error");
+		php_stream_warn(stream, AcceptFailed, "Accept failed: %s", errstr ? ZSTR_VAL(errstr) : "Unknown error");
 		RETVAL_FALSE;
 	}
+
+	php_stream_error_operation_end_for_stream(stream);
 
 	if (errstr) {
 		zend_string_release_ex(errstr, 0);
@@ -331,10 +352,11 @@ PHP_FUNCTION(stream_socket_get_name)
 		Z_PARAM_BOOL(want_peer)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (0 != php_stream_xport_get_name(stream, want_peer,
-				&name,
-				NULL, NULL
-				) || !name) {
+	php_stream_error_operation_begin();
+	int ret = php_stream_xport_get_name(stream, want_peer, &name, NULL, NULL);
+	php_stream_error_operation_end_for_stream(stream);
+
+	if (0 != ret || !name) {
 		RETURN_FALSE;
 	}
 
@@ -365,15 +387,18 @@ PHP_FUNCTION(stream_socket_sendto)
 		Z_PARAM_STRING(target_addr, target_addr_len)
 	ZEND_PARSE_PARAMETERS_END();
 
+	php_stream_error_operation_begin();
 	if (target_addr_len) {
 		/* parse the address */
 		if (FAILURE == php_network_parse_network_address_with_port(target_addr, target_addr_len, (struct sockaddr*)&sa, &sl)) {
+			php_stream_error_operation_end_for_stream(stream);
 			php_error_docref(NULL, E_WARNING, "Failed to parse `%s' into a valid network address", target_addr);
 			RETURN_FALSE;
 		}
 	}
 
-	RETURN_LONG(php_stream_xport_sendto(stream, data, datalen, (int)flags, target_addr_len ? &sa : NULL, sl));
+	RETVAL_LONG(php_stream_xport_sendto(stream, data, datalen, (int)flags, target_addr_len ? &sa : NULL, sl));
+	php_stream_error_operation_end_for_stream(stream);
 }
 /* }}} */
 
@@ -407,9 +432,10 @@ PHP_FUNCTION(stream_socket_recvfrom)
 
 	read_buf = zend_string_alloc(to_read, 0);
 
+	php_stream_error_operation_begin();
 	recvd = php_stream_xport_recvfrom(stream, ZSTR_VAL(read_buf), to_read, (int)flags, NULL, NULL,
-			zremote ? &remote_addr : NULL
-			);
+			zremote ? &remote_addr : NULL);
+	php_stream_error_operation_end_for_stream(stream);
 
 	if (recvd >= 0) {
 		if (zremote && remote_addr) {
@@ -447,6 +473,8 @@ PHP_FUNCTION(stream_get_contents)
 		RETURN_THROWS();
 	}
 
+	php_stream_error_operation_begin();
+
 	if (desiredpos >= 0) {
 		int		seek_res = 0;
 		zend_off_t	position;
@@ -461,6 +489,7 @@ PHP_FUNCTION(stream_get_contents)
 		}
 
 		if (seek_res != 0) {
+			php_stream_error_operation_end_for_stream(stream);
 			php_error_docref(NULL, E_WARNING,
 				"Failed to seek to position " ZEND_LONG_FMT " in the stream", desiredpos);
 			RETURN_FALSE;
@@ -468,10 +497,11 @@ PHP_FUNCTION(stream_get_contents)
 	}
 
 	if ((contents = php_stream_copy_to_mem(stream, maxlen, 0))) {
-		RETURN_STR(contents);
+		RETVAL_STR(contents);
 	} else {
-		RETURN_EMPTY_STRING();
+		RETVAL_EMPTY_STRING();
 	}
+	php_stream_error_operation_end_for_stream(stream);
 }
 /* }}} */
 
@@ -482,28 +512,37 @@ PHP_FUNCTION(stream_copy_to_stream)
 	zend_long maxlen, pos = 0;
 	bool maxlen_is_null = 1;
 	size_t len;
+	zval *zcontext = NULL;
+	php_stream_context *context = NULL;
 
-	ZEND_PARSE_PARAMETERS_START(2, 4)
+	ZEND_PARSE_PARAMETERS_START(2, 5)
 		PHP_Z_PARAM_STREAM(src)
 		PHP_Z_PARAM_STREAM(dest)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG_OR_NULL(maxlen, maxlen_is_null)
 		Z_PARAM_LONG(pos)
+		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (maxlen_is_null) {
 		maxlen = PHP_STREAM_COPY_ALL;
 	}
 
+	php_stream_error_operation_begin();
+	context = php_stream_context_from_zval(zcontext, 0);
+
 	if (pos > 0 && php_stream_seek(src, pos, SEEK_SET) < 0) {
+		php_stream_error_operation_end(context);
 		php_error_docref(NULL, E_WARNING, "Failed to seek to position " ZEND_LONG_FMT " in the stream", pos);
 		RETURN_FALSE;
 	}
 
 	if (php_stream_copy_to_stream_ex(src, dest, maxlen, &len) != SUCCESS) {
-		RETURN_FALSE;
+		RETVAL_FALSE;
+	} else {
+		RETVAL_LONG(len);
 	}
-	RETURN_LONG(len);
+	php_stream_error_operation_end(context);
 }
 /* }}} */
 
@@ -518,6 +557,7 @@ PHP_FUNCTION(stream_get_meta_data)
 
 	array_init(return_value);
 
+	php_stream_error_operation_begin();
 	if (!php_stream_populate_meta_data(stream, return_value)) {
 		add_assoc_bool(return_value, "timed_out", 0);
 		add_assoc_bool(return_value, "blocked", 1);
@@ -557,6 +597,7 @@ PHP_FUNCTION(stream_get_meta_data)
 		add_assoc_string(return_value, "uri", stream->orig_path);
 	}
 
+	php_stream_error_operation_end_for_stream(stream);
 }
 /* }}} */
 
@@ -594,8 +635,20 @@ PHP_FUNCTION(stream_get_wrappers)
 }
 /* }}} */
 
+PHP_FUNCTION(stream_last_errors)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+	php_stream_error_get_last(return_value);
+}
+
+PHP_FUNCTION(stream_clear_errors)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+	php_stream_error_clear_stored();
+}
+
 /* {{{ stream_select related functions */
-static int stream_array_to_fd_set(const HashTable *stream_array, fd_set *fds, php_socket_t *max_fd)
+static int stream_array_to_fd_set(const HashTable *stream_array, php_growable_fd_set *fds, php_socket_t *max_fd)
 {
 	zval *elem;
 	php_stream *stream;
@@ -619,7 +672,7 @@ static int stream_array_to_fd_set(const HashTable *stream_array, fd_set *fds, ph
 		 * */
 		if (SUCCESS == php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void*)&this_fd, 1) && this_fd != -1) {
 
-			PHP_SAFE_FD_SET(this_fd, fds);
+			php_growable_fd_set_add(fds, this_fd);
 
 			if (this_fd > *max_fd) {
 				*max_fd = this_fd;
@@ -630,19 +683,14 @@ static int stream_array_to_fd_set(const HashTable *stream_array, fd_set *fds, ph
 	return cnt ? 1 : 0;
 }
 
-static int stream_array_from_fd_set(zval *stream_array, const fd_set *fds)
+static int stream_array_from_fd_set(zval *stream_array, const php_growable_fd_set *fds)
 {
-	zval *elem, *dest_elem;
-	HashTable *ht;
-	php_stream *stream;
-	int ret = 0;
-	zend_string *key;
-	zend_ulong num_ind;
-
 	ZEND_ASSERT(Z_TYPE_P(stream_array) == IS_ARRAY);
-	ht = zend_new_array(zend_hash_num_elements(Z_ARRVAL_P(stream_array)));
+	HashTable *ht = zend_new_array(zend_hash_num_elements(Z_ARRVAL_P(stream_array)));
+	int ret = 0;
 
-	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(stream_array), num_ind, key, elem) {
+	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(stream_array), zend_ulong num_ind, zend_string *key, zval *elem) {
+		php_stream *stream;
 		php_socket_t this_fd;
 
 		ZVAL_DEREF(elem);
@@ -656,7 +704,8 @@ static int stream_array_from_fd_set(zval *stream_array, const fd_set *fds)
 		 * is not displayed.
 		 */
 		if (SUCCESS == php_stream_cast(stream, PHP_STREAM_AS_FD_FOR_SELECT | PHP_STREAM_CAST_INTERNAL, (void*)&this_fd, 1) && this_fd != SOCK_ERR) {
-			if (PHP_SAFE_FD_ISSET(this_fd, fds)) {
+			if (php_growable_fd_set_isset(fds, this_fd)) {
+				zval *dest_elem;
 				if (!key) {
 					dest_elem = zend_hash_index_update(ht, num_ind, elem);
 				} else {
@@ -726,74 +775,67 @@ static int stream_array_emulate_read_fd_set(zval *stream_array)
 /* {{{ Runs the select() system call on the sets of streams with a timeout specified by tv_sec and tv_usec */
 PHP_FUNCTION(stream_select)
 {
-	zval *r_array, *w_array, *e_array;
-	struct timeval tv, *tv_p = NULL;
-	fd_set rfds, wfds, efds;
-	php_socket_t max_fd = 0;
-	int retval, sets = 0;
+	zval *r_array, *w_array, *e_array, *zcontext = NULL;
 	zend_long sec, usec = 0;
 	bool secnull;
 	bool usecnull = 1;
-	int set_count, max_set_count = 0;
 
-	ZEND_PARSE_PARAMETERS_START(4, 5)
+	ZEND_PARSE_PARAMETERS_START(4, 6)
 		Z_PARAM_ARRAY_EX2(r_array, 1, 1, 0)
 		Z_PARAM_ARRAY_EX2(w_array, 1, 1, 0)
 		Z_PARAM_ARRAY_EX2(e_array, 1, 1, 0)
 		Z_PARAM_LONG_OR_NULL(sec, secnull)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_LONG_OR_NULL(usec, usecnull)
+		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
-	FD_ZERO(&rfds);
-	FD_ZERO(&wfds);
-	FD_ZERO(&efds);
+	php_stream_error_operation_begin();
+	php_stream_context *context = php_stream_context_from_zval(zcontext, 0);
 
+	/* The sets grow as streams are added, past FD_SETSIZE */
+	php_growable_fd_set rfds, wfds, efds;
+	php_growable_fd_set_init(&rfds, FD_SETSIZE);
+	php_growable_fd_set_init(&wfds, FD_SETSIZE);
+	php_growable_fd_set_init(&efds, FD_SETSIZE);
+
+	php_socket_t max_fd = 0;
+	int sets = 0;
 	if (r_array != NULL) {
-		set_count = stream_array_to_fd_set(Z_ARR_P(r_array), &rfds, &max_fd);
-		if (set_count > max_set_count)
-			max_set_count = set_count;
-		sets += set_count;
+		sets += stream_array_to_fd_set(Z_ARR_P(r_array), &rfds, &max_fd);
 	}
-
 	if (w_array != NULL) {
-		set_count = stream_array_to_fd_set(Z_ARR_P(w_array), &wfds, &max_fd);
-		if (set_count > max_set_count)
-			max_set_count = set_count;
-		sets += set_count;
+		sets += stream_array_to_fd_set(Z_ARR_P(w_array), &wfds, &max_fd);
 	}
-
 	if (e_array != NULL) {
-		set_count = stream_array_to_fd_set(Z_ARR_P(e_array), &efds, &max_fd);
-		if (set_count > max_set_count)
-			max_set_count = set_count;
-		sets += set_count;
+		sets += stream_array_to_fd_set(Z_ARR_P(e_array), &efds, &max_fd);
 	}
 
 	if (!sets) {
+		php_stream_error_operation_end(context);
 		zend_value_error("No stream arrays were passed");
-		RETURN_THROWS();
-	}
-
-	if (!PHP_SAFE_MAX_FD(max_fd, max_set_count)) {
-		RETURN_FALSE;
+		goto cleanup;
 	}
 
 	if (secnull && !usecnull) {
 		if (usec != 0) {
+			php_stream_error_operation_end(context);
 			zend_argument_value_error(5, "must be null when argument #4 ($seconds) is null");
-			RETURN_THROWS();
+			goto cleanup;
 		}
 	}
 
 	/* If seconds is not set to null, build the timeval, else we wait indefinitely */
+	struct timeval tv, *tv_p = NULL;
 	if (!secnull) {
 		if (sec < 0) {
+			php_stream_error_operation_end(context);
 			zend_argument_value_error(4, "must be greater than or equal to 0");
-			RETURN_THROWS();
+			goto cleanup;
 		} else if (usec < 0) {
+			php_stream_error_operation_end(context);
 			zend_argument_value_error(5, "must be greater than or equal to 0");
-			RETURN_THROWS();
+			goto cleanup;
 		}
 
 		/* Windows, Solaris and BSD do not like microsecond values which are >= 1 sec */
@@ -805,9 +847,11 @@ PHP_FUNCTION(stream_select)
 	/* slight hack to support buffered data; if there is data sitting in the
 	 * read buffer of any of the streams in the read array, let's pretend
 	 * that we selected, but return only the readable sockets */
+	int retval;
 	if (r_array != NULL) {
 		retval = stream_array_emulate_read_fd_set(r_array);
 		if (retval > 0) {
+			php_stream_error_operation_end(context);
 			if (w_array != NULL) {
 				zval_ptr_dtor(w_array);
 				ZVAL_EMPTY_ARRAY(w_array);
@@ -816,23 +860,37 @@ PHP_FUNCTION(stream_select)
 				zval_ptr_dtor(e_array);
 				ZVAL_EMPTY_ARRAY(e_array);
 			}
-			RETURN_LONG(retval);
+			RETVAL_LONG(retval);
+			goto cleanup;
 		}
 	}
 
-	retval = php_select(max_fd+1, &rfds, &wfds, &efds, tv_p);
+#ifndef PHP_WIN32
+	/* select() reads max_fd + 1 bits of each set */
+	php_growable_fd_set_reserve(&rfds, max_fd + 1);
+	php_growable_fd_set_reserve(&wfds, max_fd + 1);
+	php_growable_fd_set_reserve(&efds, max_fd + 1);
+#endif
+	retval = php_select(max_fd + 1, rfds.set, wfds.set, efds.set, tv_p);
+	php_stream_error_operation_end(context);
 
 	if (retval == -1) {
 		php_error_docref(NULL, E_WARNING, "Unable to select [%d]: %s (max_fd=" PHP_SOCKET_FMT ")",
 				errno, strerror(errno), max_fd);
-		RETURN_FALSE;
+		RETVAL_FALSE;
+		goto cleanup;
 	}
 
 	if (r_array != NULL) stream_array_from_fd_set(r_array, &rfds);
 	if (w_array != NULL) stream_array_from_fd_set(w_array, &wfds);
 	if (e_array != NULL) stream_array_from_fd_set(e_array, &efds);
 
-	RETURN_LONG(retval);
+	RETVAL_LONG(retval);
+
+cleanup:
+	php_growable_fd_set_destroy(&rfds);
+	php_growable_fd_set_destroy(&wfds);
+	php_growable_fd_set_destroy(&efds);
 }
 /* }}} */
 
@@ -903,7 +961,7 @@ static zend_result parse_context_params(php_stream_context *context, const HashT
 
 		zend_fcall_info_cache *fcc = emalloc(sizeof(*fcc));
 		char *error;
-		if (!zend_is_callable_ex(tmp, NULL, 0, NULL, fcc, &error)) {
+		if (!zend_is_callable(tmp, fcc, &error)) {
 			zend_argument_type_error(1, "must be an array with valid callbacks as values, %s", error);
 			efree(fcc);
 			efree(error);
@@ -916,7 +974,7 @@ static zend_result parse_context_params(php_stream_context *context, const HashT
 		context->notifier->ptr = fcc;
 		context->notifier->dtor = user_space_stream_notifier_dtor;
 	}
-	if (NULL != (tmp = zend_hash_str_find(params, "options", sizeof("options")-1))) {
+	if (NULL != (tmp = zend_hash_str_find_deref(params, "options", sizeof("options")-1))) {
 		if (Z_TYPE_P(tmp) == IS_ARRAY) {
 			return parse_context_options(context, Z_ARRVAL_P(tmp));
 		} else {
@@ -1147,6 +1205,24 @@ PHP_FUNCTION(stream_context_get_default)
 }
 /* }}} */
 
+/* Check if options contain stream error handling settings */
+static bool php_stream_context_options_has_error_settings(const HashTable *options)
+{
+	zval *stream_options = zend_hash_str_find(options, ZEND_STRL("stream"));
+	if (!stream_options) {
+		return false;
+	}
+
+	ZVAL_DEREF(stream_options);
+	if (Z_TYPE_P(stream_options) != IS_ARRAY) {
+		return false;
+	}
+
+	return zend_hash_str_exists(Z_ARRVAL_P(stream_options), ZEND_STRL("error_mode"))
+			|| zend_hash_str_exists(Z_ARRVAL_P(stream_options), ZEND_STRL("error_store"))
+			|| zend_hash_str_exists(Z_ARRVAL_P(stream_options), ZEND_STRL("error_handler"));
+}
+
 /* {{{ Set default file/stream context, returns the context as a resource */
 PHP_FUNCTION(stream_context_set_default)
 {
@@ -1161,6 +1237,11 @@ PHP_FUNCTION(stream_context_set_default)
 		FG(default_context) = php_stream_context_alloc();
 	}
 	context = FG(default_context);
+
+	if (php_stream_context_options_has_error_settings(options)) {
+		zend_value_error("Stream error handling options cannot be set on the default context");
+		RETURN_THROWS();
+	}
 
 	if (parse_context_options(context, options) == FAILURE) {
 		RETURN_THROWS();
@@ -1306,7 +1387,23 @@ PHP_FUNCTION(stream_filter_remove)
 		RETURN_THROWS();
 	}
 
-	if (php_stream_filter_flush(filter, 1) == FAILURE) {
+	if (!filter->chain || !filter->chain->stream) {
+		php_error_docref(NULL, E_WARNING, "Unable to flush filter, not removing");
+		RETURN_FALSE;
+	}
+
+	php_stream *stream = filter->chain->stream;
+	uint32_t no_remove_flag = filter->chain == &stream->readfilters ?
+			PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE : PHP_STREAM_FLAG_NO_WRITE_FILTER_REMOVE;
+	if (stream->flags & no_remove_flag) {
+		php_error_docref(NULL, E_WARNING, "Cannot remove filter while it is being applied");
+		RETURN_FALSE;
+	}
+
+	stream->flags |= no_remove_flag;
+	zend_result flushed = php_stream_filter_flush(filter, 1);
+	stream->flags &= ~no_remove_flag;
+	if (flushed == FAILURE) {
 		php_error_docref(NULL, E_WARNING, "Unable to flush filter, not removing");
 		RETURN_FALSE;
 	}
@@ -1341,11 +1438,13 @@ PHP_FUNCTION(stream_get_line)
 		max_length = PHP_SOCK_CHUNK_SIZE;
 	}
 
+	php_stream_error_operation_begin();
 	if ((buf = php_stream_get_record(stream, max_length, str, str_len))) {
-		RETURN_STR(buf);
+		RETVAL_STR(buf);
 	} else {
-		RETURN_FALSE;
+		RETVAL_FALSE;
 	}
+	php_stream_error_operation_end_for_stream(stream);
 }
 
 /* }}} */
@@ -1361,12 +1460,14 @@ PHP_FUNCTION(stream_set_blocking)
 		Z_PARAM_BOOL(block)
 	ZEND_PARSE_PARAMETERS_END();
 
-	RETURN_BOOL(-1 != php_stream_set_option(stream, PHP_STREAM_OPTION_BLOCKING, block, NULL));
+	php_stream_error_operation_begin();
+	RETVAL_BOOL(-1 != php_stream_set_option(stream, PHP_STREAM_OPTION_BLOCKING, block, NULL));
+	php_stream_error_operation_end_for_stream(stream);
 }
 
 /* }}} */
 
-/* {{{ Set timeout on stream read to seconds + microseonds */
+/* {{{ Set timeout on stream read to seconds + microseconds */
 #if defined(HAVE_SYS_TIME_H) || defined(PHP_WIN32)
 PHP_FUNCTION(stream_set_timeout)
 {
@@ -1402,7 +1503,9 @@ PHP_FUNCTION(stream_set_timeout)
 	}
 #endif
 
-	RETURN_BOOL(PHP_STREAM_OPTION_RETURN_OK == php_stream_set_option(stream, PHP_STREAM_OPTION_READ_TIMEOUT, 0, &t));
+	php_stream_error_operation_begin();
+	RETVAL_BOOL(PHP_STREAM_OPTION_RETURN_OK == php_stream_set_option(stream, PHP_STREAM_OPTION_READ_TIMEOUT, 0, &t));
+	php_stream_error_operation_end_for_stream(stream);
 }
 #endif /* HAVE_SYS_TIME_H || defined(PHP_WIN32) */
 /* }}} */
@@ -1422,12 +1525,14 @@ PHP_FUNCTION(stream_set_write_buffer)
 
 	buff = arg2;
 
+	php_stream_error_operation_begin();
 	/* if buff is 0 then set to non-buffered */
 	if (buff == 0) {
 		ret = php_stream_set_option(stream, PHP_STREAM_OPTION_WRITE_BUFFER, PHP_STREAM_BUFFER_NONE, NULL);
 	} else {
 		ret = php_stream_set_option(stream, PHP_STREAM_OPTION_WRITE_BUFFER, PHP_STREAM_BUFFER_FULL, &buff);
 	}
+	php_stream_error_operation_end_for_stream(stream);
 
 	RETURN_LONG(ret == 0 ? 0 : EOF);
 }
@@ -1458,7 +1563,9 @@ PHP_FUNCTION(stream_set_chunk_size)
 		RETURN_THROWS();
 	}
 
+	php_stream_error_operation_begin();
 	ret = php_stream_set_option(stream, PHP_STREAM_OPTION_SET_CHUNK_SIZE, (int)csize, NULL);
+	php_stream_error_operation_end_for_stream(stream);
 
 	RETURN_LONG(ret > 0 ? (zend_long)ret : (zend_long)EOF);
 }
@@ -1479,12 +1586,14 @@ PHP_FUNCTION(stream_set_read_buffer)
 
 	buff = arg2;
 
+	php_stream_error_operation_begin();
 	/* if buff is 0 then set to non-buffered */
 	if (buff == 0) {
 		ret = php_stream_set_option(stream, PHP_STREAM_OPTION_READ_BUFFER, PHP_STREAM_BUFFER_NONE, NULL);
 	} else {
 		ret = php_stream_set_option(stream, PHP_STREAM_OPTION_READ_BUFFER, PHP_STREAM_BUFFER_FULL, &buff);
 	}
+	php_stream_error_operation_end_for_stream(stream);
 
 	RETURN_LONG(ret == 0 ? 0 : EOF);
 }
@@ -1506,11 +1615,14 @@ PHP_FUNCTION(stream_socket_enable_crypto)
 		PHP_Z_PARAM_STREAM_OR_NULL(sessstream)
 	ZEND_PARSE_PARAMETERS_END();
 
+	php_stream_error_operation_begin();
+
 	if (enable) {
 		if (cryptokindnull) {
 			zval *val;
 
 			if (!GET_CTX_OPT(stream, "ssl", "crypto_method", val)) {
+				php_stream_error_operation_end_for_stream(stream);
 				zend_argument_value_error(3, "must be specified when enabling encryption");
 				RETURN_THROWS();
 			}
@@ -1519,11 +1631,13 @@ PHP_FUNCTION(stream_socket_enable_crypto)
 		}
 
 		if (php_stream_xport_crypto_setup(stream, cryptokind, sessstream) < 0) {
+			php_stream_error_operation_end_for_stream(stream);
 			RETURN_FALSE;
 		}
 	}
 
 	ret = php_stream_xport_crypto_enable(stream, enable);
+	php_stream_error_operation_end_for_stream(stream);
 	switch (ret) {
 		case -1:
 			RETURN_FALSE;
@@ -1536,6 +1650,18 @@ PHP_FUNCTION(stream_socket_enable_crypto)
 	}
 }
 /* }}} */
+
+/* Get crypto status */
+PHP_FUNCTION(stream_socket_get_crypto_status)
+{
+	php_stream *stream;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		PHP_Z_PARAM_STREAM(stream)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_LONG(php_stream_xport_crypto_get_status(stream));
+}
 
 /* {{{ Determine what file will be opened by calls to fopen() with a relative path */
 PHP_FUNCTION(stream_resolve_include_path)
@@ -1559,23 +1685,29 @@ PHP_FUNCTION(stream_resolve_include_path)
 /* {{{ */
 PHP_FUNCTION(stream_is_local)
 {
-	zval *zstream;
+	zval *zstream, *zcontext = NULL;
 	php_stream *stream = NULL;
 	php_stream_wrapper *wrapper = NULL;
+	php_stream_context *context = NULL;
 
-	ZEND_PARSE_PARAMETERS_START(1, 1)
+	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_ZVAL(zstream)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_RESOURCE_OR_NULL(zcontext)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (Z_TYPE_P(zstream) == IS_RESOURCE) {
-		php_stream_from_zval(stream, zstream);
+		php_stream_from_res(stream, Z_RES_P(zstream));
 		wrapper = stream->wrapper;
 	} else {
 		if (!try_convert_to_string(zstream)) {
 			RETURN_THROWS();
 		}
 
+		php_stream_error_operation_begin();
+		context = php_stream_context_from_zval(zcontext, 0);
 		wrapper = php_stream_locate_url_wrapper(Z_STRVAL_P(zstream), NULL, 0);
+		php_stream_error_operation_end(context);
 	}
 
 	RETURN_BOOL(wrapper && wrapper->is_url == 0);
@@ -1591,7 +1723,9 @@ PHP_FUNCTION(stream_supports_lock)
 		PHP_Z_PARAM_STREAM(stream)
 	ZEND_PARSE_PARAMETERS_END();
 
-	RETURN_BOOL(php_stream_supports_lock(stream));
+	php_stream_error_operation_begin();
+	RETVAL_BOOL(php_stream_supports_lock(stream));
+	php_stream_error_operation_end_for_stream(stream);
 }
 
 /* {{{ Check if a stream is a TTY. */
@@ -1604,6 +1738,8 @@ PHP_FUNCTION(stream_isatty)
 		PHP_Z_PARAM_STREAM(stream)
 	ZEND_PARSE_PARAMETERS_END();
 
+	php_stream_error_operation_begin();
+
 	/* get the fd.
 	 * NB: Most other code will NOT use the PHP_STREAM_CAST_INTERNAL flag when casting.
 	 * It is only used here so that the buffered data warning is not displayed.
@@ -1613,8 +1749,10 @@ PHP_FUNCTION(stream_isatty)
 	} else if (php_stream_can_cast(stream, PHP_STREAM_AS_FD | PHP_STREAM_CAST_INTERNAL) == SUCCESS) {
 		php_stream_cast(stream, PHP_STREAM_AS_FD | PHP_STREAM_CAST_INTERNAL, (void*)&fileno, 0);
 	} else {
+		php_stream_error_operation_end_for_stream(stream);
 		RETURN_FALSE;
 	}
+	php_stream_error_operation_end_for_stream(stream);
 
 #ifdef PHP_WIN32
 	/* Check if the Windows standard handle is redirected to file */
@@ -1644,6 +1782,8 @@ PHP_FUNCTION(sapi_windows_vt100_support)
 		Z_PARAM_BOOL_OR_NULL(enable, enable_is_null)
 	ZEND_PARSE_PARAMETERS_END();
 
+	php_stream_error_operation_begin();
+
 	/* get the fd.
 	 * NB: Most other code will NOT use the PHP_STREAM_CAST_INTERNAL flag when casting.
 	 * It is only used here so that the buffered data warning is not displayed.
@@ -1653,6 +1793,7 @@ PHP_FUNCTION(sapi_windows_vt100_support)
 	} else if (php_stream_can_cast(stream, PHP_STREAM_AS_FD | PHP_STREAM_CAST_INTERNAL) == SUCCESS) {
 		php_stream_cast(stream, PHP_STREAM_AS_FD | PHP_STREAM_CAST_INTERNAL, (void*)&fileno, 0);
 	} else {
+		php_stream_error_operation_end_for_stream(stream);
 		if (!enable_is_null) {
 			php_error_docref(
 				NULL,
@@ -1662,6 +1803,7 @@ PHP_FUNCTION(sapi_windows_vt100_support)
 		}
 		RETURN_FALSE;
 	}
+	php_stream_error_operation_end_for_stream(stream);
 
 	/* Check if the file descriptor is a console */
 	if (!php_win32_console_fileno_is_console(fileno)) {
@@ -1701,7 +1843,9 @@ PHP_FUNCTION(stream_socket_shutdown)
 		RETURN_THROWS();
 	}
 
-	RETURN_BOOL(php_stream_xport_shutdown(stream, (stream_shutdown_t)how) == 0);
+	php_stream_error_operation_begin();
+	RETVAL_BOOL(php_stream_xport_shutdown(stream, (stream_shutdown_t)how) == 0);
+	php_stream_error_operation_end_for_stream(stream);
 }
 /* }}} */
 #endif

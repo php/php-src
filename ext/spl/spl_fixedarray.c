@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Author: Antony Dovgal <tony@daylessday.org>                          |
   |         Etienne Kneuss <colder@php.net>                              |
@@ -22,7 +20,6 @@
 #include "php.h"
 #include "zend_interfaces.h"
 #include "zend_exceptions.h"
-#include "zend_attributes.h"
 
 #include "spl_fixedarray_arginfo.h"
 #include "spl_fixedarray.h"
@@ -55,10 +52,7 @@ typedef struct _spl_fixedarray_it {
 	zend_long            current;
 } spl_fixedarray_it;
 
-static spl_fixedarray_object *spl_fixed_array_from_obj(zend_object *obj)
-{
-	return (spl_fixedarray_object*)((char*)(obj) - XtOffsetOf(spl_fixedarray_object, std));
-}
+#define spl_fixed_array_from_obj(obj) ZEND_CONTAINER_OF(obj, spl_fixedarray_object, std)
 
 #define Z_SPLFIXEDARRAY_P(zv)  spl_fixed_array_from_obj(Z_OBJ_P((zv)))
 
@@ -75,6 +69,14 @@ static bool spl_fixedarray_empty(spl_fixedarray *array)
 	}
 	ZEND_ASSERT(array->size == 0);
 	return true;
+}
+
+/* True while spl_fixedarray_resize() runs. A clear empties the array before
+ * destroying its elements, so emptiness alone cannot tell "never constructed"
+ * from "clear in progress"; re-initialising in that window leaks. */
+static bool spl_fixedarray_resize_in_progress(const spl_fixedarray *array)
+{
+	return array->cached_resize >= 0;
 }
 
 static void spl_fixedarray_default_ctor(spl_fixedarray *array)
@@ -95,22 +97,33 @@ static void spl_fixedarray_init_elems(spl_fixedarray *array, zend_long from, zen
 	}
 }
 
-static void spl_fixedarray_init_non_empty_struct(spl_fixedarray *array, zend_long size)
+static zend_result spl_fixedarray_init_non_empty_struct(spl_fixedarray *array, zend_long size)
 {
 	array->size = 0; /* reset size in case ecalloc() fails */
-	array->elements = size ? safe_emalloc(size, sizeof(zval), 0) : NULL;
-	array->size = size;
 	array->cached_resize = -1;
+	if (size) {
+		array->elements = safe_femalloc(size, sizeof(zval), 0, /* fallible */ true);
+		if (UNEXPECTED(!array->elements)) {
+			return FAILURE;
+		}
+		array->size = size;
+	} else {
+		array->elements = NULL;
+	}
+	return SUCCESS;
 }
 
-static void spl_fixedarray_init(spl_fixedarray *array, zend_long size)
+static zend_result spl_fixedarray_init(spl_fixedarray *array, zend_long size)
 {
 	if (size > 0) {
-		spl_fixedarray_init_non_empty_struct(array, size);
+		if (UNEXPECTED(spl_fixedarray_init_non_empty_struct(array, size) == FAILURE)) {
+			return FAILURE;
+		}
 		spl_fixedarray_init_elems(array, 0, size);
 	} else {
 		spl_fixedarray_default_ctor(array);
 	}
+	return SUCCESS;
 }
 
 /* Copies the range [begin, end) into the fixedarray, beginning at `offset`.
@@ -127,14 +140,17 @@ static void spl_fixedarray_copy_range(spl_fixedarray *array, zend_long offset, z
 	}
 }
 
-static void spl_fixedarray_copy_ctor(spl_fixedarray *to, spl_fixedarray *from)
+static zend_result spl_fixedarray_copy_ctor(spl_fixedarray *to, spl_fixedarray *from)
 {
 	zend_long size = from->size;
-	spl_fixedarray_init(to, size);
+	if (UNEXPECTED(spl_fixedarray_init(to, size) == FAILURE)) {
+		return FAILURE;
+	}
 	if (size != 0) {
 		zval *begin = from->elements, *end = from->elements + size;
 		spl_fixedarray_copy_range(to, 0, begin, end);
 	}
+	return SUCCESS;
 }
 
 /* Destructs the elements in the range [from, to).
@@ -165,34 +181,38 @@ static void spl_fixedarray_dtor(spl_fixedarray *array)
 	}
 }
 
-static void spl_fixedarray_resize(spl_fixedarray *array, zend_long size)
+static zend_result spl_fixedarray_resize(spl_fixedarray *array, zend_long size)
 {
 	if (size == array->size) {
 		/* nothing to do */
-		return;
-	}
-
-	/* first initialization */
-	if (array->size == 0) {
-		spl_fixedarray_init(array, size);
-		return;
+		return SUCCESS;
 	}
 
 	if (UNEXPECTED(array->cached_resize >= 0)) {
 		/* We're already resizing, so just remember the desired size.
 		 * The resize will happen later. */
 		array->cached_resize = size;
-		return;
+		return SUCCESS;
 	}
+	/* first initialization */
+	if (array->size == 0) {
+		return spl_fixedarray_init(array, size);
+	}
+
 	array->cached_resize = size;
 
 	/* clearing the array */
 	if (size == 0) {
+		/* Clears elements and size; resetting them afterwards would leak
+		 * anything a destructor re-installed. */
 		spl_fixedarray_dtor(array);
-		array->elements = NULL;
-		array->size = 0;
 	} else if (size > array->size) {
-		array->elements = safe_erealloc(array->elements, size, sizeof(zval), 0);
+		zval *elements = safe_ferealloc(array->elements, size, sizeof(zval), 0, /* fallible */ true);
+		if (UNEXPECTED(!elements)) {
+			array->cached_resize = -1;
+			return FAILURE;
+		}
+		array->elements = elements;
 		spl_fixedarray_init_elems(array, array->size, size);
 		array->size = size;
 	} else { /* size < array->size */
@@ -201,12 +221,18 @@ static void spl_fixedarray_resize(spl_fixedarray *array, zend_long size)
 		array->elements = erealloc(array->elements, sizeof(zval) * size);
 	}
 
-	/* If resized within the destructor, take the last resize command and perform it */
+	/* If resized within the destructor, take the last resize command and
+	 * perform it. The sentinel is still set: re-initialising during a
+	 * resize is refused. */
 	zend_long cached_resize = array->cached_resize;
+	ZEND_ASSERT(cached_resize >= 0);
+
 	array->cached_resize = -1;
 	if (cached_resize != size) {
-		spl_fixedarray_resize(array, cached_resize);
+		return spl_fixedarray_resize(array, cached_resize);
 	}
+
+	return SUCCESS;
 }
 
 static HashTable* spl_fixedarray_object_get_gc(zend_object *obj, zval **table, int *n)
@@ -286,7 +312,13 @@ static zend_object *spl_fixedarray_object_new_ex(zend_class_entry *class_type, z
 
 	if (orig && clone_orig) {
 		spl_fixedarray_object *other = spl_fixed_array_from_obj(orig);
-		spl_fixedarray_copy_ctor(&intern->array, &other->array);
+		if (UNEXPECTED(spl_fixedarray_copy_ctor(&intern->array, &other->array) == FAILURE)) {
+			ZEND_ASSERT(intern->std.handlers);
+			return &intern->std;
+		}
+	} else {
+		/* The zeroed struct would mean "resizing"; set the sentinel. */
+		spl_fixedarray_default_ctor(&intern->array);
 	}
 
 	if (UNEXPECTED(class_type != spl_ce_SplFixedArray)) {
@@ -303,12 +335,12 @@ static zend_object *spl_fixedarray_object_new_ex(zend_class_entry *class_type, z
 
 static zend_object *spl_fixedarray_new(zend_class_entry *class_type)
 {
-	return spl_fixedarray_object_new_ex(class_type, NULL, 0);
+	return spl_fixedarray_object_new_ex(class_type, NULL, false);
 }
 
 static zend_object *spl_fixedarray_object_clone(zend_object *old_object)
 {
-	zend_object *new_object = spl_fixedarray_object_new_ex(old_object->ce, old_object, 1);
+	zend_object *new_object = spl_fixedarray_object_new_ex(old_object->ce, old_object, true);
 
 	zend_objects_clone_members(new_object, old_object);
 
@@ -548,12 +580,14 @@ PHP_METHOD(SplFixedArray, __construct)
 
 	intern = Z_SPLFIXEDARRAY_P(object);
 
-	if (!spl_fixedarray_empty(&intern->array)) {
+	if (UNEXPECTED(!spl_fixedarray_empty(&intern->array) || spl_fixedarray_resize_in_progress(&intern->array))) {
 		/* called __construct() twice, bail out */
 		return;
 	}
 
-	spl_fixedarray_init(&intern->array, size);
+	if (UNEXPECTED(spl_fixedarray_init(&intern->array, size) == FAILURE)) {
+		RETURN_OOM();
+	}
 }
 
 PHP_METHOD(SplFixedArray, __wakeup)
@@ -562,15 +596,15 @@ PHP_METHOD(SplFixedArray, __wakeup)
 	HashTable *intern_ht = zend_std_get_properties(Z_OBJ_P(ZEND_THIS));
 	zval *data;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
-	if (intern->array.size == 0) {
+	if (EXPECTED(intern->array.size == 0 && !spl_fixedarray_resize_in_progress(&intern->array))) {
 		int index = 0;
 		int size = zend_hash_num_elements(intern_ht);
 
-		spl_fixedarray_init(&intern->array, size);
+		if (UNEXPECTED(spl_fixedarray_init(&intern->array, size) == FAILURE)) {
+			RETURN_OOM();
+		}
 
 		ZEND_HASH_FOREACH_VAL(intern_ht, data) {
 			ZVAL_COPY(&intern->array.elements[index], data);
@@ -589,9 +623,7 @@ PHP_METHOD(SplFixedArray, __serialize)
 	zval *current;
 	zend_string *key;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	HashTable *ht = zend_std_get_properties(&intern->std);
 	uint32_t num_properties = zend_hash_num_elements(ht);
@@ -628,9 +660,11 @@ PHP_METHOD(SplFixedArray, __unserialize)
 		RETURN_THROWS();
 	}
 
-	if (intern->array.size == 0) {
+	if (EXPECTED(intern->array.size == 0 && !spl_fixedarray_resize_in_progress(&intern->array))) {
 		size = zend_hash_num_elements(data);
-		spl_fixedarray_init_non_empty_struct(&intern->array, size);
+		if (UNEXPECTED(spl_fixedarray_init_non_empty_struct(&intern->array, size) == FAILURE)) {
+			RETURN_OOM();
+		}
 		if (!size) {
 			return;
 		}
@@ -639,7 +673,7 @@ PHP_METHOD(SplFixedArray, __unserialize)
 		intern->array.size = 0;
 		ZEND_HASH_FOREACH_STR_KEY_VAL(data, key, elem) {
 			if (key == NULL) {
-				ZVAL_COPY(&intern->array.elements[intern->array.size], elem);
+				ZVAL_COPY_DEREF(&intern->array.elements[intern->array.size], elem);
 				intern->array.size++;
 			} else {
 				Z_TRY_ADDREF_P(elem);
@@ -666,9 +700,7 @@ PHP_METHOD(SplFixedArray, count)
 	zval *object = ZEND_THIS;
 	spl_fixedarray_object *intern;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	intern = Z_SPLFIXEDARRAY_P(object);
 	RETURN_LONG(intern->array.size);
@@ -678,9 +710,7 @@ PHP_METHOD(SplFixedArray, toArray)
 {
 	spl_fixedarray_object *intern;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	intern = Z_SPLFIXEDARRAY_P(ZEND_THIS);
 
@@ -706,7 +736,7 @@ PHP_METHOD(SplFixedArray, fromArray)
 	spl_fixedarray array;
 	spl_fixedarray_object *intern;
 	int num;
-	bool save_indexes = 1;
+	bool save_indexes = true;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "a|b", &data, &save_indexes) == FAILURE) {
 		RETURN_THROWS();
@@ -743,7 +773,9 @@ PHP_METHOD(SplFixedArray, fromArray)
 			}
 		}
 
-		spl_fixedarray_init(&array, tmp);
+		if (UNEXPECTED(spl_fixedarray_init(&array, tmp) == FAILURE)) {
+			RETURN_OOM();
+		}
 
 		ZEND_HASH_FOREACH_NUM_KEY_VAL(Z_ARRVAL_P(data), num_index, element) {
 			ZVAL_COPY_DEREF(&array.elements[num_index], element);
@@ -753,14 +785,18 @@ PHP_METHOD(SplFixedArray, fromArray)
 		zval *element;
 		zend_long i = 0;
 
-		spl_fixedarray_init(&array, num);
+		if (UNEXPECTED(spl_fixedarray_init(&array, num) == FAILURE)) {
+			RETURN_OOM();
+		}
 
 		ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(data), element) {
 			ZVAL_COPY_DEREF(&array.elements[i], element);
 			i++;
 		} ZEND_HASH_FOREACH_END();
 	} else {
-		spl_fixedarray_init(&array, 0);
+		if (UNEXPECTED(spl_fixedarray_init(&array, 0) == FAILURE)) {
+			RETURN_OOM();
+		}
 	}
 
 	object_init_ex(return_value, spl_ce_SplFixedArray);
@@ -774,9 +810,7 @@ PHP_METHOD(SplFixedArray, getSize)
 	zval *object = ZEND_THIS;
 	spl_fixedarray_object *intern;
 
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	intern = Z_SPLFIXEDARRAY_P(object);
 	RETURN_LONG(intern->array.size);
@@ -799,7 +833,10 @@ PHP_METHOD(SplFixedArray, setSize)
 
 	intern = Z_SPLFIXEDARRAY_P(object);
 
-	spl_fixedarray_resize(&intern->array, size);
+	if (UNEXPECTED(spl_fixedarray_resize(&intern->array, size) == FAILURE)) {
+		RETURN_OOM();
+	}
+
 	RETURN_TRUE;
 }
 
@@ -815,7 +852,7 @@ PHP_METHOD(SplFixedArray, offsetExists)
 
 	intern = Z_SPLFIXEDARRAY_P(ZEND_THIS);
 
-	RETURN_BOOL(spl_fixedarray_object_has_dimension_helper(intern, zindex, 0));
+	RETURN_BOOL(spl_fixedarray_object_has_dimension_helper(intern, zindex, false));
 }
 
 /* Returns the value at the specified $index. */
@@ -832,7 +869,7 @@ PHP_METHOD(SplFixedArray, offsetGet)
 	value = spl_fixedarray_object_read_dimension_helper(intern, zindex);
 
 	if (value) {
-		RETURN_COPY_DEREF(value);
+		RETURN_COPY(value);
 	} else {
 		RETURN_NULL();
 	}
@@ -871,9 +908,7 @@ PHP_METHOD(SplFixedArray, offsetUnset)
 /* Create a new iterator from a SplFixedArray instance. */
 PHP_METHOD(SplFixedArray, getIterator)
 {
-	if (zend_parse_parameters_none() == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_NONE();
 
 	zend_create_internal_iterator_zval(return_value, ZEND_THIS);
 }
@@ -966,7 +1001,7 @@ PHP_MINIT_FUNCTION(spl_fixedarray)
 
 	memcpy(&spl_handler_SplFixedArray, &std_object_handlers, sizeof(zend_object_handlers));
 
-	spl_handler_SplFixedArray.offset          = XtOffsetOf(spl_fixedarray_object, std);
+	spl_handler_SplFixedArray.offset          = offsetof(spl_fixedarray_object, std);
 	spl_handler_SplFixedArray.clone_obj       = spl_fixedarray_object_clone;
 	spl_handler_SplFixedArray.read_dimension  = spl_fixedarray_object_read_dimension;
 	spl_handler_SplFixedArray.write_dimension = spl_fixedarray_object_write_dimension;

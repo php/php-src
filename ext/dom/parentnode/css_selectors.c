@@ -1,16 +1,14 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
-   | Authors: Niels Dossche <nielsdos@php.net>                            |
+   | Authors: Nora Dossche  <ndossche@php.net>                            |
    +----------------------------------------------------------------------+
 */
 
@@ -84,11 +82,15 @@ static lxb_css_selector_list_t *dom_parse_selector(
 
 	memset(parser, 0, sizeof(lxb_css_parser_t));
 	status = lxb_css_parser_init(parser, NULL);
-	ZEND_ASSERT(status == LXB_STATUS_OK);
+	if (UNEXPECTED(status != LXB_STATUS_OK)) {
+		return NULL;
+	}
 
 	memset(selectors, 0, sizeof(lxb_selectors_t));
 	status = lxb_selectors_init(selectors);
-	ZEND_ASSERT(status == LXB_STATUS_OK);
+	if (UNEXPECTED(status != LXB_STATUS_OK)) {
+		return NULL;
+	}
 	lxb_selectors_opt_set(selectors, dom_quirks_opt(options, intern));
 
 	lxb_css_selector_list_t *list = lxb_css_selectors_parse(parser, (const lxb_char_t *) ZSTR_VAL(selectors_str), ZSTR_LEN(selectors_str));
@@ -241,7 +243,7 @@ void dom_parent_node_query_selector_all(xmlNodePtr thisp, dom_object *intern, zv
 		selectors_str,
 		dom_query_selector_find_array_callback,
 		&ctx,
-		LXB_SELECTORS_OPT_DEFAULT
+		LXB_SELECTORS_OPT_MATCH_FIRST
 	) != LXB_STATUS_OK) {
 		zend_array_destroy(list);
 		RETURN_THROWS();

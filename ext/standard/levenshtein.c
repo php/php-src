@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Hartmut Holzgraefe <hholzgra@php.net>                        |
    +----------------------------------------------------------------------+
@@ -18,17 +16,19 @@
 
 /* {{{ reference_levdist
  * reference implementation, only optimized for memory usage, not speed */
-static zend_long reference_levdist(const zend_string *string1, const zend_string *string2, zend_long cost_ins, zend_long cost_rep, zend_long cost_del )
+static bool reference_levdist(const zend_string *string1, const zend_string *string2, zend_long cost_ins, zend_long cost_rep, zend_long cost_del, zend_long *result)
 {
 	zend_long *p1, *p2, *tmp;
 	zend_long c0, c1, c2;
 	size_t i1, i2;
 
 	if (ZSTR_LEN(string1) == 0) {
-		return ZSTR_LEN(string2) * cost_ins;
+		*result = ZSTR_LEN(string2) * cost_ins;
+		return true;
 	}
 	if (ZSTR_LEN(string2) == 0) {
-		return ZSTR_LEN(string1) * cost_del;
+		*result = ZSTR_LEN(string1) * cost_del;
+		return true;
 	}
 
 	/* When all costs are equal, levenshtein fulfills the requirements of a metric, which means
@@ -40,8 +40,16 @@ static zend_long reference_levdist(const zend_string *string1, const zend_string
 		string2 = tmp;
 	}
 
-	p1 = safe_emalloc((ZSTR_LEN(string2) + 1), sizeof(zend_long), 0);
-	p2 = safe_emalloc((ZSTR_LEN(string2) + 1), sizeof(zend_long), 0);
+	/* Each row is eight times the length of string2. */
+	p1 = safe_femalloc((ZSTR_LEN(string2) + 1), sizeof(zend_long), 0, /* fallible */ true);
+	if (UNEXPECTED(!p1)) {
+		return false;
+	}
+	p2 = safe_femalloc((ZSTR_LEN(string2) + 1), sizeof(zend_long), 0, /* fallible */ true);
+	if (UNEXPECTED(!p2)) {
+		efree(p1);
+		return false;
+	}
 
 	for (i2 = 0; i2 <= ZSTR_LEN(string2); i2++) {
 		p1[i2] = i2 * cost_ins;
@@ -70,7 +78,8 @@ static zend_long reference_levdist(const zend_string *string1, const zend_string
 	efree(p1);
 	efree(p2);
 
-	return c0;
+	*result = c0;
+	return true;
 }
 /* }}} */
 
@@ -82,11 +91,19 @@ PHP_FUNCTION(levenshtein)
 	zend_long cost_rep = 1;
 	zend_long cost_del = 1;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "SS|lll", &string1, &string2, &cost_ins, &cost_rep, &cost_del) == FAILURE) {
-		RETURN_THROWS();
+	ZEND_PARSE_PARAMETERS_START(2, 5)
+		Z_PARAM_STR(string1)
+		Z_PARAM_STR(string2)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(cost_ins)
+		Z_PARAM_LONG(cost_rep)
+		Z_PARAM_LONG(cost_del)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_long distance;
+	if (UNEXPECTED(!reference_levdist(string1, string2, cost_ins, cost_rep, cost_del, &distance))) {
+		RETURN_OOM();
 	}
-
-
-	RETURN_LONG(reference_levdist(string1, string2, cost_ins, cost_rep, cost_del));
+	RETURN_LONG(distance);
 }
 /* }}} */

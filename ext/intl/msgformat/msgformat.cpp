@@ -1,12 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | Copyright © The PHP Group and Contributors.                          |
+   +----------------------------------------------------------------------+
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Stanislav Malyshev <stas@zend.com>                          |
    +----------------------------------------------------------------------+
@@ -17,14 +17,13 @@
 #endif
 
 #include <unicode/ustring.h>
-#include <unicode/umsg.h>
+#include <unicode/msgfmt.h>
 
-extern "C" {
 #include "php_intl.h"
 #include "msgformat_class.h"
 #include "msgformat_data.h"
+#include "msgformat_helpers.h"
 #include "intl_convert.h"
-}
 
 /* {{{ */
 static int msgfmt_ctor(INTERNAL_FUNCTION_PARAMETERS)
@@ -67,18 +66,23 @@ static int msgfmt_ctor(INTERNAL_FUNCTION_PARAMETERS)
 	}
 #endif
 
-	if ((mfo)->mf_data.orig_format) {
-		msgformat_data_free(&mfo->mf_data);
-	}
-
-	(mfo)->mf_data.orig_format = estrndup(pattern, pattern_len);
-	(mfo)->mf_data.orig_format_len = pattern_len;
-
 	/* Create an ICU message formatter. */
-	MSG_FORMAT_OBJECT(mfo) = umsg_open(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
+	MessageFormat *umsgf = umsg_open_helper(spattern, spattern_len, locale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
 
 	if(spattern) {
 		efree(spattern);
+	}
+
+	if (U_SUCCESS(INTL_DATA_ERROR_CODE(mfo))) {
+		if ((mfo)->mf_data.orig_format) {
+			msgformat_data_free(&mfo->mf_data);
+		}
+		(mfo)->mf_data.orig_format = estrndup(pattern, pattern_len);
+		(mfo)->mf_data.orig_format_len = pattern_len;
+		(mfo)->mf_data.tz_set = 0;
+		MSG_FORMAT_OBJECT(mfo) = umsgf;
+	} else {
+		delete umsgf;
 	}
 
 	if (INTL_DATA_ERROR_CODE( mfo ) == U_PATTERN_SYNTAX_ERROR) {

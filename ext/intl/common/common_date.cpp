@@ -1,12 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | Copyright © The PHP Group and Contributors.                          |
+   +----------------------------------------------------------------------+
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Gustavo Lopes <cataphract@php.net>                          |
    +----------------------------------------------------------------------+
@@ -16,12 +16,14 @@
 
 #include <unicode/calendar.h>
 
-extern "C" {
 #include "../php_intl.h"
 #define USE_CALENDAR_POINTER 1
 #include "../calendar/calendar_class.h"
+#include "common_date.h"
+
+U_CDECL_BEGIN
 #include <ext/date/php_date.h>
-}
+U_CDECL_END
 
 using icu::TimeZone;
 using icu::UnicodeString;
@@ -30,12 +32,12 @@ using icu::UnicodeString;
 
 /* {{{ timezone_convert_datetimezone
  *      The timezone in DateTime and DateTimeZone is not unified. */
-U_CFUNC TimeZone *timezone_convert_datetimezone(
+TimeZone *timezone_convert_datetimezone(
 	int type, void *object, bool is_datetime,
 	intl_error *outside_error)
 {
 	char		*id = NULL,
-				offset_id[] = "GMT+00:00";
+				offset_id[] = "GMT+00:00:00";
 	int32_t		id_len = 0;
 	char		*message;
 	TimeZone	*timeZone;
@@ -48,22 +50,23 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(
 			id_len = strlen(id);
 			break;
 		case TIMELIB_ZONETYPE_OFFSET: {
-			int offset_mins = is_datetime
-				? ((php_date_obj*)object)->time->z / 60
-				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60,
-				hours = offset_mins / 60,
-				minutes = offset_mins - hours * 60;
-			minutes *= minutes > 0 ? 1 : -1;
+			timelib_sll offset = is_datetime
+				? ((php_date_obj*)object)->time->z
+				: ((php_timezone_obj*)object)->tzi.utc_offset;
 
-			if (offset_mins <= -24 * 60 || offset_mins >= 24 * 60) {
+			if (UNEXPECTED(offset <= -24 * 3600 || offset >= 24 * 3600)) {
 				intl_errors_set(outside_error, U_ILLEGAL_ARGUMENT_ERROR,
-					"object has an time zone offset that's too large");
+					"object has a time zone offset that is too large");
 				return NULL;
 			}
 
+			int seconds = abs((int)offset);
 			id = offset_id;
-			id_len = slprintf(id, sizeof(offset_id), "GMT%+03d:%02d",
-				hours, minutes);
+			id_len = slprintf(id, sizeof(offset_id), "GMT%c%02d:%02d",
+				offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
+			if (seconds % 60 != 0) {
+				id_len += slprintf(id + id_len, sizeof(offset_id) - id_len, ":%02d", seconds % 60);
+			}
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
@@ -88,7 +91,7 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(
 }
 /* }}} */
 
-U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, TimeZone **tz,
+zend_result intl_datetime_decompose(zend_object *obj, double *millis, TimeZone **tz,
 		intl_error *err)
 {
 	char	*message;
@@ -125,6 +128,13 @@ U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, Ti
 			return FAILURE;
 		}
 
+		if (!datetime->time) {
+			spprintf(&message, 0, "the %s object is not properly "
+					"initialized", ZSTR_VAL(obj->ce->name));
+			intl_errors_set(err, U_ILLEGAL_ARGUMENT_ERROR, message);
+			efree(message);
+			return FAILURE;
+		}
 		*millis = U_MILLIS_PER_SECOND * (double)Z_LVAL(retval) + (datetime->time->us / 1000);
 	}
 
@@ -152,7 +162,7 @@ U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, Ti
 	return SUCCESS;
 }
 
-U_CFUNC double intl_zval_to_millis(zval *z, intl_error *err)
+double intl_zval_to_millis(zval *z, intl_error *err)
 {
 	double	rv = ZEND_NAN;
 	zend_long	lv;
@@ -202,7 +212,6 @@ try_again:
 				}
 			}
 		} else {
-			/* TODO: try with cast(), get() to obtain a number */
 			intl_errors_set(err, U_ILLEGAL_ARGUMENT_ERROR,
 				"invalid object type for date/time "
 				"(only IntlCalendar and DateTimeInterface permitted)");

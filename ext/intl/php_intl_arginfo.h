@@ -1,5 +1,8 @@
-/* This is a generated file, edit the .stub.php file instead.
- * Stub hash: d9e331c3a1ae46f8eae07ef0d39cb9990e74a0d1 */
+/* This is a generated file, edit php_intl.stub.php instead.
+ * Stub hash: e522ed675b89a61b3c5fcea817d326cf0241e6b8 */
+
+#include "zend_attributes.h"
+#include "zend_constants.h"
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_intlcal_create_instance, 0, 0, IntlCalendar, 1)
 	ZEND_ARG_OBJ_TYPE_MASK(0, timezone, IntlTimeZone|DateTimeZone, MAY_BE_STRING|MAY_BE_NULL, "null")
@@ -22,6 +25,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get, 0, 2, MAY_BE_LONG|M
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
 	ZEND_ARG_TYPE_INFO(0, field, IS_LONG, 0)
 ZEND_END_ARG_INFO()
+
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_temporal_month_code, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
+ZEND_END_ARG_INFO()
+#endif
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_intlcal_get_time, 0, 1, MAY_BE_DOUBLE|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_INFO(0, calendar, IntlCalendar, 0)
@@ -249,13 +258,15 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_collator_get_locale, 0, 2, MAY_B
 	ZEND_ARG_TYPE_INFO(0, type, IS_LONG, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_collator_get_rules, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, object, Collator, 0)
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_collator_get_error_code, 0, 1, MAY_BE_LONG|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_INFO(0, object, Collator, 0)
 ZEND_END_ARG_INFO()
 
-ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_collator_get_error_message, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
-	ZEND_ARG_OBJ_INFO(0, object, Collator, 0)
-ZEND_END_ARG_INFO()
+#define arginfo_collator_get_error_message arginfo_collator_get_rules
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_collator_get_sort_key, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_INFO(0, object, Collator, 0)
@@ -501,6 +512,17 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_levenshtein, 0, 2, MAY_
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, locale, IS_STRING, 0, "\"\"")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_strrev, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, string, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_str_pad, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, string, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, length, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, pad_string, IS_STRING, 0, "\" \"")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, pad_type, IS_LONG, 0, "STR_PAD_RIGHT")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_extract, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, haystack, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
@@ -532,6 +554,16 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_locale_get_region arginfo_locale_get_primary_language
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_locale_get_iso3_language, 0, 1, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
+ZEND_END_ARG_INFO()
+
+#define arginfo_locale_get_iso3_country arginfo_locale_get_iso3_language
+
+#define arginfo_locale_get_iso_languages arginfo_intlcal_get_available_locales
+
+#define arginfo_locale_get_iso_countries arginfo_intlcal_get_available_locales
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_get_keywords, 0, 1, MAY_BE_ARRAY|MAY_BE_FALSE|MAY_BE_NULL)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
 ZEND_END_ARG_INFO()
@@ -549,8 +581,20 @@ ZEND_END_ARG_INFO()
 
 #define arginfo_locale_get_display_variant arginfo_locale_get_display_script
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_get_display_keyword, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, keyword, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, displayLocale, IS_STRING, 1, "null")
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_get_display_keyword_value, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO(0, keyword, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, displayLocale, IS_STRING, 1, "null")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_compose, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, subtags, IS_ARRAY, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, flags, IS_LONG, 0, "0")
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_locale_parse, 0, 1, IS_ARRAY, 1)
@@ -576,6 +620,7 @@ ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_accept_from_http, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, header, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, availableLocales, IS_ARRAY, 1, "null")
 ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_locale_is_right_to_left, 0, 1, _IS_BOOL, 0)
@@ -587,6 +632,12 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_locale_add_likely_subtags, 0, 1,
 ZEND_END_ARG_INFO()
 
 #define arginfo_locale_minimize_subtags arginfo_locale_add_likely_subtags
+
+#define arginfo_locale_get_name arginfo_locale_add_likely_subtags
+
+#define arginfo_locale_get_base_name arginfo_locale_add_likely_subtags
+
+#define arginfo_locale_get_parent arginfo_locale_add_likely_subtags
 
 ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_msgfmt_create, 0, 2, MessageFormatter, 1)
 	ZEND_ARG_TYPE_INFO(0, locale, IS_STRING, 0)
@@ -795,6 +846,11 @@ ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_transliterator_create_inverse, 0,
 	ZEND_ARG_OBJ_INFO(0, transliterator, Transliterator, 0)
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_transliterator_to_rules, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_OBJ_INFO(0, transliterator, Transliterator, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, escapeUnprintable, _IS_BOOL, 0, "false")
+ZEND_END_ARG_INFO()
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_transliterator_transliterate, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_OBJ_TYPE_MASK(0, transliterator, Transliterator, MAY_BE_STRING, NULL)
 	ZEND_ARG_TYPE_INFO(0, string, IS_STRING, 0)
@@ -815,6 +871,9 @@ ZEND_FUNCTION(intlcal_get_keyword_values_for_locale);
 ZEND_FUNCTION(intlcal_get_now);
 ZEND_FUNCTION(intlcal_get_available_locales);
 ZEND_FUNCTION(intlcal_get);
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+ZEND_FUNCTION(intlcal_get_temporal_month_code);
+#endif
 ZEND_FUNCTION(intlcal_get_time);
 ZEND_FUNCTION(intlcal_set_time);
 ZEND_FUNCTION(intlcal_add);
@@ -869,6 +928,7 @@ ZEND_FUNCTION(collator_sort);
 ZEND_FUNCTION(collator_sort_with_sort_keys);
 ZEND_FUNCTION(collator_asort);
 ZEND_FUNCTION(collator_get_locale);
+ZEND_FUNCTION(collator_get_rules);
 ZEND_FUNCTION(collator_get_error_code);
 ZEND_FUNCTION(collator_get_error_message);
 ZEND_FUNCTION(collator_get_sort_key);
@@ -922,6 +982,8 @@ ZEND_FUNCTION(grapheme_strstr);
 ZEND_FUNCTION(grapheme_stristr);
 ZEND_FUNCTION(grapheme_str_split);
 ZEND_FUNCTION(grapheme_levenshtein);
+ZEND_FUNCTION(grapheme_strrev);
+ZEND_FUNCTION(grapheme_str_pad);
 ZEND_FUNCTION(grapheme_extract);
 ZEND_FUNCTION(idn_to_ascii);
 ZEND_FUNCTION(idn_to_utf8);
@@ -930,12 +992,18 @@ ZEND_FUNCTION(locale_set_default);
 ZEND_FUNCTION(locale_get_primary_language);
 ZEND_FUNCTION(locale_get_script);
 ZEND_FUNCTION(locale_get_region);
+ZEND_FUNCTION(locale_get_iso3_language);
+ZEND_FUNCTION(locale_get_iso3_country);
+ZEND_FUNCTION(locale_get_iso_languages);
+ZEND_FUNCTION(locale_get_iso_countries);
 ZEND_FUNCTION(locale_get_keywords);
 ZEND_FUNCTION(locale_get_display_script);
 ZEND_FUNCTION(locale_get_display_region);
 ZEND_FUNCTION(locale_get_display_name);
 ZEND_FUNCTION(locale_get_display_language);
 ZEND_FUNCTION(locale_get_display_variant);
+ZEND_FUNCTION(locale_get_display_keyword);
+ZEND_FUNCTION(locale_get_display_keyword_value);
 ZEND_FUNCTION(locale_compose);
 ZEND_FUNCTION(locale_parse);
 ZEND_FUNCTION(locale_get_all_variants);
@@ -946,6 +1014,9 @@ ZEND_FUNCTION(locale_accept_from_http);
 ZEND_FUNCTION(locale_is_right_to_left);
 ZEND_FUNCTION(locale_add_likely_subtags);
 ZEND_FUNCTION(locale_minimize_subtags);
+ZEND_FUNCTION(locale_get_name);
+ZEND_FUNCTION(locale_get_base_name);
+ZEND_FUNCTION(locale_get_parent);
 ZEND_FUNCTION(msgfmt_create);
 ZEND_FUNCTION(msgfmt_format);
 ZEND_FUNCTION(msgfmt_format_message);
@@ -996,6 +1067,7 @@ ZEND_FUNCTION(transliterator_create);
 ZEND_FUNCTION(transliterator_create_from_rules);
 ZEND_FUNCTION(transliterator_list_ids);
 ZEND_FUNCTION(transliterator_create_inverse);
+ZEND_FUNCTION(transliterator_to_rules);
 ZEND_FUNCTION(transliterator_transliterate);
 ZEND_FUNCTION(transliterator_get_error_code);
 ZEND_FUNCTION(transliterator_get_error_message);
@@ -1006,6 +1078,9 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(intlcal_get_now, arginfo_intlcal_get_now)
 	ZEND_FE(intlcal_get_available_locales, arginfo_intlcal_get_available_locales)
 	ZEND_FE(intlcal_get, arginfo_intlcal_get)
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+	ZEND_FE(intlcal_get_temporal_month_code, arginfo_intlcal_get_temporal_month_code)
+#endif
 	ZEND_FE(intlcal_get_time, arginfo_intlcal_get_time)
 	ZEND_FE(intlcal_set_time, arginfo_intlcal_set_time)
 	ZEND_FE(intlcal_add, arginfo_intlcal_add)
@@ -1060,6 +1135,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(collator_sort_with_sort_keys, arginfo_collator_sort_with_sort_keys)
 	ZEND_FE(collator_asort, arginfo_collator_asort)
 	ZEND_FE(collator_get_locale, arginfo_collator_get_locale)
+	ZEND_FE(collator_get_rules, arginfo_collator_get_rules)
 	ZEND_FE(collator_get_error_code, arginfo_collator_get_error_code)
 	ZEND_FE(collator_get_error_message, arginfo_collator_get_error_message)
 	ZEND_FE(collator_get_sort_key, arginfo_collator_get_sort_key)
@@ -1113,6 +1189,8 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(grapheme_stristr, arginfo_grapheme_stristr)
 	ZEND_FE(grapheme_str_split, arginfo_grapheme_str_split)
 	ZEND_FE(grapheme_levenshtein, arginfo_grapheme_levenshtein)
+	ZEND_FE(grapheme_strrev, arginfo_grapheme_strrev)
+	ZEND_FE(grapheme_str_pad, arginfo_grapheme_str_pad)
 	ZEND_FE(grapheme_extract, arginfo_grapheme_extract)
 	ZEND_FE(idn_to_ascii, arginfo_idn_to_ascii)
 	ZEND_FE(idn_to_utf8, arginfo_idn_to_utf8)
@@ -1121,12 +1199,18 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(locale_get_primary_language, arginfo_locale_get_primary_language)
 	ZEND_FE(locale_get_script, arginfo_locale_get_script)
 	ZEND_FE(locale_get_region, arginfo_locale_get_region)
+	ZEND_FE(locale_get_iso3_language, arginfo_locale_get_iso3_language)
+	ZEND_FE(locale_get_iso3_country, arginfo_locale_get_iso3_country)
+	ZEND_FE(locale_get_iso_languages, arginfo_locale_get_iso_languages)
+	ZEND_FE(locale_get_iso_countries, arginfo_locale_get_iso_countries)
 	ZEND_FE(locale_get_keywords, arginfo_locale_get_keywords)
 	ZEND_FE(locale_get_display_script, arginfo_locale_get_display_script)
 	ZEND_FE(locale_get_display_region, arginfo_locale_get_display_region)
 	ZEND_FE(locale_get_display_name, arginfo_locale_get_display_name)
 	ZEND_FE(locale_get_display_language, arginfo_locale_get_display_language)
 	ZEND_FE(locale_get_display_variant, arginfo_locale_get_display_variant)
+	ZEND_FE(locale_get_display_keyword, arginfo_locale_get_display_keyword)
+	ZEND_FE(locale_get_display_keyword_value, arginfo_locale_get_display_keyword_value)
 	ZEND_FE(locale_compose, arginfo_locale_compose)
 	ZEND_FE(locale_parse, arginfo_locale_parse)
 	ZEND_FE(locale_get_all_variants, arginfo_locale_get_all_variants)
@@ -1137,6 +1221,9 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(locale_is_right_to_left, arginfo_locale_is_right_to_left)
 	ZEND_FE(locale_add_likely_subtags, arginfo_locale_add_likely_subtags)
 	ZEND_FE(locale_minimize_subtags, arginfo_locale_minimize_subtags)
+	ZEND_FE(locale_get_name, arginfo_locale_get_name)
+	ZEND_FE(locale_get_base_name, arginfo_locale_get_base_name)
+	ZEND_FE(locale_get_parent, arginfo_locale_get_parent)
 	ZEND_FE(msgfmt_create, arginfo_msgfmt_create)
 	ZEND_FE(msgfmt_format, arginfo_msgfmt_format)
 	ZEND_FE(msgfmt_format_message, arginfo_msgfmt_format_message)
@@ -1187,6 +1274,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(transliterator_create_from_rules, arginfo_transliterator_create_from_rules)
 	ZEND_FE(transliterator_list_ids, arginfo_transliterator_list_ids)
 	ZEND_FE(transliterator_create_inverse, arginfo_transliterator_create_inverse)
+	ZEND_FE(transliterator_to_rules, arginfo_transliterator_to_rules)
 	ZEND_FE(transliterator_transliterate, arginfo_transliterator_transliterate)
 	ZEND_FE(transliterator_get_error_code, arginfo_transliterator_get_error_code)
 	ZEND_FE(transliterator_get_error_message, arginfo_transliterator_get_error_message)

@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Rasmus Lerdorf <rasmus@lerdorf.on.ca>                       |
    |          Zeev Suraski <zeev@php.net>                                 |
@@ -22,7 +20,6 @@
 #include "zend_smart_str.h"
 #include "php_variables.h"
 #include "php_globals.h"
-#include "php_content_types.h"
 #include "SAPI.h"
 #include "zend_globals.h"
 #include "zend_exceptions.h"
@@ -219,9 +216,16 @@ PHPAPI void php_register_variable_ex(const char *var_name, zval *val, zval *trac
 				return;
 			}
 
+			/* Each level retains an array, so stop once over the limit. */
+			if (ZEND_HAS_OOM()) {
+				zval_ptr_dtor_nogc(val);
+				free_alloca(var_orig, use_heap);
+				return;
+			}
+
 			ip++;
 			index_s = ip;
-			if (isspace(*ip)) {
+			if (isspace((unsigned char)*ip)) {
 				ip++;
 			}
 			if (*ip==']') {
@@ -250,7 +254,7 @@ PHPAPI void php_register_variable_ex(const char *var_name, zval *val, zval *trac
 			}
 
 			if (!index) {
-				array_init(&gpc_element);
+				array_init_singleton(&gpc_element);
 				if ((gpc_element_p = zend_hash_next_index_insert(symtable1, &gpc_element)) == NULL) {
 					zend_array_destroy(Z_ARR(gpc_element));
 					zval_ptr_dtor_nogc(val);
@@ -267,7 +271,7 @@ PHPAPI void php_register_variable_ex(const char *var_name, zval *val, zval *trac
 				gpc_element_p = zend_symtable_str_find(symtable1, index, index_len);
 				if (!gpc_element_p) {
 					zval tmp;
-					array_init(&tmp);
+					array_init_singleton(&tmp);
 					gpc_element_p = zend_symtable_str_update_ind(symtable1, index, index_len, &tmp);
 				} else {
 					if (Z_TYPE_P(gpc_element_p) == IS_INDIRECT) {
@@ -275,7 +279,7 @@ PHPAPI void php_register_variable_ex(const char *var_name, zval *val, zval *trac
 					}
 					if (Z_TYPE_P(gpc_element_p) != IS_ARRAY) {
 						zval_ptr_dtor_nogc(gpc_element_p);
-						array_init(gpc_element_p);
+						array_init_singleton(gpc_element_p);
 					} else {
 						SEPARATE_ARRAY(gpc_element_p);
 					}
@@ -376,12 +380,20 @@ static bool add_post_var(zval *arr, post_var_data_t *var, bool eof)
 	php_url_decode(var->ptr, klen);
 
 	val = estrndup(ksep, vlen);
+	if (ZEND_HAS_OOM()) {
+		efree(val);
+		return false;
+	}
 	if (vlen) {
 		vlen = php_url_decode(val, vlen);
 	}
 
 	if (sapi_module.input_filter(PARSE_POST, var->ptr, &val, vlen, &new_vlen)) {
 		php_register_variable_safe(var->ptr, val, new_vlen, arr);
+	}
+	if (ZEND_HAS_OOM()) {
+		efree(val);
+		return false;
 	}
 	efree(val);
 
@@ -404,6 +416,12 @@ static inline zend_result add_post_vars(zval *arr, post_var_data_t *vars, bool e
 					max_vars);
 			return FAILURE;
 		}
+		if (ZEND_HAS_OOM()) {
+			return FAILURE;
+		}
+	}
+	if (ZEND_HAS_OOM()) {
+		return FAILURE;
 	}
 
 	if (!eof && ZSTR_VAL(vars->str.s) != vars->ptr) {
@@ -432,6 +450,11 @@ SAPI_API SAPI_POST_HANDLER_FUNC(php_std_post_handler)
 
 			if (len > 0) {
 				smart_str_appendl(&post_data.str, buf, len);
+
+				if (ZEND_HAS_OOM()) {
+					smart_str_free(&post_data.str);
+					return;
+				}
 
 				if (SUCCESS != add_post_vars(arr, &post_data, 0)) {
 					smart_str_free(&post_data.str);
@@ -473,7 +496,7 @@ SAPI_API SAPI_TREAT_DATA_FUNC(php_default_treat_data)
 		case PARSE_POST:
 		case PARSE_GET:
 		case PARSE_COOKIE:
-			array_init(&array);
+			array_init_singleton(&array);
 			switch (arg) {
 				case PARSE_POST:
 					zval_ptr_dtor_nogc(&PG(http_globals)[TRACK_VARS_POST]);
@@ -544,7 +567,7 @@ SAPI_API SAPI_TREAT_DATA_FUNC(php_default_treat_data)
 
 		if (arg == PARSE_COOKIE) {
 			/* Remove leading spaces from cookie names, needed for multi-cookie header where ; can be followed by a space */
-			while (isspace(*var)) {
+			while (isspace((unsigned char)*var)) {
 				var++;
 			}
 			if (var == val || *var == '\0') {

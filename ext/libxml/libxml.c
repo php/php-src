@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Shane Caraveo <shane@php.net>                               |
    |          Wez Furlong <wez@thebrainroom.com>                          |
@@ -22,7 +20,6 @@
 #include "php.h"
 #include "SAPI.h"
 
-#include "zend_attributes.h"
 #include "zend_variables.h"
 #include "ext/standard/info.h"
 #include "ext/standard/file.h"
@@ -35,11 +32,11 @@
 #include <libxml/uri.h>
 #include <libxml/xmlerror.h>
 #include <libxml/xmlsave.h>
-#include <libxml/xmlerror.h>
 #include <libxml/entities.h>
 #ifdef LIBXML_SCHEMAS_ENABLED
 #include <libxml/relaxng.h>
 #include <libxml/xmlschemas.h>
+#include <libxml/xmlschemastypes.h>
 #endif
 
 #include "php_libxml.h"
@@ -196,6 +193,45 @@ static void php_libxml_unlink_entity_decl(xmlEntityPtr entity)
 	}
 }
 
+static void php_libxml_sync_entity_reference(xmlDocPtr doc, xmlNodePtr reference)
+{
+	xmlEntityPtr entity = xmlGetDocEntity(doc, reference->name);
+	reference->children = (xmlNodePtr) entity;
+	reference->last = (xmlNodePtr) entity;
+	reference->content = entity ? entity->content : NULL;
+}
+
+static void php_libxml_sync_entity_references(xmlDocPtr doc)
+{
+	xmlNodePtr node = doc->children;
+
+	while (node != NULL) {
+		if (node->type == XML_ENTITY_REF_NODE) {
+			php_libxml_sync_entity_reference(doc, node);
+		} else if (node->type == XML_ELEMENT_NODE) {
+			for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next) {
+				for (xmlNodePtr child = attr->children; child != NULL; child = child->next) {
+					if (child->type == XML_ENTITY_REF_NODE) {
+						php_libxml_sync_entity_reference(doc, child);
+					}
+				}
+			}
+			if (node->children != NULL) {
+				node = node->children;
+				continue;
+			}
+		}
+
+		while (node->next == NULL) {
+			node = node->parent;
+			if (node == NULL || node == (xmlNodePtr) doc) {
+				return;
+			}
+		}
+		node = node->next;
+	}
+}
+
 static void php_libxml_node_free(xmlNodePtr node)
 {
 	if (node->_private != NULL) {
@@ -269,6 +305,10 @@ static void php_libxml_node_free(xmlNodePtr node)
 			break;
 		case XML_DTD_NODE: {
 			xmlDtdPtr dtd = (xmlDtdPtr) node;
+			ZEND_ASSERT(dtd->doc == NULL || (dtd->doc->intSubset != dtd && dtd->doc->extSubset != dtd));
+			if (dtd->doc != NULL) {
+				php_libxml_sync_entity_references(dtd->doc);
+			}
 			if (dtd->_private == NULL) {
 				/* There's no userland reference to the dtd,
 				 * but there might be entities referenced from userland. Unlink those. */
@@ -412,7 +452,7 @@ static PHP_GINIT_FUNCTION(libxml)
 #if defined(COMPILE_DL_LIBXML) && defined(ZTS)
 	ZEND_TSRMLS_CACHE_UPDATE();
 #endif
-	ZVAL_UNDEF(&libxml_globals->stream_context);
+	libxml_globals->stream_context = NULL;
 	libxml_globals->error_buffer.s = NULL;
 	libxml_globals->error_list = NULL;
 	libxml_globals->entity_loader_callback = empty_fcall_info_cache;
@@ -420,7 +460,11 @@ static PHP_GINIT_FUNCTION(libxml)
 
 PHP_LIBXML_API php_stream_context *php_libxml_get_stream_context(void)
 {
-	return php_stream_context_from_zval(Z_ISUNDEF(LIBXML(stream_context)) ? NULL : &LIBXML(stream_context), false);
+	if (LIBXML(stream_context)) {
+		return LIBXML(stream_context);
+	} else {
+		return php_stream_context_get_default(false);
+	}
 }
 
 /* Channel libxml file io layer through the PHP streams subsystem.
@@ -525,6 +569,7 @@ static int php_libxml_streams_IO_close(void *context)
 	return php_stream_close((php_stream*)context);
 }
 
+/* TODO: This needs to be replaced by context-specific APIs in the future! */
 static xmlParserInputBufferPtr
 php_libxml_input_buffer_create_filename(const char *URI, xmlCharEncoding enc)
 {
@@ -559,13 +604,10 @@ php_libxml_input_buffer_create_filename(const char *URI, xmlCharEncoding enc)
 	}
 
 	/* Allocate the Input buffer front-end. */
-	ret = xmlAllocParserInputBuffer(enc);
-	if (ret != NULL) {
-		ret->context = context;
-		ret->readcallback = php_libxml_streams_IO_read;
-		ret->closecallback = php_libxml_streams_IO_close;
-	} else
+	ret = xmlParserInputBufferCreateIO(php_libxml_streams_IO_read, php_libxml_streams_IO_close, context, enc);
+	if (ret == NULL) {
 		php_libxml_streams_IO_close(context);
+	}
 
 	return ret;
 }
@@ -614,18 +656,19 @@ php_libxml_output_buffer_create_filename(const char *URI,
 	}
 
 	/* Allocate the Output buffer front-end. */
-	ret = xmlAllocOutputBuffer(encoder);
-	if (ret != NULL) {
-		ret->context = context;
-		ret->writecallback = php_libxml_streams_IO_write;
-		ret->closecallback = php_libxml_streams_IO_close;
+	ret = xmlOutputBufferCreateIO(php_libxml_streams_IO_write, php_libxml_streams_IO_close, context, encoder);
+	if (ret == NULL) {
+		php_libxml_streams_IO_close(context);
+		goto err;
 	}
 
 	return ret;
 
 err:
-	/* Similarly to __xmlOutputBufferCreateFilename we should also close the encoder on failure. */
+#if LIBXML_VERSION < 21404
+	/* As of libxml 2.14.4, libxml closes the encoder after this callback fails. */
 	xmlCharEncCloseFunc(encoder);
+#endif
 	return NULL;
 }
 
@@ -693,6 +736,10 @@ static void php_libxml_internal_error_handler_ex(php_libxml_error_level error_ty
 {
 	char *buf;
 	bool output = false;
+	
+	if (ZEND_HAS_OOM()) {
+		return;
+	}
 
 	size_t len = vspprintf(&buf, 0, msg, ap);
 	size_t len_iter = len;
@@ -805,6 +852,7 @@ is_string:
 				zend_string_release(callable_name);
 				zval_ptr_dtor(&callable);
 			} else {
+#if LIBXML_VERSION < 21400
 				/* TODO: allow storing the encoding in the stream context? */
 				xmlCharEncoding enc = XML_CHAR_ENCODING_NONE;
 				xmlParserInputBufferPtr pib = xmlAllocParserInputBuffer(enc);
@@ -814,15 +862,24 @@ is_string:
 				} else {
 					/* make stream not being closed when the zval is freed */
 					GC_ADDREF(stream->res);
+
+					ZEND_DIAGNOSTIC_IGNORED_START("-Wdeprecated-declarations")
 					pib->context = stream;
 					pib->readcallback = php_libxml_streams_IO_read;
 					pib->closecallback = php_libxml_streams_IO_close;
+					ZEND_DIAGNOSTIC_IGNORED_END
 
 					ret = xmlNewIOInputStream(context, pib, enc);
 					if (ret == NULL) {
 						xmlFreeParserInputBuffer(pib);
 					}
 				}
+#else
+				/* make stream not being closed when the zval is freed */
+				GC_ADDREF(stream->res);
+				ret = xmlNewInputFromIO(NULL, php_libxml_streams_IO_read, php_libxml_streams_IO_close, stream, 0);
+				/* Note: if ret == NULL, the close operation will be executed, so don't DELREF stream->res upon failure! */
+#endif
 			}
 		} else if (Z_TYPE(retval) != IS_NULL) {
 			/* retval not string nor resource nor null; convert to string */
@@ -928,7 +985,16 @@ PHP_LIBXML_API void php_libxml_initialize(void)
 	if (!php_libxml_initialized) {
 		/* we should be the only one's to ever init!! */
 		ZEND_IGNORE_LEAKS_BEGIN();
+
 		xmlInitParser();
+#ifdef ZTS
+# ifdef LIBXML_SCHEMAS_ENABLED
+		xmlSchemaInitTypes();
+# endif
+# ifdef LIBXML_RELAXNG_ENABLED
+		xmlRelaxNGInitTypes();
+# endif
+#endif
 		ZEND_IGNORE_LEAKS_END();
 
 		php_libxml_default_entity_loader = xmlGetExternalEntityLoader();
@@ -954,14 +1020,11 @@ PHP_LIBXML_API void php_libxml_shutdown(void)
 	}
 }
 
-PHP_LIBXML_API void php_libxml_switch_context(const zval *context, zval *oldcontext)
+PHP_LIBXML_API php_stream_context *php_libxml_switch_context(php_stream_context *context)
 {
-	if (oldcontext) {
-		ZVAL_COPY_VALUE(oldcontext, &LIBXML(stream_context));
-	}
-	if (context) {
-		ZVAL_COPY_VALUE(&LIBXML(stream_context), context);
-	}
+	php_stream_context *old_context = LIBXML(stream_context);
+	LIBXML(stream_context) = context;
+	return old_context;
 }
 
 static PHP_MINIT_FUNCTION(libxml)
@@ -1053,7 +1116,7 @@ static zend_result php_libxml_post_deactivate(void)
 	xmlSetStructuredErrorFunc(NULL, NULL);
 
 	/* the steam_context resource will be released by resource list destructor */
-	ZVAL_UNDEF(&LIBXML(stream_context));
+	LIBXML(stream_context) = NULL;
 	smart_str_free(&LIBXML(error_buffer));
 	if (LIBXML(error_list)) {
 		zend_llist_destroy(LIBXML(error_list));
@@ -1086,11 +1149,14 @@ PHP_FUNCTION(libxml_set_streams_context)
 		Z_PARAM_RESOURCE(arg)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (php_stream_context_from_zval(arg, true) != NULL) {
-		if (!Z_ISUNDEF(LIBXML(stream_context))) {
-			zval_ptr_dtor(&LIBXML(stream_context));
+	php_stream_context *context = php_stream_context_from_zval(arg, true);
+	if (context != NULL) {
+		if (LIBXML(stream_context)) {
+			/* Close resource associated to stream context, which will take
+			 * care of freeing the rest of the stream context. */
+			zend_list_close(LIBXML(stream_context)->res);
 		}
-		ZVAL_COPY(&LIBXML(stream_context), arg);
+		LIBXML(stream_context) = context;
 	}
 }
 /* }}} */
@@ -1122,6 +1188,9 @@ PHP_FUNCTION(libxml_use_internal_errors)
 			zend_llist_destroy(LIBXML(error_list));
 			efree(LIBXML(error_list));
 			LIBXML(error_list) = NULL;
+			/* libxml_get_last_error() falls back to libxml's own last error
+			 * once the list is gone, so it must not outlive the cleared list. */
+			xmlResetLastError();
 		}
 	} else {
 		xmlSetStructuredErrorFunc(NULL, php_libxml_structured_error_handler);
@@ -1180,10 +1249,10 @@ PHP_FUNCTION(libxml_get_errors)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	if (LIBXML(error_list)) {
-		array_init(return_value);
+		array_init_size(return_value, zend_llist_count(LIBXML(error_list)));
 		xmlErrorPtr error = zend_llist_get_first(LIBXML(error_list));
 
-		while (error != NULL) {
+		while (error != NULL && !ZEND_HAS_OOM()) {
 			zval z_error;
 			php_libxml_create_error_object(&z_error, error);
 			add_next_index_zval(return_value, &z_error);
@@ -1313,6 +1382,7 @@ PHP_LIBXML_API unsigned int php_libxml_increment_node_ptr(php_libxml_node_object
 			ret_refcount = 1;
 			object->node->node = node;
 			object->node->refcount = 1;
+			object->node->read_only_depth = 0;
 			object->node->_private = private_data;
 			node->_private = object->node;
 		}
@@ -1365,6 +1435,7 @@ PHP_LIBXML_API unsigned int php_libxml_increment_doc_ref(php_libxml_node_object 
 		object->document->class_type = PHP_LIBXML_CLASS_UNSET;
 		object->document->handlers = &php_libxml_default_document_handlers;
 		object->document->quirks_mode = PHP_LIBXML_NO_QUIRKS;
+		object->document->read_only_depth = 0;
 	}
 
 	return ret_refcount;
@@ -1405,6 +1476,20 @@ PHP_LIBXML_API unsigned int php_libxml_decrement_doc_ref(php_libxml_node_object 
 	return ret_refcount;
 }
 
+PHP_LIBXML_API bool php_libxml_is_tree_read_only(const php_libxml_ref_obj *document, const xmlNode *node)
+{
+	while (node->parent != NULL) {
+		node = node->parent;
+	}
+
+	if (node->type == XML_DOCUMENT_NODE || node->type == XML_HTML_DOCUMENT_NODE) {
+		return document != NULL && document->read_only_depth > 0;
+	}
+
+	const php_libxml_node_ptr *ptr = node->_private;
+	return ptr != NULL && ptr->read_only_depth > 0;
+}
+
 PHP_LIBXML_API void php_libxml_node_free_resource(xmlNodePtr node)
 {
 	if (!node) {
@@ -1426,6 +1511,9 @@ PHP_LIBXML_API void php_libxml_node_free_resource(xmlNodePtr node)
 			break;
 		default:
 			if (node->parent == NULL || node->type == XML_NAMESPACE_DECL) {
+				if (node->type == XML_ATTRIBUTE_NODE && node->doc != NULL && ((xmlAttrPtr) node)->atype == XML_ATTRIBUTE_ID) {
+					xmlRemoveID(node->doc, (xmlAttrPtr) node);
+				}
 				php_libxml_node_free_list((xmlNodePtr) node->children);
 				if (node->type == XML_ELEMENT_NODE) {
 					php_libxml_node_free_list((xmlNodePtr) node->properties);
@@ -1451,6 +1539,7 @@ PHP_LIBXML_API void php_libxml_node_decrement_resource(php_libxml_node_object *o
 				obj_node->_private = NULL;
 			}
 		}
+		object->node = NULL;
 	}
 	if (object != NULL && object->document != NULL) {
 		/* Safe to call as if the resource were freed then doc pointer is NULL */

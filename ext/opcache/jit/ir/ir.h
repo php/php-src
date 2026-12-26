@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (Public API)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  */
 
@@ -53,18 +53,58 @@ extern "C" {
 # endif
 #endif
 
-#if defined(IR_TARGET_X86)
-# define IR_TARGET "x86"
-#elif defined(IR_TARGET_X64)
-# ifdef _WIN64
-#  define IR_TARGET "Windows-x86_64" /* 64-bit Windows use different ABI and calling convention */
+#ifndef IR_TARGET_TRIPLET
+# if defined(IR_TARGET_X64)
+#  if defined(_WIN32)
+#   define IR_TARGET_TRIPLET "x86-windows-msvc"
+#  elif defined(__APPLE__)
+#   define IR_TARGET_TRIPLET "x86-darwin"
+#  elif defined(__linux__)
+#   define IR_TARGET_TRIPLET "x86-linux-sysv"
+#  elif defined(__FreeBSD__)
+#   define IR_TARGET_TRIPLET "x86-freebsd-sysv"
+#  elif defined(__NetBSD__)
+#   define IR_TARGET_TRIPLET "x86-netbsd-sysv"
+#  elif defined(__OpenBSD__)
+#   define IR_TARGET_TRIPLET "x86-openbsd-sysv"
+#  else
+#   define IR_TARGET_TRIPLET "x86-unknown-sysv"
+#  endif
+# elif defined(IR_TARGET_X86)
+#  if defined(_WIN32)
+#   define IR_TARGET_TRIPLET "x86_64-windows-msvc"
+#  elif defined(__APPLE__)
+#   define IR_TARGET_TRIPLET "x86_64-darwin"
+#  elif defined(__linux__)
+#   define IR_TARGET_TRIPLET "x86_64-linux-sysv"
+#  elif defined(__FreeBSD__)
+#   define IR_TARGET_TRIPLET "x86_64-freebsd-sysv"
+#  elif defined(__NetBSD__)
+#   define IR_TARGET_TRIPLET "x86_64-netbsd-sysv"
+#  elif defined(__OpenBSD__)
+#   define IR_TARGET_TRIPLET "x86_64-openbsd-sysv"
+#  else
+#   define IR_TARGET_TRIPLET "x86_64-unknown-sysv"
+#  endif
+# elif defined(IR_TARGET_AARCH64)
+#  if defined(_WIN32)
+#   define IR_TARGET_TRIPLET "aarch64-windows"
+#  elif defined(__APPLE__)
+#   define IR_TARGET_TRIPLET "aarch64-darwin"
+#  elif defined(__linux__)
+#   define IR_TARGET_TRIPLET "aarch64-linux-sysv"
+#  elif defined(__FreeBSD__)
+#   define IR_TARGET_TRIPLET "aarch64-freebsd-sysv"
+#  elif defined(__NetBSD__)
+#   define IR_TARGET_TRIPLET "aarch64-netbsd-sysv"
+#  elif defined(__OpenBSD__)
+#   define IR_TARGET_TRIPLET "aarch64-openbsd-sysv"
+#  else
+#   define IR_TARGET_TRIPLET "aarch64-unknown-sysv"
+#  endif
 # else
-#  define IR_TARGET "x86_64"
+#  error "Unknown IR_TARGET"
 # endif
-#elif defined(IR_TARGET_AARCH64)
-# define IR_TARGET "aarch64"
-#else
-# error "Unknown IR target"
 #endif
 
 #if defined(__SIZEOF_SIZE_T__)
@@ -115,11 +155,23 @@ extern "C" {
 # include "ir_php.h"
 #endif
 
-/* IR Type flags (low 4 bits are used for type size) */
-#define IR_TYPE_SIGNED     (1<<4)
-#define IR_TYPE_UNSIGNED   (1<<5)
-#define IR_TYPE_FP         (1<<6)
-#define IR_TYPE_SPECIAL    (1<<7)
+#ifdef IR_TARGET_X86
+# ifndef IR_X86_I64
+#  define IR_X86_I64 1
+# endif
+#else
+# define IR_X86_I64 0
+#endif
+
+#ifndef IR_SIMD
+# define IR_SIMD 1
+#endif
+
+/* IR Type flags */
+#define IR_TYPE_SIGNED     (1<<0)
+#define IR_TYPE_UNSIGNED   (1<<1)
+#define IR_TYPE_FP         (1<<2)
+#define IR_TYPE_SPECIAL    (1<<3)
 #define IR_TYPE_BOOL       (IR_TYPE_SPECIAL|IR_TYPE_UNSIGNED)
 #define IR_TYPE_ADDR       (IR_TYPE_SPECIAL|IR_TYPE_UNSIGNED)
 #define IR_TYPE_CHAR       (IR_TYPE_SPECIAL|IR_TYPE_SIGNED)
@@ -143,15 +195,32 @@ extern "C" {
 #define IR_IS_TYPE_UNSIGNED(t) ((t) < IR_CHAR)
 #define IR_IS_TYPE_SIGNED(t)   ((t) >= IR_CHAR && (t) < IR_DOUBLE)
 #define IR_IS_TYPE_INT(t)      ((t) < IR_DOUBLE)
-#define IR_IS_TYPE_FP(t)       ((t) >= IR_DOUBLE)
+#define IR_IS_TYPE_FP(t)       ((t) >= IR_DOUBLE && (t) <= IR_FLOAT)
 
 #define IR_TYPE_ENUM(name, type, field, flags) IR_ ## name,
 
 typedef enum _ir_type {
 	IR_VOID,
 	IR_TYPES(IR_TYPE_ENUM)
-	IR_LAST_TYPE
+	IR_LAST_TYPE,
+
+	IR_BASE_TYPE_MASK = 0x0f,
+	IR_VECTOR_MASK    = 0x70,
+
+	IR_VECTOR_1       = 0x10,
+	IR_VECTOR_2       = 0x20,
+	IR_VECTOR_4       = 0x30,
+	IR_VECTOR_8       = 0x40,
+	IR_VECTOR_16      = 0x50,
+	IR_VECTOR_32      = 0x60,
+	IR_VECTOR_64      = 0x70,
 } ir_type;
+
+#define IR_IS_TYPE_SCALAR(t)   (((t) & IR_VECTOR_MASK) == 0)
+#define IR_IS_TYPE_VECTOR(t)   (((t) & IR_VECTOR_MASK) != 0)
+
+#define IR_VECTOR_BASE_TYPE(t) ((t) & IR_BASE_TYPE_MASK)
+#define IR_VECTOR_LENGTH(t)    (1U << ((((t) & IR_VECTOR_MASK) >> 4) - 1))
 
 #ifdef IR_64
 # define IR_SIZE_T          IR_U64
@@ -193,9 +262,9 @@ typedef enum _ir_type {
  * E     - control   IR_OP_FLAG_CONTROL + IR_OP_FLAG_BB_END
  * T     - control   IR_OP_FLAG_CONTROL + IR_OP_FLAG_BB_END + IR_OP_FLAG_TERMINATOR
  * l     - load      IR_OP_FLAG_MEM + IR_OP_FLAG_MEM_LOAD
- * s     - store     IR_OP_FLAG_MEM + IR_OP_FLAG_STORE
- * x     - call      IR_OP_FLAG_MEM + IR_OP_FLAG_CALL
- * a     - alloc     IR_OP_FLAG_MEM + IR_OP_FLAG_ALLOC
+ * s     - store     IR_OP_FLAG_MEM + IR_OP_FLAG_MEM_STORE
+ * x     - call      IR_OP_FLAG_MEM + IR_OP_FLAG_MEM_CALL
+ * a     - alloc     IR_OP_FLAG_MEM + IR_OP_FLAG_MEM_ALLOC
  * 0-3   - number of input edges
  * N     - number of arguments is defined in the insn->inputs_count (MERGE, PHI, CALL)
  * X1-X3 - number of extra data ops
@@ -210,12 +279,15 @@ typedef enum _ir_type {
  * arg - argument reference CALL/TAILCALL/CARG->CARG
  * src - reference to a previous control region (IF, IF_TRUE, IF_FALSE, MERGE, LOOP_BEGIN, LOOP_END, RETURN)
  * reg - data-control dependency on region (PHI, VAR, PARAM)
+ * grd - optional data-control dependency guard (DIV, MOD)
  * ret - reference to a previous RETURN instruction (RETURN)
  * str - string: variable/argument name (VAR, PARAM, CALL, TAILCALL)
  * num - number: argument number (PARAM)
  * prb - branch probability 1-99 (0 - unspecified): (IF_TRUE, IF_FALSE, CASE_VAL, CASE_DEFAULT)
  * opt - optional number
+ * alg - optional alignment
  * pro - function prototype
+ * lbl - label used as value (a reference to constant): (BEGIN)
  *
  * The order of IR opcodes is carefully selected for efficient folding.
  * - foldable instruction go first
@@ -249,21 +321,23 @@ typedef enum _ir_type {
 	_(NE,           d2C,  def, def, ___) /* not equal                   */ \
 	\
 	/* comparison ops (order matters, LT must be a modulo of 4 !!!)     */ \
-	_(LT,           d2,   def, def, ___) /* less                        */ \
-	_(GE,           d2,   def, def, ___) /* greater or equal            */ \
-	_(LE,           d2,   def, def, ___) /* less or equal               */ \
-	_(GT,           d2,   def, def, ___) /* greater                     */ \
+	_(LT,           d2,   def, def, ___) /* less (signed)               */ \
+	_(GE,           d2,   def, def, ___) /* greater or equal (signed)   */ \
+	_(LE,           d2,   def, def, ___) /* less or equal (signed)      */ \
+	_(GT,           d2,   def, def, ___) /* greater (signed)            */ \
 	_(ULT,          d2,   def, def, ___) /* unsigned less               */ \
 	_(UGE,          d2,   def, def, ___) /* unsigned greater or equal   */ \
 	_(ULE,          d2,   def, def, ___) /* unsigned less or equal      */ \
 	_(UGT,          d2,   def, def, ___) /* unsigned greater            */ \
+	_(ORDERED,      d2,   def, def, ___) /* both operands are not NAN   */ \
+	_(UNORDERED,    d2,   def, def, ___) /* one of operands is NAN      */ \
 	\
 	/* arithmetic ops                                                   */ \
 	_(ADD,          d2C,  def, def, ___) /* addition                    */ \
 	_(SUB,          d2,   def, def, ___) /* subtraction (must be ADD+1) */ \
 	_(MUL,          d2C,  def, def, ___) /* multiplication              */ \
-	_(DIV,          d2,   def, def, ___) /* division                    */ \
-	_(MOD,          d2,   def, def, ___) /* modulo                      */ \
+	_(DIV,          d3,   def, def, grd) /* division                    */ \
+	_(MOD,          d3,   def, def, grd) /* modulo                      */ \
 	_(NEG,          d1,   def, ___, ___) /* change sign                 */ \
 	_(ABS,          d1,   def, ___, ___) /* absolute value              */ \
 	/* (LDEXP, MIN, MAX, FPMATH)                                        */ \
@@ -304,6 +378,12 @@ typedef enum _ir_type {
 	_(MAX,	        d2C,  def, def, ___) /* max(op1, op2)               */ \
 	_(COND,	        d3,   def, def, def) /* op1 ? op2 : op3             */ \
 	\
+	/* SIMD vector ops                                                  */ \
+	_(EXTRACT,      d2,   def, def, ___) /* get element of vector       */ \
+	_(REPLACE,      d3,   def, def, def) /* set element of vector       */ \
+	_(SPLAT,        d1,   def, ___, ___) /* set all elements of vector  */ \
+	_(SHUFFLE,      d3,   def, def, def) /* shuffle elements of vectors */ \
+	\
 	/* data-flow and miscellaneous ops                                  */ \
 	_(VADDR,        d1,   var, ___, ___) /* load address of local var   */ \
 	_(FRAME_ADDR,   d0,   ___, ___, ___) /* function frame address      */ \
@@ -316,28 +396,35 @@ typedef enum _ir_type {
 	\
 	/* data ops                                                         */ \
 	_(PARAM,        p1X2, reg, str, num) /* incoming parameter proj.    */ \
-	_(VAR,	        p1X1, reg, str, ___) /* local variable              */ \
+	_(VAR,	        p1X2, reg, str, alg) /* local variable              */ \
 	_(FUNC_ADDR,    r0,   ___, ___, ___) /* constant func ref           */ \
 	_(FUNC,         r0,   ___, ___, ___) /* constant func ref           */ \
 	_(SYM,          r0,   ___, ___, ___) /* constant symbol ref         */ \
+	_(LABEL,        r0,   ___, ___, ___) /* label address ref           */ \
 	_(STR,          r0,   ___, ___, ___) /* constant str ref            */ \
+	_(LONG_CONST,   r0,   ___, ___, ___) /* long constant (vector)      */ \
 	\
 	/* call ops                                                         */ \
 	_(CALL,         xN,   src, def, def) /* CALL(src, func, args...)    */ \
 	_(TAILCALL,     xN,   src, def, def) /* CALL+RETURN                 */ \
 	\
 	/* memory reference and load/store ops                              */ \
-	_(ALLOCA,       a2,   src, def, ___) /* alloca(def)                 */ \
-	_(AFREE,        a2,   src, def, ___) /* revert alloca(def)          */ \
+	_(ALLOCA,       a2X1, src, def, alg) /* alloca(def)                 */ \
+	_(AFREE,        s2,   src, def, ___) /* revert alloca(def)          */ \
 	_(BLOCK_BEGIN,  a1,   src, ___, ___) /* stacksave                   */ \
-	_(BLOCK_END,    a2,   src, def, ___) /* stackrestore                */ \
+	_(BLOCK_END,    s2,   src, def, ___) /* stackrestore                */ \
 	_(VLOAD,        l2,   src, var, ___) /* load value of local var     */ \
+	_(VLOAD_v,      x2,   src, var, ___) /* volatile variant of VLOAD   */ \
 	_(VSTORE,       s3,   src, var, def) /* store value to local var    */ \
+	_(VSTORE_v,     s3,   src, var, def) /* volatile variant of VSTORE  */ \
 	_(RLOAD,        l1X2, src, num, opt) /* load value from register    */ \
 	_(RSTORE,       s2X1, src, def, num) /* store value into register   */ \
 	_(LOAD,         l2,   src, ref, ___) /* load from memory            */ \
+	_(LOAD_v,       x2,   src, ref, ___) /* volatile variant of VLOAD   */ \
 	_(STORE,        s3,   src, ref, def) /* store to memory             */ \
-	_(TLS,          l1X2, src, num, num) /* thread local variable       */ \
+	_(STORE_v,      s3,   src, ref, def) /* volatile variant of VSTORE  */ \
+	_(TLS_ADDR,     l1X2, src, num, num) /* TLS_ADDR(_, module, offset) */ \
+	                                     /* for static TLS module is -1 */ \
 	_(TRAP,         x1,   src, ___, ___) /* DebugBreak                  */ \
 	/* memory reference ops (A, H, U, S, TMP, STR, NEW, X, V) ???       */ \
 	\
@@ -358,7 +445,7 @@ typedef enum _ir_type {
 	/* control-flow nodes                                               */ \
 	_(START,        S0X1, ret, ___, ___) /* function start              */ \
 	_(ENTRY,        S1X1, src, num, ___) /* entry with a fake src edge  */ \
-	_(BEGIN,        S1,   src, ___, ___) /* block start                 */ \
+	_(BEGIN,        S1X1, src, lbl, ___) /* block start, optional &&lbl */ \
 	_(IF_TRUE,      S1X1, src, prb, ___) /* IF TRUE proj.               */ \
 	_(IF_FALSE,     S1X1, src, prb, ___) /* IF FALSE proj.              */ \
 	_(CASE_VAL,     S2X1, src, def, prb) /* switch proj.                */ \
@@ -370,9 +457,18 @@ typedef enum _ir_type {
 	_(LOOP_END,     E1,   src, ___, ___) /* loop end                    */ \
 	_(IF,           E2,   src, def, ___) /* conditional control split   */ \
 	_(SWITCH,       E2,   src, def, ___) /* multi-way control split     */ \
+	_(IGOTO,        E2,   src, def, ___) /* computed goto (internal)    */ \
+	_(IJMP,         T2X1, src, def, ret) /* computed goto (terminating) */ \
 	_(RETURN,       T2X1, src, def, ret) /* function return             */ \
-	_(IJMP,         T2X1, src, def, ret) /* computed goto               */ \
 	_(UNREACHABLE,  T1X2, src, ___, ret) /* unreachable (tailcall, etc) */ \
+	\
+	/* inline assembler                                                 */ \
+	_(ASM,          xN,   src, def, def) /* GCC inline assembler        */ \
+	                                     /* op2 - asm template string   */ \
+	                                     /* op3 - asm constraint string */ \
+	                                     /* opN - asm input argument    */ \
+	_(ASM_OUT,      x1,   src, ___, ___) /* ASM data output projection  */ \
+	_(ASM_GOTO,     E1,   src, ___, ___) /* ASM goto (bb end after ASM) */ \
 	\
 	/* deoptimization helper                                            */ \
 	_(EXITCALL,     x2,   src, def, ___) /* save CPU regs and call op2  */ \
@@ -398,10 +494,23 @@ typedef enum _ir_op {
 #define IR_OPTX(op, type, n) ((uint32_t)(op) | ((uint32_t)(type) << IR_OPT_TYPE_SHIFT) | ((uint32_t)(n) << IR_OPT_INPUTS_SHIFT))
 #define IR_OPT_TYPE(opt)     (((opt) & IR_OPT_TYPE_MASK) >> IR_OPT_TYPE_SHIFT)
 
-/* IR References */
+/* "opt" modifiers */
+#define IR_COPY_HARD         (1<<0)
+
+#define IR_VA_ARG_SIZE(op3)  (((uint32_t)(op3) >> 3))
+#define IR_VA_ARG_ALIGN(op3) (1U << ((uint32_t)(op3) & 0x7))
+#define IR_VA_ARG_OP3(s, a)  (((s) << 3) | ir_ntzl(a))
+
+/* IR Reference: index of ir_insn in ir_ctx.ir_base[], positive - instructions, negaive - constants */
 typedef int32_t ir_ref;
 
 #define IR_IS_CONST_REF(ref) ((ref) < 0)
+
+/* IR String: string index; positive - index in ir_strtab, negative - resolved through loader.get_str() */
+typedef int32_t ir_str;
+
+#define IR_IS_EXT_STR(str)   ((str) < 0)
+#define IR_EXT_STR(str)      (-(str))
 
 /* IR Constant Value */
 #define IR_UNUSED            0
@@ -434,8 +543,8 @@ typedef union _ir_val {
 			int32_t                    i32;
 			float                      f;
 			ADDR_MEMBER
-			ir_ref                     name;
-			ir_ref                     str;
+			ir_str                     name;
+			ir_str                     str;
 			IR_STRUCT_LOHI(
 				union {
 					uint16_t           u16;
@@ -474,6 +583,7 @@ typedef struct _ir_insn {
 					uint16_t           inputs_count;       /* number of input control edges for MERGE, PHI, CALL, TAILCALL */
 					uint16_t           prev_insn_offset;   /* 16-bit backward offset from current instruction for CSE */
 					uint16_t           proto;
+					uint16_t           long_const_size;
 				}
 			);
 			uint32_t                   optx;
@@ -511,57 +621,80 @@ typedef struct _ir_strtab {
 
 #define ir_strtab_count(strtab) (strtab)->count
 
-typedef void (*ir_strtab_apply_t)(const char *str, uint32_t len, ir_ref val);
+typedef void (*ir_strtab_apply_t)(const char *str, uint32_t len, ir_str val);
 
 void ir_strtab_init(ir_strtab *strtab, uint32_t count, uint32_t buf_size);
-ir_ref ir_strtab_lookup(ir_strtab *strtab, const char *str, uint32_t len, ir_ref val);
-ir_ref ir_strtab_find(const ir_strtab *strtab, const char *str, uint32_t len);
-ir_ref ir_strtab_update(ir_strtab *strtab, const char *str, uint32_t len, ir_ref val);
-const char *ir_strtab_str(const ir_strtab *strtab, ir_ref idx);
-const char *ir_strtab_strl(const ir_strtab *strtab, ir_ref idx, size_t *len);
+ir_str ir_strtab_lookup(ir_strtab *strtab, const char *str, uint32_t len, ir_str val);
+ir_str ir_strtab_find(const ir_strtab *strtab, const char *str, uint32_t len);
+ir_str ir_strtab_update(ir_strtab *strtab, const char *str, uint32_t len, ir_str val);
+void ir_strtab_set(ir_strtab *strtab, const char *str, uint32_t len, ir_str val);
+const char *ir_strtab_str(const ir_strtab *strtab, ir_str idx);
+const char *ir_strtab_strl(const ir_strtab *strtab, ir_str idx, size_t *len);
 void ir_strtab_apply(const ir_strtab *strtab, ir_strtab_apply_t func);
 void ir_strtab_free(ir_strtab *strtab);
 
 /* IR Context Flags */
-#define IR_FUNCTION            (1<<0) /* Generate a function. */
-#define IR_FASTCALL_FUNC       (1<<1) /* Generate a function with fastcall calling convention, x86 32-bit only. */
-#define IR_VARARG_FUNC         (1<<2)
-#define IR_BUILTIN_FUNC        (1<<3)
-#define IR_STATIC              (1<<4)
-#define IR_EXTERN              (1<<5)
-#define IR_CONST               (1<<6)
+#define IR_PROTO_MASK          0xff
+#define IR_CALL_CONV_MASK      0x0f
 
-#define IR_INITIALIZED         (1<<7) /* sym data flag: constant or an initialized variable */
-#define IR_CONST_STRING        (1<<8) /* sym data flag: constant string */
+#define IR_VARARG_FUNC         (1<<4)
+#define IR_CONST_FUNC          (1<<5)
+#define IR_PURE_FUNC           (1<<6)
 
-#define IR_SKIP_PROLOGUE       (1<<8) /* Don't generate function prologue. */
-#define IR_USE_FRAME_POINTER   (1<<9)
-#define IR_PREALLOCATED_STACK  (1<<10)
-#define IR_NO_STACK_COMBINE    (1<<11)
-#define IR_START_BR_TARGET     (1<<12)
-#define IR_ENTRY_BR_TARGET     (1<<13)
-#define IR_GEN_ENDBR           (1<<14)
-#define IR_MERGE_EMPTY_ENTRIES (1<<15)
+#define IR_CONST               (1<<5)
+#define IR_INITIALIZED         (1<<6) /* sym data flag: constant or an initialized variable */
+#define IR_CONST_STRING        (1<<7) /* sym data flag: constant string */
 
-#define IR_OPT_INLINE          (1<<16)
-#define IR_OPT_FOLDING         (1<<17)
-#define IR_OPT_CFG             (1<<18) /* merge BBs, by remove END->BEGIN nodes during CFG construction */
-#define IR_OPT_MEM2SSA         (1<<19)
-#define IR_OPT_CODEGEN         (1<<20)
-#define IR_GEN_NATIVE          (1<<21)
-#define IR_GEN_CODE            (1<<22) /* C or LLVM */
+#define IR_FUNCTION            (1<<8) /* Generate a function. */
+#define IR_STATIC              (1<<9)
+#define IR_EXTERN              (1<<10)
 
-#define IR_GEN_CACHE_DEMOTE    (1<<23) /* Demote the generated code from closest CPU caches */
+#define IR_USE_FRAME_POINTER   (1<<11)
+#define IR_NO_STACK_COMBINE    (1<<12)
+#define IR_GEN_ENDBR           (1<<13)
+#define IR_GEN_CACHE_DEMOTE    (1<<14) /* Demote the generated code from closest CPU caches */
 
-/* debug related */
-#ifdef IR_DEBUG
-# define IR_DEBUG_SCCP         (1<<26)
-# define IR_DEBUG_GCM          (1<<27)
-# define IR_DEBUG_GCM_SPLIT    (1<<28)
-# define IR_DEBUG_SCHEDULE     (1<<29)
-# define IR_DEBUG_RA           (1<<30)
-# define IR_DEBUG_BB_SCHEDULE  (1U<<31)
+#define IR_SKIP_PROLOGUE       (1<<15) /* Don't generate function prologue. */
+#define IR_START_BR_TARGET     (1<<16)
+#define IR_ENTRY_BR_TARGET     (1<<17)
+#define IR_MERGE_EMPTY_ENTRIES (1<<18)
+
+#define IR_OPT_INLINE          (1<<19)
+#define IR_OPT_FOLDING         (1<<20)
+#define IR_OPT_CFG             (1<<21) /* merge BBs, by remove END->BEGIN nodes during CFG construction */
+#define IR_OPT_MEM2SSA         (1<<22)
+#define IR_OPT_CODEGEN         (1<<23)
+#define IR_OPT_TAILCALL        (1<<24)
+#define IR_NO_OPT              (1<<25)
+
+#define IR_ABORT_ON_ERROR      (1<<26) /* Abort on internal errors instead of reporting through ctx->status */
+
+/* Calling Conventions */
+#define IR_CC_DEFAULT          0x00
+#define IR_CC_BUILTIN          0x01
+#define IR_CC_FASTCALL         0x02
+#define	IR_CC_PRESERVE_NONE    0x03
+
+#if defined(IR_TARGET_X64)
+# define IR_CC_X86_64_SYSV     0x08
+# define IR_CC_X86_64_MS       0x09
+#elif defined(IR_TARGET_AARCH64)
+# define IR_CC_AARCH64_SYSV    0x08
+# define IR_CC_AARCH64_DARWIN  0x09
 #endif
+
+/* Deprecated constants */
+#define IR_BUILTIN_FUNC        IR_CC_BUILTIN
+#define IR_FASTCALL_FUNC       IR_CC_FASTCALL
+
+/* Flags for ir_ctx.debug_flags (they work only in "debug" build) */
+#define IR_DEBUG_SCCP          (1<<0)
+#define IR_DEBUG_GCM           (1<<1)
+#define IR_DEBUG_GCM_SPLIT     (1<<2)
+#define IR_DEBUG_SCHEDULE      (1<<3)
+#define IR_DEBUG_RA            (1<<4)
+#define IR_DEBUG_BB_SCHEDULE   (1<<5)
+#define IR_DEBUG_DESSA         (1<<6)
 
 typedef struct _ir_ctx           ir_ctx;
 typedef struct _ir_use_list      ir_use_list;
@@ -589,8 +722,9 @@ typedef struct _ir_code_buffer {
 typedef struct {
 	int   size;
 	int   align;
-	int   offset;
 } ir_value_param;
+
+typedef struct _ir_bitqueue ir_bitqueue;
 
 #define IR_CONST_HASH_SIZE 64
 
@@ -606,9 +740,11 @@ struct _ir_ctx {
 	uint32_t           flags2;                  /* IR context private flags (see IR_* defines in ir_private.h) */
 	ir_type            ret_type;                /* Function return type */
 	uint32_t           mflags;                  /* CPU specific flags (see IR_X86_... macros below) */
+	uint32_t           debug_flags;             /* Debug flags (see IR_DEBUG_... macros, work only in DEBUG build) */
 	int32_t            status;                  /* non-zero error code (see IR_ERROR_... macros), app may use negative codes */
 	ir_ref             fold_cse_limit;          /* CSE finds identical insns backward from "insn_count" to "fold_cse_limit" */
 	ir_insn            fold_insn;               /* temporary storage for folding engine */
+	ir_bitqueue       *iter_worklist;
 	ir_value_param    *value_params;            /* information about "by-val" struct parameters */
 	ir_hashtab        *binding;
 	ir_use_list       *use_lists;               /* def->use lists for each instruction */
@@ -621,8 +757,9 @@ struct _ir_ctx {
 	uint32_t          *cfg_map;                 /* map of instructions to basic block number */
 	uint32_t          *cfg_schedule;            /* BB order for code generation */
 	uint32_t          *rules;                   /* array of target specific code-generation rules (for each instruction) */
-	uint32_t          *vregs;
-	ir_ref             vregs_count;
+	int32_t           *vregs;                   /* map of insns to virtual regs (positive) or stack slots (negative) */
+	int32_t            vregs_count;
+	ir_str             func_name;               /* Function name (should be set through ir_string()/ir_stringl()) */
 	int32_t            spill_base;              /* base register for special spill area (e.g. PHP VM frame pointer) */
 	uint64_t           fixed_regset;            /* fixed registers, excluded for regular register allocation */
 	int32_t            fixed_stack_red_zone;    /* reusable stack allocated by caller (default 0) */
@@ -637,6 +774,7 @@ struct _ir_ctx {
 	ir_arena          *arena;
 	ir_live_range     *unused_ranges;
 	ir_regs           *regs;
+	int8_t            *tmp_regs;                /* additional tmp registers, used for COND(I64, _, _) and SIMD */
 	ir_strtab         *fused_regs;
 	ir_ref            *prev_ref;
 	union {
@@ -646,7 +784,6 @@ struct _ir_ctx {
 		ir_ref         vars;                    /* list of VARs (used by register allocator) */
 	};
 	ir_snapshot_create_t   snapshot_create;
-	int32_t            stack_frame_alignment;
 	int32_t            stack_frame_size;        /* spill stack frame size (used by register allocator and code generator) */
 	int32_t            call_stack_size;         /* stack for parameter passing (used by register allocator and code generator) */
 	uint64_t           used_preserved_regs;
@@ -692,38 +829,45 @@ ir_ref ir_const_float(ir_ctx *ctx, float c);
 ir_ref ir_const_double(ir_ctx *ctx, double c);
 ir_ref ir_const_addr(ir_ctx *ctx, uintptr_t c);
 
-ir_ref ir_const_func_addr(ir_ctx *ctx, uintptr_t c, ir_ref proto);
-ir_ref ir_const_func(ir_ctx *ctx, ir_ref str, ir_ref proto);
-ir_ref ir_const_sym(ir_ctx *ctx, ir_ref str);
-ir_ref ir_const_str(ir_ctx *ctx, ir_ref str);
+ir_ref ir_const_func_addr(ir_ctx *ctx, uintptr_t c, ir_str proto);
+ir_ref ir_const_func(ir_ctx *ctx, ir_str str, ir_str proto);
+ir_ref ir_const_sym(ir_ctx *ctx, ir_str str);
+ir_ref ir_const_str(ir_ctx *ctx, ir_str str);
+ir_ref ir_const_label(ir_ctx *ctx, ir_str str);
 
 ir_ref ir_unique_const_addr(ir_ctx *ctx, uintptr_t c);
 
+ir_ref ir_long_const(ir_ctx *ctx, ir_type type, size_t size);
+void *ir_long_const_ptr(ir_ctx *ctx, ir_ref ref);
+ir_ref ir_long_const_commit(ir_ctx *ctx, ir_ref ref);
+
+ir_ref ir_const_vector(ir_ctx *ctx, ir_type type);
+
 void ir_print_const(const ir_ctx *ctx, const ir_insn *insn, FILE *f, bool quoted);
 
-ir_ref ir_str(ir_ctx *ctx, const char *s);
-ir_ref ir_strl(ir_ctx *ctx, const char *s, size_t len);
-const char *ir_get_str(const ir_ctx *ctx, ir_ref idx);
-const char *ir_get_strl(const ir_ctx *ctx, ir_ref idx, size_t *len);
+ir_str ir_string(ir_ctx *ctx, const char *s);
+ir_str ir_stringl(ir_ctx *ctx, const char *s, size_t len);
+const char *ir_get_str(const ir_ctx *ctx, ir_str idx);
+const char *ir_get_strl(const ir_ctx *ctx, ir_str idx, size_t *len);
 
 #define IR_MAX_PROTO_PARAMS 255
 
 typedef struct _ir_proto_t {
-	uint8_t flags;
+	uint8_t flags; /* first 8 bits of ir_ctx.flags */
 	uint8_t ret_type;
 	uint8_t params_count;
 	uint8_t param_types[5];
 } ir_proto_t;
 
-ir_ref ir_proto_0(ir_ctx *ctx, uint8_t flags, ir_type ret_type);
-ir_ref ir_proto_1(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1);
-ir_ref ir_proto_2(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2);
-ir_ref ir_proto_3(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3);
-ir_ref ir_proto_4(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3,
+ir_str ir_proto_0(ir_ctx *ctx, uint8_t flags, ir_type ret_type);
+ir_str ir_proto_1(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1);
+ir_str ir_proto_2(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2);
+ir_str ir_proto_3(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3);
+ir_str ir_proto_4(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3,
                                                                 ir_type t4);
-ir_ref ir_proto_5(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3,
+ir_str ir_proto_5(ir_ctx *ctx, uint8_t flags, ir_type ret_type, ir_type t1, ir_type t2, ir_type t3,
                                                                 ir_type t4, ir_type t5);
-ir_ref ir_proto(ir_ctx *ctx, uint8_t flags, ir_type ret_type, uint32_t params_counts, uint8_t *param_types);
+ir_str ir_proto(ir_ctx *ctx, uint8_t flags, ir_type ret_type, uint32_t params_counts, uint8_t *param_types);
 
 ir_ref ir_emit(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3);
 
@@ -734,7 +878,7 @@ ir_ref ir_emit3(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3);
 
 ir_ref ir_emit_N(ir_ctx *ctx, uint32_t opt, int32_t count);
 void   ir_set_op(ir_ctx *ctx, ir_ref ref, int32_t n, ir_ref val);
-ir_ref ir_get_op(ir_ctx *ctx, ir_ref ref, int32_t n);
+ir_ref ir_get_op(const ir_ctx *ctx, ir_ref ref, int32_t n);
 
 IR_ALWAYS_INLINE void ir_set_op1(ir_ctx *ctx, ir_ref ref, ir_ref val)
 {
@@ -763,16 +907,21 @@ IR_ALWAYS_INLINE void ir_insn_set_op(ir_insn *insn, int32_t n, ir_ref val)
 	*p = val;
 }
 
-IR_ALWAYS_INLINE uint32_t ir_insn_find_op(const ir_insn *insn, ir_ref val)
+IR_ALWAYS_INLINE uint32_t ir_insn_find_op_ex(const ir_insn *insn, ir_ref val, int start)
 {
 	int i, n = insn->inputs_count;
 
-	for (i = 1; i <= n; i++) {
+	for (i = start; i <= n; i++) {
 		if (ir_insn_op(insn, i) == val) {
 			return i;
 		}
 	}
 	return 0;
+}
+
+IR_ALWAYS_INLINE uint32_t ir_insn_find_op(const ir_insn *insn, ir_ref val)
+{
+	return ir_insn_find_op_ex(insn, val, 1);
 }
 
 ir_ref ir_fold(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3);
@@ -783,7 +932,9 @@ ir_ref ir_fold2(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2);
 ir_ref ir_fold3(ir_ctx *ctx, uint32_t opt, ir_ref op1, ir_ref op2, ir_ref op3);
 
 ir_ref ir_param(ir_ctx *ctx, ir_type type, ir_ref region, const char *name, int pos);
+ir_ref ir_param_ex(ir_ctx *ctx, ir_type type, ir_ref region, ir_str name, int pos);
 ir_ref ir_var(ir_ctx *ctx, ir_type type, ir_ref region, const char *name);
+ir_ref ir_var_ex(ir_ctx *ctx, ir_type type, ir_ref region, ir_str name);
 
 /* IR Binding */
 ir_ref ir_bind(ir_ctx *ctx, ir_ref var, ir_ref def);
@@ -825,18 +976,28 @@ int ir_coalesce(ir_ctx *ctx);
 int ir_compute_dessa_moves(ir_ctx *ctx);
 int ir_reg_alloc(ir_ctx *ctx);
 
+/* Fast Register Allocation (implementation in ir_ra_fast.c) */
+int ir_reg_alloc_fast(ir_ctx *ctx);
+
+#define ir_reg_alloc_O0(_ctx) ir_reg_alloc_fast(_ctx)
+
 int ir_regs_number(void);
 bool ir_reg_is_int(int32_t reg);
 const char *ir_reg_name(int8_t reg, ir_type type);
-int32_t ir_get_spill_slot_offset(ir_ctx *ctx, ir_ref ref);
+int32_t ir_get_spill_slot_offset(const ir_ctx *ctx, ir_ref ref);
 
 /* Target CPU instruction selection and code generation (see ir_x86.c) */
 int ir_match(ir_ctx *ctx);
 void *ir_emit_code(ir_ctx *ctx, size_t *size);
 
-bool ir_needs_thunk(ir_code_buffer *code_buffer, void *addr);
+bool ir_needs_thunk(const ir_code_buffer *code_buffer, void *addr);
 void *ir_emit_thunk(ir_code_buffer *code_buffer, void *addr, size_t *size_ptr);
 void ir_fix_thunk(void *thunk_entry, void *addr);
+
+#if defined(_MSC_VER) && defined(IR_TARGET_X86)
+/* MSVC doesn't enforce 16-byte stack alignment */
+int ir_call_with_aligned_stack(int (*func)(int, const char**), int argc, const char **argv);
+#endif
 
 /* Target address resolution (implementation in ir_emit.c) */
 void *ir_resolve_sym_name(const char *name);
@@ -888,9 +1049,12 @@ struct _ir_loader {
 	bool (*sym_data_end)      (ir_loader *loader, uint32_t flags);
 	bool (*func_init)         (ir_loader *loader, ir_ctx *ctx, const char *name);
 	bool (*func_process)      (ir_loader *loader, ir_ctx *ctx, const char *name);
-	void*(*resolve_sym_name)  (ir_loader *loader, const char *name, uint32_t flags);
+	void*(*resolve_sym_name)  (ir_loader *loader, ir_ctx *ctx, ir_str name, uint32_t flags);
 	bool (*has_sym)           (ir_loader *loader, const char *name);
 	bool (*add_sym)           (ir_loader *loader, const char *name, void *addr);
+	bool (*add_label)         (ir_loader *loader, const char *name, void *addr);
+	const char * (*get_str)   (ir_loader *loader, ir_str idx);
+	const char * (*get_strl)  (ir_loader *loader, ir_str idx, size_t *len);
 };
 
 void ir_loader_init(void);
@@ -909,13 +1073,15 @@ int ir_load_llvm_asm(ir_loader *loader, const char *filename);
 #define IR_SAVE_REGS       (1<<4) /* add info about selected registers */
 #define IR_SAVE_SAFE_NAMES (1<<5) /* add '@' prefix to symbol names */
 
+void ir_print_func_proto(const ir_ctx *ctx, const char *name, bool prefix, FILE *f);
 void ir_print_proto(const ir_ctx *ctx, ir_ref proto, FILE *f);
 void ir_print_proto_ex(uint8_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f);
+void ir_print_type_cname(ir_type type, FILE *f);
 void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f);
 
 /* IR debug dump API (implementation in ir_dump.c) */
 void ir_dump(const ir_ctx *ctx, FILE *f);
-void ir_dump_dot(const ir_ctx *ctx, const char *name, FILE *f);
+void ir_dump_dot(const ir_ctx *ctx, const char *name, const char *comments, FILE *f);
 void ir_dump_use_lists(const ir_ctx *ctx, FILE *f);
 void ir_dump_cfg(ir_ctx *ctx, FILE *f);
 void ir_dump_cfg_map(const ir_ctx *ctx, FILE *f);
@@ -925,15 +1091,26 @@ void ir_dump_codegen(const ir_ctx *ctx, FILE *f);
 /* IR to C conversion (implementation in ir_emit_c.c) */
 int ir_emit_c(ir_ctx *ctx, const char *name, FILE *f);
 void ir_emit_c_func_decl(const char *name, uint32_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f);
-void ir_emit_c_sym_decl(const char *name, uint32_t flags, FILE *f);
+void ir_emit_c_sym_decl(const char *name, uint32_t flags, size_t size, FILE *f);
+void ir_emit_c_sym_data_str(size_t pos, const char *str, size_t len, FILE *f);
+void ir_emit_c_sym_data(size_t pos, const void *data, size_t size, FILE *f);
+void ir_emit_c_sym_data_pad(size_t pos, size_t size, FILE *f);
+void ir_emit_c_sym_data_ref(size_t pos, ir_op op, const char *ref, uintptr_t offset, FILE *f);
+void ir_emit_c_sym_data_end(uint32_t flags, FILE *f);
 
 /* IR to LLVM conversion (implementation in ir_emit_llvm.c) */
 int ir_emit_llvm(ir_ctx *ctx, const char *name, FILE *f);
 void ir_emit_llvm_func_decl(const char *name, uint32_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f);
-void ir_emit_llvm_sym_decl(const char *name, uint32_t flags, FILE *f);
+void ir_emit_llvm_sym_decl(const char *name, uint32_t flags, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_str(size_t pos, const char *str, size_t len, FILE *f);
+void ir_emit_llvm_sym_data(size_t pos, const void *data, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_pad(size_t pos, size_t size, FILE *f);
+void ir_emit_llvm_sym_data_ref(size_t pos, ir_op op, const char *ref, uintptr_t offset, FILE *f);
+void ir_emit_llvm_sym_data_end(uint32_t flags, FILE *f);
 
 /* IR verification API (implementation in ir_check.c) */
 bool ir_check(const ir_ctx *ctx);
+bool ir_check_prototype(const ir_ctx *ctx, uint32_t flags, uint8_t ret_type, uint32_t params_count, uint8_t *param_types);
 void ir_consistency_check(void);
 
 /* Code patching (implementation in ir_patch.c) */
@@ -949,7 +1126,8 @@ int ir_patch(const void *code, size_t size, uint32_t jmp_table_size, const void 
 # define IR_X86_AVX      (1<<5)
 # define IR_X86_AVX2     (1<<6)
 # define IR_X86_BMI1     (1<<7)
-# define IR_X86_CLDEMOTE (1<<8)
+# define IR_X86_BMI2     (1<<8)
+# define IR_X86_CLDEMOTE (1<<9)
 #endif
 
 uint32_t ir_cpuinfo(void);
@@ -965,14 +1143,16 @@ IR_ALWAYS_INLINE void *ir_jit_compile(ir_ctx *ctx, int opt_level, size_t *size)
 			// IR_ASSERT(0 && "IR_OPT_FOLDING is incompatible with -O0");
 			return NULL;
 		}
-		ctx->flags &= ~(IR_OPT_CFG | IR_OPT_CODEGEN);
+		ctx->flags &= ~(IR_OPT_CFG | IR_OPT_CODEGEN | IR_OPT_TAILCALL);
+		ctx->flags |= IR_NO_OPT;
 
 		ir_build_def_use_lists(ctx);
 
 		if (!ir_build_cfg(ctx)
 		 || !ir_match(ctx)
 		 || !ir_assign_virtual_registers(ctx)
-		 || !ir_compute_dessa_moves(ctx)) {
+		 || !ir_compute_dessa_moves(ctx)
+		 || !ir_reg_alloc_O0(ctx)) {
 			return NULL;
 		}
 
@@ -982,7 +1162,7 @@ IR_ALWAYS_INLINE void *ir_jit_compile(ir_ctx *ctx, int opt_level, size_t *size)
 			// IR_ASSERT(0 && "IR_OPT_FOLDING must be set in ir_init() for -O1 and -O2");
 			return NULL;
 		}
-		ctx->flags |= IR_OPT_CFG | IR_OPT_CODEGEN;
+		ctx->flags |= IR_OPT_CFG | IR_OPT_CODEGEN | IR_OPT_TAILCALL;
 
 		ir_build_def_use_lists(ctx);
 
@@ -1032,6 +1212,9 @@ IR_ALWAYS_INLINE void *ir_jit_compile(ir_ctx *ctx, int opt_level, size_t *size)
 #define IR_ERROR_UNSUPPORTED_CODE_RULE           3
 #define IR_ERROR_LINK                            4
 #define IR_ERROR_ENCODE                          5
+#define IR_ERROR_TOO_LARGE                       6
+#define IR_ERROR_FUSION                          7
+#define IR_ERROR_LLVM_UNSUPPORTED                8
 
 /* IR Memmory Allocation */
 #ifndef ir_mem_malloc

@@ -1,12 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,	  |
-   | that is bundled with this package in the file LICENSE, and is		  |
-   | available through the world-wide-web at the following url:			  |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to		  |
-   | license@php.net so we can mail you a copy immediately.				  |
+   | Copyright © The PHP Group and Contributors.                          |
+   +----------------------------------------------------------------------+
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Ed Batutis <ed@batutis.com>								  |
    +----------------------------------------------------------------------+
@@ -18,72 +18,89 @@
 
 #if __cplusplus >= 201703L
 #include <string_view>
-#include <unicode/unistr.h>
 #endif
+#include <unicode/normalizer2.h>
+#include <unicode/unistr.h>
 
-extern "C" {
 #include "php_intl.h"
-#include <unicode/unorm2.h>
 #include "normalizer.h"
 #include "normalizer_class.h"
 #include "intl_convert.h"
-}
 #include <unicode/utf8.h>
 
 
-static const UNormalizer2 *intl_get_normalizer(zend_long form, UErrorCode *err)
+static const icu::Normalizer2 *intl_get_normalizer(zend_long form, UErrorCode *err)
 {/*{{{*/
 	switch (form)
 	{
 		case NORMALIZER_FORM_C:
-			return unorm2_getNFCInstance(err);
-			break;
+			return icu::Normalizer2::getNFCInstance(*err);
 		case NORMALIZER_FORM_D:
-			return unorm2_getNFDInstance(err);
-			break;
+			return icu::Normalizer2::getNFDInstance(*err);
 		case NORMALIZER_FORM_KC:
-			return unorm2_getNFKCInstance(err);
-			break;
+			return icu::Normalizer2::getNFKCInstance(*err);
 		case NORMALIZER_FORM_KD:
-			return unorm2_getNFKDInstance(err);
-			break;
+			return icu::Normalizer2::getNFKDInstance(*err);
 		case NORMALIZER_FORM_KC_CF:
-			return unorm2_getNFKCCasefoldInstance(err);
-			break;
+			return icu::Normalizer2::getNFKCCasefoldInstance(*err);
 	}
 
 	*err = U_ILLEGAL_ARGUMENT_ERROR;
 	return NULL;
 }/*}}}*/
 
+static bool intl_normalizer_is_ascii(const char *str, size_t len)
+{
+	const unsigned char *p = (const unsigned char *) str;
+	const unsigned char *end = p + len;
+
+	while (end - p >= (ptrdiff_t) sizeof(uint64_t)) {
+		uint64_t chunk;
+		memcpy(&chunk, p, sizeof(chunk));
+		if (chunk & UINT64_C(0x8080808080808080)) {
+			return false;
+		}
+		p += sizeof(chunk);
+	}
+	while (p < end) {
+		if (*p++ & 0x80) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static int32_t intl_normalize(zend_long form, const UChar *src, int32_t src_len, UChar *dst, int32_t dst_len, UErrorCode *err)
 {/*{{{*/
-	const UNormalizer2 *norm = intl_get_normalizer(form, err);
-	if (U_FAILURE(*err)) {
+	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
+	if (UNEXPECTED(U_FAILURE(*err))) {
 		return -1;
 	}
 
-	return unorm2_normalize(norm, src, src_len, dst, dst_len, err);
+	icu::UnicodeString usrc(false, src, src_len);
+	icu::UnicodeString udst(dst, 0, dst_len);
+
+	norm->normalize(usrc, udst, *err);
+	return udst.extract(dst, dst_len, *err);
 }/*}}}*/
 
 static UBool intl_is_normalized(zend_long form, const UChar *uinput, int32_t uinput_len, UErrorCode *err)
 {/*{{{*/
-	const UNormalizer2 *norm = intl_get_normalizer(form, err);
+	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
 
-	if(U_FAILURE(*err)) {
+	if (UNEXPECTED(U_FAILURE(*err))) {
 		return false;
 	}
 
-	return unorm2_isNormalized(norm, uinput, uinput_len, err);
+	return norm->isNormalized(icu::UnicodeString(false, uinput, uinput_len), *err);
 }/*}}}*/
 
 /* {{{ Normalize a string. */
-U_CFUNC PHP_FUNCTION( normalizer_normalize )
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 {
-	char*			input = NULL;
+	zend_string *input;
 	/* form is optional, defaults to FORM_C */
 	zend_long	    form = NORMALIZER_DEFAULT;
-	size_t			input_len = 0;
 
 	UChar*			uinput = NULL;
 	int32_t		    uinput_len = 0;
@@ -97,14 +114,12 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 
 	int32_t			size_needed;
 
-	intl_error_reset( NULL );
 
-	/* Parse parameters. */
-	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "s|l",
-				&input, &input_len, &form ) == FAILURE )
-	{
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STR(input)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(form)
+	ZEND_PARSE_PARAMETERS_END();
 
 	expansion_factor = 1;
 
@@ -120,8 +135,13 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 		case NORMALIZER_FORM_KC_CF:
 			break;
 		default:
-			zend_argument_value_error(2, "must be a a valid normalization form");
+			zend_argument_value_error(2, "must be a valid normalization form");
 			RETURN_THROWS();
+	}
+
+	if (form != NORMALIZER_FORM_KC_CF && ZSTR_LEN(input) <= INT32_MAX
+			&& intl_normalizer_is_ascii(ZSTR_VAL(input), ZSTR_LEN(input))) {
+		RETURN_STR_COPY(input);
 	}
 
 	/*
@@ -129,7 +149,7 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 	 */
 
 	/* First convert the string to UTF-16. */
-	intl_convert_utf8_to_utf16(&uinput, &uinput_len, input, input_len, &status );
+	intl_convert_utf8_to_utf16(&uinput, &uinput_len, ZSTR_VAL(input), ZSTR_LEN(input), &status );
 
 	if( U_FAILURE( status ) )
 	{
@@ -147,7 +167,10 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 
 	/* Allocate memory for the destination buffer for normalization */
 	uret_len = uinput_len * expansion_factor;
-	uret_buf = eumalloc( uret_len + 1 );
+	uret_buf = (UChar*)safe_femalloc(uret_len + 1, sizeof(UChar), 0, /* fallible */ true);
+	if (!uret_buf) {
+		RETURN_OOM();
+	}
 
 	/* normalize */
 	size_needed = intl_normalize(form, uinput, uinput_len, uret_buf, uret_len, &status);
@@ -156,7 +179,7 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 	 * (U_BUFFER_OVERFLOW_ERROR means that *target buffer is not large enough).
 	 * (U_STRING_NOT_TERMINATED_WARNING usually means that the input string is empty).
 	 */
-	if( U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING ) {
+	if (UNEXPECTED(U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING)) {
 		intl_error_set_custom_msg( NULL, "Error normalizing string");
 		efree( uret_buf );
 		efree( uinput );
@@ -168,7 +191,11 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 		 * uret_buf =  eurealloc(uret_buf, size_needed + 1);
 		 */
 		efree( uret_buf );
-		uret_buf = eumalloc( size_needed + 1 );
+		uret_buf = (UChar*)safe_femalloc(size_needed + 1, sizeof(UChar), 0, /* fallible */ true);
+		if (!uret_buf) {
+			efree(uinput);
+			RETURN_OOM();
+		}
 		uret_len = size_needed;
 
 		status = U_ZERO_ERROR;
@@ -177,7 +204,7 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 		size_needed = intl_normalize(form, uinput, uinput_len, uret_buf, uret_len, &status);
 
 		/* Bail out if an unexpected error occurred. */
-		if( U_FAILURE(status)  ) {
+		if (UNEXPECTED(U_FAILURE(status))) {
 			/* Set error messages. */
 			intl_error_set_custom_msg( NULL,"Error normalizing string");
 			efree( uret_buf );
@@ -207,7 +234,7 @@ U_CFUNC PHP_FUNCTION( normalizer_normalize )
 /* }}} */
 
 /* {{{ Test if a string is in a given normalization form. */
-U_CFUNC PHP_FUNCTION( normalizer_is_normalized )
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_is_normalized)
 {
 	char*	 	input = NULL;
 	/* form is optional, defaults to FORM_C */
@@ -220,7 +247,6 @@ U_CFUNC PHP_FUNCTION( normalizer_is_normalized )
 
 	UBool		uret = false;
 
-	intl_error_reset( NULL );
 
 	/* Parse parameters. */
 	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "s|l",
@@ -237,10 +263,14 @@ U_CFUNC PHP_FUNCTION( normalizer_is_normalized )
 		case NORMALIZER_FORM_KC_CF:
 			break;
 		default:
-			zend_argument_value_error(2, "must be a a valid normalization form");
+			zend_argument_value_error(2, "must be a valid normalization form");
 			RETURN_THROWS();
 	}
 
+
+	if (form != NORMALIZER_FORM_KC_CF && input_len <= INT32_MAX && intl_normalizer_is_ascii(input, input_len)) {
+		RETURN_TRUE;
+	}
 
 	/*
 	 * Test normalization of string (converting it to UTF-16 first).
@@ -269,7 +299,7 @@ U_CFUNC PHP_FUNCTION( normalizer_is_normalized )
 	efree( uinput );
 
 	/* Bail out if an unexpected error occurred. */
-	if( U_FAILURE(status)  ) {
+	if (UNEXPECTED(U_FAILURE(status))) {
 		/* Set error messages. */
 		intl_error_set_custom_msg( NULL,"Error testing if string is the given normalization form.");
 		RETURN_FALSE;
@@ -283,7 +313,7 @@ U_CFUNC PHP_FUNCTION( normalizer_is_normalized )
 /* }}} */
 
 /* {{{ Returns the Decomposition_Mapping property for the given UTF-8 encoded code point. */
-U_CFUNC PHP_FUNCTION( normalizer_get_raw_decomposition )
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_get_raw_decomposition)
 {
 	char* input = NULL;
 	size_t input_length = 0;
@@ -292,13 +322,11 @@ U_CFUNC PHP_FUNCTION( normalizer_get_raw_decomposition )
 	int32_t offset = 0;
 
 	UErrorCode status = U_ZERO_ERROR;
-	const UNormalizer2 *norm;
-	UChar decomposition[32];
-	int32_t decomposition_length;
+	const icu::Normalizer2 *norm;
+	icu::UnicodeString decomposition;
 
 	zend_long form = NORMALIZER_DEFAULT;
 
-	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_STRING(input, input_length)
@@ -309,23 +337,22 @@ U_CFUNC PHP_FUNCTION( normalizer_get_raw_decomposition )
 	norm = intl_get_normalizer(form, &status);
 
 	U8_NEXT(input, offset, input_length, codepoint);
-	if ((size_t)offset != input_length) {
+	if (UNEXPECTED((size_t)offset != input_length)) {
 		intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 		intl_error_set_custom_msg(NULL, "Input string must be exactly one UTF-8 encoded code point long.");
 		return;
 	}
 
-	if ((codepoint < UCHAR_MIN_VALUE) || (codepoint > UCHAR_MAX_VALUE)) {
+	if (UNEXPECTED((codepoint < UCHAR_MIN_VALUE) || (codepoint > UCHAR_MAX_VALUE))) {
 		intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 		intl_error_set_custom_msg(NULL, "Code point out of range");
 		return;
 	}
 
-	decomposition_length = unorm2_getRawDecomposition(norm, codepoint, decomposition, 32, &status);
-	if (decomposition_length == -1) {
+	if (norm != NULL && !norm->getRawDecomposition(codepoint, decomposition)) {
 		RETURN_NULL();
 	}
 
-	RETVAL_NEW_STR(intl_convert_utf16_to_utf8(decomposition, decomposition_length, &status));
+	RETVAL_NEW_STR(intl_convert_utf16_to_utf8(decomposition.getBuffer(), decomposition.length(), &status));
 }
 /* }}} */

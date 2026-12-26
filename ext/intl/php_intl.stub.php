@@ -187,6 +187,10 @@ function intlcal_get_available_locales(): array {}
 
 function intlcal_get(IntlCalendar $calendar, int $field): int|false {}
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+function intlcal_get_temporal_month_code(IntlCalendar $calendar): string|false {}
+#endif
+
 function intlcal_get_time(IntlCalendar $calendar): float|false {}
 
 function intlcal_set_time(IntlCalendar $calendar, float $timestamp): bool {}
@@ -307,6 +311,8 @@ function collator_sort_with_sort_keys(Collator $object, array &$array): bool {}
 function collator_asort(Collator $object, array &$array, int $flags = Collator::SORT_REGULAR): bool {}
 
 function collator_get_locale(Collator $object, int $type): string|false {}
+
+function collator_get_rules(Collator $object): string|false {}
 
 function collator_get_error_code(Collator $object): int|false {}
 
@@ -445,6 +451,10 @@ function grapheme_str_split(string $string, int $length = 1): array|false {}
 
 function grapheme_levenshtein(string $string1, string $string2, int $insertion_cost = 1, int $replacement_cost = 1, int $deletion_cost = 1, string $locale = ""): int|false {}
 
+function grapheme_strrev(string $string): string|false {}
+
+function grapheme_str_pad(string $string, int $length, string $pad_string = " ", int $pad_type = STR_PAD_RIGHT): string|false {}
+
 /** @param int $next */
 function grapheme_extract(string $haystack, int $size, int $type = GRAPHEME_EXTR_COUNT, int $offset = 0, &$next = null): string|false {}
 
@@ -469,6 +479,22 @@ function locale_get_script(string $locale): ?string {}
 
 function locale_get_region(string $locale): ?string {}
 
+function locale_get_iso3_language(string $locale): string {}
+
+function locale_get_iso3_country(string $locale): string {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_languages(): array {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_countries(): array {}
+
 /**
  * @return array<string, string>|false|null
  * @refcount 1
@@ -485,7 +511,11 @@ function locale_get_display_language(string $locale, ?string $displayLocale = nu
 
 function locale_get_display_variant(string $locale, ?string $displayLocale = null): string|false {}
 
-function locale_compose(array $subtags): string|false {}
+function locale_get_display_keyword(string $keyword, ?string $displayLocale = null): string|false {}
+
+function locale_get_display_keyword_value(string $locale, string $keyword, ?string $displayLocale = null): string|false {}
+
+function locale_compose(array $subtags, int $flags = 0): string|false {}
 
 function locale_parse(string $locale): ?array {}
 
@@ -497,13 +527,19 @@ function locale_canonicalize(string $locale): ?string {}
 
 function locale_lookup(array $languageTag, string $locale, bool $canonicalize = false, ?string $defaultLocale = null): ?string {}
 
-function locale_accept_from_http(string $header): string|false {}
+function locale_accept_from_http(string $header, ?array $availableLocales = null): string|false {}
 
 function locale_is_right_to_left(string $locale): bool {}
 
 function locale_add_likely_subtags(string $locale): string|false {}
 
 function locale_minimize_subtags(string $locale): string|false {}
+
+function locale_get_name(string $locale): string|false {}
+
+function locale_get_base_name(string $locale): string|false {}
+
+function locale_get_parent(string $locale): string|false {}
 
 /* msgformat */
 
@@ -633,6 +669,8 @@ function transliterator_create_from_rules(string $rules, int $direction = Transl
 function transliterator_list_ids(): array|false {}
 
 function transliterator_create_inverse(Transliterator $transliterator): ?Transliterator {}
+
+function transliterator_to_rules(Transliterator $transliterator, bool $escapeUnprintable = false): string|false {}
 
 function transliterator_transliterate(Transliterator|string $transliterator, string $string, int $start = 0, int $end = -1): string|false {}
 

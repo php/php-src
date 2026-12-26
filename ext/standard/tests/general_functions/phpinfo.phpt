@@ -32,7 +32,6 @@ PHP Extension Build => API%s
 PHP Integer Size => %d bits
 Debug Build => %s
 Thread Safety => %r(.+?)%r
-Zend Signal Handling => %s
 Zend Memory Manager => %s
 Zend Multibyte Support => %s
 Zend Max Execution Timers => %s
@@ -57,7 +56,7 @@ Environment
 %r(.*?)%r
 PHP Variables
 %r(.*?)%r
-PHP License
+License
 %r(.*?)%r
 bool(true)
 --
@@ -66,6 +65,6 @@ bool(true)
 --
 phpinfo()
 
-PHP License
+License
 %r(.+?)%r
 bool(true)

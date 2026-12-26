@@ -2,15 +2,14 @@
    +----------------------------------------------------------------------+
    | Zend Engine                                                          |
    +----------------------------------------------------------------------+
-   | Copyright (c) Zend Technologies Ltd. (http://www.zend.com)           |
+   | Copyright © Zend Technologies Ltd., a subsidiary company of          |
+   |     Perforce Software, Inc., and Contributors.                       |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 2.00 of the Zend license,     |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | http://www.zend.com/license/2_00.txt.                                |
-   | If you did not receive a copy of the Zend license and are unable to  |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@zend.com so we can mail you a copy immediately.              |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Andi Gutmans <andi@php.net>                                 |
    |          Zeev Suraski <zeev@php.net>                                 |
@@ -19,8 +18,6 @@
 
 #include "zend.h"
 #include "zend_stack.h"
-
-#define ZEND_STACK_ELEMENT(stack, n) ((void *)((char *) (stack)->elements + (stack)->size * (n)))
 
 ZEND_API void zend_stack_init(zend_stack *stack, int size)
 {
@@ -42,22 +39,6 @@ ZEND_API int zend_stack_push(zend_stack *stack, const void *element)
 }
 
 
-ZEND_API void *zend_stack_top(const zend_stack *stack)
-{
-	if (stack->top > 0) {
-		return ZEND_STACK_ELEMENT(stack, stack->top - 1);
-	} else {
-		return NULL;
-	}
-}
-
-
-ZEND_API void zend_stack_del_top(zend_stack *stack)
-{
-	--stack->top;
-}
-
-
 ZEND_API int zend_stack_int_top(const zend_stack *stack)
 {
 	int *e = zend_stack_top(stack);
@@ -69,30 +50,12 @@ ZEND_API int zend_stack_int_top(const zend_stack *stack)
 }
 
 
-ZEND_API bool zend_stack_is_empty(const zend_stack *stack)
-{
-	return stack->top == 0;
-}
-
-
 ZEND_API void zend_stack_destroy(zend_stack *stack)
 {
 	if (stack->elements) {
 		efree(stack->elements);
 		stack->elements = NULL;
 	}
-}
-
-
-ZEND_API void *zend_stack_base(const zend_stack *stack)
-{
-	return stack->elements;
-}
-
-
-ZEND_API int zend_stack_count(const zend_stack *stack)
-{
-	return stack->top;
 }
 
 

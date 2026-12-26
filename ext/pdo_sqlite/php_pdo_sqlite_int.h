@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Author: Wez Furlong <wez@php.net>                                    |
   +----------------------------------------------------------------------+
@@ -59,6 +57,7 @@ typedef struct {
 	sqlite3_stmt *stmt;
 	unsigned pre_fetched:1;
 	unsigned done:1;
+	unsigned stepping:1;
 } pdo_sqlite_stmt;
 
 extern const pdo_driver_t pdo_sqlite_driver;
@@ -66,8 +65,12 @@ extern const pdo_driver_t pdo_sqlite_driver;
 extern int pdo_sqlite_scanner(pdo_scanner_t *s);
 
 extern int _pdo_sqlite_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *file, int line);
+extern int _pdo_sqlite_error_code(pdo_dbh_t *dbh, pdo_stmt_t *stmt, int errcode, const char *errmsg,
+		const char *file, int line);
 #define pdo_sqlite_error(s) _pdo_sqlite_error(s, NULL, __FILE__, __LINE__)
 #define pdo_sqlite_error_stmt(s) _pdo_sqlite_error(stmt->dbh, stmt, __FILE__, __LINE__)
+#define pdo_sqlite_error_stmt_code(s, code) \
+	_pdo_sqlite_error_code((s)->dbh, (s), (code), sqlite3_errstr(code), __FILE__, __LINE__)
 
 extern const struct pdo_stmt_methods sqlite_stmt_methods;
 

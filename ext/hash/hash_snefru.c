@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Authors: Michael Wallner <mike@php.net>                              |
   |          Sara Golemon <pollita@php.net>                              |
@@ -133,17 +131,12 @@ PHP_HASH_API void PHP_SNEFRUInit(PHP_SNEFRU_CTX *context, ZEND_ATTRIBUTE_UNUSED 
 	memset(context, 0, sizeof(*context));
 }
 
-static const uint32_t MAX32 = 0xffffffffLU;
-
 PHP_HASH_API void PHP_SNEFRUUpdate(PHP_SNEFRU_CTX *context, const unsigned char *input, size_t len)
 {
-	if ((MAX32 - context->count[1]) < (len * 8)) {
-		context->count[0]++;
-		context->count[1] = MAX32 - context->count[1];
-		context->count[1] = ((uint32_t) len * 8) - context->count[1];
-	} else {
-		context->count[1] += (uint32_t) len * 8;
-	}
+	uint64_t count = (((uint64_t) context->count[0] << 32) | context->count[1]) + (uint64_t) len * 8;
+
+	context->count[0] = (uint32_t) (count >> 32);
+	context->count[1] = (uint32_t) count;
 
 	if (context->length + len < 32) {
 		memcpy(&context->buffer[context->length], input, len);
@@ -214,5 +207,6 @@ const php_hash_ops php_hash_snefru_ops = {
 	32,
 	32,
 	sizeof(PHP_SNEFRU_CTX),
-	1
+	1,
+	0
 };

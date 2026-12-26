@@ -2,15 +2,14 @@
    +----------------------------------------------------------------------+
    | Zend Engine                                                          |
    +----------------------------------------------------------------------+
-   | Copyright (c) Zend Technologies Ltd. (http://www.zend.com)           |
+   | Copyright © Zend Technologies Ltd., a subsidiary company of          |
+   |     Perforce Software, Inc., and Contributors.                       |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 2.00 of the Zend license,     |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | http://www.zend.com/license/2_00.txt.                                |
-   | If you did not receive a copy of the Zend license and are unable to  |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@zend.com so we can mail you a copy immediately.              |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: David Wang <planetbeing@gmail.com>                          |
    |          Dmitry Stogov <dmitry@php.net>                              |
@@ -76,6 +75,7 @@
 #include "zend_types.h"
 #include "zend_weakrefs.h"
 #include "zend_string.h"
+#include "zend_exceptions.h"
 
 #ifndef GC_BENCH
 # define GC_BENCH 0
@@ -191,6 +191,8 @@
 #define GC_THRESHOLD_STEP    10000
 #define GC_THRESHOLD_MAX     1000000000
 #define GC_THRESHOLD_TRIGGER 100
+/* A GC run may traverse this many live nodes per root added since the last run */
+#define GC_THRESHOLD_COST_RATIO 8
 
 /* GC flags */
 #define GC_HAS_DESTRUCTORS  (1<<0)
@@ -278,11 +280,13 @@ typedef struct _zend_gc_globals {
 	uint32_t          unused;			/* linked list of unused buffers    */
 	uint32_t          first_unused;		/* first unused buffer              */
 	uint32_t          gc_threshold;     /* GC collection threshold          */
+	uint32_t          gc_base_threshold; /* threshold from the collected count */
 	uint32_t          buf_size;			/* size of the GC buffer            */
 	uint32_t          num_roots;		/* number of roots in GC buffer     */
 
 	uint32_t gc_runs;					/* number of GC runs since reset */
 	uint32_t collected;					/* number of collected nodes since reset */
+	size_t visited;						/* number of nodes traversed by the last run */
 
 	zend_hrtime_t activated_at;			/* the timestamp of the last reset */
 	zend_hrtime_t collector_time;		/* time spent running GC (ns) */
@@ -306,12 +310,12 @@ typedef struct _zend_gc_globals {
 
 #ifdef ZTS
 static int gc_globals_id;
-static size_t gc_globals_offset;
-#define GC_G(v) ZEND_TSRMG_FAST(gc_globals_offset, zend_gc_globals *, v)
+static TSRM_TLS TSRM_TLS_MODEL_ATTR zend_gc_globals gc_globals;
+static void *gc_globals_tls_addr(void) { return &gc_globals; }
 #else
-#define GC_G(v) (gc_globals.v)
 static zend_gc_globals gc_globals;
 #endif
+#define GC_G(v) (gc_globals.v)
 
 #if GC_BENCH
 # define GC_BENCH_INC(counter) GC_G(counter)++
@@ -477,7 +481,7 @@ static void gc_trace_ref(zend_refcounted *ref) {
 		fprintf(stderr, "[%p] rc=%d addr=%d %s object(%s)#%d ",
 			ref, GC_REFCOUNT(ref), GC_REF_ADDRESS(ref),
 			gc_color_name(GC_REF_COLOR(ref)),
-			obj->ce->name->val, obj->handle);
+			ZSTR_VAL(obj->ce->name), obj->handle);
 	} else if (GC_TYPE(ref) == IS_ARRAY) {
 		zend_array *arr = (zend_array *) ref;
 		fprintf(stderr, "[%p] rc=%d addr=%d %s array(%d) ",
@@ -512,15 +516,16 @@ static void root_buffer_dtor(zend_gc_globals *gc_globals)
 
 static void gc_globals_ctor_ex(zend_gc_globals *gc_globals)
 {
-	gc_globals->gc_enabled = 0;
-	gc_globals->gc_active = 0;
-	gc_globals->gc_protected = 1;
-	gc_globals->gc_full = 0;
+	gc_globals->gc_enabled = false;
+	gc_globals->gc_active = false;
+	gc_globals->gc_protected = true;
+	gc_globals->gc_full = false;
 
 	gc_globals->buf = NULL;
 	gc_globals->unused = GC_INVALID;
 	gc_globals->first_unused = GC_INVALID;
 	gc_globals->gc_threshold = GC_INVALID;
+	gc_globals->gc_base_threshold = GC_INVALID;
 	gc_globals->buf_size = GC_INVALID;
 	gc_globals->num_roots = 0;
 
@@ -549,7 +554,7 @@ static void gc_globals_ctor_ex(zend_gc_globals *gc_globals)
 void gc_globals_ctor(void)
 {
 #ifdef ZTS
-	ts_allocate_fast_id(&gc_globals_id, &gc_globals_offset, sizeof(zend_gc_globals), (ts_allocate_ctor) gc_globals_ctor_ex, (ts_allocate_dtor) root_buffer_dtor);
+	ts_allocate_tls_id(&gc_globals_id, gc_globals_tls_addr, sizeof(zend_gc_globals), (ts_allocate_ctor) gc_globals_ctor_ex, (ts_allocate_dtor) root_buffer_dtor);
 #else
 	gc_globals_ctor_ex(&gc_globals);
 #endif
@@ -571,6 +576,8 @@ void gc_reset(void)
 		GC_G(unused) = GC_INVALID;
 		GC_G(first_unused) = GC_FIRST_ROOT;
 		GC_G(num_roots) = 0;
+		/* The run cost depends on the live graph of the request */
+		GC_G(gc_threshold) = GC_G(gc_base_threshold);
 
 		GC_G(gc_runs) = 0;
 		GC_G(collected) = 0;
@@ -608,6 +615,7 @@ ZEND_API bool gc_enable(bool enable)
 		GC_G(buf)[0].ref = NULL;
 		GC_G(buf_size) = GC_DEFAULT_BUF_SIZE;
 		GC_G(gc_threshold) = GC_THRESHOLD_DEFAULT;
+		GC_G(gc_base_threshold) = GC_THRESHOLD_DEFAULT;
 		gc_reset();
 	}
 	return old_enabled;
@@ -656,35 +664,49 @@ static void gc_grow_root_buffer(void)
 	GC_G(buf_size) = new_size;
 }
 
+static void gc_grow_root_buffer_to(size_t min_size)
+{
+	size_t new_size = GC_G(buf_size);
+
+	ZEND_ASSERT(min_size <= GC_MAX_BUF_SIZE);
+	if (new_size >= min_size) {
+		return;
+	}
+	while (new_size < min_size && new_size < GC_BUF_GROW_STEP) {
+		new_size *= 2;
+	}
+	if (new_size < min_size) {
+		new_size += ZEND_MM_ALIGNED_SIZE_EX(min_size - new_size, GC_BUF_GROW_STEP);
+	}
+	if (new_size > GC_MAX_BUF_SIZE) {
+		new_size = GC_MAX_BUF_SIZE;
+	}
+	GC_G(buf) = perealloc(GC_G(buf), sizeof(gc_root_buffer) * new_size, 1);
+	GC_G(buf_size) = new_size;
+}
+
 /* Adjust the GC activation threshold given the number of nodes collected by the last run */
 static void gc_adjust_threshold(int count)
 {
-	uint32_t new_threshold;
+	uint32_t base = GC_G(gc_base_threshold);
+	size_t live, threshold;
 
-	/* TODO Very simple heuristic for dynamic GC buffer resizing:
-	 * If there are "too few" collections, increase the collection threshold
+	/* If there are "too few" collections, increase the collection threshold
 	 * by a fixed step */
 	if (count < GC_THRESHOLD_TRIGGER || GC_G(num_roots) >= GC_G(gc_threshold)) {
-		/* increase */
-		if (GC_G(gc_threshold) < GC_THRESHOLD_MAX) {
-			new_threshold = GC_G(gc_threshold) + GC_THRESHOLD_STEP;
-			if (new_threshold > GC_THRESHOLD_MAX) {
-				new_threshold = GC_THRESHOLD_MAX;
-			}
-			if (new_threshold > GC_G(buf_size)) {
-				gc_grow_root_buffer();
-			}
-			if (new_threshold <= GC_G(buf_size)) {
-				GC_G(gc_threshold) = new_threshold;
-			}
-		}
-	} else if (GC_G(gc_threshold) > GC_THRESHOLD_DEFAULT) {
-		new_threshold = GC_G(gc_threshold) - GC_THRESHOLD_STEP;
-		if (new_threshold < GC_THRESHOLD_DEFAULT) {
-			new_threshold = GC_THRESHOLD_DEFAULT;
-		}
-		GC_G(gc_threshold) = new_threshold;
+		base = MIN(base + GC_THRESHOLD_STEP, GC_THRESHOLD_MAX);
+	} else if (base > GC_THRESHOLD_DEFAULT) {
+		base = MAX(base - GC_THRESHOLD_STEP, GC_THRESHOLD_DEFAULT);
 	}
+	GC_G(gc_base_threshold) = base;
+
+	/* Wait for enough new roots to pay for the live nodes that the run traversed */
+	live = GC_G(visited) > (size_t)count ? GC_G(visited) - (size_t)count : 0;
+	threshold = MAX(live / GC_THRESHOLD_COST_RATIO + GC_FIRST_ROOT, base);
+	threshold = MIN(threshold, GC_THRESHOLD_MAX);
+
+	gc_grow_root_buffer_to(threshold);
+	GC_G(gc_threshold) = (uint32_t)threshold;
 }
 
 /* Perform a GC run and then add a node as a possible root. */
@@ -1049,6 +1071,7 @@ static void gc_mark_grey(zend_refcounted *ref, gc_stack *stack)
 
 tail_call:
 	GC_BENCH_INC(zval_marked_grey);
+	GC_G(visited)++;
 
 	if (GC_TYPE(ref) == IS_OBJECT) {
 		zend_object *obj = (zend_object*)ref;
@@ -1574,6 +1597,9 @@ tail_call:
 				GC_ADDREF(ht);
 				if (GC_REF_CHECK_COLOR(ht, GC_WHITE)) {
 					GC_REF_SET_BLACK(ht);
+					if (!GC_INFO(ht)) {
+						gc_add_garbage((zend_refcounted *)ht);
+					}
 					for (; n != 0; n--) {
 						if (Z_COLLECTABLE_P(zv)) {
 							ref = Z_COUNTED_P(zv);
@@ -1857,14 +1883,14 @@ static void zend_gc_remove_root_tmpvars(void);
 
 static zend_internal_function gc_destructor_fiber;
 
-static ZEND_COLD ZEND_NORETURN void gc_create_destructor_fiber_error(void)
+ZEND_NORETURN static ZEND_COLD void gc_create_destructor_fiber_error(void)
 {
-	zend_error_noreturn(E_ERROR, "Unable to create destructor fiber");
+	zend_error_noreturn(E_CORE_ERROR, "Unable to create destructor fiber");
 }
 
-static ZEND_COLD ZEND_NORETURN void gc_start_destructor_fiber_error(void)
+ZEND_NORETURN static ZEND_COLD void gc_start_destructor_fiber_error(void)
 {
-	zend_error_noreturn(E_ERROR, "Unable to start destructor fiber");
+	zend_error_noreturn(E_CORE_ERROR, "Unable to start destructor fiber");
 }
 
 /* Call destructors for garbage in the buffer. */
@@ -1920,7 +1946,6 @@ static zend_fiber *gc_create_destructor_fiber(void)
 	}
 
 	fiber = (zend_fiber *)Z_OBJ(zobj);
-	fiber->fci.size = sizeof(fiber->fci);
 	fiber->fci_cache.function_handler = (zend_function*) &gc_destructor_fiber;
 
 	GC_G(dtor_fiber) = fiber;
@@ -1932,7 +1957,18 @@ static zend_fiber *gc_create_destructor_fiber(void)
 	return fiber;
 }
 
-static zend_never_inline void gc_call_destructors_in_fiber(uint32_t end)
+static void remember_prev_exception(zend_object **prev_exception)
+{
+	if (EG(exception)) {
+		if (*prev_exception) {
+			zend_exception_set_previous(EG(exception), *prev_exception);
+		}
+		*prev_exception = EG(exception);
+		EG(exception) = NULL;
+	}
+}
+
+static zend_never_inline void gc_call_destructors_in_fiber(void)
 {
 	ZEND_ASSERT(!GC_G(dtor_fiber_running));
 
@@ -1941,11 +1977,18 @@ static zend_never_inline void gc_call_destructors_in_fiber(uint32_t end)
 	GC_G(dtor_idx) = GC_FIRST_ROOT;
 	GC_G(dtor_end) = GC_G(first_unused);
 
+	zend_object *exception = NULL;
+	const zend_op *opline_before_exception = EG(opline_before_exception);
+	remember_prev_exception(&exception);
+	zend_object *old_exception = exception;
+
 	if (UNEXPECTED(!fiber)) {
 		fiber = gc_create_destructor_fiber();
 	} else {
 		zend_fiber_resume(fiber, NULL, NULL);
 	}
+
+	remember_prev_exception(&exception);
 
 	for (;;) {
 		/* At this point, fiber has executed until suspension */
@@ -1960,7 +2003,9 @@ static zend_never_inline void gc_call_destructors_in_fiber(uint32_t end)
 			/* We do not own the fiber anymore. It may be collected if the
 			 * application does not reference it. */
 			zend_object_release(&fiber->std);
+			remember_prev_exception(&exception);
 			fiber = gc_create_destructor_fiber();
+			remember_prev_exception(&exception);
 			continue;
 		} else {
 			/* Fiber suspended itself after calling all destructors */
@@ -1968,16 +2013,28 @@ static zend_never_inline void gc_call_destructors_in_fiber(uint32_t end)
 			break;
 		}
 	}
+
+	EG(exception) = exception;
+	EG(opline_before_exception) = opline_before_exception;
+
+	/* Destructors ran in another fiber, out of reach of zend_call_function()'s rethrow */
+	if (exception && !old_exception && EG(current_execute_data) && EG(current_execute_data)->func
+			&& ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+		zend_rethrow_exception(EG(current_execute_data));
+	}
 }
 
 /* Perform a garbage collection run. The default implementation of gc_collect_cycles. */
 ZEND_API int zend_gc_collect_cycles(void)
 {
 	int total_count = 0;
-	bool should_rerun_gc = 0;
-	bool did_rerun_gc = 0;
+	bool should_rerun_gc = false;
+	bool did_rerun_gc = false;
 
 	zend_hrtime_t start_time = zend_hrtime();
+	if (!GC_G(gc_active)) {
+		GC_G(visited) = 0;
+	}
 	if (GC_G(num_roots) && !GC_G(gc_active)) {
 		zend_gc_remove_root_tmpvars();
 	}
@@ -2029,7 +2086,7 @@ rerun_gc:
 			 * modify any refcounts, so we have no real way to detect this situation
 			 * short of rerunning full GC tracing. What we do instead is to only run
 			 * destructors at this point and automatically re-run GC afterwards. */
-			should_rerun_gc = 1;
+			should_rerun_gc = true;
 
 			/* Mark all roots for which a dtor will be invoked as DTOR_GARBAGE. Additionally
 			 * color them purple. This serves a double purpose: First, they should be
@@ -2074,7 +2131,7 @@ rerun_gc:
 			if (EXPECTED(!EG(active_fiber))) {
 				gc_call_destructors(GC_FIRST_ROOT, end, NULL);
 			} else {
-				gc_call_destructors_in_fiber(end);
+				gc_call_destructors_in_fiber();
 			}
 			GC_G(dtor_time) += zend_hrtime() - dtor_start_time;
 
@@ -2155,7 +2212,8 @@ rerun_gc:
 	 * up. We do this only once: If we encounter more destructors on the second run, we'll not
 	 * run GC another time. */
 	if (should_rerun_gc && !did_rerun_gc) {
-		did_rerun_gc = 1;
+		did_rerun_gc = true;
+		GC_G(visited) = 0;
 		goto rerun_gc;
 	}
 
@@ -2222,7 +2280,15 @@ static void zend_gc_check_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {
@@ -2252,7 +2318,15 @@ static void zend_gc_remove_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {
@@ -2287,13 +2361,6 @@ void gc_bench_print(void)
 	fprintf(stderr, "        Root    Buffered     buffer     grey\n");
 	fprintf(stderr, "      --------  --------  -----------  ------\n");
 	fprintf(stderr, "ZVAL  %8d  %8d  %9d  %8d\n", GC_G(zval_possible_root), GC_G(zval_buffered), GC_G(zval_remove_from_buffer), GC_G(zval_marked_grey));
-}
-#endif
-
-#ifdef ZTS
-size_t zend_gc_globals_size(void)
-{
-	return sizeof(zend_gc_globals);
 }
 #endif
 

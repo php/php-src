@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (IR saver)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  */
 
@@ -18,15 +18,57 @@ void ir_print_proto(const ir_ctx *ctx, ir_ref func_proto, FILE *f)
 	}
 }
 
+static void ir_print_call_conv(uint32_t flags, FILE *f)
+{
+	switch (flags & IR_CALL_CONV_MASK) {
+		case IR_CC_BUILTIN:
+			fprintf(f, " __builtin");
+			break;
+		case IR_CC_FASTCALL:
+			fprintf(f, " __fastcall");
+			break;
+		case IR_CC_PRESERVE_NONE:
+			fprintf(f, " __preserve_none");
+			break;
+#if defined(IR_TARGET_X64)
+		case IR_CC_X86_64_SYSV:
+			fprintf(f, " __sysv");
+			break;
+		case IR_CC_X86_64_MS:
+			fprintf(f, " __win64");
+			break;
+#elif defined(IR_TARGET_AARCH64)
+		case IR_CC_AARCH64_SYSV:
+			fprintf(f, " __sysv");
+			break;
+		case IR_CC_AARCH64_DARWIN:
+			fprintf(f, " __darwin");
+			break;
+#endif
+		default:
+			IR_ASSERT((flags & IR_CALL_CONV_MASK) == IR_CC_DEFAULT);
+	}
+}
+
+void ir_print_type_cname(ir_type type, FILE *f)
+{
+	if (IR_IS_TYPE_VECTOR(type)) {
+		fprintf(f, "<%s*%d>", ir_type_cname[IR_VECTOR_BASE_TYPE(type)], IR_VECTOR_LENGTH(type));
+	} else {
+		fprintf(f, "%s", ir_type_cname[type]);
+	}
+}
+
 void ir_print_proto_ex(uint8_t flags, ir_type ret_type, uint32_t params_count, const uint8_t *param_types, FILE *f)
 {
 	uint32_t j;
 
 	fprintf(f, "(");
 	if (params_count > 0) {
-		fprintf(f, "%s", ir_type_cname[param_types[0]]);
+		ir_print_type_cname(param_types[0], f);
 		for (j = 1; j < params_count; j++) {
-			fprintf(f, ", %s", ir_type_cname[param_types[j]]);
+			fprintf(f, ", ");
+			ir_print_type_cname(param_types[j], f);
 		}
 		if (flags & IR_VARARG_FUNC) {
 			fprintf(f, ", ...");
@@ -34,11 +76,47 @@ void ir_print_proto_ex(uint8_t flags, ir_type ret_type, uint32_t params_count, c
 	} else if (flags & IR_VARARG_FUNC) {
 		fprintf(f, "...");
 	}
-	fprintf(f, "): %s", ir_type_cname[ret_type]);
-	if (flags & IR_FASTCALL_FUNC) {
-		fprintf(f, " __fastcall");
-	} else if (flags & IR_BUILTIN_FUNC) {
-		fprintf(f, " __builtin");
+	fprintf(f, "): ");
+	ir_print_type_cname(ret_type, f);
+	ir_print_call_conv(flags, f);
+	if (flags & IR_CONST_FUNC) {
+		fprintf(f, " __const");
+	} else if (flags & IR_PURE_FUNC) {
+		fprintf(f, " __pure");
+	}
+}
+
+void ir_print_func_proto(const ir_ctx *ctx, const char *name, bool prefix, FILE *f)
+{
+	if (ctx->flags & IR_STATIC) {
+		fprintf(f, "static ");
+	}
+	fprintf(f, "func %s%s(",
+		prefix ? "@" : "",
+		name);
+	if (ctx->ir_base[2].op == IR_PARAM) {
+		ir_insn *insn = &ctx->ir_base[2];
+
+		ir_print_type_cname(insn->type, f);
+		insn++;
+		while (insn->op == IR_PARAM) {
+			fprintf(f, ", ");
+			ir_print_type_cname(insn->type, f);
+			insn++;;
+		}
+		if (ctx->flags & IR_VARARG_FUNC) {
+			fprintf(f, ", ...");
+		}
+	} else if (ctx->flags & IR_VARARG_FUNC) {
+		fprintf(f, "...");
+	}
+	fprintf(f, "): ");
+	ir_print_type_cname(ctx->ret_type != (ir_type)-1 ? ctx->ret_type : IR_VOID, f);
+	ir_print_call_conv(ctx->flags, f);
+	if (ctx->flags & IR_CONST_FUNC) {
+		fprintf(f, " __const");
+	} else if (ctx->flags & IR_PURE_FUNC) {
+		fprintf(f, " __pure");
 	}
 }
 
@@ -73,16 +151,14 @@ static void ir_save_dessa_moves(const ir_ctx *ctx, int b, ir_block *bb, FILE *f)
 				int8_t *regs = ctx->regs[use_ref];
 				int8_t reg = regs[k];
 				if (reg != IR_REG_NONE) {
-					fprintf(f, " {%%%s%s}", ir_reg_name(IR_REG_NUM(reg), ctx->ir_base[input].type),
-						(reg & (IR_REG_SPILL_LOAD|IR_REG_SPILL_SPECIAL)) ? ":load" : "");
+					ir_dump_reg(ctx, reg, input, 0, f);
 				}
 			}
 			fprintf(f, " -> d_%d {R%d}", use_ref, ctx->vregs[use_ref]);
 			if (ctx->regs) {
 				int8_t reg = ctx->regs[use_ref][0];
 				if (reg != IR_REG_NONE) {
-					fprintf(f, " {%%%s%s}", ir_reg_name(IR_REG_NUM(reg), ctx->ir_base[use_ref].type),
-						(reg & (IR_REG_SPILL_STORE|IR_REG_SPILL_SPECIAL)) ? ":store" : "");
+					ir_dump_reg(ctx, reg, use_ref, 1, f);
 				}
 			}
 			fprintf(f, "\n");
@@ -98,25 +174,65 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 	bool first;
 
 	fprintf(f, "{\n");
-	for (i = IR_UNUSED + 1, insn = ctx->ir_base - i; i < ctx->consts_count; i++, insn--) {
-		fprintf(f, "\t%s c_%d = ", ir_type_cname[insn->type], i);
-		if (insn->op == IR_FUNC) {
-			fprintf(f, "func %s%s",
-				(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
-				ir_get_str(ctx, insn->val.name));
-			ir_print_proto(ctx, insn->proto, f);
-		} else if (insn->op == IR_SYM) {
-			fprintf(f, "sym(%s%s)",
-				(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
-				ir_get_str(ctx, insn->val.name));
-		} else if (insn->op == IR_FUNC_ADDR) {
-			fprintf(f, "func *");
-			ir_print_const(ctx, insn, f, true);
-			ir_print_proto(ctx, insn->proto, f);
-		} else {
-			ir_print_const(ctx, insn, f, true);
+	/* Separate behavior to keep tests compatibility. TODO: remove the old behavior */
+	if (ctx->flags2 & IR_HAS_LONG_CONSTANTS) {
+		for (i = 1 - ctx->consts_count, insn = ctx->ir_base + i; i < IR_UNUSED; i++, insn++) {
+			fprintf(f, "\t");
+			ir_print_type_cname(insn->type, f);
+			fprintf(f, " c_%d = ", -i);
+			if (insn->op == IR_FUNC) {
+				fprintf(f, "func %s%s",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+				ir_print_proto(ctx, insn->proto, f);
+			} else if (insn->op == IR_SYM) {
+				fprintf(f, "sym(%s%s)",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+			} else if (insn->op == IR_LABEL) {
+				fprintf(f, "label(%s%s)",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+			} else if (insn->op == IR_FUNC_ADDR) {
+				fprintf(f, "func *");
+				ir_print_const(ctx, insn, f, true);
+				ir_print_proto(ctx, insn->proto, f);
+			} else {
+				ir_print_const(ctx, insn, f, true);
+			}
+			fprintf(f, ";\n");
+			if (insn->op == IR_LONG_CONST) {
+				i += IR_ALIGNED_SIZE(insn->long_const_size, sizeof(ir_insn)) / sizeof(ir_insn);
+				insn += IR_ALIGNED_SIZE(insn->long_const_size, sizeof(ir_insn)) / sizeof(ir_insn);
+			}
 		}
-		fprintf(f, ";\n");
+	} else {
+		for (i = IR_UNUSED + 1, insn = ctx->ir_base - i; i < ctx->consts_count; i++, insn--) {
+			fprintf(f, "\t");
+			ir_print_type_cname(insn->type, f);
+			fprintf(f, " c_%d = ", i);
+			if (insn->op == IR_FUNC) {
+				fprintf(f, "func %s%s",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+				ir_print_proto(ctx, insn->proto, f);
+			} else if (insn->op == IR_SYM) {
+				fprintf(f, "sym(%s%s)",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+			} else if (insn->op == IR_LABEL) {
+				fprintf(f, "label(%s%s)",
+					(save_flags & IR_SAVE_SAFE_NAMES) ? "@" : "",
+					ir_get_str(ctx, insn->val.name));
+			} else if (insn->op == IR_FUNC_ADDR) {
+				fprintf(f, "func *");
+				ir_print_const(ctx, insn, f, true);
+				ir_print_proto(ctx, insn->proto, f);
+			} else {
+				ir_print_const(ctx, insn, f, true);
+			}
+			fprintf(f, ";\n");
+		}
 	}
 
 	for (i = IR_UNUSED + 1, insn = ctx->ir_base + i; i < ctx->insns_count;) {
@@ -151,6 +267,9 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 			if (bb->flags & IR_BB_IRREDUCIBLE_LOOP) {
 				fprintf(f, ", IRREDUCIBLE");
 			}
+			if (bb->flags & IR_BB_IRREDUCIBLE_ENTRY) {
+				fprintf(f, ", IRREDUCIBLE_ENTRY");
+			}
 			if (bb->predecessors_count) {
 				uint32_t i;
 
@@ -176,16 +295,17 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 			if (!(flags & IR_OP_FLAG_MEM) || insn->type == IR_VOID) {
 				fprintf(f, "\tl_%d = ", i);
 			} else {
-				fprintf(f, "\t%s d_%d", ir_type_cname[insn->type], i);
+				fprintf(f, "\t");
+				ir_print_type_cname(insn->type, f);
+				fprintf(f, " d_%d", i);
 				if (save_flags & IR_SAVE_REGS) {
-					if (ctx->vregs && ctx->vregs[i]) {
+					if (ctx->vregs && ctx->vregs[i] > 0) {
 						fprintf(f, " {R%d}", ctx->vregs[i]);
 					}
 					if (ctx->regs) {
 						int8_t reg = ctx->regs[i][0];
 						if (reg != IR_REG_NONE) {
-							fprintf(f, " {%%%s%s}", ir_reg_name(IR_REG_NUM(reg), insn->type),
-								(reg & (IR_REG_SPILL_STORE|IR_REG_SPILL_SPECIAL)) ? ":store" : "");
+							ir_dump_reg(ctx, reg, i, 1, f);
 						}
 					}
 				}
@@ -194,16 +314,16 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 		} else {
 			fprintf(f, "\t");
 			if (flags & IR_OP_FLAG_DATA) {
-				fprintf(f, "%s d_%d", ir_type_cname[insn->type], i);
+				ir_print_type_cname(insn->type, f);
+				fprintf(f, " d_%d", i);
 				if (save_flags & IR_SAVE_REGS) {
-					if (ctx->vregs && ctx->vregs[i]) {
+					if (ctx->vregs && ctx->vregs[i] > 0) {
 						fprintf(f, " {R%d}", ctx->vregs[i]);
 					}
 					if (ctx->regs) {
 						int8_t reg = ctx->regs[i][0];
 						if (reg != IR_REG_NONE) {
-							fprintf(f, " {%%%s%s}", ir_reg_name(IR_REG_NUM(reg), insn->type),
-								(reg & (IR_REG_SPILL_STORE|IR_REG_SPILL_SPECIAL)) ? ":store" : "");
+							ir_dump_reg(ctx, reg, i, 1, f);
 						}
 					}
 				}
@@ -214,7 +334,7 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 		n = ir_operands_count(ctx, insn);
 		if ((insn->op == IR_MERGE || insn->op == IR_LOOP_BEGIN) && n != 2) {
 			fprintf(f, "/%d", n);
-		} else if ((insn->op == IR_CALL || insn->op == IR_TAILCALL) && n != 2) {
+		} else if ((insn->op == IR_CALL || insn->op == IR_TAILCALL || insn->op == IR_ASM) && n != 2) {
 			fprintf(f, "/%d", n - 2);
 		} else if (insn->op == IR_PHI && n != 3) {
 			fprintf(f, "/%d", n - 1);
@@ -235,15 +355,14 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 							fprintf(f, "%sd_%d", first ? "(" : ", ", ref);
 						}
 						if (save_flags & IR_SAVE_REGS) {
-							if (ctx->vregs && ref > 0 && ctx->vregs[ref]) {
+							if (ctx->vregs && ref > 0 && ctx->vregs[ref] > 0) {
 								fprintf(f, " {R%d}", ctx->vregs[ref]);
 							}
 							if (ctx->regs) {
 								int8_t *regs = ctx->regs[i];
 								int8_t reg = regs[j];
 								if (reg != IR_REG_NONE) {
-									fprintf(f, " {%%%s%s}", ir_reg_name(IR_REG_NUM(reg), ctx->ir_base[ref].type),
-										(reg & (IR_REG_SPILL_LOAD|IR_REG_SPILL_SPECIAL)) ? ":load" : "");
+									ir_dump_reg(ctx, reg, ref, 0, f);
 								}
 							}
 						}
@@ -252,6 +371,7 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 					case IR_OPND_CONTROL:
 					case IR_OPND_CONTROL_DEP:
 					case IR_OPND_CONTROL_REF:
+					case IR_OPND_CONTROL_GUARD:
 						fprintf(f, "%sl_%d", first ? "(" : ", ", ref);
 						first = 0;
 						break;
@@ -263,7 +383,7 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 						fprintf(f, "%sfunc ", first ? "(" : ", ");
 						ir_print_proto(ctx, ref, f);
 						break;
-					case IR_OPND_PROB:
+					case IR_OPND_OPT:
 						if (ref == 0) {
 							break;
 						}
@@ -272,10 +392,18 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 						fprintf(f, "%s%d", first ? "(" : ", ", ref);
 						first = 0;
 						break;
+					case IR_OPND_LABEL_REF:
+						if (IR_IS_CONST_REF(ref)) {
+							fprintf(f, "%sc_%d", first ? "(" : ", ", -ref);
+							first = 0;
+						}
+						break;
 				}
 			} else if (opnd_kind == IR_OPND_NUM) {
 				fprintf(f, "%s%d", first ? "(" : ", ", ref);
 				first = 0;
+			} else if (opnd_kind == IR_OPND_CONTROL_GUARD) {
+				/* skip */
 			} else if (j != n &&
 					(IR_IS_REF_OPND_KIND(opnd_kind) || (opnd_kind == IR_OPND_UNUSED && p[n-j]))) {
 				fprintf(f, "%snull", first ? "(" : ", ");
@@ -305,7 +433,7 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 
 		if ((save_flags & IR_SAVE_CFG_MAP)
 		 && ctx->cfg_map
-		 && ctx->cfg_map[i] > 0) { /* the node may be scheduled incompletely */
+		 && (int32_t)ctx->cfg_map[i] > 0) { /* the node may be scheduled incompletely */
 			if (first) {
 				fprintf(f, " #");
 				first = 0;
@@ -337,6 +465,11 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 			if (rule & IR_SIMPLE) {
 				fprintf(f, ":SIMPLE");
 			}
+#if IR_X86_I64
+			if (rule & IR_TWO_REGS) {
+				fprintf(f, ":TWO_REGS");
+			}
+#endif
 			fprintf(f, ");");
 		}
 
@@ -361,7 +494,7 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 
 		if ((save_flags & (IR_SAVE_CFG|IR_SAVE_REGS)) == (IR_SAVE_CFG|IR_SAVE_REGS)
 		 && ctx->cfg_map
-		 && ctx->cfg_map[i]
+		 && (int32_t)ctx->cfg_map[i] > 0 /* the node may be scheduled incompletely */
 		 && ctx->cfg_blocks[ctx->cfg_map[i]].end == i) {
 			uint32_t b = ctx->cfg_map[i];
 			ir_block *bb = &ctx->cfg_blocks[b];

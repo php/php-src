@@ -1,12 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | Copyright © The PHP Group and Contributors.                          |
+   +----------------------------------------------------------------------+
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Gustavo Lopes <cataphract@php.net>                          |
    +----------------------------------------------------------------------+
@@ -24,14 +24,12 @@
 
 #include <typeinfo>
 
-extern "C" {
 #define USE_BREAKITERATOR_POINTER 1
 #include "breakiterator_class.h"
 #include "breakiterator_arginfo.h"
 #include <zend_exceptions.h>
 #include <zend_interfaces.h>
 #include <assert.h>
-}
 
 using PHP::CodePointBreakIterator;
 using icu::RuleBasedBreakIterator;
@@ -43,7 +41,17 @@ zend_class_entry *CodePointBreakIterator_ce_ptr;
 zend_object_handlers BreakIterator_handlers;
 /* }}} */
 
-U_CFUNC	void breakiterator_object_create(zval *object,
+static void breakiterator_object_construct(zval *object,
+											BreakIterator *biter)
+{
+	BreakIterator_object *bio;
+
+	BREAKITER_METHOD_FETCH_OBJECT_NO_CHECK; //populate to from object
+	ZEND_ASSERT(bio->biter == NULL);
+	bio->biter = biter;
+}
+
+void breakiterator_object_create(zval *object,
 										 BreakIterator *biter, int brand_new)
 {
 	UClassID classId = biter->getDynamicClassID();
@@ -61,16 +69,6 @@ U_CFUNC	void breakiterator_object_create(zval *object,
 		object_init_ex(object, ce);
 	}
 	breakiterator_object_construct(object, biter);
-}
-
-U_CFUNC void breakiterator_object_construct(zval *object,
-											BreakIterator *biter)
-{
-	BreakIterator_object *bio;
-
-	BREAKITER_METHOD_FETCH_OBJECT_NO_CHECK; //populate to from object
-	ZEND_ASSERT(bio->biter == NULL);
-	bio->biter = biter;
 }
 
 /* {{{ compare handler for BreakIterator */
@@ -96,7 +94,7 @@ static int BreakIterator_compare_objects(zval *object1,
 /* {{{ clone handler for BreakIterator */
 static zend_object *BreakIterator_clone_obj(zend_object *object)
 {
-	BreakIterator_object *bio_orig = php_intl_breakiterator_fetch_object(object);
+	const BreakIterator_object *bio_orig = php_intl_breakiterator_fetch_object(object);
 	zend_object *ret_val           = BreakIterator_ce_ptr->create_object(object->ce);
 	BreakIterator_object *bio_new  = php_intl_breakiterator_fetch_object(ret_val);
 
@@ -109,6 +107,9 @@ static zend_object *BreakIterator_clone_obj(zend_object *object)
 		} else {
 			bio_new->biter = new_biter;
 			ZVAL_COPY(&bio_new->text, &bio_orig->text);
+			if (bio_orig->compiled_rules) {
+				bio_new->compiled_rules = zend_string_copy(bio_orig->compiled_rules);
+			}
 		}
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized BreakIterator");
@@ -163,6 +164,7 @@ static void breakiterator_object_init(BreakIterator_object *bio)
 {
 	intl_error_init(BREAKITER_ERROR_P(bio));
 	bio->biter = NULL;
+	bio->compiled_rules = NULL;
 	ZVAL_UNDEF(&bio->text);
 }
 /* }}} */
@@ -176,6 +178,10 @@ static void BreakIterator_objects_free(zend_object *object)
 	if (bio->biter) {
 		delete bio->biter;
 		bio->biter = NULL;
+	}
+	if (bio->compiled_rules) {
+		zend_string_release(bio->compiled_rules);
+		bio->compiled_rules = NULL;
 	}
 	intl_error_reset(BREAKITER_ERROR_P(bio));
 
@@ -212,7 +218,7 @@ U_CFUNC void breakiterator_register_BreakIterator_class(void)
 
 	memcpy(&BreakIterator_handlers, &std_object_handlers,
 		sizeof BreakIterator_handlers);
-	BreakIterator_handlers.offset = XtOffsetOf(BreakIterator_object, zo);
+	BreakIterator_handlers.offset = offsetof(BreakIterator_object, zo);
 	BreakIterator_handlers.compare = BreakIterator_compare_objects;
 	BreakIterator_handlers.clone_obj = BreakIterator_clone_obj;
 	BreakIterator_handlers.get_debug_info = BreakIterator_get_debug_info;

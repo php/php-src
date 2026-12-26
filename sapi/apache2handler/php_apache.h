@@ -1,14 +1,12 @@
 /*
    +----------------------------------------------------------------------+
-   | Copyright (c) The PHP Group                                          |
+   | Copyright © The PHP Group and Contributors.                          |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 3.01 of the PHP license,      |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | https://www.php.net/license/3_01.txt                                 |
-   | If you did not receive a copy of the PHP license and are unable to   |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@php.net so we can mail you a copy immediately.               |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Author: Sascha Schumann <sascha@schumann.cx>                         |
    +----------------------------------------------------------------------+
@@ -41,11 +39,35 @@ typedef struct php_struct {
 	apr_bucket_brigade *brigade;
 	/* stat structure of the current file */
 	zend_stat_t finfo;
-	/* Whether or not we've processed PHP in the output filters yet. */
-	int request_processed;
 	/* final content type */
 	char *content_type;
+	/* Defer Apache errors until request shutdown. */
+	struct ap_filter_t *request_error_filter;
+	struct ap_filter_t *response_filter;
+	int request_error;
+	bool response_started;
+	bool response_finished;
+	request_rec *request;
+	request_rec *deferred_request;
+	const char *deferred_handler;
+	struct ap_filter_t *deferred_filter;
+	int deferred_keepalive;
+	/* Defer the bailout of an include until Apache returns. */
+	bool bailout;
 } php_struct;
+
+static inline bool php_apache_request_interrupted(php_struct *ctx)
+{
+	return ctx->request_error || ctx->deferred_request || ctx->response_finished;
+}
+
+static inline void php_apache_resume_bailout(php_struct *ctx)
+{
+	if (ctx->bailout) {
+		ctx->bailout = false;
+		zend_bailout();
+	}
+}
 
 void *merge_php_config(apr_pool_t *p, void *base_conf, void *new_conf);
 void *create_php_config(apr_pool_t *p, char *dummy);

@@ -2,15 +2,14 @@
    +----------------------------------------------------------------------+
    | Zend Engine                                                          |
    +----------------------------------------------------------------------+
-   | Copyright (c) Zend Technologies Ltd. (http://www.zend.com)           |
+   | Copyright © Zend Technologies Ltd., a subsidiary company of          |
+   |     Perforce Software, Inc., and Contributors.                       |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 2.00 of the Zend license,     |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | http://www.zend.com/license/2_00.txt.                                |
-   | If you did not receive a copy of the Zend license and are unable to  |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@zend.com so we can mail you a copy immediately.              |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Zeev Suraski <zeev@php.net>                                 |
    |          Jani Taskinen <jani@php.net>                                |
@@ -104,7 +103,7 @@
 #define SCNG	INI_SCNG
 #ifdef ZTS
 ZEND_API ts_rsrc_id ini_scanner_globals_id;
-ZEND_API size_t ini_scanner_globals_offset;
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_ini_scanner_globals ini_scanner_globals;
 #else
 ZEND_API zend_ini_scanner_globals ini_scanner_globals;
 #endif
@@ -145,14 +144,14 @@ ZEND_API zend_ini_scanner_globals ini_scanner_globals;
 	if (SCNG(scanner_mode) == ZEND_INI_SCANNER_TYPED &&            \
 		(YYSTATE == STATE(ST_VALUE) || YYSTATE == STATE(ST_RAW))) {\
 		zend_ini_copy_typed_value(ini_lval, type, str, len);       \
-		Z_EXTRA_P(ini_lval) = 0;                                   \
 	} else {                                                       \
 		zend_ini_copy_value(ini_lval, str, len);                   \
 	}                                                              \
+	Z_EXTRA_P(ini_lval) = 0;                                       \
 	return type;                                                   \
 }
 
-static void zend_ini_copy_typed_value(zval *retval, const int type, const char *str, int len)
+static void zend_ini_copy_typed_value(zval *retval, const int type, const char *str, size_t len)
 {
 	switch (type) {
 		case BOOL_FALSE:
@@ -193,15 +192,8 @@ static void yy_scan_buffer(const char *str, unsigned int len)
 
 #define ini_filename SCNG(filename)
 
-/* {{{ init_ini_scanner() */
-static zend_result init_ini_scanner(int scanner_mode, zend_file_handle *fh)
+static void init_ini_scanner(zend_ini_scanner_mode scanner_mode, zend_file_handle *fh)
 {
-	/* Sanity check */
-	if (scanner_mode != ZEND_INI_SCANNER_NORMAL && scanner_mode != ZEND_INI_SCANNER_RAW && scanner_mode != ZEND_INI_SCANNER_TYPED) {
-		zend_error(E_WARNING, "Invalid scanner mode");
-		return FAILURE;
-	}
-
 	SCNG(lineno) = 1;
 	SCNG(scanner_mode) = scanner_mode;
 	SCNG(yy_in) = fh;
@@ -214,10 +206,7 @@ static zend_result init_ini_scanner(int scanner_mode, zend_file_handle *fh)
 
 	zend_stack_init(&SCNG(state_stack), sizeof(int));
 	BEGIN(INITIAL);
-
-	return SUCCESS;
 }
-/* }}} */
 
 /* {{{ shutdown_ini_scanner() */
 void shutdown_ini_scanner(void)
@@ -230,7 +219,7 @@ void shutdown_ini_scanner(void)
 /* }}} */
 
 /* {{{ zend_ini_scanner_get_lineno() */
-ZEND_COLD int zend_ini_scanner_get_lineno(void)
+ZEND_COLD uint32_t zend_ini_scanner_get_lineno(void)
 {
 	return SCNG(lineno);
 }
@@ -243,8 +232,7 @@ ZEND_COLD const char *zend_ini_scanner_get_filename(void)
 }
 /* }}} */
 
-/* {{{ zend_ini_open_file_for_scanning() */
-zend_result zend_ini_open_file_for_scanning(zend_file_handle *fh, int scanner_mode)
+zend_result zend_ini_open_file_for_scanning(zend_file_handle *fh, zend_ini_scanner_mode scanner_mode)
 {
 	char *buf;
 	size_t size;
@@ -253,33 +241,34 @@ zend_result zend_ini_open_file_for_scanning(zend_file_handle *fh, int scanner_mo
 		return FAILURE;
 	}
 
-	if (init_ini_scanner(scanner_mode, fh) == FAILURE) {
+	if (!ZEND_IN_RANGE_OF(size, unsigned int)) {
 		return FAILURE;
 	}
+
+	init_ini_scanner(scanner_mode, fh);
 
 	yy_scan_buffer(buf, (unsigned int)size);
 
 	return SUCCESS;
 }
-/* }}} */
 
-/* {{{ zend_ini_prepare_string_for_scanning() */
-zend_result zend_ini_prepare_string_for_scanning(const char *str, int scanner_mode)
+zend_result zend_ini_prepare_string_for_scanning(const char *str, zend_ini_scanner_mode scanner_mode)
 {
-	int len = (int)strlen(str);
+	size_t len = strlen(str);
 
-	if (init_ini_scanner(scanner_mode, NULL) == FAILURE) {
+	if (!ZEND_IN_RANGE_OF(len, unsigned int)) {
 		return FAILURE;
 	}
 
-	yy_scan_buffer(str, len);
+	init_ini_scanner(scanner_mode, NULL);
+
+	yy_scan_buffer(str, (unsigned int)len);
 
 	return SUCCESS;
 }
-/* }}} */
 
 /* {{{ zend_ini_escape_string() */
-static void zend_ini_escape_string(zval *lval, const char *str, int len, char quote_type)
+static void zend_ini_escape_string(zval *lval, const char *str, size_t len, char quote_type)
 {
 	char *s, *t;
 	char *end;
@@ -658,7 +647,7 @@ end_raw_value_chars:
 	return TC_QUOTED_STRING;
 }
 
-<ST_SECTION_VALUE,ST_VALUE,ST_OFFSET,ST_VAR_FALLBACK>{WHITESPACE} {
+<ST_VALUE>{WHITESPACE} {
 	RETURN_TOKEN(TC_WHITESPACE, yytext, yyleng);
 }
 

@@ -1,14 +1,12 @@
 /*
   +----------------------------------------------------------------------+
-  | Copyright (c) The PHP Group                                          |
+  | Copyright © The PHP Group and Contributors.                          |
   +----------------------------------------------------------------------+
-  | This source file is subject to version 3.01 of the PHP license,      |
-  | that is bundled with this package in the file LICENSE, and is        |
-  | available through the world-wide-web at the following url:           |
-  | https://www.php.net/license/3_01.txt                                 |
-  | If you did not receive a copy of the PHP license and are unable to   |
-  | obtain it through the world-wide-web, please send a note to          |
-  | license@php.net so we can mail you a copy immediately.               |
+  | This source file is subject to the Modified BSD License that is      |
+  | bundled with this package in the file LICENSE, and is available      |
+  | through the World Wide Web at <https://www.php.net/license/>.        |
+  |                                                                      |
+  | SPDX-License-Identifier: BSD-3-Clause                                |
   +----------------------------------------------------------------------+
   | Author: Ard Biesheuvel <abies@php.net>                               |
   +----------------------------------------------------------------------+
@@ -197,14 +195,13 @@ static int pdo_firebird_stmt_execute(pdo_stmt_t *stmt) /* {{{ */
 
 		/* allocate storage for the output data */
 		if (S->out_sqlda.sqld) {
-			unsigned int i;
-			for (i = 0; i < S->out_sqlda.sqld; i++) {
+			for (ISC_SHORT i = 0; i < S->out_sqlda.sqld; i++) {
 				XSQLVAR *var = &S->out_sqlda.sqlvar[i];
 				if (var->sqlind) {
 					efree(var->sqlind);
 				}
-				var->sqlind = (void*)ecalloc(1, var->sqllen + 2 * sizeof(short));
-				var->sqldata = &((char*)var->sqlind)[sizeof(short)];
+				var->sqlind = (void*)ecalloc(var->sqllen + 2, sizeof(ISC_SHORT));
+				var->sqldata = &((char*)var->sqlind)[sizeof(ISC_SHORT)];
 			}
 		}
 
@@ -235,7 +232,7 @@ static int pdo_firebird_stmt_execute(pdo_stmt_t *stmt) /* {{{ */
 					if (result_size > sizeof(result)) {
 						goto error;
 					}
-					while (result[i] != isc_info_end && i < result_size) {
+					while (i < result_size && result[i] != isc_info_end) {
 						short len = (short) isc_vax_integer(&result[i + 1], 2);
 						if (len != 1 && len != 2 && len != 4) {
 							goto error;
@@ -334,9 +331,15 @@ static int pdo_firebird_stmt_describe(pdo_stmt_t *stmt, int colno) /* {{{ */
 static int pdo_firebird_stmt_get_column_meta(pdo_stmt_t *stmt, zend_long colno, zval *return_value)
 {
 	pdo_firebird_stmt *S = (pdo_firebird_stmt *) stmt->driver_data;
-	XSQLVAR *var = &S->out_sqlda.sqlvar[colno];
-
+	XSQLVAR *var;
 	enum pdo_param_type param_type;
+
+	if (colno >= stmt->column_count) {
+		ZVAL_EMPTY_ARRAY(return_value);
+		return 1;
+	}
+
+	var = &S->out_sqlda.sqlvar[colno];
 	if (var->sqlscale < 0) {
 		param_type = PDO_PARAM_STR;
 	} else {
@@ -430,14 +433,19 @@ static int php_firebird_fetch_blob(pdo_stmt_t *stmt, int colno, zval *result, IS
 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, ZSTR_VAL(str) + cur_len);
 		}
 
-		ZSTR_VAL(str)[len] = '\0';
-		ZVAL_STR(result, str);
-
 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
 			const char *msg = "Error reading from BLOB";
+			zend_string_efree(str);
 			php_firebird_error_stmt_with_info(stmt, "HY000", strlen("HY000"), msg, strlen(msg));
 			goto fetch_blob_end;
 		}
+
+		/* the server may send fewer bytes than the total length it announced */
+		ZSTR_LEN(str) = cur_len;
+		ZSTR_VAL(str)[cur_len] = '\0';
+		ZVAL_STR(result, str);
+	} else {
+		ZVAL_EMPTY_STRING(result);
 	}
 	retval = 1;
 
@@ -492,7 +500,7 @@ static int pdo_firebird_stmt_get_col(
 					break;
 				case SQL_DOUBLE:
 					break;
-				EMPTY_SWITCH_DEFAULT_CASE()
+				default: ZEND_UNREACHABLE();
 			}
 
 			if ((var->sqltype & ~1) == SQL_DOUBLE) {
@@ -700,7 +708,7 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			if (Z_TYPE_P(parameter) == IS_RESOURCE) {
 				php_stream *stm = NULL;
 
-				php_stream_from_zval_no_verify(stm, parameter);
+				php_stream_from_res_no_verify(stm, Z_RES_P(parameter));
 				if (stm) {
 					zend_string *mem =  php_stream_copy_to_mem(stm, PHP_STREAM_COPY_ALL, 0);
 					zval_ptr_dtor(parameter);
@@ -766,9 +774,9 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 									*(FB_BOOLEAN*)var->sqldata = (dval != 0) ? FB_TRUE : FB_FALSE;
 									break;
 								default:
-									if (!zend_binary_strncasecmp(Z_STRVAL_P(parameter), Z_STRLEN_P(parameter), "true", 4, 4)) {
+									if (zend_string_equals_literal_ci(Z_STR_P(parameter), "true")) {
 										*(FB_BOOLEAN*)var->sqldata = FB_TRUE;
-									} else if (!zend_binary_strncasecmp(Z_STRVAL_P(parameter), Z_STRLEN_P(parameter), "false", 5, 5)) {
+									} else if (zend_string_equals_literal_ci(Z_STR_P(parameter), "false")) {
 										*(FB_BOOLEAN*)var->sqldata = FB_FALSE;
 									} else {
 										const char *msg = "Cannot convert string to boolean";
@@ -796,6 +804,19 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			switch (Z_TYPE_P(parameter)) {
 				int force_null;
 
+				case IS_TRUE:
+				case IS_FALSE: {
+					/* PDO::PARAM_BOOL keeps PHP booleans; send them to a column that is not
+					 * BOOLEAN as the SMALLINT 1 or 0, as PDO::PARAM_INT would */
+					static const ISC_SHORT fb_true = 1, fb_false = 0;
+
+					/* keep the allow-NULL flag */
+					var->sqltype = SQL_SHORT | (var->sqltype & 1);
+					var->sqldata = (void*)(Z_TYPE_P(parameter) == IS_TRUE ? &fb_true : &fb_false);
+					var->sqllen = sizeof(ISC_SHORT);
+					var->sqlscale = 0;
+					break;
+				}
 				case IS_LONG:
 					/* keep the allow-NULL flag */
 					var->sqltype = (sizeof(zend_long) == 8 ? SQL_INT64 : SQL_LONG) | (var->sqltype & 1);

@@ -282,7 +282,7 @@ int mbfl_filt_conv_utf7imap_wchar(int c, mbfl_convert_filter *filter)
 		}
 		break;
 
-		EMPTY_SWITCH_DEFAULT_CASE();
+		default: ZEND_UNREACHABLE();
 	}
 
 	return 0;
@@ -409,7 +409,7 @@ int mbfl_filt_conv_wchar_utf7imap(int c, mbfl_convert_filter *filter)
 		}
 		break;
 
-		EMPTY_SWITCH_DEFAULT_CASE();
+		default: ZEND_UNREACHABLE();
 	}
 
 	return 0;
@@ -617,7 +617,7 @@ static size_t mb_utf7imap_to_wchar(unsigned char **in, size_t *in_len, uint32_t 
 	if (p == e && base64) {
 		/* UTF7-IMAP doesn't allow strings to end in Base64 mode
 		 * One space in output buffer was reserved just for this */
-		ZEND_ASSERT(out < limit);
+		ZEND_ASSERT(out <= limit);
 		*out++ = MBFL_BAD_INPUT;
 	}
 

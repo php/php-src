@@ -2,15 +2,14 @@
    +----------------------------------------------------------------------+
    | Zend Engine                                                          |
    +----------------------------------------------------------------------+
-   | Copyright (c) Zend Technologies Ltd. (http://www.zend.com)           |
+   | Copyright © Zend Technologies Ltd., a subsidiary company of          |
+   |     Perforce Software, Inc., and Contributors.                       |
    +----------------------------------------------------------------------+
-   | This source file is subject to version 2.00 of the Zend license,     |
-   | that is bundled with this package in the file LICENSE, and is        |
-   | available through the world-wide-web at the following url:           |
-   | http://www.zend.com/license/2_00.txt.                                |
-   | If you did not receive a copy of the Zend license and are unable to  |
-   | obtain it through the world-wide-web, please send a note to          |
-   | license@zend.com so we can mail you a copy immediately.              |
+   | This source file is subject to the Modified BSD License that is      |
+   | bundled with this package in the file LICENSE, and is available      |
+   | through the World Wide Web at <https://www.php.net/license/>.        |
+   |                                                                      |
+   | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Anatol Belski <ab@php.net>                                  |
    +----------------------------------------------------------------------+
@@ -43,6 +42,11 @@
 /* HEX strings aren't supported as per
 	https://wiki.php.net/rfc/remove_hex_support_in_numeric_strings */
 #define NO_HEX_FP 1
+
+#ifdef _MSC_VER
+/* False positive in zend_strtod(): the shift count of (1<<i) is at most 4. */
+# pragma warning(disable: 4334)
+#endif
 
 #include <inttypes.h>
 
@@ -82,6 +86,9 @@
  *     */
 #define IEEE_BIG_ENDIAN
 #undef IEEE_LITTLE_ENDIAN
+/* The 64-bit integer code in dtoa.c reads a double as a 64-bit integer, which
+ * requires both to have the same word order. */
+#define NO_BF96 1
 #endif
 
 #ifdef __vax__

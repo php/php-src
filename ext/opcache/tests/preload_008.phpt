@@ -11,6 +11,6 @@ opcache
 <?php
 var_dump(get_anon());
 ?>
---EXPECT--
-object(class@anonymous)#1 (0) {
+--EXPECTF--
+object(class@anonymous%0%s)#1 (0) {
 }

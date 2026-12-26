@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (Linux perf interface)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  *
  * 1) Profile using perf-<pid>.map
@@ -13,6 +13,10 @@
  * perf inject -j -i perf.data -o perf.data.jitted
  * perf report -i perf.data.jitted
  */
+
+#ifndef _GNU_SOURCE
+# define _GNU_SOURCE
+#endif
 
 #include <stdio.h>
 #include <unistd.h>
@@ -26,7 +30,7 @@
 
 #if defined(__linux__)
 #include <sys/syscall.h>
-#elif defined(__darwin__)
+#elif defined(__APPLE__)
 # include <pthread.h>
 #elif defined(__FreeBSD__)
 # include <sys/thr.h>
@@ -163,6 +167,7 @@ int ir_perf_jitdump_open(void)
 	if (jitdump_mem == MAP_FAILED) {
 		close(jitdump_fd);
 		jitdump_fd = -1;
+		unlink(filename);
 		return 0;
 	}
 
@@ -175,6 +180,11 @@ int ir_perf_jitdump_open(void)
 	jit_hdr.time_stamp      = ir_perf_timestamp();
 	jit_hdr.flags           = 0;
 	if (write(jitdump_fd, &jit_hdr, sizeof(jit_hdr)) != sizeof(jit_hdr)) {
+		munmap(jitdump_mem, sysconf(_SC_PAGESIZE));
+		jitdump_mem = MAP_FAILED;
+		close(jitdump_fd);
+		jitdump_fd = -1;
+		unlink(filename);
 		return 0;
 	}
 	return 1;
@@ -211,7 +221,7 @@ int ir_perf_jitdump_register(const char *name, const void *start, size_t size)
 		uint32_t thread_id = 0;
 #if defined(__linux__)
 		thread_id = syscall(SYS_gettid);
-#elif defined(__darwin__)
+#elif defined(__APPLE__)
 		uint64_t thread_id_u64;
 		pthread_threadid_np(NULL, &thread_id_u64);
 		thread_id = (uint32_t) thread_id_u64;

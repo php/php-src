@@ -22,7 +22,7 @@ lxb_dom_character_data_interface_create(lxb_dom_document_t *document)
     lxb_dom_node_t *node = lxb_dom_interface_node(element);
 
     node->owner_document = lxb_dom_document_owner(document);
-    node->type = LXB_DOM_NODE_TYPE_UNDEF;
+    node->type = LXB_DOM_NODE_TYPE_CHARACTER_DATA;
 
     return element;
 }
@@ -97,7 +97,7 @@ lxb_dom_character_data_replace(lxb_dom_character_data_t *ch_data,
             return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
         }
     }
-    else if (lexbor_str_size(&ch_data->data) < len) {
+    else if (lexbor_str_size(&ch_data->data) <= len) {
         const lxb_char_t *data;
 
         data = lexbor_str_realloc(&ch_data->data,

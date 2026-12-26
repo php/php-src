@@ -4,13 +4,16 @@ Curl persistent share handle test with different options
 curl
 --SKIPIF--
 <?php
+if (getenv('SKIP_REPEAT')) die("skip Not repeatable");
 include 'skipif-nocaddy.inc';
 ?>
 --FILE--
 <?php
 
+include __DIR__ . "/caddy.inc";
+
 function get_localhost_curl_handle(CurlSharePersistentHandle $sh): CurlHandle {
-    $ch = curl_init("https://localhost");
+    $ch = curl_init(caddy_url());
 
     curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
     curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
