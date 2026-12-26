@@ -171,9 +171,11 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 		case IR_ROR:
 			if (j == 1) {
 				if (input_type != type) return "the same type as result";
+			} else if (j == 2 && IR_IS_CONST_REF(input) && IR_IS_SYM_CONST(ctx->ir_base[input].op)) {
+				return "a non-symbolic integer";
 			} else if (j == 2 && input_type != type) {
 				/* shift amount may have any integer type */
-				if (!IR_IS_TYPE_INT(input_type)) return "an integer";
+				if (!IR_IS_TYPE_INT_NUM(input_type)) return "an integer";
 			}
 			return NULL;
 		case IR_NOT:
@@ -189,8 +191,16 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 			return NULL;
 		case IR_COND:
 			if (j == 1) {
-				// TODO: IR_IS_TYPE_SCALAR() should be replaced by IR_IS_TYPE_INT() for consistency ???
-				if (!IR_IS_TYPE_SCALAR(input_type)) return "a scalar";
+				if (IR_IS_TYPE_VECTOR(type)) {
+					if (!IR_IS_TYPE_VECTOR(input_type)
+					 || !IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(input_type))
+					 || ir_type_size[IR_VECTOR_BASE_TYPE(type)] != ir_type_size[IR_VECTOR_BASE_TYPE(input_type)]
+					 || IR_VECTOR_LENGTH(type) != IR_VECTOR_LENGTH(input_type)) {
+						return "a vector of integers of the same width and length as result vector";
+				    }
+				} else if (!IR_IS_TYPE_INT(input_type)) {
+					return "an integer";
+				}
 			} else {
 				if (input_type != type) return "the same type as result";
 			}
@@ -303,8 +313,10 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 				}
 			}
 			return NULL;
-		case IR_FP2INT:
 		case IR_FP2FP:
+			if (input_type == type) return "of a different type than result";
+			IR_FALLTHROUGH;
+		case IR_FP2INT:
 			if (IR_IS_TYPE_SCALAR(type)) {
 				if (!IR_IS_TYPE_FP(input_type)) return "a floating-point number";
 			} else if (IR_IS_TYPE_VECTOR(type)) {
@@ -338,14 +350,14 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 					return "a vector of result elements";
 				}
 			} else if (j == 2) {
-				if (!IR_IS_TYPE_INT(input_type)) return "an integer";
+				if (!IR_IS_TYPE_INT_NUM(input_type)) return "an integer";
 			}
 			return NULL;
 		case IR_REPLACE:
 			if (j == 1) {
 				if (input_type != type) return "the same type as result";
 			} else if (j == 2) {
-				if (!IR_IS_TYPE_INT(input_type)) return "an integer";
+				if (!IR_IS_TYPE_INT_NUM(input_type)) return "an integer";
 			} else if (j == 3) {
 				if (IR_IS_TYPE_VECTOR(type)
 				 && IR_VECTOR_BASE_TYPE(type) != input_type
@@ -379,6 +391,13 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 				}
 			}
 			return NULL;
+		case IR_REDUCE:
+			if (IR_IS_TYPE_VECTOR(input_type)
+			 && IR_VECTOR_BASE_TYPE(input_type) != type
+			 && (IR_VECTOR_BASE_TYPE(input_type) != IR_I8 || type != IR_CHAR)) {
+				return "a vector compatible with result";
+			}
+			return NULL;
 		case IR_PROTO:
 		case IR_ARGVAL:
 		case IR_BLOCK_END:
@@ -388,8 +407,16 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 		case IR_VA_ARG:
 		case IR_IJMP:
 		case IR_IGOTO:
-		case IR_EXITCALL:
 			return ir_check_is_addr(input_type) ? NULL : "an address";
+		case IR_EXITCALL:
+			if (!ir_check_is_addr(input_type)
+			 || !IR_IS_CONST_REF(input)
+			 || (ctx->ir_base[input].op != IR_FUNC
+			  && ctx->ir_base[input].op != IR_FUNC_ADDR
+			  && ctx->ir_base[input].op != IR_ADDR)) {
+				return "a constant function or address";
+			}
+			return NULL;
 		case IR_GUARD:
 		case IR_GUARD_NOT:
 			if (j == 3) {
@@ -397,8 +424,7 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 			}
 			IR_FALLTHROUGH;
 		case IR_IF:
-			// TODO: IR_IS_TYPE_SCALAR() should be replaced by IR_IS_TYPE_INT() for consistency ???
-			return IR_IS_TYPE_SCALAR(input_type) ? NULL : "a scalar";
+			return IR_IS_TYPE_INT(input_type) ? NULL : "an integer";
 		case IR_CTPOP:
 		case IR_CTLZ:
 		case IR_CTTZ:
@@ -408,12 +434,12 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 			return IR_IS_TYPE_INT(input_type) ? NULL : "an integer";
 		case IR_CASE_VAL:
 		case IR_CASE_RANGE:
-			if (ctx->ir_base[insn->op1].op == IR_SWITCH) {
-				ir_type cond_type = ctx->ir_base[ctx->ir_base[insn->op1].op2].type;
-
-				if (input_type != cond_type) return "the same type as SWITCH condition";
-			} else {
-				if (!IR_IS_TYPE_INT(input_type)) return "an integer";
+			if (!IR_IS_CONST_REF(input) || !IR_IS_TYPE_INT(ctx->ir_base[input].op)) {
+				return "an integer constant";
+			}
+			if (ctx->ir_base[insn->op1].op == IR_SWITCH
+			 && input_type != ctx->ir_base[ctx->ir_base[insn->op1].op2].type) {
+				return "the same type as SWITCH condition";
 			}
 			return NULL;
 		case IR_VADDR:
@@ -435,6 +461,154 @@ static bool ir_check_input(const ir_ctx *ctx, ir_ref i, const ir_insn *insn, int
 		ir_print_type_cname(insn->type, stderr);
 		fprintf(stderr, ")\n");
 		return 0;
+	}
+	return 1;
+}
+
+typedef struct _ir_check_case ir_check_case;
+
+/* Detect duplicate case labels through Red-Black Tree */
+struct _ir_check_case {
+	uint64_t       min;
+	uint64_t       max;
+	ir_check_case *parent;
+	ir_check_case *left;
+	ir_check_case *right;
+	uint8_t        color;
+};
+
+static void ir_check_case_rotate_left(ir_check_case **root, ir_check_case *p)
+{
+	ir_check_case *r = p->right;
+
+	p->right = r->left;
+	if (r->left) {
+		r->left->parent = p;
+	}
+	r->parent = p->parent;
+	if (!p->parent) {
+		*root = r;
+	} else if (p->parent->left == p) {
+		p->parent->left = r;
+	} else {
+		p->parent->right = r;
+	}
+	r->left = p;
+	p->parent = r;
+}
+
+static void ir_check_case_rotate_right(ir_check_case **root, ir_check_case *p)
+{
+	ir_check_case *l = p->left;
+
+	p->left = l->right;
+	if (l->right) {
+		l->right->parent = p;
+	}
+	l->parent = p->parent;
+	if (!p->parent) {
+		*root = l;
+	} else if (p->parent->right == p) {
+		p->parent->right = l;
+	} else {
+		p->parent->left = l;
+	}
+	l->right = p;
+	p->parent = l;
+}
+
+static void ir_check_case_balance(ir_check_case **root, ir_check_case *q)
+{
+	ir_check_case *p;
+
+	while (q->parent && q->parent->color == 1) {
+		if (q->parent == q->parent->parent->left) {
+			p = q->parent->parent->right;
+			if (p && p->color == 1) {
+				q->parent->color = 0;
+				p->color = 0;
+				q->parent->parent->color = 1;
+				q = q->parent->parent;
+			} else {
+				if (q == q->parent->right) {
+					q = q->parent;
+					ir_check_case_rotate_left(root, q);
+				}
+				q->parent->color = 0;
+				q->parent->parent->color = 1;
+				ir_check_case_rotate_right(root, q->parent->parent);
+			}
+		} else {
+			p = q->parent->parent->left;
+			if (p && p->color == 1) {
+				q->parent->color = 0;
+				p->color = 0;
+				q->parent->parent->color = 1;
+				q = q->parent->parent;
+			} else {
+				if (q == q->parent->left) {
+					q = q->parent;
+					ir_check_case_rotate_right(root, q);
+				}
+				q->parent->color = 0;
+				q->parent->parent->color = 1;
+				ir_check_case_rotate_left(root, q->parent->parent);
+			}
+		}
+	}
+	(*root)->color = 0;
+}
+
+/* Adds [min, max] to a red-black tree of disjoint ranges, extending an adjacent range or linking the free node q */
+static bool ir_check_case_add(ir_arena **arena, ir_check_case **root, uint64_t min, uint64_t max)
+{
+	ir_check_case *q, *p = *root;
+
+	if (p) {
+		while (1) {
+			if (min > p->min) {
+				if (min <= p->max) return 0;
+				if (p->right) {
+					p = p->right;
+				} else if (min == p->max + 1) {
+					p->max = max;
+					return p;
+				} else {
+					q = ir_arena_alloc(arena, sizeof(ir_check_case));
+					p->right = q;
+					break;
+				}
+			} else if (min < p->min) {
+				if (max >= p->min) return 0;
+				if (p->left) {
+					p = p->left;
+				} else if (max + 1 == p->min) {
+					p->min = min;
+					return p;
+				} else {
+					q = ir_arena_alloc(arena, sizeof(ir_check_case));
+					p->left = q;
+					break;
+				}
+			} else {
+				return 0;
+			}
+		}
+		q->min = min;
+		q->max = max;
+		q->parent = p;
+		q->left = NULL;
+		q->right = NULL;
+		q->color = 1;
+		ir_check_case_balance(root, q);
+	} else {
+		*root = p = ir_arena_alloc(arena, sizeof(ir_check_case));
+		p->min = min;
+		p->max = max;
+		p->parent = NULL;
+		p->left = NULL;
+		p->right = NULL;
+		p->color = 0;
 	}
 	return 1;
 }
@@ -471,6 +645,7 @@ bool ir_check(const ir_ctx *ctx)
 	ir_check_ctx check_ctx;
 	ir_ref last_bb_start = IR_UNUSED;
 	ir_ref last_control = IR_UNUSED;
+	ir_ref last_non_phi = IR_UNUSED;
 
 	if (ctx->insns_count < 2 || ctx->ir_base[1].op != IR_START) {
 		fprintf(stderr, "ir_base[1].op invalid opcode (%d)\n",
@@ -580,7 +755,8 @@ bool ir_check(const ir_ctx *ctx)
 						}
 						break;
 					case IR_NOT:
-						if (insn->type != IR_BOOL && !IR_IS_TYPE_INT(insn->type) && !IR_IS_TYPE_VECTOR(insn->type)) {
+						if (!IR_IS_TYPE_INT(insn->type)
+						 && (!IR_IS_TYPE_VECTOR(insn->type) || !IR_IS_TYPE_INT(IR_VECTOR_BASE_TYPE(insn->type)))) {
 							fprintf(stderr, "ir_base[%d].type must be bool, integer or vector (instruction %s)\n", i, ir_op_name[insn->op]);
 							ok = 0;
 						}
@@ -606,6 +782,7 @@ bool ir_check(const ir_ctx *ctx)
 						break;
 					case IR_ROL:
 					case IR_ROR:
+					case IR_BITREVERSE:
 						if (!IR_IS_TYPE_INT(insn->type) || insn->type == IR_BOOL) {
 							fprintf(stderr, "ir_base[%d].type must be integer (instruction %s)\n", i, ir_op_name[insn->op]);
 							ok = 0;
@@ -671,6 +848,15 @@ bool ir_check(const ir_ctx *ctx)
 				}
 			} else {
 				IR_ASSERT((flags & IR_OP_FLAG_MEM_MASK) == IR_OP_FLAG_MEM_CALL);
+				if (insn->op == IR_EXITCALL) {
+					if (insn->type == IR_VOID || !IR_IS_TYPE_INT(insn->type)) {
+						fprintf(stderr, "ir_base[%d].type must be integer (instruction %s)\n", i, ir_op_name[insn->op]);
+						ok = 0;
+					} else if (ir_type_size[insn->type] > sizeof(void*)) {
+						fprintf(stderr, "ir_base[%d].type size must fit into a %d-bit integer (instruction %s)\n", i, (int)sizeof(void*) * 8, ir_op_name[insn->op]);
+						ok = 0;
+					}
+				}
 			}
 		} else if (flags & IR_OP_FLAG_CONTROL) {
 			if (insn->type != IR_VOID) {
@@ -688,7 +874,9 @@ bool ir_check(const ir_ctx *ctx)
 				}
 				last_bb_start = i;
 				last_control = i;
+				last_non_phi = IR_UNUSED;
 			} else if (flags & IR_OP_FLAG_CONTROL) {
+				last_non_phi = i;
 				if (!last_bb_start) {
 					fprintf(stderr, "ir_base[%d] instruction between basic blocks\n", i);
 					ok = 0;
@@ -727,9 +915,16 @@ bool ir_check(const ir_ctx *ctx)
 						fprintf(stderr, "ir_base[%d].op1 incorrect pinning (%d instead of %d)\n", i, insn->op1, last_bb_start);
 						ok = 0;
 					}
+				} else if (insn->op == IR_PHI && last_non_phi) {
+					fprintf(stderr, "ir_base[%d] PHIs must be placed right after block start\n", i);
+					ok = 0;
 				} else if ((ctx->flags2 & IR_LINEAR) && ctx->cfg_map[i] != ctx->cfg_map[last_bb_start]) {
 					fprintf(stderr, "ir_base[%d] incorrect placement/mapping (%d instead of %d)\n", i, ctx->cfg_map[i], ctx->cfg_map[last_bb_start]);
 					ok = 0;
+				}
+				/* VAR emits no code */
+				if (insn->op != IR_PHI && insn->op != IR_VAR) {
+					last_non_phi = i;
 				}
 			}
 		}
@@ -802,6 +997,14 @@ bool ir_check(const ir_ctx *ctx)
 										&& use_insn->op != IR_LOOP_END) {
 									fprintf(stderr, "ir_base[%d].ops[%d] reference ir_base[%d] (%s) must be END or LOOP_END\n", i, j, use, ir_op_name[use_insn->op]);
 									ok = 0;
+								} else if ((insn->op == IR_IF_TRUE || insn->op == IR_IF_FALSE)
+										&& use_insn->op != IR_IF) {
+									fprintf(stderr, "ir_base[%d].ops[%d] reference ir_base[%d] (%s) must be IF\n", i, j, use, ir_op_name[use_insn->op]);
+									ok = 0;
+								} else if ((insn->op == IR_CASE_VAL || insn->op == IR_CASE_RANGE || insn->op == IR_CASE_DEFAULT)
+										&& use_insn->op != IR_SWITCH) {
+									fprintf(stderr, "ir_base[%d].ops[%d] reference ir_base[%d] (%s) must be SWITCH\n", i, j, use, ir_op_name[use_insn->op]);
+									ok = 0;
 								}
 							} else {
 								if (ir_op_flags[use_insn->op] & IR_OP_FLAG_BB_END) {
@@ -868,6 +1071,12 @@ bool ir_check(const ir_ctx *ctx)
 		}
 
 		switch (insn->op) {
+			case IR_START:
+				if (i != 1) {
+					fprintf(stderr, "ir_base[%d].op START must be the first instruction\n", i);
+					ok = 0;
+				}
+				break;
 			case IR_PHI:
 				if (insn->inputs_count != ctx->ir_base[insn->op1].inputs_count + 1) {
 					fprintf(stderr, "ir_base[%d] inconsistent PHI inputs_count (%d != %d)\n",
@@ -879,6 +1088,10 @@ bool ir_check(const ir_ctx *ctx)
 			case IR_LOAD_v:
 			case IR_STORE:
 			case IR_STORE_v:
+				if (n < 2 || insn->op2 <= -ctx->consts_count || insn->op2 >= ctx->insns_count) {
+					/* invalid operand (already reported) */
+					break;
+				}
 				type = ctx->ir_base[insn->op2].type;
 				if (type != IR_ADDR
 				 && (!IR_IS_TYPE_INT(type) || ir_type_size[type] != ir_type_size[IR_ADDR])) {
@@ -891,6 +1104,10 @@ bool ir_check(const ir_ctx *ctx)
 			case IR_VLOAD_v:
 			case IR_VSTORE:
 			case IR_VSTORE_v:
+				if (n < 2 || insn->op2 <= -ctx->consts_count || insn->op2 >= ctx->insns_count) {
+					/* invalid operand (already reported) */
+					break;
+				}
 				if (ctx->ir_base[insn->op2].op != IR_VAR) {
 					fprintf(stderr, "ir_base[%d].op2 must be 'VAR' (%s)\n",
 						i, ir_op_name[ctx->ir_base[insn->op2].op]);
@@ -898,6 +1115,10 @@ bool ir_check(const ir_ctx *ctx)
 				}
 				break;
 			case IR_RETURN:
+				if (n < 2 || insn->op2 <= -ctx->consts_count || insn->op2 >= ctx->insns_count) {
+					/* invalid operand (already reported) */
+					break;
+				}
 				if (ctx->ret_type != (insn->op2 ? ctx->ir_base[insn->op2].type : IR_VOID)) {
 					fprintf(stderr, "ir_base[%d].type incompatible return type\n", i);
 					ok = 0;
@@ -910,6 +1131,15 @@ bool ir_check(const ir_ctx *ctx)
 				}
 				IR_FALLTHROUGH;
 			case IR_CALL:
+				if (n < 2) {
+					fprintf(stderr, "ir_base[%d] %s must have a target\n", i, ir_op_name[insn->op]);
+					ok = 0;
+					break;
+				}
+				if (insn->op2 <= -ctx->consts_count || insn->op2 >= ctx->insns_count) {
+					/* invalid operand (already reported) */
+					break;
+				}
 				if (ctx->ir_base[insn->op2].type != IR_ADDR
 				 || (IR_IS_CONST_REF(insn->op2)
 				  && ctx->ir_base[insn->op2].op != IR_FUNC
@@ -928,6 +1158,20 @@ bool ir_check(const ir_ctx *ctx)
 					ok = 0;
 				} else if (insn->op1 != 1) {
 					fprintf(stderr, "ir_base[%d].op1 reference (%d) must be START\n", i, insn->op1);
+					ok = 0;
+				}
+				break;
+			case IR_OVERFLOW:
+				if (insn->op1 <= -ctx->consts_count || insn->op1 >= ctx->insns_count) {
+					break;
+				}
+				/* OVERFLOW reads the CPU flags set by its operand */
+				if (((ctx->flags2 & IR_LINEAR) || (ctx->flags & IR_NO_OPT))
+				 && insn->op1 != i - 1
+				 && (ctx->ir_base[insn->op1].op == IR_ADD_OV
+				  || ctx->ir_base[insn->op1].op == IR_SUB_OV
+				  || ctx->ir_base[insn->op1].op == IR_MUL_OV)) {
+					fprintf(stderr, "ir_base[%d] OVERFLOW must directly follow its operand (%d)\n", i, insn->op1);
 					ok = 0;
 				}
 				break;
@@ -952,12 +1196,79 @@ bool ir_check(const ir_ctx *ctx)
 						if (use_list->count < 1) {
 							fprintf(stderr, "ir_base[%d].op (SWITCH) must have at least 1 successor (%d)\n", i, use_list->count);
 							ok = 0;
+						} else {
+							ir_type switch_type = ctx->ir_base[insn->op2].type;
+							/* flipping the sign bit lets an unsigned comparison order signed values */
+							uint64_t mask = IR_IS_TYPE_SIGNED(switch_type) ? 0x8000000000000000 : 0;
+							ir_check_case *root = NULL;
+							void *checkpoint;
+
+							if (!check_ctx.arena) {
+								check_ctx.arena = ir_arena_create(4096);
+							}
+							checkpoint = ir_arena_checkpoint(check_ctx.arena);
+							count = 0;
+							for (p = &ctx->use_edges[use_list->refs], n = use_list->count; n > 0; p++, n--) {
+								ir_ref use = *p;
+								ir_insn *case_insn = &ctx->ir_base[use];
+
+								if (case_insn->op == IR_CASE_DEFAULT) {
+									count++;
+								} else if (case_insn->op == IR_CASE_VAL) {
+									if (IR_IS_CONST_REF(case_insn->op2)
+									 && -case_insn->op2 < ctx->consts_count
+									 && ctx->ir_base[case_insn->op2].type == switch_type) {
+										uint64_t val = ctx->ir_base[case_insn->op2].val.u64 ^ mask;
+
+										if (!ir_check_case_add(&check_ctx.arena, &root, val, val)) {
+											fprintf(stderr, "ir_base[%d] (CASE_VAL) duplicate case value\n", use);
+											ok = 0;
+										}
+									}
+								} else if (case_insn->op == IR_CASE_RANGE) {
+									if (IR_IS_CONST_REF(case_insn->op2)
+									 && -case_insn->op2 < ctx->consts_count
+									 && ctx->ir_base[case_insn->op2].type == switch_type
+									 && IR_IS_CONST_REF(case_insn->op3)
+									 && -case_insn->op3 < ctx->consts_count
+									 && ctx->ir_base[case_insn->op3].type == switch_type) {
+										uint64_t min_val = ctx->ir_base[case_insn->op2].val.u64 ^ mask;
+										uint64_t max_val = ctx->ir_base[case_insn->op3].val.u64 ^ mask;
+
+										if (min_val > max_val) {
+											ok = 0;
+											fprintf(stderr, "ir_base[%d] (CASE_RANGE) bad range (min > max)\n", use);
+										} else if (!ir_check_case_add(&check_ctx.arena, &root, min_val, max_val)) {
+											fprintf(stderr, "ir_base[%d] (CASE_RANGE) duplicate case values\n", use);
+											ok = 0;
+										}
+									}
+								} else {
+									fprintf(stderr, "ir_base[%d].op (SWITCH) successor ir_base[%d] (%s) must be CASE_VAL, CASE_RANGE or CASE_DEFAULT\n",
+										i, *p, ir_op_name[case_insn->op]);
+									ok = 0;
+								}
+							}
+							if (count > 1) {
+								fprintf(stderr, "ir_base[%d].op (SWITCH) must have at most 1 CASE_DEFAULT (%d)\n", i, count);
+								ok = 0;
+							}
+							ir_arena_release(&check_ctx.arena, checkpoint);
 						}
 						break;
 					case IR_IF:
 						if (use_list->count != 2) {
 							fprintf(stderr, "ir_base[%d].op (IF) must have 2 successors (%d)\n", i, use_list->count);
 							ok = 0;
+						} else {
+							ir_op succ1 = ctx->ir_base[ctx->use_edges[use_list->refs]].op;
+							ir_op succ2 = ctx->ir_base[ctx->use_edges[use_list->refs + 1]].op;
+
+							if (!((succ1 == IR_IF_TRUE && succ2 == IR_IF_FALSE) || (succ1 == IR_IF_FALSE && succ2 == IR_IF_TRUE))) {
+								fprintf(stderr, "ir_base[%d].op (IF) successors must be IF_TRUE and IF_FALSE (%s, %s)\n",
+									i, ir_op_name[succ1], ir_op_name[succ2]);
+								ok = 0;
+							}
 						}
 						break;
 					case IR_UNREACHABLE:
@@ -1005,7 +1316,11 @@ bool ir_check(const ir_ctx *ctx)
 									break;
 								}
 							}
-							if (count == 0 && (insn->op == IR_END || insn->op == IR_LOOP_END)) {
+							if (count == 0
+							 && (insn->op == IR_END || insn->op == IR_LOOP_END)
+							 && (!ctx->cfg_map
+							  || !ctx->cfg_map[i]
+							  || (ctx->cfg_blocks[ctx->cfg_map[i]].flags & IR_BB_UNREACHABLE))) {
 								/* Dead block */
 								break;
 							}
@@ -1014,6 +1329,28 @@ bool ir_check(const ir_ctx *ctx)
 							ok = 0;
 						}
 						break;
+				}
+			} else if (flags & IR_OP_FLAG_MEM) {
+				ir_ref *first = &ctx->use_edges[use_list->refs];
+				ir_ref *q;
+
+				count = 0;
+				n = use_list->count;
+				for (p = first; n > 0; p++, n--) {
+					use = *p;
+					if ((ir_op_flags[ctx->ir_base[use].op] & IR_OP_FLAG_CONTROL)
+					 && ctx->ir_base[use].op1 == i) {
+						/* a successor that also uses the result as data is listed more than once */
+						for (q = first; q < p && *q != use; q++);
+						if (q == p) {
+							count++;
+						}
+					}
+				}
+				if (count != 1) {
+					fprintf(stderr, "ir_base[%d].op (%s) must have 1 successor (%d)\n",
+						i, ir_op_name[insn->op], count);
+					ok = 0;
 				}
 			}
 		}

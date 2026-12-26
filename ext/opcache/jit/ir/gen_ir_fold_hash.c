@@ -14,6 +14,7 @@
 
 #define MAX_RULES 2048
 #define MAX_SLOTS (MAX_RULES * 4)
+#define MAX_FOLD_OPS 128
 
 #define USE_SEMI_PERFECT_HASH 1
 #define USE_SHL_HASH 1
@@ -29,7 +30,6 @@ void print_hash(uint32_t *mask, uint32_t count)
 	for (i = 0; i < count; i++) {
 		printf("\t0x%08x,\n", mask[i]);
 	}
-	printf("\t0x%08x\n", 0);
 	printf("};\n\n");
 }
 
@@ -53,16 +53,19 @@ static uint32_t hash_rol2(uint32_t mask, uint32_t r1, uint32_t r2)
 /* Find a perfect hash function */
 int find_hash(uint32_t *mask, uint32_t count)
 {
+#if USE_SEMI_PERFECT_HASH
+	uint32_t hash[MAX_SLOTS + 1];
+#else
 	uint32_t hash[MAX_SLOTS];
+#endif
 	uint32_t n, r1, r2, i, h;
 
 	for (n = (count | 1); n < MAX_SLOTS; n += 2) {
-#if USE_SEMI_PERFECT_HASH
-		int semi_perfect = 0;
-#endif
-
 		for (r1 = 0; r1 < 31; r1++) {
 			for (r2 = 0; r2 < 32; r2++) {
+#if USE_SEMI_PERFECT_HASH
+				int semi_perfect = 0;
+#endif
 #if USE_SHL_HASH
 				memset(hash, 0, n * sizeof(uint32_t));
 				for (i = 0; i < count; i++) {
@@ -81,17 +84,24 @@ int find_hash(uint32_t *mask, uint32_t count)
 					hash[h] = mask[i];
 				}
 				if (i == count) {
-					print_hash(hash, n);
 #if USE_SEMI_PERFECT_HASH
 					if (semi_perfect) {
+						print_hash(hash, n + 1);
 						printf("#define IR_FOLD_SEMI_PERFECT_HASH\n\n");
+					} else {
+						print_hash(hash, n);
 					}
+#else
+					print_hash(hash, n);
 #endif
 					printf("static uint32_t _ir_fold_hashkey(uint32_t h)\n{\n\treturn (((h << %d) - h) << %d) %% %d;\n}\n", r1, r2, n);
 					return 1;
 				}
 #endif
 #if USE_ROL_HASH
+#if USE_SEMI_PERFECT_HASH
+				semi_perfect = 0;
+#endif
 				memset(hash, 0, n * sizeof(uint32_t));
 				for (i = 0; i < count; i++) {
 					h = hash_rol2(mask[i] & 0x1fffff, r1, r2) % n;
@@ -109,11 +119,15 @@ int find_hash(uint32_t *mask, uint32_t count)
 					hash[h] = mask[i];
 				}
 				if (i == count) {
-					print_hash(hash, n);
 #if USE_SEMI_PERFECT_HASH
 					if (semi_perfect) {
+						print_hash(hash, n + 1);
 						printf("#define IR_FOLD_SEMI_PERFECT_HASH\n\n");
+					} else {
+						print_hash(hash, n);
 					}
+#else
+					print_hash(hash, n);
 #endif
 					printf("static uint32_t _ir_fold_hashkey(uint32_t h)\n{\nreturn ir_rol32((ir_rol32(h, %d) - h), %d) %% %d;\n}\n", r1, r2, n);
 					return 1;
@@ -144,7 +158,7 @@ static int parse_rule(const char *buf)
 		p++;
 	}
 	if (*p < 'A' || *p > 'Z') {
-		return 0;
+		return (uint32_t)-1;
 	}
 	q = p + 1;
 	while ((*q >= 'A' && *q <= 'Z')
@@ -153,8 +167,8 @@ static int parse_rule(const char *buf)
 		q++;
 	}
 	op = find_op(p, q - p);
-	if (op < 0) {
-		return 0;
+	if (op < 0 || op >= MAX_FOLD_OPS) {
+		return (uint32_t)-1;
 	}
 	mask = op;
 
@@ -164,7 +178,7 @@ static int parse_rule(const char *buf)
 	if (*q == ')') {
 		return mask; /* unused operands */
 	} else if (*q != '(') {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	p = q + 1;
@@ -181,12 +195,12 @@ static int parse_rule(const char *buf)
 			q++;
 		}
 		op = find_op(p, q - p);
-		if (op < 0) {
-			return 0;
+		if (op < 0 || op >= MAX_FOLD_OPS) {
+			return (uint32_t)-1;
 		}
 		mask |= op << 7;
 	} else {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	while (*q == ' ' || *q == '\t') {
@@ -195,7 +209,7 @@ static int parse_rule(const char *buf)
 	if (*q == ')') {
 		return mask; /* unused op2 */
 	} else if (*q != ',') {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	p = q + 1;
@@ -212,19 +226,19 @@ static int parse_rule(const char *buf)
 			q++;
 		}
 		op = find_op(p, q - p);
-		if (op < 0) {
-			return 0;
+		if (op < 0 || op >= MAX_FOLD_OPS) {
+			return (uint32_t)-1;
 		}
 		mask |= op << 14;
 	} else {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	while (*q == ' ' || *q == '\t') {
 		q++;
 	}
 	if (*q != ')') {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	q++;
@@ -232,7 +246,7 @@ static int parse_rule(const char *buf)
 		q++;
 	}
 	if (*q != ')') {
-		return 0;
+		return (uint32_t)-1;
 	}
 
 	return mask;
@@ -242,9 +256,10 @@ int main(int argc, char **argv)
 {
 	char buf[4096];
 	FILE *f = stdin;
-	int line = 0;
-	int rules = 0;
-	int i;
+	int line = 1;
+	bool new_line = 1;
+	uint32_t rules = 0;
+	uint32_t i;
 	uint32_t mask[MAX_RULES];
 	uint32_t rule[MAX_RULES];
 
@@ -256,23 +271,19 @@ int main(int argc, char **argv)
 	IR_OPS(IR_OP_ADD)
 
 	ir_strtab_lookup(&strtab, "C_INTPTR",  sizeof("C_INTPTR") - 1, IR_C_INTPTR + 1);
-	ir_strtab_lookup(&strtab, "C_UINTPTR", sizeof("C_IINTPTR") - 1, IR_C_UINTPTR + 1);
+	ir_strtab_lookup(&strtab, "C_UINTPTR", sizeof("C_UINTPTR") - 1, IR_C_UINTPTR + 1);
 
-	while (fgets(buf, sizeof(buf) - 1, f)) {
+	while (fgets(buf, sizeof(buf), f)) {
 		size_t len = strlen(buf);
-		if (len > 0 && (buf[len - 1] == '\r' || buf[len - 1] == '\n')) {
-			buf[len - 1] = 0;
-			len--;
-			line++;
-		}
-		if (len >= sizeof("IR_FOLD(")-1
+		if (new_line
+		 && len >= sizeof("IR_FOLD(")-1
 		 && memcmp(buf, "IR_FOLD(", sizeof("IR_FOLD(")-1) == 0) {
 		    if (rules >= MAX_RULES) {
 				fprintf(stderr, "ERROR: Too many rules\n");
 				return 1;
 			}
 			i = parse_rule(buf);
-			if (!i) {
+			if (i == (uint32_t)-1) {
 				fprintf(stderr, "ERROR: Incorrect '%s' rule on line %d\n", buf, line);
 				return 1;
 			}
@@ -280,6 +291,12 @@ int main(int argc, char **argv)
 			rule[rules] = line;
 			mask[rules] = i | (rules << 21);
 			rules++;
+		}
+		if (len > 0 && (buf[len - 1] == '\r' || buf[len - 1] == '\n')) {
+			line++;
+			new_line = 1;
+		} else {
+			new_line = 0;
 		}
 	}
 	ir_strtab_free(&strtab);

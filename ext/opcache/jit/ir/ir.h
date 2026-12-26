@@ -195,6 +195,7 @@ extern "C" {
 #define IR_IS_TYPE_UNSIGNED(t) ((t) < IR_CHAR)
 #define IR_IS_TYPE_SIGNED(t)   ((t) >= IR_CHAR && (t) < IR_DOUBLE)
 #define IR_IS_TYPE_INT(t)      ((t) < IR_DOUBLE)
+#define IR_IS_TYPE_INT_NUM(t)  ((t) < IR_DOUBLE && (t) > IR_BOOL && (t) != IR_ADDR)
 #define IR_IS_TYPE_FP(t)       ((t) >= IR_DOUBLE && (t) <= IR_FLOAT)
 
 #define IR_TYPE_ENUM(name, type, field, flags) IR_ ## name,
@@ -288,6 +289,7 @@ typedef enum _ir_type {
  * alg - optional alignment
  * pro - function prototype
  * lbl - label used as value (a reference to constant): (BEGIN)
+ * opc - opcode (for REDUCE)
  *
  * The order of IR opcodes is carefully selected for efficient folding.
  * - foldable instruction go first
@@ -369,6 +371,7 @@ typedef enum _ir_type {
 	_(ROL,	        d2,   def, def, ___) /* rotate left                 */ \
 	_(ROR,	        d2,   def, def, ___) /* rotate right                */ \
 	_(BSWAP,        d1,   def, ___, ___) /* byte swap                   */ \
+	_(BITREVERSE,   d1,   def, ___, ___) /* bitreverse                  */ \
 	_(CTPOP,        d1,   def, ___, ___) /* count population            */ \
 	_(CTLZ,         d1,   def, ___, ___) /* count leading zeros         */ \
 	_(CTTZ,         d1,   def, ___, ___) /* count trailing zeros        */ \
@@ -383,6 +386,7 @@ typedef enum _ir_type {
 	_(REPLACE,      d3,   def, def, def) /* set element of vector       */ \
 	_(SPLAT,        d1,   def, ___, ___) /* set all elements of vector  */ \
 	_(SHUFFLE,      d3,   def, def, def) /* shuffle elements of vectors */ \
+	_(REDUCE,       d1X1, def, opc, ___) /* reduce elemenents of vector */ \
 	\
 	/* data-flow and miscellaneous ops                                  */ \
 	_(VADDR,        d1,   var, ___, ___) /* load address of local var   */ \
@@ -522,7 +526,7 @@ typedef int32_t ir_str;
 #define IR_CONSTS_LIMIT_MIN (-(IR_TRUE - 1))
 #define IR_INSNS_LIMIT_MIN (IR_UNUSED + 1)
 
-/* ADDR_MEMBER is neccessary to workaround MSVC C preprocessor bug */
+/* ADDR_MEMBER is necessary to workaround MSVC C preprocessor bug */
 #ifndef IR_64
 # define ADDR_MEMBER            uintptr_t                  addr; \
 								void                      *ptr;
