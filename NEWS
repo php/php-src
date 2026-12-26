@@ -347,6 +347,8 @@ PHP                                                                        NEWS
   . Improved performance of array_key_last(). (Weilin Du)
   . Fixed bug GH-24802 (Guard against request_parse_body() recursion).
     (Lazizbek Ergashev)
+  . Fixed bug GH-25967 (umask() now throws a ValueError for masks outside
+    0..07777). (Sanket Patel, Weilin Du)
   . Improved performance of array_unique() with SORT_STRING on
     integer-heavy arrays. (Ilia Alshanetsky, Weilin Du)
 
