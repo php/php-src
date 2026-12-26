@@ -21,6 +21,7 @@
 #include "php.h"
 #include "ext/standard/info.h"
 #include "php_dl_test.h"
+#include "zend_enum.h"
 #include "dl_test_arginfo.h"
 
 ZEND_DECLARE_MODULE_GLOBALS(dl_test)
@@ -130,6 +131,7 @@ PHP_MINIT_FUNCTION(dl_test)
 	ce = register_class_DlTestSuperClass();
 	register_class_DlTestSubClass(ce);
 	register_class_DlTestAliasedClass();
+	register_class_DlTestBackedEnum();
 
 	/* Test backwards compatibility */
 	if (getenv("PHP_DL_TEST_USE_OLD_REGISTER_INI_ENTRIES")) {
