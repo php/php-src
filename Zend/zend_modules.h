@@ -68,6 +68,10 @@
 # define GLOBALS_PTR_INITIALIZER(nts, zts) .globals_ptr = nts
 #endif
 
+#define _ZEND_REQUEST_GLOBALS(module_name) \
+	.request_globals_offset = offsetof(zend_##module_name##_globals, ___begin_request_globals), \
+	.request_globals_size = sizeof(zend_##module_name##_globals) - offsetof(zend_##module_name##_globals, ___begin_request_globals)
+
 #define NO_MODULE_GLOBALS \
 	.globals_size = 0, \
 	GLOBALS_PTR_INITIALIZER(NULL, NULL), \
@@ -87,8 +91,22 @@
 
 #define ZEND_MODULE_GLOBALS_EX(module_name) \
 	_ZEND_MODULE_GLOBALS(module_name), \
-	.request_globals_offset = offsetof(zend_##module_name##_globals, ___begin_request_globals), \
-	.request_globals_size = sizeof(zend_##module_name##_globals) - offsetof(zend_##module_name##_globals, ___begin_request_globals)
+	_ZEND_REQUEST_GLOBALS(module_name)
+
+#ifdef ZTS
+# define ZEND_STATIC_MODULE_GLOBALS(module_name) \
+	_ZEND_MODULE_GLOBALS(module_name), \
+	.globals_tls_addr = module_name##_globals_tls_addr, \
+	.request_globals_offset = 0, \
+	.request_globals_size = 0
+# define ZEND_STATIC_MODULE_GLOBALS_EX(module_name) \
+	_ZEND_MODULE_GLOBALS(module_name), \
+	.globals_tls_addr = module_name##_globals_tls_addr, \
+	_ZEND_REQUEST_GLOBALS(module_name)
+#else
+# define ZEND_STATIC_MODULE_GLOBALS ZEND_MODULE_GLOBALS
+# define ZEND_STATIC_MODULE_GLOBALS_EX ZEND_MODULE_GLOBALS_EX
+#endif
 
 #define STANDARD_MODULE_PROPERTIES \
 	NO_MODULE_GLOBALS, \
@@ -125,8 +143,12 @@ struct _zend_module_entry {
 	size_t globals_size;
 #ifdef ZTS
 	ts_rsrc_id* globals_id_ptr;
+	/* Only used in statically linked modules. */
+	void *(*globals_tls_addr)(void);
 #else
 	void* globals_ptr;
+	/* Keep build_id at the same offset between NTS and ZTS */
+	void *(*_unused_padding)(void);
 #endif
 	size_t request_globals_offset;
 	size_t request_globals_size;
