@@ -854,11 +854,13 @@ ZEND_FUNCTION(get_object_vars)
 		RETURN_EMPTY_ARRAY();
 	}
 
+	zend_object *instance = NULL;
 	if (!zobj->ce->default_properties_count && properties == zobj->properties && !GC_IS_RECURSIVE(properties)) {
 		/* fast copy */
 		bool always_duplicate = zobj->handlers != &std_object_handlers;
 		RETVAL_ARR(zend_proptable_to_symtable(properties, always_duplicate));
 	} else {
+		instance = zend_lazy_object_hold_instance(zobj);
 		array_init_size(return_value, zend_hash_num_elements(properties));
 
 		ZEND_HASH_FOREACH_KEY_VAL(properties, num_key, key, value) {
@@ -895,6 +897,7 @@ ZEND_FUNCTION(get_object_vars)
 				zend_string_release_ex(unmangled_name, false);
 				if (EG(exception)) {
 					zend_release_properties(properties);
+					zend_lazy_object_release_instance(instance);
 					zval_ptr_dtor(return_value);
 					ZVAL_UNDEF(return_value);
 					RETURN_THROWS();
@@ -922,6 +925,7 @@ ZEND_FUNCTION(get_object_vars)
 		} ZEND_HASH_FOREACH_END();
 	}
 	zend_release_properties(properties);
+	zend_lazy_object_release_instance(instance);
 }
 /* }}} */
 

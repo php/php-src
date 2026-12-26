@@ -2381,10 +2381,15 @@ done:
 		GC_ADDREF(zobj1);
 		GC_ADDREF(zobj2);
 
-		int ret = zend_compare_symbol_tables(
-				zend_std_get_properties_ex(zobj1),
-				zend_std_get_properties_ex(zobj2));
+		HashTable *ht2 = zend_std_get_properties_ex(zobj2);
+		zend_object *instance2 = zend_lazy_object_hold_instance(zobj2);
+		HashTable *ht1 = zend_std_get_properties_ex(zobj1);
+		zend_object *instance1 = zend_lazy_object_hold_instance(zobj1);
 
+		int ret = zend_compare_symbol_tables(ht1, ht2);
+
+		zend_lazy_object_release_instance(instance2);
+		zend_lazy_object_release_instance(instance1);
 		OBJ_RELEASE(zobj1);
 		OBJ_RELEASE(zobj2);
 
