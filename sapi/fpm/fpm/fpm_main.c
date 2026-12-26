@@ -638,7 +638,14 @@ static void php_cgi_ini_activate_user_config(char *path, int path_len, const cha
 {
 	char *ptr;
 	time_t request_time = sapi_get_request_time();
-	user_config_cache_entry *entry = zend_hash_str_find_ptr(&CGIG(user_config_cache), path, path_len);
+	user_config_cache_entry *entry;
+	int cache_key_len = doc_root_len + 1 + path_len;
+	char *cache_key = emalloc(cache_key_len);
+
+	memcpy(cache_key, doc_root, doc_root_len);
+	cache_key[doc_root_len] = '\0';
+	memcpy(cache_key + doc_root_len + 1, path, path_len);
+	entry = zend_hash_str_find_ptr(&CGIG(user_config_cache), cache_key, cache_key_len);
 
 	/* Find cached config entry: If not found, create one */
 	if (!entry) {
@@ -646,15 +653,14 @@ static void php_cgi_ini_activate_user_config(char *path, int path_len, const cha
 		entry->expires = 0;
 		entry->user_config = (HashTable *) pemalloc(sizeof(HashTable), 1);
 		zend_hash_init(entry->user_config, 0, NULL, config_zval_dtor, 1);
-		zend_hash_str_update_ptr(&CGIG(user_config_cache), path, path_len, entry);
+		zend_hash_str_update_ptr(&CGIG(user_config_cache), cache_key, cache_key_len, entry);
 	}
+	efree(cache_key);
 
 	/* Check whether cache entry has expired and rescan if it is */
 	if (request_time > entry->expires) {
 		char * real_path;
 		int real_path_len;
-		char *s1, *s2;
-		int s_len;
 
 		/* Clear the expired config */
 		zend_hash_clean(entry->user_config);
@@ -669,22 +675,16 @@ static void php_cgi_ini_activate_user_config(char *path, int path_len, const cha
 			path_len = real_path_len;
 		}
 
-		if (path_len > doc_root_len) {
-			s1 = (char *) doc_root;
-			s2 = path;
-			s_len = doc_root_len;
-		} else {
-			s1 = path;
-			s2 = (char *) doc_root;
-			s_len = path_len;
-		}
-
 		/* we have to test if path is part of DOCUMENT_ROOT.
 		  if it is inside the docroot, we scan the tree up to the docroot
 			to find more user.ini, if not we only scan the current path.
 		  */
-		if (strncmp(s1, s2, s_len) == 0) {
-			ptr = s2 + doc_root_len;
+		if (doc_root_len > 0 && path_len > doc_root_len && strncmp(path, doc_root, doc_root_len) == 0
+				&& (IS_SLASH(path[doc_root_len]) || IS_SLASH(doc_root[doc_root_len - 1]))) {
+			ptr = path + doc_root_len;
+			if (IS_SLASH(ptr[-1])) {
+				ptr--;
+			}
 			while ((ptr = strchr(ptr, DEFAULT_SLASH)) != NULL) {
 				*ptr = 0;
 				php_parse_user_ini_file(path, PG(user_ini_filename), entry->user_config);
@@ -754,7 +754,7 @@ static int sapi_cgi_activate(void) /* {{{ */
 			/* DOCUMENT_ROOT should also be defined at this stage..but better check it anyway */
 			if (doc_root) {
 				doc_root_len = strlen(doc_root);
-				if (doc_root_len > 0 && IS_SLASH(doc_root[doc_root_len - 1])) {
+				if (doc_root_len > 1 && IS_SLASH(doc_root[doc_root_len - 1])) {
 					--doc_root_len;
 				}
 

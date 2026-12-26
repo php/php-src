@@ -785,21 +785,26 @@ static void php_cgi_ini_activate_user_config(char *path, size_t path_len, const 
 {
 	user_config_cache_entry *new_entry, *entry;
 	time_t request_time = (time_t)sapi_get_request_time();
+	size_t cache_key_len = doc_root_len + 1 + path_len;
+	char *cache_key = emalloc(cache_key_len);
+
+	memcpy(cache_key, doc_root, doc_root_len);
+	cache_key[doc_root_len] = '\0';
+	memcpy(cache_key + doc_root_len + 1, path, path_len);
 
 	/* Find cached config entry: If not found, create one */
-	if ((entry = zend_hash_str_find_ptr(&CGIG(user_config_cache), path, path_len)) == NULL) {
+	if ((entry = zend_hash_str_find_ptr(&CGIG(user_config_cache), cache_key, cache_key_len)) == NULL) {
 		new_entry = pemalloc(sizeof(user_config_cache_entry), 1);
 		new_entry->expires = 0;
 		new_entry->user_config = (HashTable *) pemalloc(sizeof(HashTable), 1);
 		zend_hash_init(new_entry->user_config, 8, NULL, (dtor_func_t) config_zval_dtor, 1);
-		entry = zend_hash_str_update_ptr(&CGIG(user_config_cache), path, path_len, new_entry);
+		entry = zend_hash_str_update_ptr(&CGIG(user_config_cache), cache_key, cache_key_len, new_entry);
 	}
+	efree(cache_key);
 
 	/* Check whether cache entry has expired and rescan if it is */
 	if (request_time > entry->expires) {
 		char *real_path = NULL;
-		char *s1, *s2;
-		size_t s_len;
 
 		/* Clear the expired config */
 		zend_hash_clean(entry->user_config);
@@ -815,26 +820,21 @@ static void php_cgi_ini_activate_user_config(char *path, size_t path_len, const 
 			path_len = real_path_len;
 		}
 
-		if (path_len > doc_root_len) {
-			s1 = (char *) doc_root;
-			s2 = path;
-			s_len = doc_root_len;
-		} else {
-			s1 = path;
-			s2 = (char *) doc_root;
-			s_len = path_len;
-		}
-
 		/* we have to test if path is part of DOCUMENT_ROOT.
 		  if it is inside the docroot, we scan the tree up to the docroot
 			to find more user.ini, if not we only scan the current path.
 		  */
 #ifdef PHP_WIN32
-		if (strnicmp(s1, s2, s_len) == 0) {
+		if (doc_root_len > 0 && path_len > doc_root_len && strnicmp(path, doc_root, doc_root_len) == 0
+				&& (IS_SLASH(path[doc_root_len]) || IS_SLASH(doc_root[doc_root_len - 1]))) {
 #else
-		if (strncmp(s1, s2, s_len) == 0) {
+		if (doc_root_len > 0 && path_len > doc_root_len && strncmp(path, doc_root, doc_root_len) == 0
+				&& (IS_SLASH(path[doc_root_len]) || IS_SLASH(doc_root[doc_root_len - 1]))) {
 #endif
-			char *ptr = s2 + doc_root_len;
+			char *ptr = path + doc_root_len;
+			if (IS_SLASH(ptr[-1])) {
+				ptr--;
+			}
 #ifdef PHP_WIN32
 			while ((ptr = strpbrk(ptr, "\\/")) != NULL) {
 #else
@@ -926,7 +926,7 @@ static int sapi_cgi_activate(void)
 			/* DOCUMENT_ROOT should also be defined at this stage..but better check it anyway */
 			if (doc_root) {
 				size_t doc_root_len = strlen(doc_root);
-				if (doc_root_len > 0 && IS_SLASH(doc_root[doc_root_len - 1])) {
+				if (doc_root_len > 1 && IS_SLASH(doc_root[doc_root_len - 1])) {
 					--doc_root_len;
 				}
 #ifdef PHP_WIN32
