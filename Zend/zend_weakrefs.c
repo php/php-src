@@ -341,7 +341,9 @@ static void zend_weakmap_free_obj(zend_object *object)
 		zend_weakref_unregister(
 			zend_weakref_key_to_object(obj_key), ZEND_WEAKREF_ENCODE(&wm->ht, ZEND_WEAKREF_TAG_MAP), 0);
 	} ZEND_HASH_FOREACH_END();
-	zend_hash_destroy(&wm->ht);
+	HashTable tmp = wm->ht;
+	zend_hash_init(&wm->ht, 0, NULL, ZVAL_PTR_DTOR, 0);
+	zend_hash_destroy(&tmp);
 	zend_object_std_dtor(&wm->std);
 }
 
