@@ -264,13 +264,13 @@ err:
 			case M_APP0:
 				/* APP0 is in each and every JPEG, so when we hit APP0 we insert our new APP13! */
 			case M_APP1:
+				php_iptc_skip_variable(fp, spool, poi?&poi:0, spoolbuf_end);
+
 				if (written) {
 					/* don't try to write the data twice */
 					break;
 				}
 				written = 1;
-
-				php_iptc_skip_variable(fp, spool, poi?&poi:0, spoolbuf_end);
 
 				if (iptcdata_len & 1) {
 					iptcdata_len++; /* make the length even */
