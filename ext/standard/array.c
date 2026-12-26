@@ -3370,6 +3370,31 @@ PHP_FUNCTION(shuffle)
 }
 /* }}} */
 
+static void php_splice_update_iterators(HashTable *ht, uint32_t removed_start, uint32_t removed_end, uint32_t new_end) /* {{{ */
+{
+	HashTableIterator *iter = EG(ht_iterators);
+	HashTableIterator *end = iter + EG(ht_iterators_used);
+
+	for (; iter != end; iter++) {
+		if (iter->ht != ht) {
+			continue;
+		}
+
+		bool in_head = iter->pos < removed_start;
+		uint32_t idx = in_head ? 0 : removed_end;
+		uint32_t pos = in_head ? 0 : new_end;
+		uint32_t old_pos = MIN(iter->pos, ht->nNumUsed);
+
+		for (; idx < old_pos; idx++) {
+			if (Z_TYPE_P(ZEND_HASH_ELEMENT(ht, idx)) != IS_UNDEF) {
+				pos++;
+			}
+		}
+		iter->pos = pos;
+	}
+}
+/* }}} */
+
 static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, HashTable *replace, HashTable *removed) /* {{{ */
 {
 	HashTable 	 out_hash;			/* Output hashtable */
@@ -3377,7 +3402,7 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 	zend_long	 pos;				/* Current position in the hashtable */
 	uint32_t     idx;
 	zval		*entry;				/* Hash entry */
-	uint32_t    iter_pos = zend_hash_iterators_lower_pos(in_hash, 0);
+	uint32_t	 removed_start, removed_end;	/* Slots of in_hash that are not copied */
 
 	GC_ADDREF(in_hash);
 	HT_ALLOW_COW_VIOLATION(in_hash); /* Will be reset when setting the flags for in_hash */
@@ -3409,14 +3434,10 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 			if (Z_TYPE_P(entry) == IS_UNDEF) continue;
 
 			zend_hash_next_index_insert_new(&out_hash, entry);
-			if (idx == iter_pos) {
-				if ((zend_long)idx != pos) {
-					zend_hash_iterators_update(in_hash, idx, pos);
-				}
-				iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-			}
 			pos++;
 		}
+
+		removed_start = idx;
 
 		/* If hash for removed entries exists, go until offset+length and copy the entries to it */
 		if (removed != NULL) {
@@ -3426,11 +3447,6 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 				Z_TRY_ADDREF_P(entry);
 				zend_hash_next_index_insert_new(removed, entry);
 				zend_hash_packed_del_val(in_hash, entry);
-				/* Bump iterator positions to the element after replacement. */
-				if (idx == iter_pos) {
-					zend_hash_iterators_update(in_hash, idx, offset + length);
-					iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-				}
 			}
 		} else { /* otherwise just skip those entries */
 			zend_long pos2 = pos;
@@ -3439,20 +3455,16 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 				if (Z_TYPE_P(entry) == IS_UNDEF) continue;
 				pos2++;
 				zend_hash_packed_del_val(in_hash, entry);
-				/* Bump iterator positions to the element after replacement. */
-				if (idx == iter_pos) {
-					zend_hash_iterators_update(in_hash, idx, offset + length);
-					iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-				}
 			}
 		}
+
+		removed_end = idx;
 
 		/* If there are entries to insert.. */
 		if (replace) {
 			ZEND_HASH_FOREACH_VAL(replace, entry) {
 				Z_TRY_ADDREF_P(entry);
 				zend_hash_next_index_insert_new(&out_hash, entry);
-				pos++;
 			} ZEND_HASH_FOREACH_END();
 		}
 
@@ -3461,13 +3473,6 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 		for ( ; idx < in_hash->nNumUsed ; idx++, entry++) {
 			if (Z_TYPE_P(entry) == IS_UNDEF) continue;
 			zend_hash_next_index_insert_new(&out_hash, entry);
-			if (idx == iter_pos) {
-				if ((zend_long)idx != pos) {
-					zend_hash_iterators_update(in_hash, idx, pos);
-				}
-				iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-			}
-			pos++;
 		}
 	} else {
 		Bucket *p = in_hash->arData;
@@ -3483,14 +3488,10 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 			} else {
 				zend_hash_add_new(&out_hash, p->key, entry);
 			}
-			if (idx == iter_pos) {
-				if ((zend_long)idx != pos) {
-					zend_hash_iterators_update(in_hash, idx, pos);
-				}
-				iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-			}
 			pos++;
 		}
+
+		removed_start = idx;
 
 		/* If hash for removed entries exists, go until offset+length and copy the entries to it */
 		if (removed != NULL) {
@@ -3515,14 +3516,14 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 				zend_hash_del_bucket(in_hash, p);
 			}
 		}
-		iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos);
+
+		removed_end = idx;
 
 		/* If there are entries to insert.. */
 		if (replace) {
 			ZEND_HASH_FOREACH_VAL(replace, entry) {
 				Z_TRY_ADDREF_P(entry);
 				zend_hash_next_index_insert_new(&out_hash, entry);
-				pos++;
 			} ZEND_HASH_FOREACH_END();
 		}
 
@@ -3535,14 +3536,13 @@ static void php_splice(HashTable *in_hash, zend_long offset, zend_long length, H
 			} else {
 				zend_hash_add_new(&out_hash, p->key, entry);
 			}
-			if (idx == iter_pos) {
-				if ((zend_long)idx != pos) {
-					zend_hash_iterators_update(in_hash, idx, pos);
-				}
-				iter_pos = zend_hash_iterators_lower_pos(in_hash, iter_pos + 1);
-			}
-			pos++;
 		}
+	}
+
+	if (UNEXPECTED(HT_HAS_ITERATORS(in_hash))) {
+		bool append = length <= 0 && removed_end >= in_hash->nNumUsed;
+		uint32_t new_end = (uint32_t)offset + (replace && !append ? zend_hash_num_elements(replace) : 0);
+		php_splice_update_iterators(in_hash, removed_start, removed_end, new_end);
 	}
 
 	/* replace HashTable data */
