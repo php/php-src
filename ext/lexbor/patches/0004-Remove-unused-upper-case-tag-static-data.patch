@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Niels Dossche <7771979+nielsdos@users.noreply.github.com>
 Date: Wed, 29 Nov 2023 21:26:47 +0100
-Subject: [PATCH 04/31] Remove unused upper case tag static data
+Subject: [PATCH 4/6] Remove unused upper case tag static data
 
 ---
  source/lexbor/tag/res.h | 2 ++
@@ -9,10 +9,10 @@ Subject: [PATCH 04/31] Remove unused upper case tag static data
  2 files changed, 4 insertions(+)
 
 diff --git a/source/lexbor/tag/res.h b/source/lexbor/tag/res.h
-index 604757f..5672d4a 100644
+index 9ad0d0e..4c02e74 100644
 --- a/source/lexbor/tag/res.h
 +++ b/source/lexbor/tag/res.h
-@@ -226,6 +226,7 @@ static const lxb_tag_data_t lxb_tag_res_data_default[LXB_TAG__LAST_ENTRY] =
+@@ -227,6 +227,7 @@ static const lxb_tag_data_t lxb_tag_res_data_default[LXB_TAG__LAST_ENTRY] =
      {{.u.short_str = "xmp", .length = 3, .next = NULL}, LXB_TAG_XMP, 1, true}
  };
  
@@ -20,13 +20,13 @@ index 604757f..5672d4a 100644
  static const lxb_tag_data_t lxb_tag_res_data_upper_default[LXB_TAG__LAST_ENTRY] = 
  {
      {{.u.short_str = "#UNDEF", .length = 6, .next = NULL}, LXB_TAG__UNDEF, 1, true},
-@@ -427,6 +428,7 @@ static const lxb_tag_data_t lxb_tag_res_data_upper_default[LXB_TAG__LAST_ENTRY]
+@@ -429,6 +430,7 @@ static const lxb_tag_data_t lxb_tag_res_data_upper_default[LXB_TAG__LAST_ENTRY]
      {{.u.short_str = "WBR", .length = 3, .next = NULL}, LXB_TAG_WBR, 1, true},
      {{.u.short_str = "XMP", .length = 3, .next = NULL}, LXB_TAG_XMP, 1, true}
  };
 +#endif
  
- static const lexbor_shs_entry_t lxb_tag_res_shs_data_default[263] = 
+ static const lexbor_shs_entry_t lxb_tag_res_shs_data_default[263] =
  {
 diff --git a/source/lexbor/tag/tag.c b/source/lexbor/tag/tag.c
 index 780bc47..be5bb30 100644

@@ -382,7 +382,7 @@ static bool add_post_var(zval *arr, post_var_data_t *var, bool eof)
 	val = estrndup(ksep, vlen);
 	if (ZEND_HAS_OOM()) {
 		efree(val);
-		return 0;
+		return false;
 	}
 	if (vlen) {
 		vlen = php_url_decode(val, vlen);
@@ -393,7 +393,7 @@ static bool add_post_var(zval *arr, post_var_data_t *var, bool eof)
 	}
 	if (ZEND_HAS_OOM()) {
 		efree(val);
-		return 0;
+		return false;
 	}
 	efree(val);
 

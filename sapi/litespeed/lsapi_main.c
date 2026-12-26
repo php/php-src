@@ -131,13 +131,16 @@ static void sapi_lsapi_ini_defaults(HashTable *configuration_hash)
 /* {{{ sapi_lsapi_ub_write */
 static size_t sapi_lsapi_ub_write(const char *str, size_t str_length)
 {
-    int ret;
-    int remain;
+    ssize_t ret;
+    size_t remain;
     if ( lsapi_mode ) {
-        ret  = LSAPI_Write( str, str_length );
-        if ( ret < str_length ) {
+        ret = LSAPI_Write( str, str_length );
+        if ( ret < 0 ) {
             php_handle_aborted_connection();
-            return str_length - ret;
+            return 0;
+        } else if ( (size_t) ret < str_length ) {
+            php_handle_aborted_connection();
+            return (size_t) ret;
         }
     } else {
         remain = str_length;
@@ -935,7 +938,7 @@ static int lsapi_activate_user_ini_basic_checks(_lsapi_activate_user_ini_ctx *ct
     }
 
     ctx->doc_root = sapi_lsapi_getenv("DOCUMENT_ROOT", 0);
-    DEBUG_MESSAGE("doc_root: %s", ZSTR_VAL(ctx->doc_root));
+    DEBUG_MESSAGE("doc_root: %s", ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : "(none)");
 
     if (*fn_next) {
         rc = (*fn_next)(ctx, fn_next + 1);
@@ -1031,7 +1034,7 @@ static int lsapi_activate_user_ini_walk_down_the_path(_lsapi_activate_user_ini_c
                                                       void* next)
 {
     time_t request_time = sapi_get_request_time();
-    char *doc_root = ZSTR_VAL(ctx->doc_root);
+    char *doc_root = ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : NULL;
     uint32_t docroot_len;
     int rc = SUCCESS;
     fn_activate_user_ini_chain_t *fn_next = next;
@@ -1478,12 +1481,6 @@ int main( int argc, char * argv[] )
 
 #ifdef ZTS
     php_tsrm_startup();
-#endif
-
-#if PHP_MAJOR_VERSION >= 7
-#if defined(ZEND_SIGNALS) || PHP_MINOR_VERSION > 0
-    zend_signal_startup();
-#endif
 #endif
 
     if (argc > 1 ) {

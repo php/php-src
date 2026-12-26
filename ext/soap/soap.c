@@ -2087,8 +2087,28 @@ static zend_never_inline ZEND_COLD void soap_real_error_handler(int error_num, z
 		PG(display_errors) = old;
 
 		if (fault) {
+			/* EG(exception) may be set if this is an E_UNWIND error. Clear it
+			 * temporarily so that output-related callbacks may execute. */
+			zend_object *exception = EG(exception);
+			const zend_op *opline_before_exception = EG(opline_before_exception);
+			if (!ZEND_HAS_OOM()) {
+				EG(exception) = NULL;
+			}
+
 			soap_server_fault_ex(NULL, &fault_obj, NULL);
-			zend_bailout();
+
+			if (error_num & E_UNWIND) {
+				if (!ZEND_HAS_OOM()) {
+					ZEND_ASSERT(!EG(exception));
+					EG(exception) = exception;
+					EG(opline_before_exception) = opline_before_exception;
+					if (EG(current_execute_data) && ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+						EG(current_execute_data)->opline = EG(exception_op);
+					}
+				}
+			} else {
+				zend_bailout();
+			}
 		}
 	}
 }

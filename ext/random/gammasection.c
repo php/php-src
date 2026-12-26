@@ -34,12 +34,12 @@
 
 static double gamma_low(double x)
 {
-	return x - nextafter(x, -DBL_MAX);
+	return x - nextafter(x, -INFINITY);
 }
 
 static double gamma_high(double x)
 {
-	return nextafter(x, DBL_MAX) - x;
+	return nextafter(x, INFINITY) - x;
 }
 
 static double gamma_max(double x, double y)

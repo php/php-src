@@ -4,7 +4,7 @@ set -e
 
 PATCHES_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 LEXBOR_REPO="https://github.com/lexbor/lexbor"
-LEXBOR_REF="v2.7.0"
+LEXBOR_REF="c78ea52653240bd2ccd08c7c54b37433342ac872"
 LEXBOR_BASE="$(cd "$PATCHES_DIR/.." && pwd)"
 LEXBOR_DIR="$LEXBOR_BASE/lexbor"
 LEXBOR_TMP_DIR="$LEXBOR_BASE/lexbor_tmp"
@@ -41,6 +41,7 @@ mv source/lexbor/encoding/multi_res.c  source/lexbor/encoding/multi.c
 mv source/lexbor/encoding/range_res.c  source/lexbor/encoding/range.c
 mv source/lexbor/encoding/single_res.c source/lexbor/encoding/single.c
 rm source/lexbor/html/serialize.c
+rm source/lexbor/html/serialize_ext.c
 rm source/lexbor/ports/posix/lexbor/core/fs.c
 rm source/lexbor/ports/posix/lexbor/core/perf.c
 rm source/lexbor/ports/windows_nt/lexbor/core/fs.c

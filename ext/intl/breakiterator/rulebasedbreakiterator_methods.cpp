@@ -56,8 +56,9 @@ PHP_METHOD(IntlRuleBasedBreakIterator, __construct)
 		UnicodeString	rulesStr;
 		UParseError		parseError = UParseError();
 		if (UNEXPECTED(intl_stringFromChar(rulesStr, ZSTR_VAL(rules), ZSTR_LEN(rules), &status) == FAILURE)) {
+			intl_error_set_code(nullptr, status);
 			zend_throw_exception(IntlException_ce_ptr,
-				"IntlRuleBasedBreakIterator::__construct(): rules were not a valid UTF-8 string", 0);
+				"IntlRuleBasedBreakIterator::__construct(): rules were not a valid UTF-8 string", status);
 			RETURN_THROWS();
 		}
 
@@ -66,7 +67,7 @@ PHP_METHOD(IntlRuleBasedBreakIterator, __construct)
 		if (UNEXPECTED(U_FAILURE(status))) {
 			smart_str parse_error_str;
 			parse_error_str = intl_parse_error_to_string(&parseError);
-			zend_throw_exception_ex(IntlException_ce_ptr, 0,
+			zend_throw_exception_ex(IntlException_ce_ptr, status,
 				"IntlRuleBasedBreakIterator::__construct(): "
 				"unable to create RuleBasedBreakIterator from rules (%s)",
 				parse_error_str.s ? ZSTR_VAL(parse_error_str.s) : "");
@@ -76,9 +77,10 @@ PHP_METHOD(IntlRuleBasedBreakIterator, __construct)
 		}
 	} else { // compiled
 		rbbi = new RuleBasedBreakIterator(reinterpret_cast<uint8_t *>(ZSTR_VAL(rules)), ZSTR_LEN(rules), status);
+		intl_error_set_code(nullptr, status);
 		if (UNEXPECTED(U_FAILURE(status))) {
 			zend_throw_exception(IntlException_ce_ptr,
-				"IntlRuleBasedBreakIterator::__construct(): unable to create instance from compiled rules", 0);
+				"IntlRuleBasedBreakIterator::__construct(): unable to create instance from compiled rules", status);
 			delete rbbi;
 			RETURN_THROWS();
 		}

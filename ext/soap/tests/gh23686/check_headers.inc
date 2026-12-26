@@ -18,7 +18,7 @@ function start_server(string $code, ?string $entry_point) {
 
 /**
  * When an <import> switches to a different server, check the headers that the
- * second server recieves
+ * second server receives
  */
 function check_headers_for_import(
 	string $logs_path,
@@ -65,7 +65,7 @@ function check_headers_for_import(
 
 /**
  * When an <import> leads to a <schema> on a different server, check the
- * headers that the *third* server recieves
+ * headers that the *third* server receives
  */
 function check_headers_for_schema(
 	string $logs_path,

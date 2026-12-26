@@ -57,6 +57,24 @@ lxb_html_token_attr_append(lxb_html_token_t *token, lexbor_dobject_t *dobj)
     return attr;
 }
 
+lxb_html_token_attr_t *
+lxb_html_token_attr_first(lxb_html_token_t *token, lexbor_dobject_t *dobj)
+{
+    lxb_html_token_attr_t *attr;
+
+    attr = lexbor_dobject_rewind_alloc(dobj);
+    if (attr == NULL) {
+        return NULL;
+    }
+
+    memset(attr, 0, sizeof(lxb_html_token_attr_t));
+
+    token->attr_first = attr;
+    token->attr_last = attr;
+
+    return attr;
+}
+
 void
 lxb_html_token_attr_remove(lxb_html_token_t *token, lxb_html_token_attr_t *attr)
 {
@@ -192,6 +210,7 @@ lxb_html_token_data_skip_ws_begin(lxb_html_token_t *token)
              */
             case 0x09:
             case 0x0A:
+            case 0x0C:
             case 0x0D:
             case 0x20:
                 break;

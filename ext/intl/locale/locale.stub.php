@@ -57,6 +57,24 @@ class Locale
      */
     public static function getRegion(string $locale): ?string {}
 
+    /** @alias locale_get_iso3_language */
+    public static function getISO3Language(string $locale): string {}
+
+    /** @alias locale_get_iso3_country */
+    public static function getISO3Country(string $locale): string {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_languages
+     */
+    public static function getISOLanguages(): array {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_countries
+     */
+    public static function getISOCountries(): array {}
+
     /**
      * @return array<string, string>|false|null
      * @tentative-return-type
@@ -160,4 +178,13 @@ class Locale
      * @alias locale_minimize_subtags
      */
     public static function minimizeSubtags(string $locale): string|false {}
+
+    /** @alias locale_get_name */
+    public static function getName(string $locale): string|false {}
+
+    /** @alias locale_get_base_name */
+    public static function getBaseName(string $locale): string|false {}
+
+    /** @alias locale_get_parent */
+    public static function getParent(string $locale): string|false {}
 }

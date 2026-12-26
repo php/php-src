@@ -516,6 +516,25 @@ lexbor_str_data_casecmp(const lxb_char_t *first, const lxb_char_t *sec)
     }
 }
 
+const lxb_char_t *
+lexbor_str_data_ncmp_first(const lxb_char_t *first, const lxb_char_t *sec,
+                           size_t sec_size)
+{
+    size_t i;
+
+    for (i = 0; i < sec_size; i++) {
+        if (first[i] == '\0') {
+            return &first[i];
+        }
+
+        if (first[i] != sec[i]) {
+            return NULL;
+        }
+    }
+
+    return &first[i];
+}
+
 bool
 lexbor_str_data_ncmp_end(const lxb_char_t *first, const lxb_char_t *sec,
                          size_t size)

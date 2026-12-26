@@ -389,7 +389,7 @@ static zend_always_inline zend_string *zval_try_get_tmp_string(const zval *op, z
 ZEND_API bool ZEND_FASTCALL _try_convert_to_string(zval *op);
 static zend_always_inline bool try_convert_to_string(zval *op) {
 	if (Z_TYPE_P(op) == IS_STRING) {
-		return 1;
+		return true;
 	}
 	return _try_convert_to_string(op);
 }
@@ -911,7 +911,7 @@ overflow: ZEND_ATTRIBUTE_COLD_LABEL
 static zend_always_inline bool zend_fast_equal_strings(zend_string *s1, zend_string *s2)
 {
 	if (s1 == s2) {
-		return 1;
+		return true;
 	} else if (ZSTR_VAL(s1)[0] > '9' || ZSTR_VAL(s2)[0] > '9') {
 		return zend_string_equal_content(s1, s2);
 	} else {
@@ -960,9 +960,9 @@ static zend_always_inline bool fast_equal_check_string(zval *op1, zval *op2)
 static zend_always_inline bool fast_is_identical_function(const zval *op1, const zval *op2)
 {
 	if (Z_TYPE_P(op1) != Z_TYPE_P(op2)) {
-		return 0;
+		return false;
 	} else if (Z_TYPE_P(op1) <= IS_TRUE) {
-		return 1;
+		return true;
 	}
 	return zend_is_identical(op1, op2);
 }
@@ -970,9 +970,9 @@ static zend_always_inline bool fast_is_identical_function(const zval *op1, const
 static zend_always_inline bool fast_is_not_identical_function(const zval *op1, const zval *op2)
 {
 	if (Z_TYPE_P(op1) != Z_TYPE_P(op2)) {
-		return 1;
+		return true;
 	} else if (Z_TYPE_P(op1) <= IS_TRUE) {
-		return 0;
+		return false;
 	}
 	return !zend_is_identical(op1, op2);
 }
@@ -1026,10 +1026,10 @@ static zend_always_inline bool zend_strnieq(const char *ptr1, const char *ptr2, 
 	const char *end = ptr1 + num;
 	while (ptr1 < end) {
 		if (zend_tolower_ascii(*ptr1++) != zend_tolower_ascii(*ptr2++)) {
-			return 0;
+			return false;
 		}
 	}
-	return 1;
+	return true;
 }
 
 static zend_always_inline const char *

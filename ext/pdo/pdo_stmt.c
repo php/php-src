@@ -494,7 +494,7 @@ PHP_METHOD(PDOStatement, execute)
 }
 /* }}} */
 
-static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, int colno, enum pdo_param_type *type_override) /* {{{ */
+static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, zend_long colno, enum pdo_param_type *type_override) /* {{{ */
 {
 	if (colno < 0) {
 		zend_value_error("Column index must be greater than or equal to 0");
@@ -509,7 +509,7 @@ static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, int colno, enum pdo
 	}
 
 	ZVAL_NULL(dest);
-	stmt->methods->get_col(stmt, colno, dest, type_override);
+	stmt->methods->get_col(stmt, (int) colno, dest, type_override);
 
 	if (Z_TYPE_P(dest) == IS_STRING && Z_STRLEN_P(dest) == 0
 			&& stmt->dbh->oracle_nulls == PDO_NULL_EMPTY_STRING) {
@@ -695,7 +695,7 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 
 	/* When fetching a column we only do one value fetch, so handle it separately */
 	if (how == PDO_FETCH_COLUMN) {
-		int colno = stmt->fetch.column;
+		zend_long colno = stmt->fetch.column;
 
 		if ((flags & (PDO_FETCH_GROUP|PDO_FETCH_UNIQUE)) && stmt->fetch.column == -1) {
 			colno = 1;

@@ -340,11 +340,11 @@ PW32IO BOOL php_win32_ioutil_posix_to_open_opts(int flags, mode_t mode, php_iout
 	/* XXX not being done as this means a behavior change. Should be evaluated properly. */
 	/* opts->attributes |= FILE_FLAG_BACKUP_SEMANTICS; */
 
-	return 1;
+	return true;
 
 einval:
 	_set_errno(EINVAL);
-	return 0;
+	return false;
 }/*}}}*/
 
 PW32IO int php_win32_ioutil_open_w(const wchar_t *path, int flags, ...)
@@ -461,7 +461,7 @@ PW32IO int php_win32_ioutil_mkdir_w(const wchar_t *path, mode_t mode)
 
 	path_len = wcslen(path);
 #ifndef ZTS
-	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(path, path_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(path, path_len) && !PHP_WIN32_IOUTIL_IS_UNC_PATHW(path, path_len)) {
+	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(path, path_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(path, path_len) && !PHP_WIN32_IOUTIL_IS_UNC(path, path_len)) {
 		dir_len = GetCurrentDirectoryW(0, NULL);
 		if (dir_len == 0) {
 			return -1;

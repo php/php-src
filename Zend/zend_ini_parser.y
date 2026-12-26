@@ -116,7 +116,7 @@ static void zend_ini_init_string(zval *result)
 /* {{{ zend_ini_add_string() */
 static void zend_ini_add_string(zval *result, zval *op1, zval *op2)
 {
-	int length, op1_len;
+	size_t length, op1_len;
 
 	if (Z_TYPE_P(op1) != IS_STRING) {
 		/* ZEND_ASSERT(!Z_REFCOUNTED_P(op1)); */
@@ -129,12 +129,12 @@ static void zend_ini_add_string(zval *result, zval *op1, zval *op2)
 			ZVAL_STR(op1, zval_get_string_func(op1));
 		}
 	}
-	op1_len = (int)Z_STRLEN_P(op1);
+	op1_len = Z_STRLEN_P(op1);
 
 	if (Z_TYPE_P(op2) != IS_STRING) {
 		convert_to_string(op2);
 	}
-	length = op1_len + (int)Z_STRLEN_P(op2);
+	length = op1_len + Z_STRLEN_P(op2);
 
 	ZVAL_NEW_STR(result, zend_string_extend(Z_STR_P(op1), length, ZEND_SYSTEM_INI));
 	memcpy(Z_STRVAL_P(result) + op1_len, Z_STRVAL_P(op2), Z_STRLEN_P(op2) + 1);
@@ -257,7 +257,9 @@ ZEND_API zend_result zend_parse_ini_string(const char *str, bool unbuffered_erro
 	ini_parser_param.arg = arg;
 	CG(ini_parser_param) = &ini_parser_param;
 
-	zend_ini_prepare_string_for_scanning(str, scanner_mode);
+	if (zend_ini_prepare_string_for_scanning(str, scanner_mode) == FAILURE) {
+		return FAILURE;
+	}
 
 	CG(ini_parser_unbuffered_errors) = unbuffered_errors;
 	retval = ini_parse();
@@ -283,7 +285,7 @@ static void zval_ini_dtor(zval *zv)
 }
 /* }}} */
 
-static inline zend_result convert_to_number(zval *retval, const char *str, const int str_len)
+static inline zend_result convert_to_number(zval *retval, const char *str, const size_t str_len)
 {
 	uint8_t type;
 	int overflow;

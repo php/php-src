@@ -49,6 +49,27 @@ static const icu::Normalizer2 *intl_get_normalizer(zend_long form, UErrorCode *e
 	return NULL;
 }/*}}}*/
 
+static bool intl_normalizer_is_ascii(const char *str, size_t len)
+{
+	const unsigned char *p = (const unsigned char *) str;
+	const unsigned char *end = p + len;
+
+	while (end - p >= (ptrdiff_t) sizeof(uint64_t)) {
+		uint64_t chunk;
+		memcpy(&chunk, p, sizeof(chunk));
+		if (chunk & UINT64_C(0x8080808080808080)) {
+			return false;
+		}
+		p += sizeof(chunk);
+	}
+	while (p < end) {
+		if (*p++ & 0x80) {
+			return false;
+		}
+	}
+	return true;
+}
+
 static int32_t intl_normalize(zend_long form, const UChar *src, int32_t src_len, UChar *dst, int32_t dst_len, UErrorCode *err)
 {/*{{{*/
 	const icu::Normalizer2 *norm = intl_get_normalizer(form, err);
@@ -77,10 +98,9 @@ static UBool intl_is_normalized(zend_long form, const UChar *uinput, int32_t uin
 /* {{{ Normalize a string. */
 PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 {
-	char*			input = NULL;
+	zend_string *input;
 	/* form is optional, defaults to FORM_C */
 	zend_long	    form = NORMALIZER_DEFAULT;
-	size_t			input_len = 0;
 
 	UChar*			uinput = NULL;
 	int32_t		    uinput_len = 0;
@@ -95,12 +115,11 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 	int32_t			size_needed;
 
 
-	/* Parse parameters. */
-	if( zend_parse_method_parameters( ZEND_NUM_ARGS(), getThis(), "s|l",
-				&input, &input_len, &form ) == FAILURE )
-	{
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STR(input)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(form)
+	ZEND_PARSE_PARAMETERS_END();
 
 	expansion_factor = 1;
 
@@ -120,12 +139,17 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_normalize)
 			RETURN_THROWS();
 	}
 
+	if (form != NORMALIZER_FORM_KC_CF && ZSTR_LEN(input) <= INT32_MAX
+			&& intl_normalizer_is_ascii(ZSTR_VAL(input), ZSTR_LEN(input))) {
+		RETURN_STR_COPY(input);
+	}
+
 	/*
 	 * Normalize string (converting it to UTF-16 first).
 	 */
 
 	/* First convert the string to UTF-16. */
-	intl_convert_utf8_to_utf16(&uinput, &uinput_len, input, input_len, &status );
+	intl_convert_utf8_to_utf16(&uinput, &uinput_len, ZSTR_VAL(input), ZSTR_LEN(input), &status );
 
 	if( U_FAILURE( status ) )
 	{
@@ -243,6 +267,10 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(normalizer_is_normalized)
 			RETURN_THROWS();
 	}
 
+
+	if (form != NORMALIZER_FORM_KC_CF && input_len <= INT32_MAX && intl_normalizer_is_ascii(input, input_len)) {
+		RETURN_TRUE;
+	}
 
 	/*
 	 * Test normalization of string (converting it to UTF-16 first).

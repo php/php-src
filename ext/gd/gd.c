@@ -951,9 +951,18 @@ PHP_FUNCTION(imagelayereffect)
 		Z_PARAM_LONG(effect)
 	ZEND_PARSE_PARAMETERS_END();
 
+#ifdef gdEffectMultiply
+	if (effect < gdEffectReplace || effect > gdEffectMultiply) {
+#else
+	if (effect < gdEffectReplace || effect > gdEffectOverlay) {
+#endif
+		zend_argument_value_error(2, "must be one of the IMG_EFFECT_* constants");
+		RETURN_THROWS();
+	}
+
 	im = php_gd_libgdimageptr_from_zval_p(IM);
 
-	gdImageAlphaBlending(im, effect);
+	gdImageAlphaBlending(im, (int) effect);
 
 	RETURN_TRUE;
 }
@@ -3463,6 +3472,11 @@ static void php_imagettftext_common(INTERNAL_FUNCTION_PARAMETERS, int mode)
 
 	if (UNEXPECTED(!zend_finite(ptsize))) {
 		zend_argument_value_error(ptsize_arg_num, "must be finite");
+		RETURN_THROWS();
+	}
+
+	if (UNEXPECTED(!zend_finite(angle))) {
+		zend_argument_value_error(ptsize_arg_num + 1, "must be finite");
 		RETURN_THROWS();
 	}
 

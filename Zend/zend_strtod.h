@@ -37,6 +37,7 @@ ZEND_API double zend_hex_strtod(const char *str, const char **endptr);
 ZEND_API double zend_oct_strtod(const char *str, const char **endptr);
 ZEND_API double zend_bin_strtod(const char *str, const char **endptr);
 ZEND_API int zend_shutdown_strtod(void);
+void zend_strtod_state_dtor(zend_strtod_state *state);
 END_EXTERN_C()
 
 /* double limits */

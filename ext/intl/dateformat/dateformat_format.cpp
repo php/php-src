@@ -30,10 +30,11 @@
 /* {{{ Internal function which calls the udat_format */
 static void internal_format(IntlDateFormatter_object *dfo, UDate timestamp, zval *return_value)
 {
-	UChar* 	formatted =  NULL;
-	int32_t	resultlengthneeded =0 ;
+	UChar	buffer[128];
+	UChar* 	formatted = buffer;
+	int32_t	resultlengthneeded;
 
-	resultlengthneeded=udat_format( DATE_FORMAT_OBJECT(dfo), timestamp, NULL, resultlengthneeded, NULL, &INTL_DATA_ERROR_CODE(dfo));
+	resultlengthneeded=udat_format( DATE_FORMAT_OBJECT(dfo), timestamp, buffer, USIZE(buffer), NULL, &INTL_DATA_ERROR_CODE(dfo));
 	if(INTL_DATA_ERROR_CODE(dfo)==U_BUFFER_OVERFLOW_ERROR)
 	{
 		INTL_DATA_ERROR_CODE(dfo)=U_ZERO_ERROR;
@@ -41,12 +42,12 @@ static void internal_format(IntlDateFormatter_object *dfo, UDate timestamp, zval
 		udat_format( DATE_FORMAT_OBJECT(dfo), timestamp, formatted, resultlengthneeded, NULL, &INTL_DATA_ERROR_CODE(dfo));
 	}
 
-	if (formatted && U_FAILURE( INTL_DATA_ERROR_CODE(dfo) ) ) {
+	if (formatted != buffer && U_FAILURE( INTL_DATA_ERROR_CODE(dfo) ) ) {
 			efree(formatted);
 	}
 
 	INTL_METHOD_CHECK_STATUS( dfo, "Date formatting failed" );
-	INTL_METHOD_RETVAL_UTF8( dfo, formatted, resultlengthneeded, 1 );
+	INTL_METHOD_RETVAL_UTF8( dfo, formatted, resultlengthneeded, formatted != buffer );
 
 }
 /* }}} */

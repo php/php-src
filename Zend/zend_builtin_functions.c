@@ -1974,7 +1974,14 @@ ZEND_API void zend_fetch_debug_backtrace(zval *return_value, bool skip_last, int
 			 * However, the frame is popped before cleaning the stack frame,
 			 * which is observable by destructors. */
 			call = zend_generator_check_placeholder_frame(call);
-			ZEND_ASSERT(call->func);
+			if (UNEXPECTED(!call->func)) {
+				/* Trampolines like the FFI or Closure::__invoke() ones free their
+				 * function and reset EX(func) before returning. VM interrupts
+				 * (timeouts, signals) are handled while this frame is still on
+				 * top of the stack, so skip it. */
+				call = call->prev_execute_data;
+				continue;
+			}
 		}
 
 		zend_execute_data *prev = call->prev_execute_data;

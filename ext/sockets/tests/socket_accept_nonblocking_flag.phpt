@@ -18,6 +18,9 @@ foreach ([true, false] as $nonblock) {
     }
     $c = socket_create(AF_INET, SOCK_STREAM, 0);
     socket_connect($c, '127.0.0.1', $port);
+    $r = [$l];
+    $w = $e = null;
+    socket_select($r, $w, $e, 5);
     $a = socket_accept($l);
     $stream = socket_export_stream($a);
     $blocked = stream_get_meta_data($stream)['blocked'];

@@ -14,8 +14,13 @@
 #ifdef IR_DEBUG
 # include <assert.h>
 # define IR_ASSERT(x) assert(x)
+# define IR_ABORT(msg) do { \
+		fprintf(stderr, "INTERNAL ERROR: %s\n", msg); \
+		abort(); \
+	} while (0)
 #else
 # define IR_ASSERT(x)
+# define IR_ABORT(msg)
 #endif
 
 #ifdef _WIN32
@@ -69,42 +74,42 @@
 
 IR_ALWAYS_INLINE uint8_t ir_rol8(uint8_t op1, uint8_t op2)
 {
-	return (op1 << op2) | (op1 >> (8 - op2));
+	return (op1 << (op2 & 7)) | (op1 >> (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_rol16(uint16_t op1, uint16_t op2)
 {
-	return (op1 << op2) | (op1 >> (16 - op2));
+	return (op1 << (op2 & 15)) | (op1 >> (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_rol32(uint32_t op1, uint32_t op2)
 {
-	return (op1 << op2) | (op1 >> (32 - op2));
+	return (op1 << (op2 & 31)) | (op1 >> (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_rol64(uint64_t op1, uint64_t op2)
 {
-	return (op1 << op2) | (op1 >> (64 - op2));
+	return (op1 << (op2 & 63)) | (op1 >> (-op2 & 63));
 }
 
 IR_ALWAYS_INLINE uint8_t ir_ror8(uint8_t op1, uint8_t op2)
 {
-	return (op1 >> op2) | (op1 << (8 - op2));
+	return (op1 >> (op2 & 7)) | (op1 << (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_ror16(uint16_t op1, uint16_t op2)
 {
-	return (op1 >> op2) | (op1 << (16 - op2));
+	return (op1 >> (op2 & 15)) | (op1 << (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_ror32(uint32_t op1, uint32_t op2)
 {
-	return (op1 >> op2) | (op1 << (32 - op2));
+	return (op1 >> (op2 & 31)) | (op1 << (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_ror64(uint64_t op1, uint64_t op2)
 {
-	return (op1 >> op2) | (op1 << (64 - op2));
+	return (op1 >> (op2 & 63)) | (op1 << (-op2 & 63));
 }
 
 /* Number of trailing zero bits (0x01 -> 0; 0x40 -> 6; 0x00 -> LEN) */
@@ -1183,6 +1188,14 @@ void ir_iter_replace(ir_ctx *ctx, ir_ref ref, ir_ref new_ref, ir_bitqueue *workl
 void ir_iter_opt(ir_ctx *ctx, ir_bitqueue *worklist);
 void ir_iter_cleanup(ir_ctx *ctx);
 
+IR_ALWAYS_INLINE bool ir_is_dead_load(const ir_ctx *ctx, ir_ref ref)
+{
+	if (ctx->use_lists[ref].count == 1) {
+		return (ir_op_flags[ctx->ir_base[ref].op] & IR_OP_FLAG_NO_SIDE_EFFECT) != 0;
+	}
+	return 0;
+}
+
 /*** IR Basic Blocks info ***/
 #define IR_IS_BB_START(op) \
 	((ir_op_flags[op] & IR_OP_FLAG_BB_START) != 0)
@@ -1318,6 +1331,8 @@ typedef struct _ir_use_pos       ir_use_pos;
 
 #define IR_FUSED_USE                     (1<<6)
 #define IR_PHI_USE                       (1<<7)
+
+#define IR_CALL_WITH_ARGS                (1<<8)
 
 #define IR_OP1_MUST_BE_IN_REG            (1<<16)
 #define IR_OP1_SHOULD_BE_IN_REG          (1<<17)

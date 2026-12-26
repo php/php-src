@@ -486,7 +486,7 @@ TSRM_API FILE *popen_ex(const char *command, const char *type, const char *cwd, 
 	}
 
 	snprintf(cmd, cmd_buffer_size, "%s /s /c \"%s\"", TWG(comspec), command);
-	cmdw = php_win32_cp_any_to_w(cmd);
+	cmdw = php_win32_cp_cmd_to_w(cmd);
 	if (!cmdw) {
 		free(cmd);
 		return NULL;

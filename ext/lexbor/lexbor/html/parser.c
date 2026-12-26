@@ -1,5 +1,5 @@
 /*
- * Copyright (C) 2018-2021 Alexander Borisov
+ * Copyright (C) 2018-2026 Alexander Borisov
  *
  * Author: Alexander Borisov <borisov@lexbor.com>
  */
@@ -150,6 +150,8 @@ failed:
 
     lxb_html_document_interface_destroy(document);
 
+    parser->tree->document = NULL;
+
     return NULL;
 }
 
@@ -200,14 +202,20 @@ lxb_html_parse_fragment_chunk_begin(lxb_html_parser_t *parser,
     new_doc = lxb_html_document_interface_create(document);
     if (new_doc == NULL) {
         parser->state = LXB_HTML_PARSER_STATE_ERROR;
+        parser->status = LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+
         return parser->status;
     }
 
     doc = lxb_dom_interface_document(new_doc);
 
+    /* Attached first, so that every failure below destroys it. */
+    lxb_html_tree_attach_document(parser->tree, new_doc);
+
     if (document == NULL) {
         doc->scripting = parser->tree->scripting;
         doc->compat_mode = LXB_DOM_DOCUMENT_CMODE_NO_QUIRKS;
+        doc->options = parser->dom_opt;
     }
 
     lxb_html_tokenizer_set_state_by_tag(parser->tkz, doc->scripting, tag_id, ns);
@@ -245,7 +253,6 @@ lxb_html_parse_fragment_chunk_begin(lxb_html_parser_t *parser,
         }
     }
 
-    lxb_html_tree_attach_document(parser->tree, new_doc);
     lxb_html_tree_reset_insertion_mode_appropriately(parser->tree);
 
     if (tag_id == LXB_TAG_FORM && ns == LXB_NS_HTML) {
@@ -360,6 +367,15 @@ lxb_html_parse_fragment_chunk_destroy(lxb_html_parser_t *parser)
 
         parser->tree->document = NULL;
     }
+    else if (parser->tree->document != NULL && parser->root == NULL) {
+        /*
+         * A document of its own, created for the fragment. Without the
+         * fragment root nothing else refers to it.
+         */
+        lxb_html_document_interface_destroy(parser->tree->document);
+
+        parser->tree->document = NULL;
+    }
 }
 
 LXB_API lxb_status_t
@@ -367,6 +383,9 @@ lxb_html_parse_chunk_prepare(lxb_html_parser_t *parser,
                              lxb_html_document_t *document)
 {
     parser->state = LXB_HTML_PARSER_STATE_PROCESS;
+
+    /* A failed parse leaves it so, and the next parse cleans the document. */
+    document->ready_state = LXB_HTML_DOCUMENT_READY_STATE_LOADING;
 
     parser->original_tree = lxb_html_tokenizer_tree(parser->tkz);
     lxb_html_tokenizer_tree_set(parser->tkz, parser->tree);
@@ -401,9 +420,12 @@ lxb_html_parse_chunk_begin(lxb_html_parser_t *parser)
     }
 
     document->dom_document.scripting = parser->tree->scripting;
+    document->dom_document.options = parser->dom_opt;
 
     parser->status = lxb_html_parse_chunk_prepare(parser, document);
     if (parser->status != LXB_STATUS_OK) {
+        parser->tree->document = NULL;
+
         return lxb_html_document_destroy(document);
     }
 
@@ -434,6 +456,13 @@ lxb_html_parse_chunk_end(lxb_html_parser_t *parser)
     }
 
     parser->status = lxb_html_tree_end(parser->tree);
+
+    if (parser->status == LXB_STATUS_OK) {
+        parser->status = lxb_html_tree_open_elements_pop_all(parser->tree);
+    }
+    else {
+        (void) lxb_html_tree_open_elements_pop_all(parser->tree);
+    }
 
     lxb_html_tokenizer_tree_set(parser->tkz, parser->original_tree);
 
@@ -479,4 +508,17 @@ void
 lxb_html_parser_scripting_set_noi(lxb_html_parser_t *parser, bool scripting)
 {
     lxb_html_parser_scripting_set(parser, scripting);
+}
+
+lxb_dom_document_opt_t
+lxb_html_parser_dom_opt_noi(lxb_html_parser_t *parser)
+{
+    return lxb_html_parser_dom_opt(parser);
+}
+
+void
+lxb_html_parser_dom_opt_set_noi(lxb_html_parser_t *parser,
+                                 lxb_dom_document_opt_t opt)
+{
+    lxb_html_parser_dom_opt_set(parser, opt);
 }

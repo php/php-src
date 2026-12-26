@@ -187,6 +187,10 @@ function intlcal_get_available_locales(): array {}
 
 function intlcal_get(IntlCalendar $calendar, int $field): int|false {}
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+function intlcal_get_temporal_month_code(IntlCalendar $calendar): string|false {}
+#endif
+
 function intlcal_get_time(IntlCalendar $calendar): float|false {}
 
 function intlcal_set_time(IntlCalendar $calendar, float $timestamp): bool {}
@@ -475,6 +479,22 @@ function locale_get_script(string $locale): ?string {}
 
 function locale_get_region(string $locale): ?string {}
 
+function locale_get_iso3_language(string $locale): string {}
+
+function locale_get_iso3_country(string $locale): string {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_languages(): array {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_countries(): array {}
+
 /**
  * @return array<string, string>|false|null
  * @refcount 1
@@ -514,6 +534,12 @@ function locale_is_right_to_left(string $locale): bool {}
 function locale_add_likely_subtags(string $locale): string|false {}
 
 function locale_minimize_subtags(string $locale): string|false {}
+
+function locale_get_name(string $locale): string|false {}
+
+function locale_get_base_name(string $locale): string|false {}
+
+function locale_get_parent(string $locale): string|false {}
 
 /* msgformat */
 

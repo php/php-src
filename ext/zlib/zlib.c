@@ -1270,10 +1270,6 @@ PHP_FUNCTION(deflate_add)
 
 	switch (flush_type) {
 		case Z_BLOCK:
-#if ZLIB_VERNUM < 0x1240L
-			zend_throw_error(NULL, "zlib >= 1.2.4 required for BLOCK deflate; current version: %s", ZLIB_VERSION);
-			RETURN_THROWS();
-#endif
 		case Z_NO_FLUSH:
 		case Z_PARTIAL_FLUSH:
 		case Z_SYNC_FLUSH:

@@ -1232,7 +1232,7 @@ try_string_offset:
 					if (!(GC_FLAGS(str) & IS_STR_INTERNED)) {
 						GC_ADDREF(str);
 					}
-					zend_error(E_WARNING, "Illegal string offset \"%s\"", Z_STRVAL_P(dim));
+					zend_error(E_WARNING, "Illegal string offset \"%pS\"", Z_STR_P(dim));
 					if (!(GC_FLAGS(str) & IS_STR_INTERNED) && UNEXPECTED(GC_DELREF(str) == 0)) {
 						zend_string_efree(str);
 						ZVAL_NULL(result);
@@ -2217,7 +2217,7 @@ static zend_always_inline bool promotes_to_array(zval *val) {
 
 static zend_always_inline bool check_type_array_assignable(zend_type type) {
 	if (!ZEND_TYPE_IS_SET(type)) {
-		return 1;
+		return true;
 	}
 	return (ZEND_TYPE_FULL_MASK(type) & MAY_BE_ARRAY) != 0;
 }
@@ -2253,7 +2253,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 				if (!check_type_array_assignable(prop_info->type)) {
 					zend_throw_auto_init_in_prop_error(prop_info, "array");
 					if (result) ZVAL_ERROR(result);
-					return 0;
+					return false;
 				}
 			}
 			break;
@@ -2266,7 +2266,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 					if (!ZEND_TYPE_ALLOW_NULL(prop_info->type)) {
 						zend_throw_access_uninit_prop_by_ref_error(prop_info);
 						if (result) ZVAL_ERROR(result);
-						return 0;
+						return false;
 					}
 					ZVAL_NULL(ptr);
 				}
@@ -2278,7 +2278,7 @@ static zend_never_inline bool zend_handle_fetch_obj_flags(
 			break;
 		default: ZEND_UNREACHABLE();
 	}
-	return 1;
+	return true;
 }
 
 static void ZEND_FASTCALL zend_jit_fetch_obj_w_slow(zend_object *zobj)
@@ -2650,9 +2650,9 @@ static void ZEND_FASTCALL zend_jit_nan_coerced_to_type_warning(void)
 	zend_nan_coerced_to_type_warning(_IS_BOOL);
 }
 
-static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, const char *property_name)
+static void ZEND_FASTCALL zend_jit_invalid_property_read(zval *container, zend_string *property_name)
 {
-	zend_error(E_WARNING, "Attempt to read property \"%s\" on %s", property_name, zend_zval_value_name(container));
+	zend_error(E_WARNING, "Attempt to read property \"%pS\" on %s", property_name, zend_zval_value_name(container));
 }
 
 static void ZEND_FASTCALL zend_jit_invalid_property_write(zval *container, zend_string *property_name)

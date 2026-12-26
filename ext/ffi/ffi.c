@@ -299,24 +299,24 @@ static bool zend_ffi_func_ptr_are_compatible(const zend_ffi_type *dst_type, cons
 
 	/* Ensure calling convention matches */
 	if (dst_type->func.abi != src_type->func.abi) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure variadic attr matches */
 	if ((dst_type->attr & ZEND_FFI_ATTR_VARIADIC) != (src_type->attr & ZEND_FFI_ATTR_VARIADIC)) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure same arg count */
 	dst_argc = dst_type->func.args ? zend_hash_num_elements(dst_type->func.args) : 0;
 	src_argc = src_type->func.args ? zend_hash_num_elements(src_type->func.args) : 0;
 	if (dst_argc != src_argc) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure compatible ret_type */
 	if (!zend_ffi_is_compatible_type(dst_type->func.ret_type, src_type->func.ret_type)) {
-		return 0;
+		return false;
 	}
 
 	/* Ensure compatible args */
@@ -324,11 +324,11 @@ static bool zend_ffi_func_ptr_are_compatible(const zend_ffi_type *dst_type, cons
 		dst_arg = zend_hash_index_find_ptr(dst_type->func.args, i);
 		src_arg = zend_hash_index_find_ptr(src_type->func.args, i);
 		if (!zend_ffi_is_compatible_type(ZEND_FFI_TYPE(dst_arg), ZEND_FFI_TYPE(src_arg))) {
-			return 0;
+			return false;
 		}
 	}
 
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -336,16 +336,16 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 {
 	while (1) {
 		if (dst_type == src_type) {
-			return 1;
+			return true;
 		} else if (dst_type->kind == src_type->kind) {
 			if (dst_type->kind < ZEND_FFI_TYPE_POINTER) {
-				return 1;
+				return true;
 			} else if (dst_type->kind == ZEND_FFI_TYPE_POINTER) {
 				dst_type = ZEND_FFI_TYPE(dst_type->pointer.type);
 				src_type = ZEND_FFI_TYPE(src_type->pointer.type);
 				if (dst_type->kind == ZEND_FFI_TYPE_VOID ||
 				    src_type->kind == ZEND_FFI_TYPE_VOID) {
-				    return 1;
+				    return true;
 				} else if (dst_type->kind == ZEND_FFI_TYPE_FUNC &&
 				           src_type->kind == ZEND_FFI_TYPE_FUNC) {
 				    return zend_ffi_func_ptr_are_compatible(dst_type, src_type);
@@ -363,13 +363,13 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 			dst_type = ZEND_FFI_TYPE(dst_type->pointer.type);
 			src_type = ZEND_FFI_TYPE(src_type->array.type);
 			if (dst_type->kind == ZEND_FFI_TYPE_VOID) {
-			    return 1;
+			    return true;
 			}
 		} else {
 			break;
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -1638,20 +1638,20 @@ static bool zend_ffi_ctype_name_prepend(zend_ffi_ctype_name_buf *buf, const char
 {
 	buf->start -= len;
 	if (buf->start < buf->buf) {
-		return 0;
+		return false;
 	}
 	memcpy(buf->start, str, len);
-	return 1;
+	return true;
 }
 /* }}} */
 
 static bool zend_ffi_ctype_name_append(zend_ffi_ctype_name_buf *buf, const char *str, size_t len) /* {{{ */
 {
 	if (buf->end + len > buf->buf + MAX_TYPE_NAME_LEN) {
-		return 0;
+		return false;
 	}
 	buf->end = zend_mempcpy(buf->end, str, len);
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -1716,7 +1716,7 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 				break;
 			case ZEND_FFI_TYPE_POINTER:
 				if (!zend_ffi_ctype_name_prepend(buf, "*", 1)) {
-					return 0;
+					return false;
 				}
 				is_ptr = true;
 				type = ZEND_FFI_TYPE(type->pointer.type);
@@ -1726,12 +1726,12 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 					is_ptr = false;
 					if (!zend_ffi_ctype_name_prepend(buf, "(", 1)
 					 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "(", 1)
 				 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-					return 0;
+					return false;
 				}
 				type = ZEND_FFI_TYPE(type->func.ret_type);
 				break;
@@ -1740,26 +1740,26 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 					is_ptr = false;
 					if (!zend_ffi_ctype_name_prepend(buf, "(", 1)
 					 || !zend_ffi_ctype_name_append(buf, ")", 1)) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "[", 1)) {
-					return 0;
+					return false;
 				}
 				if (type->attr & ZEND_FFI_ATTR_VLA) {
 					if (!zend_ffi_ctype_name_append(buf, "*", 1)) {
-						return 0;
+						return false;
 					}
 				} else if (!(type->attr & ZEND_FFI_ATTR_INCOMPLETE_ARRAY)) {
 					char str[MAX_LENGTH_OF_LONG + 1];
 					char *s = zend_print_long_to_buf(str + sizeof(str) - 1, type->array.length);
 
 					if (!zend_ffi_ctype_name_append(buf, s, strlen(s))) {
-						return 0;
+						return false;
 					}
 				}
 				if (!zend_ffi_ctype_name_append(buf, "]", 1)) {
-					return 0;
+					return false;
 				}
 				type = ZEND_FFI_TYPE(type->array.type);
 				break;
@@ -1790,7 +1790,7 @@ static bool zend_ffi_ctype_name(zend_ffi_ctype_name_buf *buf, const zend_ffi_typ
 
 //	if (buf->start != buf->end && *buf->start != '[') {
 //		if (!zend_ffi_ctype_name_prepend(buf, " ", 1)) {
-//			return 0;
+//			return false;
 //		}
 //	}
 	return zend_ffi_ctype_name_prepend(buf, name, strlen(name));
@@ -2370,16 +2370,16 @@ static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_typ
 {
 	while (1) {
 		if (type1 == type2) {
-			return 1;
+			return true;
 		} else if (type1->kind == type2->kind) {
 			if (type1->kind < ZEND_FFI_TYPE_POINTER) {
-				return 1;
+				return true;
 			} else if (type1->kind == ZEND_FFI_TYPE_POINTER) {
 				type1 = ZEND_FFI_TYPE(type1->pointer.type);
 				type2 = ZEND_FFI_TYPE(type2->pointer.type);
 				if (type1->kind == ZEND_FFI_TYPE_VOID ||
 				    type2->kind == ZEND_FFI_TYPE_VOID) {
-				    return 1;
+				    return true;
 				}
 			} else if (type1->kind == ZEND_FFI_TYPE_ARRAY &&
 			           type1->array.length == type2->array.length) {
@@ -2392,7 +2392,7 @@ static bool zend_ffi_is_same_type(const zend_ffi_type *type1, const zend_ffi_typ
 			break;
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -3261,10 +3261,10 @@ static zend_always_inline bool zend_ffi_validate_api_restriction(const zend_exec
 		 || (execute_data->prev_execute_data
 		  && (execute_data->prev_execute_data->func->common.fn_flags & ZEND_ACC_PRELOADED))
 		 || (CG(compiler_options) & ZEND_COMPILE_PRELOAD)) {
-			return 1;
+			return true;
 		}
 	} else if (EXPECTED(FFI_G(restriction) == ZEND_FFI_ENABLED)) {
-		return 1;
+		return true;
 	}
 	return zend_ffi_disabled();
 }
@@ -3421,14 +3421,14 @@ cleanup:
 static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *type) /* {{{ */
 {
 	if (old == type) {
-		return 1;
+		return true;
 	}
 
 	if (old->kind != type->kind
 	 || old->size != type->size
 	 || old->align != type->align
 	 || old->attr != type->attr) {
-		return 0;
+		return false;
 	}
 
 	switch (old->kind) {
@@ -3441,7 +3441,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			return zend_ffi_same_types(ZEND_FFI_TYPE(old->pointer.type), ZEND_FFI_TYPE(type->pointer.type));
 		case ZEND_FFI_TYPE_STRUCT:
 			if (zend_hash_num_elements(&old->record.fields) != zend_hash_num_elements(&type->record.fields)) {
-				return 0;
+				return false;
 			} else {
 				zend_ffi_field *old_field, *field;
 				zend_string *key;
@@ -3454,10 +3454,10 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 					if (key) {
 						if (!b->key
 						 || !zend_string_equals(key, b->key)) {
-							return 0;
+							return false;
 						}
 					} else if (b->key) {
-						return 0;
+						return false;
 					}
 					field = Z_PTR(b->val);
 					if (old_field->offset != field->offset
@@ -3466,7 +3466,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 					 || old_field->first_bit != field->first_bit
 					 || old_field->bits != field->bits
 					 || !zend_ffi_same_types(ZEND_FFI_TYPE(old_field->type), ZEND_FFI_TYPE(field->type))) {
-						return 0;
+						return false;
 					}
 					b++;
 				} ZEND_HASH_FOREACH_END();
@@ -3476,7 +3476,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			if (old->func.abi != type->func.abi
 			 || ((old->func.args ? zend_hash_num_elements(old->func.args) : 0) != (type->func.args ? zend_hash_num_elements(type->func.args) : 0))
 			 || !zend_ffi_same_types(ZEND_FFI_TYPE(old->func.ret_type), ZEND_FFI_TYPE(type->func.ret_type))) {
-				return 0;
+				return false;
 			} else if (old->func.args) {
 				zend_ffi_type *arg_type;
 				const zval *zv = type->func.args->arPacked;
@@ -3486,7 +3486,7 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 						zv++;
 					}
 					if (!zend_ffi_same_types(ZEND_FFI_TYPE(arg_type), ZEND_FFI_TYPE(Z_PTR_P(zv)))) {
-						return 0;
+						return false;
 					}
 					zv++;
 				} ZEND_HASH_FOREACH_END();
@@ -3496,19 +3496,19 @@ static bool zend_ffi_same_types(const zend_ffi_type *old, const zend_ffi_type *t
 			break;
 	}
 
-	return 1;
+	return true;
 }
 /* }}} */
 
 static bool zend_ffi_same_symbols(const zend_ffi_symbol *old, const zend_ffi_symbol *sym) /* {{{ */
 {
 	if (old->kind != sym->kind || old->is_const != sym->is_const) {
-		return 0;
+		return false;
 	}
 
 	if (old->kind == ZEND_FFI_SYM_CONST) {
 		if (old->value != sym->value) {
-			return 0;
+			return false;
 		}
 	}
 
@@ -3519,7 +3519,7 @@ static bool zend_ffi_same_symbols(const zend_ffi_symbol *old, const zend_ffi_sym
 static bool zend_ffi_same_tags(const zend_ffi_tag *old, const zend_ffi_tag *tag) /* {{{ */
 {
 	if (old->kind != tag->kind) {
-		return 0;
+		return false;
 	}
 
 	return zend_ffi_same_types(ZEND_FFI_TYPE(old->type), ZEND_FFI_TYPE(tag->type));
@@ -3533,7 +3533,7 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 
 	if (ZEND_FFI_TYPE(*dcl) == type) {
 		*dcl = old;
-		return 1;
+		return true;
 	}
 	dcl_type = *dcl;
 	switch (dcl_type->kind) {
@@ -3543,14 +3543,14 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 			return zend_ffi_subst_old_type(&dcl_type->array.type, old, type);
 		case ZEND_FFI_TYPE_FUNC:
 			if (zend_ffi_subst_old_type(&dcl_type->func.ret_type, old, type)) {
-				return 1;
+				return true;
 			}
 			if (dcl_type->func.args) {
 				zval *zv;
 
 				ZEND_HASH_PACKED_FOREACH_VAL(dcl_type->func.args, zv) {
 					if (zend_ffi_subst_old_type((zend_ffi_type**)&Z_PTR_P(zv), old, type)) {
-						return 1;
+						return true;
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
@@ -3558,14 +3558,14 @@ static bool zend_ffi_subst_old_type(zend_ffi_type **dcl, zend_ffi_type *old, zen
 		case ZEND_FFI_TYPE_STRUCT:
 			ZEND_HASH_MAP_FOREACH_PTR(&dcl_type->record.fields, field) {
 				if (zend_ffi_subst_old_type(&field->type, old, type)) {
-					return 1;
+					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
 			break;
 		default:
 			break;
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 static void zend_ffi_cleanup_type(zend_ffi_type *old, zend_ffi_type *type) /* {{{ */
@@ -4056,7 +4056,7 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 
 	if (*dcl == type) {
 		*dcl = ZEND_FFI_TYPE_MAKE_OWNED(type);
-		return 1;
+		return true;
 	}
 	dcl_type = *dcl;
 	switch (dcl_type->kind) {
@@ -4066,14 +4066,14 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 			return zend_ffi_subst_type(&dcl_type->array.type, type);
 		case ZEND_FFI_TYPE_FUNC:
 			if (zend_ffi_subst_type(&dcl_type->func.ret_type, type)) {
-				return 1;
+				return true;
 			}
 			if (dcl_type->func.args) {
 				zval *zv;
 
 				ZEND_HASH_PACKED_FOREACH_VAL(dcl_type->func.args, zv) {
 					if (zend_ffi_subst_type((zend_ffi_type**)&Z_PTR_P(zv), type)) {
-						return 1;
+						return true;
 					}
 				} ZEND_HASH_FOREACH_END();
 			}
@@ -4081,14 +4081,14 @@ static bool zend_ffi_subst_type(zend_ffi_type **dcl, zend_ffi_type *type) /* {{{
 		case ZEND_FFI_TYPE_STRUCT:
 			ZEND_HASH_MAP_FOREACH_PTR(&dcl_type->record.fields, field) {
 				if (zend_ffi_subst_type(&field->type, type)) {
-					return 1;
+					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
 			break;
 		default:
 			break;
 	}
-	return 0;
+	return false;
 } /* }}} */
 
 static void zend_ffi_tags_cleanup(zend_ffi_dcl *dcl) /* {{{ */
@@ -6027,7 +6027,7 @@ zend_module_entry ffi_module_entry = {
 	ZEND_RSHUTDOWN(ffi),	/* ZEND_RSHUTDOWN - Request shutdown */
 	ZEND_MINFO(ffi),		/* ZEND_MINFO - Module info */
 	PHP_VERSION,			/* Version */
-	ZEND_MODULE_GLOBALS(ffi),
+	ZEND_MODULE_GLOBALS_EX(ffi),
 	ZEND_GINIT(ffi),
 	ZEND_GSHUTDOWN(ffi),
 	NULL,
@@ -6176,9 +6176,9 @@ bool zend_ffi_is_typedef_name(const char *name, size_t name_len) /* {{{ */
 	}
 	type = zend_hash_str_find_ptr(&FFI_G(types), name, name_len);
 	if (type) {
-		return 1;
+		return true;
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 

@@ -22,12 +22,19 @@
 
 #include <unicode/utrans.h>
 
+#ifdef __cplusplus
+#include <unicode/translit.h>
+using icu::Transliterator;
+#else
+typedef void Transliterator;
+#endif
+
 typedef struct {
 	// 	error handling
 	intl_error  err;
 
 	// ICU transliterator
-	UTransliterator* utrans;
+	Transliterator* utrans;
 
 	zend_object     zo;
 } Transliterator_object;
@@ -55,7 +62,7 @@ typedef struct {
 	}
 
 int transliterator_object_construct( zval *object,
-									 UTransliterator *utrans,
+									 Transliterator *utrans,
 									 UErrorCode *status );
 
 BEGIN_EXTERN_C()

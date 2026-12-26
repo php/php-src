@@ -17,6 +17,7 @@
 #endif
 
 #include <unicode/ustring.h>
+#include <unicode/msgfmt.h>
 
 #include "php_intl.h"
 #include "msgformat_class.h"
@@ -129,7 +130,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_format_message )
 #endif
 
 	/* Create an ICU message formatter. */
-	MSG_FORMAT_OBJECT(mfo) = umsg_open(spattern, spattern_len, slocale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
+	MSG_FORMAT_OBJECT(mfo) = umsg_open_helper(spattern, spattern_len, slocale, &parse_error, &INTL_DATA_ERROR_CODE(mfo));
 	if(spattern && spattern_len) {
 		efree(spattern);
 	}
@@ -152,7 +153,7 @@ U_CFUNC PHP_FUNCTION( msgfmt_format_message )
 			intl_error_set_code(/* intl_error* */ NULL, INTL_DATA_ERROR_CODE( mfo ) );
 			intl_errors_set_custom_msg(/* intl_error* */ NULL, "Creating message formatter failed");
 		}
-		umsg_close(MSG_FORMAT_OBJECT(mfo));
+		delete MSG_FORMAT_OBJECT(mfo);
 		RETURN_FALSE;
     }
 

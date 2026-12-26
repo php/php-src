@@ -70,9 +70,9 @@ static void internal_parse_to_timestamp(IntlDateFormatter_object *dfo, const cha
 	}
 
 	INTL_METHOD_CHECK_STATUS( dfo, "Date parsing failed" );
-	/* Since return is in  sec. */
+	/* Since return is in sec. */
 	result = (double)timestamp / U_MILLIS_PER_SECOND;
-	if (result > (double)LONG_MAX || result < (double)LONG_MIN) {
+	if (!ZEND_DOUBLE_FITS_LONG(result)) {
 		ZVAL_DOUBLE(return_value, result<0?ceil(result):floor(result));
 	} else {
 		ZVAL_LONG(return_value, (zend_long)result);

@@ -17,13 +17,112 @@
 #endif
 
 #include <unicode/unum.h>
+#include <unicode/compactdecimalformat.h>
+#include <unicode/dcfmtsym.h>
+#include <unicode/decimfmt.h>
+#include <unicode/rbnf.h>
 #include "../intl_convertcpp.h"
 #include "formatter_class.h"
 
 #include "php_intl.h"
 #include "intl_convert.h"
 
-#define FORMATTER_UNUM(nfo) reinterpret_cast<UNumberFormat*>(FORMATTER_OBJECT(nfo))
+using icu::CompactDecimalFormat;
+using icu::DecimalFormat;
+using icu::DecimalFormatSymbols;
+using icu::RuleBasedNumberFormat;
+
+static DecimalFormat *formatter_decimal_format(NumberFormat *nf)
+{
+	UClassID id = nf->getDynamicClassID();
+
+	if (id == DecimalFormat::getStaticClassID() || id == CompactDecimalFormat::getStaticClassID()) {
+		return static_cast<DecimalFormat *>(nf);
+	}
+	return nullptr;
+}
+
+static RuleBasedNumberFormat *formatter_rule_based_format(NumberFormat *nf)
+{
+	if (nf->getDynamicClassID() == RuleBasedNumberFormat::getStaticClassID()) {
+		return static_cast<RuleBasedNumberFormat *>(nf);
+	}
+	return nullptr;
+}
+
+static int32_t formatter_get_attribute(NumberFormat *nf, UNumberFormatAttribute attribute)
+{
+	switch (attribute) {
+		case UNUM_LENIENT_PARSE:
+			return nf->isLenient();
+#if U_ICU_VERSION_MAJOR_NUM >= 60
+		case UNUM_MAX_INTEGER_DIGITS:
+			return nf->getMaximumIntegerDigits();
+		case UNUM_MIN_INTEGER_DIGITS:
+		case UNUM_INTEGER_DIGITS:
+			return nf->getMinimumIntegerDigits();
+		case UNUM_MAX_FRACTION_DIGITS:
+			return nf->getMaximumFractionDigits();
+		case UNUM_MIN_FRACTION_DIGITS:
+		case UNUM_FRACTION_DIGITS:
+			return nf->getMinimumFractionDigits();
+		case UNUM_ROUNDING_MODE:
+			return nf->getRoundingMode();
+#endif
+		default:
+			break;
+	}
+
+	const DecimalFormat *df = formatter_decimal_format(nf);
+	if (df == nullptr) {
+		return -1;
+	}
+
+	UErrorCode status = U_ZERO_ERROR;
+	return df->getAttribute(attribute, status);
+}
+
+static void formatter_set_attribute(NumberFormat *nf, UNumberFormatAttribute attribute, int32_t value)
+{
+	switch (attribute) {
+		case UNUM_LENIENT_PARSE:
+			nf->setLenient(value != 0);
+			return;
+#if U_ICU_VERSION_MAJOR_NUM >= 60
+		case UNUM_MAX_INTEGER_DIGITS:
+			nf->setMaximumIntegerDigits(value);
+			return;
+		case UNUM_MIN_INTEGER_DIGITS:
+			nf->setMinimumIntegerDigits(value);
+			return;
+		case UNUM_INTEGER_DIGITS:
+			nf->setMinimumIntegerDigits(value);
+			nf->setMaximumIntegerDigits(value);
+			return;
+		case UNUM_MAX_FRACTION_DIGITS:
+			nf->setMaximumFractionDigits(value);
+			return;
+		case UNUM_MIN_FRACTION_DIGITS:
+			nf->setMinimumFractionDigits(value);
+			return;
+		case UNUM_FRACTION_DIGITS:
+			nf->setMinimumFractionDigits(value);
+			nf->setMaximumFractionDigits(value);
+			return;
+		case UNUM_ROUNDING_MODE:
+			nf->setRoundingMode(static_cast<NumberFormat::ERoundingMode>(value));
+			return;
+#endif
+		default:
+			break;
+	}
+
+	DecimalFormat *df = formatter_decimal_format(nf);
+	if (df != nullptr) {
+		UErrorCode status = U_ZERO_ERROR;
+		df->setAttribute(attribute, value, status);
+	}
+}
 
 /* {{{ Get formatter attribute value. */
 U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
@@ -53,7 +152,6 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 		case UNUM_MAX_FRACTION_DIGITS:
 		case UNUM_MIN_FRACTION_DIGITS:
 		case UNUM_FRACTION_DIGITS:
-		case UNUM_MULTIPLIER:
 		case UNUM_GROUPING_SIZE:
 		case UNUM_ROUNDING_MODE:
 		case UNUM_FORMAT_WIDTH:
@@ -63,16 +161,28 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 		case UNUM_MIN_SIGNIFICANT_DIGITS:
 		case UNUM_MAX_SIGNIFICANT_DIGITS:
 		case UNUM_LENIENT_PARSE:
-			value = unum_getAttribute(FORMATTER_UNUM(nfo), attribute);
+			value = formatter_get_attribute(FORMATTER_OBJECT(nfo), attribute);
 			if(value == -1) {
 				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
 			} else {
 				RETVAL_LONG(value);
 			}
 			break;
+		case UNUM_MULTIPLIER:
+		{
+			/* -1 is a valid multiplier. */
+			const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+			if (df == nullptr) {
+				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+			} else {
+				RETVAL_LONG(df->getMultiplier());
+			}
+			break;
+		}
 		case UNUM_ROUNDING_INCREMENT:
 		{
-			const double value_double = unum_getDoubleAttribute(FORMATTER_UNUM(nfo), attribute);
+			const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+			const double value_double = df != nullptr ? df->getRoundingIncrement() : -1.0;
 			if(value_double == -1) {
 				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
 			} else {
@@ -93,10 +203,7 @@ U_CFUNC PHP_FUNCTION( numfmt_get_attribute )
 U_CFUNC PHP_FUNCTION( numfmt_get_text_attribute )
 {
 	zend_long   lattribute;
-	UChar   value_buf[64];
-	int32_t value_buf_size = USIZE( value_buf );
-	UChar*  value  = value_buf;
-	int32_t length = 0;
+	UnicodeString value;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -109,22 +216,52 @@ U_CFUNC PHP_FUNCTION( numfmt_get_text_attribute )
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
 
-	UNumberFormatTextAttribute attribute = static_cast<UNumberFormatTextAttribute>(lattribute);
+	const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	const RuleBasedNumberFormat *rbnf = formatter_rule_based_format(FORMATTER_OBJECT(nfo));
 
-	length = unum_getTextAttribute( FORMATTER_UNUM(nfo), attribute, value, value_buf_size, &INTL_DATA_ERROR_CODE(nfo) );
-	if(INTL_DATA_ERROR_CODE(nfo) == U_BUFFER_OVERFLOW_ERROR && length >= value_buf_size) {
-		++length; /* to avoid U_STRING_NOT_TERMINATED_WARNING */
-		INTL_DATA_ERROR_CODE(nfo) = U_ZERO_ERROR;
-		value = eumalloc(length);
-		length = unum_getTextAttribute( FORMATTER_UNUM(nfo), attribute, value, length, &INTL_DATA_ERROR_CODE(nfo) );
-		if(U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
-			efree(value);
-			value = value_buf;
+	if (df != nullptr) {
+		switch (lattribute) {
+			case UNUM_POSITIVE_PREFIX:
+				df->getPositivePrefix(value);
+				break;
+			case UNUM_POSITIVE_SUFFIX:
+				df->getPositiveSuffix(value);
+				break;
+			case UNUM_NEGATIVE_PREFIX:
+				df->getNegativePrefix(value);
+				break;
+			case UNUM_NEGATIVE_SUFFIX:
+				df->getNegativeSuffix(value);
+				break;
+			case UNUM_PADDING_CHARACTER:
+				value = df->getPadCharacterString();
+				break;
+			case UNUM_CURRENCY_CODE:
+				value = UnicodeString(df->getCurrency());
+				break;
+			default:
+				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+				break;
 		}
+	} else if (rbnf != nullptr && lattribute == UNUM_DEFAULT_RULESET) {
+		value = rbnf->getDefaultRuleSetName();
+	} else if (rbnf != nullptr && lattribute == UNUM_PUBLIC_RULESETS) {
+		int32_t count = rbnf->getNumberOfRuleSetNames();
+		for (int32_t i = 0; i < count; i++) {
+			value += rbnf->getRuleSetName(i);
+			value += static_cast<UChar>(0x3b);
+		}
+	} else {
+		INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+	}
+	if (value.isBogus()) {
+		INTL_DATA_ERROR_CODE(nfo) = U_ILLEGAL_ARGUMENT_ERROR;
 	}
 	INTL_METHOD_CHECK_STATUS( nfo, "Error getting attribute value" );
 
-	INTL_METHOD_RETVAL_UTF8( nfo, value, length, ( value != value_buf ) );
+	zend_string *u8str = intl_charFromString(value, &INTL_DATA_ERROR_CODE(nfo));
+	INTL_METHOD_CHECK_STATUS( nfo, "Error converting value to UTF-8" );
+	RETVAL_STR(u8str);
 }
 /* }}} */
 
@@ -167,10 +304,15 @@ U_CFUNC PHP_FUNCTION( numfmt_set_attribute )
 		case UNUM_MIN_SIGNIFICANT_DIGITS:
 		case UNUM_MAX_SIGNIFICANT_DIGITS:
 		case UNUM_LENIENT_PARSE:
-			unum_setAttribute(FORMATTER_UNUM(nfo), attribute, zval_get_long(value));
+			formatter_set_attribute(FORMATTER_OBJECT(nfo), attribute, zval_get_long(value));
 			break;
 		case UNUM_ROUNDING_INCREMENT:
-			unum_setDoubleAttribute(FORMATTER_UNUM(nfo), attribute, zval_get_double(value));
+		{
+			DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+			if (df != nullptr) {
+				df->setRoundingIncrement(zval_get_double(value));
+			}
+		}
 			break;
 		default:
 			INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
@@ -208,7 +350,38 @@ U_CFUNC PHP_FUNCTION( numfmt_set_text_attribute )
 	INTL_METHOD_CHECK_STATUS( nfo, "Error converting attribute value to UTF-16" );
 
 	/* Actually set new attribute value. */
-	unum_setTextAttribute(FORMATTER_UNUM(nfo), static_cast<UNumberFormatTextAttribute>(attribute), svalue.getBuffer(), svalue.length(), &INTL_DATA_ERROR_CODE(nfo));
+	DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	RuleBasedNumberFormat *rbnf = formatter_rule_based_format(FORMATTER_OBJECT(nfo));
+
+	if (df != nullptr) {
+		switch (attribute) {
+			case UNUM_POSITIVE_PREFIX:
+				df->setPositivePrefix(svalue);
+				break;
+			case UNUM_POSITIVE_SUFFIX:
+				df->setPositiveSuffix(svalue);
+				break;
+			case UNUM_NEGATIVE_PREFIX:
+				df->setNegativePrefix(svalue);
+				break;
+			case UNUM_NEGATIVE_SUFFIX:
+				df->setNegativeSuffix(svalue);
+				break;
+			case UNUM_PADDING_CHARACTER:
+				df->setPadCharacter(svalue);
+				break;
+			case UNUM_CURRENCY_CODE:
+				df->setCurrency(svalue.getTerminatedBuffer(), INTL_DATA_ERROR_CODE(nfo));
+				break;
+			default:
+				INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+				break;
+		}
+	} else if (rbnf != nullptr && attribute == UNUM_DEFAULT_RULESET) {
+		rbnf->setDefaultRuleSet(svalue, INTL_DATA_ERROR_CODE(nfo));
+	} else {
+		INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+	}
 	INTL_METHOD_CHECK_STATUS( nfo, "Error setting text attribute" );
 
 	nfo->configuration_version++;
@@ -220,9 +393,7 @@ U_CFUNC PHP_FUNCTION( numfmt_set_text_attribute )
 U_CFUNC PHP_FUNCTION( numfmt_get_symbol )
 {
 	zend_long lsymbol;
-	UChar value_buf[4];
-	UChar *value = value_buf;
-	uint32_t length = USIZE(value_buf);
+	UnicodeString value;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -237,25 +408,25 @@ U_CFUNC PHP_FUNCTION( numfmt_get_symbol )
 		RETURN_FALSE;
 	}
 
-	UNumberFormatSymbol symbol = static_cast<UNumberFormatSymbol>(lsymbol);
+	DecimalFormatSymbols::ENumberFormatSymbol symbol = static_cast<DecimalFormatSymbols::ENumberFormatSymbol>(lsymbol);
 
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
 
-	length = unum_getSymbol(FORMATTER_UNUM(nfo), symbol, value_buf, length, &INTL_DATA_ERROR_CODE(nfo));
-	if(INTL_DATA_ERROR_CODE(nfo) == U_BUFFER_OVERFLOW_ERROR && length >= USIZE( value_buf )) {
-		++length; /* to avoid U_STRING_NOT_TERMINATED_WARNING */
-		INTL_DATA_ERROR_CODE(nfo) = U_ZERO_ERROR;
-		value = eumalloc(length);
-		length = unum_getSymbol(FORMATTER_UNUM(nfo), symbol, value, length, &INTL_DATA_ERROR_CODE(nfo));
-		if(U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
-			efree(value);
-			value = value_buf;
-		}
+	const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	if (df != nullptr) {
+		value = df->getDecimalFormatSymbols()->getSymbol(symbol);
+	} else {
+		INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+	}
+	if (value.isBogus()) {
+		INTL_DATA_ERROR_CODE(nfo) = U_ILLEGAL_ARGUMENT_ERROR;
 	}
 	INTL_METHOD_CHECK_STATUS( nfo, "Error getting symbol value" );
 
-	INTL_METHOD_RETVAL_UTF8( nfo, value, length, ( value_buf != value ) );
+	zend_string *u8str = intl_charFromString(value, &INTL_DATA_ERROR_CODE(nfo));
+	INTL_METHOD_CHECK_STATUS( nfo, "Error converting value to UTF-8" );
+	RETVAL_STR(u8str);
 }
 /* }}} */
 
@@ -279,7 +450,7 @@ U_CFUNC PHP_FUNCTION( numfmt_set_symbol )
 		RETURN_FALSE;
 	}
 
-	UNumberFormatSymbol symbol = static_cast<UNumberFormatSymbol>(lsymbol);
+	DecimalFormatSymbols::ENumberFormatSymbol symbol = static_cast<DecimalFormatSymbols::ENumberFormatSymbol>(lsymbol);
 
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
@@ -290,7 +461,14 @@ U_CFUNC PHP_FUNCTION( numfmt_set_symbol )
 	INTL_METHOD_CHECK_STATUS( nfo, "Error converting symbol value to UTF-16" );
 
 	/* Actually set the symbol. */
-	unum_setSymbol(FORMATTER_UNUM(nfo), symbol, svalue.getBuffer(), svalue.length(), &INTL_DATA_ERROR_CODE(nfo));
+	DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	if (df != nullptr) {
+		DecimalFormatSymbols symbols(*df->getDecimalFormatSymbols());
+		symbols.setSymbol(symbol, svalue);
+		df->setDecimalFormatSymbols(symbols);
+	} else {
+		INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+	}
 	INTL_METHOD_CHECK_STATUS( nfo, "Error setting symbol value" );
 
 	nfo->configuration_version++;
@@ -301,9 +479,7 @@ U_CFUNC PHP_FUNCTION( numfmt_set_symbol )
 /* {{{ Get formatter pattern. */
 U_CFUNC PHP_FUNCTION( numfmt_get_pattern )
 {
-	UChar   value_buf[64];
-	uint32_t length = USIZE( value_buf );
-	UChar*  value  = value_buf;
+	UnicodeString value;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -316,20 +492,22 @@ U_CFUNC PHP_FUNCTION( numfmt_get_pattern )
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
 
-	length = unum_toPattern(FORMATTER_UNUM(nfo), 0, value, length, &INTL_DATA_ERROR_CODE(nfo));
-	if(INTL_DATA_ERROR_CODE(nfo) == U_BUFFER_OVERFLOW_ERROR && length >= USIZE( value_buf )) {
-		++length; /* to avoid U_STRING_NOT_TERMINATED_WARNING */
-		INTL_DATA_ERROR_CODE(nfo) = U_ZERO_ERROR;
-		value = eumalloc(length);
-		length = unum_toPattern( FORMATTER_UNUM(nfo), 0, value, length, &INTL_DATA_ERROR_CODE(nfo) );
-		if(U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
-			efree(value);
-			value = value_buf;
-		}
+	const DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	const RuleBasedNumberFormat *rbnf = formatter_rule_based_format(FORMATTER_OBJECT(nfo));
+
+	if (df != nullptr) {
+		df->toPattern(value);
+	} else if (rbnf != nullptr) {
+		value = rbnf->getRules();
+	}
+	if (value.isBogus()) {
+		INTL_DATA_ERROR_CODE(nfo) = U_ILLEGAL_ARGUMENT_ERROR;
 	}
 	INTL_METHOD_CHECK_STATUS( nfo, "Error getting formatter pattern" );
 
-	INTL_METHOD_RETVAL_UTF8( nfo, value, length, ( value != value_buf ) );
+	zend_string *u8str = intl_charFromString(value, &INTL_DATA_ERROR_CODE(nfo));
+	INTL_METHOD_CHECK_STATUS( nfo, "Error converting value to UTF-8" );
+	RETVAL_STR(u8str);
 }
 /* }}} */
 
@@ -355,10 +533,16 @@ U_CFUNC PHP_FUNCTION( numfmt_set_pattern )
 	intl_stringFromChar(svalue, value, value_len, &INTL_DATA_ERROR_CODE(nfo));
 	INTL_METHOD_CHECK_STATUS( nfo, "Error converting pattern to UTF-16" );
 
-	unum_applyPattern(FORMATTER_UNUM(nfo), 0, svalue.getBuffer(), svalue.length(), &spattern_error, &INTL_DATA_ERROR_CODE(nfo));
+	DecimalFormat *df = formatter_decimal_format(FORMATTER_OBJECT(nfo));
+	if (df != nullptr) {
+		df->applyPattern(svalue, spattern_error, INTL_DATA_ERROR_CODE(nfo));
+	} else {
+		INTL_DATA_ERROR_CODE(nfo) = U_UNSUPPORTED_ERROR;
+	}
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(nfo))) {
 		char *msg;
 		spprintf(&msg, 0, "Error setting pattern value at line %d, offset %d", spattern_error.line, spattern_error.offset);
+		intl_error_set_code(NULL, INTL_DATA_ERROR_CODE(nfo));
 		intl_errors_set_custom_msg(INTL_DATA_ERROR_P(nfo), msg);
 		efree(msg);
 		RETURN_FALSE;
@@ -373,7 +557,6 @@ U_CFUNC PHP_FUNCTION( numfmt_set_pattern )
 U_CFUNC PHP_FUNCTION( numfmt_get_locale )
 {
 	zend_long type = ULOC_ACTUAL_LOCALE;
-	const char* loc;
 	FORMATTER_METHOD_INIT_VARS;
 
 	/* Parse parameters. */
@@ -386,8 +569,13 @@ U_CFUNC PHP_FUNCTION( numfmt_get_locale )
 	/* Fetch the object. */
 	FORMATTER_METHOD_FETCH_OBJECT;
 
-	loc = unum_getLocaleByType(FORMATTER_UNUM(nfo), static_cast<ULocDataLocaleType>(type), &INTL_DATA_ERROR_CODE(nfo));
+	icu::Locale locale = FORMATTER_OBJECT(nfo)->getLocale(static_cast<ULocDataLocaleType>(type), INTL_DATA_ERROR_CODE(nfo));
 	INTL_METHOD_CHECK_STATUS( nfo, "Error getting locale" );
+
+	const char *loc = locale.getName();
+	if (loc[0] == '\0') {
+		loc = "root";
+	}
 	RETURN_STRING(loc);
 }
 /* }}} */

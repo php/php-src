@@ -190,14 +190,11 @@ for CC in clang gcc; do
   case $CC in
     gcc)
       LDs=""
-      for l in bdf gold; do
+      for l in bfd gold; do
         if command -v ld.$l >/dev/null 2>&1; then
         LDs="$LDs $l"
         fi
       done
-      if [ -z "$LDs" ]; then
-        LDs=ld
-      fi
       ;;
     clang)
       LDs="ld"
@@ -206,10 +203,10 @@ for CC in clang gcc; do
       fi
       ;;
   esac
-  for LD in $LDs; do
+  for LD in ${LDs:-""}; do
     for opt in -O0 -O3; do
       CFLAGS="$MACHINE $MUSL $opt -Werror -I$root/ext/opcache -I$root/Zend -I$root"
-      LDFLAGS="$MACHINE -fuse-ld=$LD $RPATH"
+      LDFLAGS="$MACHINE ${LD:+-fuse-ld="$LD"} $RPATH"
 
       for pic in "-fPIC" "-fno-PIC $STATIC"; do
         CFLAGS="$CFLAGS $pic" exe_def_static_user

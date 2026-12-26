@@ -36,7 +36,7 @@
 /* }}} */
 
 /* {{{ Get number of graphemes in a string */
-U_CFUNC PHP_FUNCTION(grapheme_strlen)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strlen)
 {
 	char* string;
 	size_t string_len;
@@ -85,7 +85,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strlen)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strpos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -144,7 +144,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strpos)
 /* }}} */
 
 /* {{{ Find position of first occurrence of a string within another, ignoring case differences */
-U_CFUNC PHP_FUNCTION(grapheme_stripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -210,7 +210,7 @@ U_CFUNC PHP_FUNCTION(grapheme_stripos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strrpos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strrpos)
 {
 	char *haystack, *needle;
 	char *locale = "";
@@ -270,7 +270,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strrpos)
 /* }}} */
 
 /* {{{ Find position of last occurrence of a string within another, ignoring case */
-U_CFUNC PHP_FUNCTION(grapheme_strripos)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strripos)
 {
 	char *haystack, *needle, *locale = "";
 	size_t haystack_len, needle_len, locale_len = 0;
@@ -338,7 +338,7 @@ U_CFUNC PHP_FUNCTION(grapheme_strripos)
 /* }}} */
 
 /* {{{ Returns part of a string */
-U_CFUNC PHP_FUNCTION(grapheme_substr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_substr)
 {
 	char *str, *locale = "";
 	zend_string *u8_sub_str;
@@ -612,14 +612,14 @@ static void strstr_common_handler(INTERNAL_FUNCTION_PARAMETERS, int f_ignore_cas
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_strstr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_strstr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 0 /* f_ignore_case */);
 }
 /* }}} */
 
 /* {{{ Finds first occurrence of a string within another */
-U_CFUNC PHP_FUNCTION(grapheme_stristr)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_stristr)
 {
 	strstr_common_handler(INTERNAL_FUNCTION_PARAM_PASSTHRU, 1 /* f_ignore_case */);
 }
@@ -722,7 +722,7 @@ static const grapheme_extract_iter grapheme_extract_iters[] = {
 /* }}} */
 
 /* {{{ Function to extract a sequence of default grapheme clusters */
-U_CFUNC PHP_FUNCTION(grapheme_extract)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_extract)
 {
 	char *str, *pstr;
 	UText ut = UTEXT_INITIALIZER;
@@ -851,7 +851,7 @@ U_CFUNC PHP_FUNCTION(grapheme_extract)
 	RETURN_STRINGL(((char *)pstr), ret_pos);
 }
 
-U_CFUNC PHP_FUNCTION(grapheme_str_split)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_str_split)
 {
 	char *pstr, *end;
 	zend_string *str;
@@ -1378,9 +1378,9 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 	UText *ut = nullptr;
 	UErrorCode ustatus = U_ZERO_ERROR;
 	UBreakIterator *bi;
-	char *pstr, *end, *p;
+	char *pstr, *p;
 	zend_string *ret;
-	int32_t pos = 0, current = 0, end_len = 0;
+	int32_t pos, current;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_STR(string)
@@ -1406,27 +1406,16 @@ U_CFUNC PHP_FUNCTION(grapheme_strrev)
 
 	bi = grapheme_get_break_iterator(&ustatus);
 	ret = zend_string_alloc(ZSTR_LEN(string), 0);
-	p = ZSTR_VAL(ret);
+	p = ZSTR_VAL(ret) + ZSTR_LEN(ret);
 
 	ubrk_setUText(bi, ut, &ustatus);
-	pos = ubrk_last(bi);
-	if (pos == UBRK_DONE) {
-		goto ubrk_end;
-	}
-
-	current = ZSTR_LEN(string);
-	for (end = pstr; pos != UBRK_DONE; ) {
-		pos = ubrk_previous(bi);
-		if (pos == UBRK_DONE) {
-			break;
-		}
-		end_len = current - pos;
-		for (int32_t j = 0; j < end_len; j++) {
-			*p++ = *(pstr + pos + j);
-		}
+	current = ubrk_first(bi);
+	while (current != UBRK_DONE && (pos = ubrk_next(bi)) != UBRK_DONE) {
+		size_t len = pos - current;
+		p -= len;
+		memcpy(p, pstr + current, len);
 		current = pos;
 	}
-ubrk_end:
 	ZSTR_VAL(ret)[ZSTR_LEN(ret)] = '\0';
 	RETVAL_NEW_STR(ret);
 	ubrk_close(bi);

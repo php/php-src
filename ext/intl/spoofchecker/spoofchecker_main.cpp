@@ -130,7 +130,7 @@ PHP_METHOD(Spoofchecker, getAllowedLocales)
 	const char *locales = uspoof_getAllowedLocales(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
 	if (UNEXPECTED(locales == nullptr)) {
 		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
-		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve allowed locales", 0);
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve allowed locales", SPOOFCHECKER_ERROR_CODE(co));
 		RETURN_THROWS();
 	}
 	RETURN_STRING(locales);
@@ -170,7 +170,7 @@ PHP_METHOD(Spoofchecker, getChecks)
 	int32_t checks = uspoof_getChecks(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
 	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
 		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
-		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve enabled checks", 0);
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve enabled checks", SPOOFCHECKER_ERROR_CODE(co));
 		RETURN_THROWS();
 	}
 	RETURN_LONG(checks);
@@ -308,7 +308,7 @@ PHP_METHOD(Spoofchecker, getAllowedChars)
 	}
 
 	intl_errors_set_code(SPOOFCHECKER_ERROR_P(co), status);
-	zend_throw_exception(IntlException_ce_ptr, "Failed to export allowed characters", 0);
+	zend_throw_exception(IntlException_ce_ptr, "Failed to export allowed characters", status);
 	RETURN_THROWS();
 }
 /* }}} */
