@@ -7,6 +7,10 @@ opcache.preload={PWD}/preload_optimizer.inc
 opcache.opt_debug_level=0x20000
 --EXTENSIONS--
 opcache
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY == 'Windows') die('skip Not for Windows');
+?>
 --FILE--
 <?php
 echo foo();
