@@ -201,6 +201,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Added php_next_utf8_char_fast() to ext/standard/html.h. It has the same
     contract as php_next_utf8_char() and decodes valid UTF-8 at the call
     site.
+  . php_mblen() and php_mb_reset() are inline functions. php_mb_reset() must be
+    called before the first php_mblen() of a string; the conversion state is
+    kept in BG(mblen_state) in NTS builds too.
 
 ========================
 4. OpCode changes
