@@ -901,7 +901,7 @@ static int phar_tar_writeheaders_int(phar_entry_info *entry, void *argument) /* 
 	entry->is_modified = 0;
 
 	if (entry->fp_type == PHAR_MOD && entry->fp != entry->phar->fp && entry->fp != entry->phar->ufp) {
-		if (!entry->fp_refcount) {
+		if (entry->fp && !phar_fp_in_use(entry->phar, entry->fp)) {
 			php_stream_close(entry->fp);
 		}
 		entry->fp = NULL;
