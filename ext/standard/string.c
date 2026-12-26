@@ -933,7 +933,6 @@ static void php_explode_negative_limit(const zend_string *delim, zend_string *st
 	const char *p1 = ZSTR_VAL(str);
 	const char *endp = ZSTR_VAL(str) + ZSTR_LEN(str);
 	const char *p2 = php_memnstr(ZSTR_VAL(str), ZSTR_VAL(delim), ZSTR_LEN(delim), endp);
-	zval  tmp;
 
 	if (p2 == NULL) {
 		/*
@@ -953,7 +952,7 @@ static void php_explode_negative_limit(const zend_string *delim, zend_string *st
 				return;
 			}
 			if (found >= allocated) {
-				allocated = found + EXPLODE_ALLOC_STEP;/* make sure we have enough memory */
+				allocated *= 2;/* make sure we have enough memory */
 				positions = erealloc(ZEND_VOIDP(positions), allocated*sizeof(char *));
 			}
 			positions[found++] = p1 = p2 + ZSTR_LEN(delim);
@@ -962,12 +961,18 @@ static void php_explode_negative_limit(const zend_string *delim, zend_string *st
 
 		to_return = limit + found;
 		/* limit is at least -1 therefore no need of bounds checking : i will be always less than found */
-		for (i = 0; i < to_return; i++) { /* this checks also for to_return > 0 */
-			if (ZEND_HAS_OOM()) {
-				break;
-			}
-			ZVAL_STRINGL_FAST(&tmp, positions[i], (positions[i+1] - ZSTR_LEN(delim)) - positions[i]);
-			zend_hash_next_index_insert_new(parts, &tmp);
+		if (to_return > 0) {
+			zend_hash_real_init_packed(parts);
+			ZEND_HASH_FILL_PACKED(parts) {
+				for (i = 0; i < to_return; i++) {
+					if (ZEND_HAS_OOM()) {
+						break;
+					}
+					ZEND_HASH_FILL_GROW();
+					ZEND_HASH_FILL_SET_STR(zend_string_init_fast(positions[i], (positions[i+1] - ZSTR_LEN(delim)) - positions[i]));
+					ZEND_HASH_FILL_NEXT();
+				}
+			} ZEND_HASH_FILL_END();
 		}
 		efree((void *)positions);
 	}
