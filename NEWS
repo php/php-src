@@ -14,6 +14,8 @@ PHP                                                                        NEWS
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
   . Fixed segfault when building a backtrace in a VM interrupt handled right
     after an FFI call. (Daniil Gentili)
+  . Fixed bug GH-26530 (#[\Deprecated] get hook is only reported on the first
+    read). (Arthur Duarte)
 
 - CLI:
   . Fixed build on systems that change argv[0] to set the process title.
