@@ -116,11 +116,18 @@ struct _zend_ffi_type {
 		struct {
 			zend_string   *tag_name;
 			HashTable      fields;
+			ffi_type      *ffi_type; /* cached libffi struct descriptor */
 		} record;
 		struct {
 			zend_ffi_type *ret_type;
 			HashTable     *args;
 			ffi_abi        abi;
+			/* Prepared once for non-variadic calls; reused by ffi_trampoline. */
+			ffi_cif        cif;
+			ffi_type      *cif_ret_type;
+			ffi_type     **cif_arg_types;
+			zend_ffi_type **args_flat;
+			uint32_t       arg_count;
 		} func;
 	};
 };
@@ -344,7 +351,7 @@ static bool zend_ffi_is_compatible_type(const zend_ffi_type *dst_type, const zen
 }
 /* }}} */
 
-static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t size)
+static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_type *type, int *i, size_t size, bool persistent)
 {
 	zend_ffi_field *field;
 
@@ -394,10 +401,10 @@ static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_typ
 
 				if (num_fields > 1) {
 					size += sizeof(ffi_type*) * (num_fields - 1);
-					t = erealloc(t, size);
+					t = perealloc(t, size, persistent);
 					t->elements = (ffi_type**)(t + 1);
 				}
-				t = zend_ffi_face_struct_add_fields(t, field_type, i, size);
+				t = zend_ffi_face_struct_add_fields(t, field_type, i, size, persistent);
 				break;
 			}
 			default:
@@ -412,27 +419,38 @@ static ffi_type* zend_ffi_face_struct_add_fields(ffi_type* t, const zend_ffi_typ
 	return t;
 }
 
-static ffi_type *zend_ffi_make_fake_struct_type(const zend_ffi_type *type) /* {{{ */
+static ffi_type *zend_ffi_make_fake_struct_type(zend_ffi_type *type) /* {{{ */
 {
-	/* for unions we use only the first field */
-	uint32_t num_fields = !(type->attr & ZEND_FFI_ATTR_UNION) ?
-		zend_hash_num_elements(&type->record.fields) : 1;
-	size_t size = sizeof(ffi_type) + sizeof(ffi_type*) * (num_fields + 1);
-	ffi_type *t = emalloc(size);
+	ffi_type *t;
 	int i;
+	bool persistent;
+	uint32_t num_fields;
+	size_t size;
+
+	if (EXPECTED(type->record.ffi_type != NULL)) {
+		return type->record.ffi_type;
+	}
+
+	persistent = (type->attr & ZEND_FFI_ATTR_PERSISTENT) != 0;
+	/* for unions we use only the first field */
+	num_fields = !(type->attr & ZEND_FFI_ATTR_UNION) ?
+		zend_hash_num_elements(&type->record.fields) : 1;
+	size = sizeof(ffi_type) + sizeof(ffi_type*) * (num_fields + 1);
+	t = pemalloc(size, persistent);
 
 	t->size = type->size;
 	t->alignment = type->align;
 	t->type = FFI_TYPE_STRUCT;
 	t->elements = (ffi_type**)(t + 1);
 	i = 0;
-	t = zend_ffi_face_struct_add_fields(t, type, &i, size);
+	t = zend_ffi_face_struct_add_fields(t, type, &i, size, persistent);
 	t->elements[i] = NULL;
+	type->record.ffi_type = t;
 	return t;
 }
 /* }}} */
 
-static ffi_type *zend_ffi_get_type(const zend_ffi_type *type) /* {{{ */
+static ffi_type *zend_ffi_get_type(zend_ffi_type *type) /* {{{ */
 {
 	zend_ffi_type_kind kind = type->kind;
 
@@ -479,6 +497,81 @@ again:
 			break;
 	}
 	return NULL;
+}
+/* }}} */
+
+/* Drop pointers copied from another type. Does not free them. */
+static void zend_ffi_func_cif_detach(zend_ffi_type *type) /* {{{ */
+{
+	type->func.cif_ret_type = NULL;
+	type->func.cif_arg_types = NULL;
+	type->func.args_flat = NULL;
+	type->func.arg_count = 0;
+}
+/* }}} */
+
+static void zend_ffi_func_cif_clear(zend_ffi_type *type) /* {{{ */
+{
+	if (type->func.args_flat) {
+		/* args_flat and cif_arg_types share one allocation. */
+		pefree(type->func.args_flat, (type->attr & ZEND_FFI_ATTR_PERSISTENT) != 0);
+	}
+	zend_ffi_func_cif_detach(type);
+}
+/* }}} */
+
+static zend_result zend_ffi_init_func_cif(zend_ffi_type *type, bool callback) /* {{{ */
+{
+	uint32_t n, arg_count;
+	zend_ffi_type *arg_type;
+	bool persistent;
+
+	ZEND_ASSERT(type->kind == ZEND_FFI_TYPE_FUNC);
+
+	if (EXPECTED(type->func.cif_ret_type != NULL)) {
+		return SUCCESS;
+	}
+
+	persistent = (type->attr & ZEND_FFI_ATTR_PERSISTENT) != 0;
+	arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
+	type->func.arg_count = arg_count;
+
+	if (arg_count) {
+		size_t flat_size = sizeof(zend_ffi_type *) * arg_count;
+		char *buf = pemalloc(flat_size + sizeof(ffi_type *) * arg_count, persistent);
+
+		type->func.args_flat = (zend_ffi_type **)buf;
+		type->func.cif_arg_types = (ffi_type **)(buf + flat_size);
+		n = 0;
+		ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
+			arg_type = ZEND_FFI_TYPE(arg_type);
+			type->func.args_flat[n] = arg_type;
+			type->func.cif_arg_types[n] = zend_ffi_get_type(arg_type);
+			if (UNEXPECTED(!type->func.cif_arg_types[n])) {
+				zend_ffi_pass_unsupported(arg_type);
+				zend_ffi_func_cif_clear(type);
+				return FAILURE;
+			}
+			n++;
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	type->func.cif_ret_type = zend_ffi_get_type(ZEND_FFI_TYPE(type->func.ret_type));
+	if (UNEXPECTED(!type->func.cif_ret_type)) {
+		zend_ffi_return_unsupported(type->func.ret_type);
+		zend_ffi_func_cif_clear(type);
+		return FAILURE;
+	}
+
+	if (!(type->attr & ZEND_FFI_ATTR_VARIADIC)
+	 && UNEXPECTED(ffi_prep_cif(&type->func.cif, type->func.abi, arg_count,
+			type->func.cif_ret_type, type->func.cif_arg_types) != FFI_OK)) {
+		zend_throw_error(zend_ffi_exception_ce, callback ? "Cannot prepare callback CIF" : "Cannot prepare function call CIF");
+		zend_ffi_func_cif_clear(type);
+		return FAILURE;
+	}
+
+	return SUCCESS;
 }
 /* }}} */
 
@@ -909,10 +1002,6 @@ typedef struct _zend_ffi_callback_data {
 	zend_ffi_type         *type;
 	void                  *code;
 	void                  *callback;
-	ffi_cif                cif;
-	uint32_t               arg_count;
-	ffi_type              *ret_type;
-	ffi_type              *arg_types[] ZEND_ELEMENT_COUNT(arg_count);
 } zend_ffi_callback_data;
 
 static void zend_ffi_callback_hash_dtor(zval *zv) /* {{{ */
@@ -921,14 +1010,6 @@ static void zend_ffi_callback_hash_dtor(zval *zv) /* {{{ */
 
 	ffi_closure_free(callback_data->callback);
 	zend_fcc_dtor(&callback_data->fcc);
-	for (uint32_t i = 0; i < callback_data->arg_count; ++i) {
-		if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
-			efree(callback_data->arg_types[i]);
-		}
-	}
-	if (callback_data->ret_type->type == FFI_TYPE_STRUCT) {
-		efree(callback_data->ret_type);
-	}
 	efree(callback_data);
 }
 /* }}} */
@@ -941,23 +1022,18 @@ static void zend_ffi_callback_trampoline(ffi_cif* cif, void* ret, void** args, v
 	zval retval;
 	ALLOCA_FLAG(use_heap)
 
-	params = do_alloca(sizeof(zval) *callback_data->arg_count, use_heap);
+	params = do_alloca(sizeof(zval) * callback_data->type->func.arg_count, use_heap);
 
-	if (callback_data->type->func.args) {
-		int n = 0;
-		zend_ffi_type *arg_type;
+	for (uint32_t n = 0; n < callback_data->type->func.arg_count; n++) {
+		zend_ffi_type *arg_type = callback_data->type->func.args_flat[n];
 
-		ZEND_HASH_PACKED_FOREACH_PTR(callback_data->type->func.args, arg_type) {
-			arg_type = ZEND_FFI_TYPE(arg_type);
-			zend_ffi_cdata_to_zval(NULL, args[n], arg_type, BP_VAR_R, &params[n], (zend_ffi_flags)(arg_type->attr & ZEND_FFI_ATTR_CONST),
-					       false, false);
-			n++;
-		} ZEND_HASH_FOREACH_END();
+		zend_ffi_cdata_to_zval(NULL, args[n], arg_type, BP_VAR_R, &params[n], (zend_ffi_flags)(arg_type->attr & ZEND_FFI_ATTR_CONST),
+				       false, false);
 	}
 
-	zend_call_known_fcc(&callback_data->fcc, &retval, callback_data->arg_count, params, NULL);
+	zend_call_known_fcc(&callback_data->fcc, &retval, callback_data->type->func.arg_count, params, NULL);
 
-	for (uint32_t n = 0; n < callback_data->arg_count; n++) {
+	for (uint32_t n = 0; n < callback_data->type->func.arg_count; n++) {
 		zval_ptr_dtor(&params[n]);
 	}
 	free_alloca(params, use_heap);
@@ -1000,7 +1076,6 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 {
 	zend_fcall_info_cache fcc;
 	char *error = NULL;
-	uint32_t arg_count;
 	void *code;
 	void *callback;
 	zend_ffi_callback_data *callback_data;
@@ -1015,8 +1090,12 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 		return NULL;
 	}
 
-	arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
-	if (arg_count < fcc.function_handler->common.required_num_args) {
+	if (UNEXPECTED(zend_ffi_init_func_cif(type, true) == FAILURE)) {
+		zend_release_fcall_info_cache(&fcc);
+		return NULL;
+	}
+
+	if (type->func.arg_count < fcc.function_handler->common.required_num_args) {
 		zend_throw_error(zend_ffi_exception_ce, "Attempt to assign an invalid callback, insufficient number of arguments");
 		zend_release_fcall_info_cache(&fcc);
 		return NULL;
@@ -1029,65 +1108,14 @@ static void *zend_ffi_create_callback(zend_ffi_type *type, zval *value) /* {{{ *
 		return NULL;
 	}
 
-	callback_data = emalloc(sizeof(zend_ffi_callback_data) + sizeof(ffi_type*) * arg_count);
+	callback_data = emalloc(sizeof(zend_ffi_callback_data));
 	memcpy(&callback_data->fcc, &fcc, sizeof(zend_fcall_info_cache));
 	callback_data->type = type;
 	callback_data->callback = callback;
 	callback_data->code = code;
-	callback_data->arg_count = arg_count;
 
-	if (type->func.args) {
-		int n = 0;
-		zend_ffi_type *arg_type;
-
-		ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
-			arg_type = ZEND_FFI_TYPE(arg_type);
-			callback_data->arg_types[n] = zend_ffi_get_type(arg_type);
-			if (!callback_data->arg_types[n]) {
-				zend_ffi_pass_unsupported(arg_type);
-				for (int i = 0; i < n; ++i) {
-					if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
-						efree(callback_data->arg_types[i]);
-					}
-				}
-				efree(callback_data);
-				ffi_closure_free(callback);
-				zend_release_fcall_info_cache(&fcc);
-				return NULL;
-			}
-			n++;
-		} ZEND_HASH_FOREACH_END();
-	}
-	callback_data->ret_type = zend_ffi_get_type(ZEND_FFI_TYPE(type->func.ret_type));
-	if (!callback_data->ret_type) {
-		zend_ffi_return_unsupported(type->func.ret_type);
-		for (int i = 0; i < callback_data->arg_count; ++i) {
-			if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
-				efree(callback_data->arg_types[i]);
-			}
-		}
-		efree(callback_data);
-		ffi_closure_free(callback);
-		zend_release_fcall_info_cache(&fcc);
-		return NULL;
-	}
-
-	if (ffi_prep_cif(&callback_data->cif, type->func.abi, callback_data->arg_count, callback_data->ret_type, callback_data->arg_types) != FFI_OK) {
-		zend_throw_error(zend_ffi_exception_ce, "Cannot prepare callback CIF");
-		goto free_on_failure;
-	}
-
-	if (ffi_prep_closure_loc(callback, &callback_data->cif, zend_ffi_callback_trampoline, callback_data, code) != FFI_OK) {
+	if (ffi_prep_closure_loc(callback, &type->func.cif, zend_ffi_callback_trampoline, callback_data, code) != FFI_OK) {
 		zend_throw_error(zend_ffi_exception_ce, "Cannot prepare callback");
-free_on_failure: ;
-		for (int i = 0; i < callback_data->arg_count; ++i) {
-			if (callback_data->arg_types[i]->type == FFI_TYPE_STRUCT) {
-				efree(callback_data->arg_types[i]);
-			}
-		}
-		if (callback_data->ret_type->type == FFI_TYPE_STRUCT) {
-			efree(callback_data->ret_type);
-		}
 		efree(callback_data);
 		ffi_closure_free(callback);
 		zend_release_fcall_info_cache(&fcc);
@@ -2318,6 +2346,9 @@ static void _zend_ffi_type_dtor(zend_ffi_type *type) /* {{{ */
 			if (type->record.tag_name) {
 				zend_string_release(type->record.tag_name);
 			}
+			if (type->record.ffi_type) {
+				pefree(type->record.ffi_type, type->attr & ZEND_FFI_ATTR_PERSISTENT);
+			}
 			zend_hash_destroy(&type->record.fields);
 			break;
 		case ZEND_FFI_TYPE_POINTER:
@@ -2327,6 +2358,7 @@ static void _zend_ffi_type_dtor(zend_ffi_type *type) /* {{{ */
 			zend_ffi_type_dtor(type->array.type);
 			break;
 		case ZEND_FFI_TYPE_FUNC:
+			zend_ffi_func_cif_clear(type);
 			if (type->func.args) {
 				zend_hash_destroy(type->func.args);
 				pefree(type->func.args, type->attr & ZEND_FFI_ATTR_PERSISTENT);
@@ -2749,119 +2781,64 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 {
 	zend_ffi_type *type = EX(func)->internal_function.reserved[0];
 	void *addr = EX(func)->internal_function.reserved[1];
-	ffi_cif cif;
-	ffi_type *ret_type = NULL;
-	ffi_type **arg_types = NULL;
+	ffi_cif cif_var, *cif;
+	ffi_type *ret_type, **arg_types = NULL;
 	void **arg_values = NULL;
-	uint32_t n, arg_count;
+	uint32_t n, arg_count, passed;
 	void *ret;
-	zend_ffi_type *arg_type;
+	bool variadic;
 	ALLOCA_FLAG(arg_types_use_heap = 0)
 	ALLOCA_FLAG(arg_values_use_heap = 0)
 	ALLOCA_FLAG(ret_use_heap = 0)
 
 	ZEND_ASSERT(type->kind == ZEND_FFI_TYPE_FUNC);
-	arg_count = type->func.args ? zend_hash_num_elements(type->func.args) : 0;
-	if (type->attr & ZEND_FFI_ATTR_VARIADIC) {
-		if (arg_count > EX_NUM_ARGS()) {
-			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting at least %d parameter%s", EX(func)->internal_function.function_name, arg_count, (arg_count != 1) ? "s" : "");
-			goto exit;
+
+	if (UNEXPECTED(zend_ffi_init_func_cif(type, false) == FAILURE)) {
+		goto exit;
+	}
+
+	variadic = (type->attr & ZEND_FFI_ATTR_VARIADIC) != 0;
+	arg_count = type->func.arg_count;
+	passed = EX_NUM_ARGS();
+	ret_type = type->func.cif_ret_type;
+
+	if (UNEXPECTED(variadic ? arg_count > passed : arg_count != passed)) {
+		zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting %s %d parameter%s", EX(func)->internal_function.function_name, variadic ? "at least" : "exactly", arg_count, (arg_count != 1) ? "s" : "");
+		goto exit;
+	}
+
+	if (passed) {
+		if (variadic) {
+			arg_types = do_alloca(sizeof(ffi_type *) * passed, arg_types_use_heap);
 		}
-		if (EX_NUM_ARGS()) {
-			arg_types = do_alloca(
-				sizeof(ffi_type*) * EX_NUM_ARGS(), arg_types_use_heap);
-			arg_values = do_alloca(
-				(sizeof(void*) + ZEND_FFI_SIZEOF_ARG) * EX_NUM_ARGS(), arg_values_use_heap);
-			n = 0;
-			if (type->func.args) {
-				ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
-					arg_type = ZEND_FFI_TYPE(arg_type);
-					arg_values[n] = ((char*)arg_values) + (sizeof(void*) * EX_NUM_ARGS()) + (ZEND_FFI_SIZEOF_ARG * n);
-					if (zend_ffi_pass_arg(EX_VAR_NUM(n), arg_type, &arg_types[n], arg_values, n, execute_data) == FAILURE) {
-						free_alloca(arg_types, arg_types_use_heap);
-						free_alloca(arg_values, arg_values_use_heap);
-						goto exit;
-					}
-					n++;
-				} ZEND_HASH_FOREACH_END();
+		arg_values = do_alloca((sizeof(void *) + ZEND_FFI_SIZEOF_ARG) * passed, arg_values_use_heap);
+		for (n = 0; n < passed; n++) {
+			ffi_type *unused_type;
+			ffi_type **slot = variadic ? &arg_types[n] : &unused_type;
+			zend_result rc;
+
+			arg_values[n] = (char *)arg_values + sizeof(void *) * passed + ZEND_FFI_SIZEOF_ARG * n;
+			rc = n < arg_count
+				? zend_ffi_pass_arg(EX_VAR_NUM(n), type->func.args_flat[n], slot, arg_values, n, execute_data)
+				: zend_ffi_pass_var_arg(EX_VAR_NUM(n), slot, arg_values, n, execute_data);
+			if (UNEXPECTED(rc == FAILURE)) {
+				goto free_args;
 			}
-			for (; n < EX_NUM_ARGS(); n++) {
-				arg_values[n] = ((char*)arg_values) + (sizeof(void*) * EX_NUM_ARGS()) + (ZEND_FFI_SIZEOF_ARG * n);
-				if (zend_ffi_pass_var_arg(EX_VAR_NUM(n), &arg_types[n], arg_values, n, execute_data) == FAILURE) {
-					free_alloca(arg_types, arg_types_use_heap);
-					free_alloca(arg_values, arg_values_use_heap);
-					goto exit;
-				}
-			}
 		}
-		ret_type = zend_ffi_get_type(ZEND_FFI_TYPE(type->func.ret_type));
-		if (!ret_type) {
-			zend_ffi_return_unsupported(type->func.ret_type);
-			free_alloca(arg_types, arg_types_use_heap);
-			free_alloca(arg_values, arg_values_use_heap);
-			goto exit;
-		}
-		if (ffi_prep_cif_var(&cif, type->func.abi, arg_count, EX_NUM_ARGS(), ret_type, arg_types) != FFI_OK) {
+	}
+
+	if (variadic) {
+		if (UNEXPECTED(ffi_prep_cif_var(&cif_var, type->func.abi, arg_count, passed, ret_type, arg_types) != FFI_OK)) {
 			zend_throw_error(zend_ffi_exception_ce, "Cannot prepare callback CIF");
-			free_alloca(arg_types, arg_types_use_heap);
-			free_alloca(arg_values, arg_values_use_heap);
-			goto exit;
+			goto free_args;
 		}
+		cif = &cif_var;
 	} else {
-		if (arg_count != EX_NUM_ARGS()) {
-			zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting exactly %d parameter%s", EX(func)->internal_function.function_name, arg_count, (arg_count != 1) ? "s" : "");
-			goto exit;
-		}
-		if (EX_NUM_ARGS()) {
-			arg_types = do_alloca(
-				(sizeof(ffi_type*) + sizeof(ffi_type)) * EX_NUM_ARGS(), arg_types_use_heap);
-			arg_values = do_alloca(
-				(sizeof(void*) + ZEND_FFI_SIZEOF_ARG) * EX_NUM_ARGS(), arg_values_use_heap);
-			n = 0;
-			if (type->func.args) {
-				ZEND_HASH_PACKED_FOREACH_PTR(type->func.args, arg_type) {
-					arg_type = ZEND_FFI_TYPE(arg_type);
-					arg_values[n] = ((char*)arg_values) + (sizeof(void*) * EX_NUM_ARGS()) + (ZEND_FFI_SIZEOF_ARG * n);
-					if (zend_ffi_pass_arg(EX_VAR_NUM(n), arg_type, &arg_types[n], arg_values, n, execute_data) == FAILURE) {
-						free_alloca(arg_types, arg_types_use_heap);
-						free_alloca(arg_values, arg_values_use_heap);
-						goto exit;
-					}
-					n++;
-				} ZEND_HASH_FOREACH_END();
-			}
-		}
-		ret_type = zend_ffi_get_type(ZEND_FFI_TYPE(type->func.ret_type));
-		if (!ret_type) {
-			zend_ffi_return_unsupported(type->func.ret_type);
-			free_alloca(arg_types, arg_types_use_heap);
-			free_alloca(arg_values, arg_values_use_heap);
-			goto exit;
-		}
-		if (ffi_prep_cif(&cif, type->func.abi, arg_count, ret_type, arg_types) != FFI_OK) {
-			zend_throw_error(zend_ffi_exception_ce, "Cannot prepare callback CIF");
-			free_alloca(arg_types, arg_types_use_heap);
-			free_alloca(arg_values, arg_values_use_heap);
-			goto exit;
-		}
+		cif = &type->func.cif;
 	}
 
 	ret = do_alloca(MAX(ret_type->size, sizeof(ffi_arg)), ret_use_heap);
-	ffi_call(&cif, addr, ret, arg_values);
-
-	for (n = 0; n < arg_count; n++) {
-		if (arg_types[n]->type == FFI_TYPE_STRUCT) {
-			efree(arg_types[n]);
-		}
-	}
-	if (ret_type->type == FFI_TYPE_STRUCT) {
-		efree(ret_type);
-	}
-
-	if (EX_NUM_ARGS()) {
-		free_alloca(arg_types, arg_types_use_heap);
-		free_alloca(arg_values, arg_values_use_heap);
-	}
+	ffi_call(cif, addr, ret, arg_values);
 
 	if (ZEND_FFI_TYPE(type->func.ret_type)->kind != ZEND_FFI_TYPE_VOID) {
 		zend_ffi_type *func_ret_type = ZEND_FFI_TYPE(type->func.ret_type);
@@ -2893,6 +2870,14 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 		ZVAL_NULL(return_value);
 	}
 	free_alloca(ret, ret_use_heap);
+
+free_args:
+	if (passed) {
+		if (variadic) {
+			free_alloca(arg_types, arg_types_use_heap);
+		}
+		free_alloca(arg_values, arg_values_use_heap);
+	}
 
 exit:
 	zend_string_release(EX(func)->common.function_name);
@@ -6118,6 +6103,7 @@ void zend_ffi_make_struct_type(zend_ffi_dcl *dcl) /* {{{ */
 	}
 	dcl->type = ZEND_FFI_TYPE_MAKE_OWNED(type);
 	type->record.tag_name = NULL;
+	type->record.ffi_type = NULL;
 	zend_hash_init(&type->record.fields, 0, NULL, FFI_G(persistent) ? zend_ffi_field_hash_persistent_dtor :zend_ffi_field_hash_dtor, FFI_G(persistent));
 	dcl->attr &= ~ZEND_FFI_STRUCT_ATTRS;
 	dcl->align = 0;
@@ -6553,6 +6539,8 @@ void zend_ffi_make_func_type(zend_ffi_dcl *dcl, HashTable *args, zend_ffi_dcl *n
 	type->size = sizeof(void*);
 	type->align = 1;
 	type->func.ret_type = dcl->type;
+	type->func.args = NULL;
+	zend_ffi_func_cif_detach(type);
 	switch (dcl->abi) {
 		case ZEND_FFI_ABI_DEFAULT:
 		case ZEND_FFI_ABI_CDECL:
@@ -6605,7 +6593,6 @@ void zend_ffi_make_func_type(zend_ffi_dcl *dcl, HashTable *args, zend_ffi_dcl *n
 				zend_hash_destroy(args);
 				pefree(args, FFI_G(persistent));
 			}
-			type->func.args = NULL;
 			_zend_ffi_type_dtor(type);
 			zend_ffi_parser_error("Unsupported calling convention line %d", FFI_G(line));
 			break;
@@ -6716,6 +6703,12 @@ void zend_ffi_declare(const char *name, size_t name_len, zend_ffi_dcl *dcl) /* {
 					memcpy(type, ZEND_FFI_TYPE(dcl->type), sizeof(zend_ffi_type));
 					type->attr |= FFI_G(default_type_attr);
 					type->align = dcl->align;
+					/* The copy must not free or share the original libffi cache. */
+					if (type->kind == ZEND_FFI_TYPE_STRUCT) {
+						type->record.ffi_type = NULL;
+					} else if (type->kind == ZEND_FFI_TYPE_FUNC) {
+						zend_ffi_func_cif_detach(type);
+					}
 					dcl->type = ZEND_FFI_TYPE_MAKE_OWNED(type);
 				}
 			}
