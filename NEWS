@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Streams:
+  . Fixed bug GH-26632 (Connecting with an infinite timeout stops after the
+    first address). (Graham Campbell)
 
 14 Jan 2027, PHP 8.5.15
 
