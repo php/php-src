@@ -4,7 +4,7 @@
 > This process was largely automated in update-lexbor.sh.
 
 Upon syncing the Lexbor sources, the patches in this directory need to be applied.
-The current Lexbor version is the master branch at commit 7f9812f (3.1.0 in development).
+The current Lexbor version is the master branch at commit d71c864 (3.1.0 in development).
 
 ## Overview
 
@@ -31,6 +31,8 @@ This contains the following patch files in mailbox format.
   Also run (in `lexbor/utils/lexbor/html`) `python3 tokenizer_entities_bst.py` to generate the static binary search tree for entities.
 * 0007-Keep-parsing-processing-instructions-as-bogus-commen.patch
   A PHP specific patch for stable branches to keep parsing `<?` markup as a bogus comment instead of a processing instruction.
+* 0008-Keep-rejecting-the-scope-pseudo-class.patch
+  A PHP specific patch to keep rejecting `:scope`, which PHP's selector matching code does not implement.
 
 ## How to apply
 
@@ -42,4 +44,5 @@ This contains the following patch files in mailbox format.
 * `git am -3 ../patches/0005-Shrink-size-of-static-binary-search-tree.patch`
 * `git am -3 ../patches/0006-Patch-out-unused-CSS-style-code.patch`
 * `git am -3 ../patches/0007-Keep-parsing-processing-instructions-as-bogus-commen.patch`
-* `git reset HEAD~7` # 7 is the number of commits created by the above commands
+* `git am -3 ../patches/0008-Keep-rejecting-the-scope-pseudo-class.patch`
+* `git reset HEAD~8` # 8 is the number of commits created by the above commands

@@ -1886,8 +1886,27 @@ lxb_status_t
 lxb_encoding_decode_replacement(lxb_encoding_decode_t *ctx,
                                 const lxb_char_t **data, const lxb_char_t *end)
 {
+    const lxb_char_t *p = *data;
+
+    if (p >= end) {
+        return LXB_STATUS_OK;
+    }
+
     *data = end;
-    return LXB_STATUS_ERROR;
+
+    if (ctx->have_error) {
+        return LXB_STATUS_OK;
+    }
+
+    ctx->have_error = true;
+
+    LXB_ENCODING_DECODE_ERROR_BEGIN {
+        *data = p;
+        ctx->have_error = false;
+    }
+    LXB_ENCODING_DECODE_ERROR_END();
+
+    return LXB_STATUS_OK;
 }
 
 lxb_status_t
@@ -3396,6 +3415,18 @@ lxb_codepoint_t
 lxb_encoding_decode_replacement_single(lxb_encoding_decode_t *ctx,
                                  const lxb_char_t **data, const lxb_char_t *end)
 {
+    if (*data >= end) {
+        return LXB_ENCODING_DECODE_CONTINUE;
+    }
+
+    *data = end;
+
+    if (ctx->have_error) {
+        return LXB_ENCODING_DECODE_CONTINUE;
+    }
+
+    ctx->have_error = true;
+
     return LXB_ENCODING_DECODE_ERROR;
 }
 

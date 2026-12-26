@@ -33,6 +33,7 @@ lxb_html_tree_insertion_mode_in_table_text_open(lxb_html_tree_t *tree,
     if (node->ns == LXB_NS_HTML &&
         (node->local_name == LXB_TAG_TABLE
          || node->local_name == LXB_TAG_TBODY
+         || node->local_name == LXB_TAG_TEMPLATE
          || node->local_name == LXB_TAG_TFOOT
          || node->local_name == LXB_TAG_THEAD
          || node->local_name == LXB_TAG_TR))
@@ -374,6 +375,8 @@ lxb_html_tree_insertion_mode_in_table_anything_else(lxb_html_tree_t *tree,
                                                     lxb_html_token_t *token)
 {
     bool is;
+
+    lxb_html_tree_parse_error(tree, token, LXB_HTML_RULES_ERROR_UNTO);
 
     tree->foster_parenting = true;
 

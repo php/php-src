@@ -39,6 +39,29 @@ typedef lxb_html_token_t *
                               lxb_html_token_t *token, void *ctx);
 
 
+#ifdef __has_attribute
+# if __has_attribute(nonstring) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
+#  define LXB_NONSTRING __attribute__((nonstring))
+# else
+#  define LXB_NONSTRING
+# endif
+#else
+# define LXB_NONSTRING
+#endif
+
+typedef struct {
+    lxb_char_t key;
+
+    lxb_char_t value[6] LXB_NONSTRING;
+    uint8_t    value_len;
+
+    uint16_t   left;
+    uint16_t   right;
+    uint16_t   next;
+}
+lxb_html_entity_t;
+
+
 struct lxb_html_tokenizer {
     lxb_html_tokenizer_state_f       state;
     lxb_html_tokenizer_state_f       state_return;
@@ -85,8 +108,8 @@ struct lxb_html_tokenizer {
     size_t                           current_column;
 
     /* Entities */
-    const lexbor_sbst_entry_static_t *entity;
-    const lexbor_sbst_entry_static_t *entity_match;
+    const lxb_html_entity_t          *entity;
+    const lxb_html_entity_t          *entity_match;
     uintptr_t                        entity_start;
     uintptr_t                        entity_end;
     uint32_t                         entity_length;

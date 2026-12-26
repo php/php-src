@@ -82,6 +82,10 @@ lxb_html_select_selectedness_display_size(lxb_html_select_element_t *el)
         goto default_size;
     }
 
+    if ((uint64_t) len > SIZE_MAX) {
+        return SIZE_MAX;
+    }
+
     return (size_t) len;
 
 default_size:

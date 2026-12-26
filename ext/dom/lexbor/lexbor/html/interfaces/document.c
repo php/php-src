@@ -348,21 +348,31 @@ lxb_html_document_title_set(lxb_html_document_t *document,
 {
     lxb_status_t status;
     lxb_dom_node_t *node;
+    lxb_dom_element_t *element;
+    lxb_html_head_element_t *head;
+    lxb_html_title_element_t *el_title;
 
     /* TODO: If the document element is an SVG svg element */
 
+    element = lxb_dom_document_element(&document->dom_document);
+
     /* If the document element is in the HTML namespace */
-    if (document->head == NULL) {
+    if (element == NULL || element->node.ns != LXB_NS_HTML) {
         return LXB_STATUS_OK;
     }
 
-    lxb_html_title_element_t *el_title = NULL;
+    el_title = NULL;
 
     lxb_dom_node_simple_walk(lxb_dom_interface_node(document),
                              lxb_html_document_title_walker, &el_title);
     if (el_title != NULL) {
         return lxb_dom_node_text_content_set(lxb_dom_interface_node(el_title),
                                              title, len);
+    }
+
+    head = lxb_html_document_head_element(document);
+    if (head == NULL) {
+        return LXB_STATUS_OK;
     }
 
     el_title = (void *) lxb_html_document_create_element(document,
@@ -373,7 +383,7 @@ lxb_html_document_title_set(lxb_html_document_t *document,
 
     node = lxb_dom_interface_node(el_title);
 
-    lxb_dom_node_insert_child(lxb_dom_interface_node(document->head), node);
+    lxb_dom_node_insert_child(lxb_dom_interface_node(head), node);
 
     status = lxb_dom_node_text_content_set(node, title, len);
     if (status != LXB_STATUS_OK) {

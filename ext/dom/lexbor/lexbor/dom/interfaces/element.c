@@ -178,7 +178,7 @@ lxb_dom_element_create(lxb_dom_document_t *document,
     ns_prefix = NULL;
 
     tag_data = lxb_tag_append_lower(document->tags, local_name, lname_len);
-    if (tag_data == NULL) {
+    if (tag_data == NULL || tag_data->tag_id < LXB_TAG__BEGIN) {
         return NULL;
     }
 
@@ -208,6 +208,15 @@ lxb_dom_element_create(lxb_dom_document_t *document,
         element->node.prefix = ns_prefix->prefix_id;
 
         status = lxb_dom_element_qualified_name_set(element, prefix, prefix_len,
+                                                    local_name, lname_len);
+        if (status != LXB_STATUS_OK) {
+            return lxb_dom_document_destroy_interface(element);
+        }
+    }
+    else if (!lexbor_str_data_ncmp(lexbor_hash_entry_str(&tag_data->entry),
+                                   local_name, lname_len))
+    {
+        status = lxb_dom_element_qualified_name_set(element, NULL, 0,
                                                     local_name, lname_len);
         if (status != LXB_STATUS_OK) {
             return lxb_dom_document_destroy_interface(element);
@@ -254,12 +263,12 @@ lxb_dom_element_set_attribute(lxb_dom_element_t *element,
     lxb_status_t status;
     lxb_dom_attr_t *attr;
 
-    attr = lxb_dom_element_attr_is_exist(element, qualified_name, qn_len);
+    attr = lxb_dom_element_attr_by_name(element, qualified_name, qn_len);
 
     if (attr != NULL) {
         status = lxb_dom_attr_set_value(attr, value, value_len);
         if (status != LXB_STATUS_OK) {
-            return lxb_dom_attr_interface_destroy(attr);
+            return NULL;
         }
 
         return attr;
@@ -292,7 +301,7 @@ lxb_dom_element_set_attribute(lxb_dom_element_t *element,
 
     status = lxb_dom_element_attr_append(element, attr);
     if (status != LXB_STATUS_OK) {
-        return lxb_dom_attr_interface_destroy(attr);
+        return NULL;
     }
 
     return attr;
@@ -354,7 +363,10 @@ lxb_dom_element_attr_append(lxb_dom_element_t *element, lxb_dom_attr_t *attr)
     lxb_dom_attr_t *exist;
     lxb_dom_document_t *doc = lxb_dom_interface_node(element)->owner_document;
 
-    if (attr->node.local_name == LXB_DOM_ATTR_ID) {
+    if (attr->node.local_name == LXB_DOM_ATTR_ID
+        && (attr->qualified_name == 0
+            || attr->qualified_name == LXB_DOM_ATTR_ID))
+    {
         exist = element->attr_id;
 
         if (exist != NULL) {
@@ -364,7 +376,10 @@ lxb_dom_element_attr_append(lxb_dom_element_t *element, lxb_dom_attr_t *attr)
 
         element->attr_id = attr;
     }
-    else if (attr->node.local_name == LXB_DOM_ATTR_CLASS) {
+    else if (attr->node.local_name == LXB_DOM_ATTR_CLASS
+             && (attr->qualified_name == 0
+                 || attr->qualified_name == LXB_DOM_ATTR_CLASS))
+    {
         exist = element->attr_class;
 
         if (exist != NULL) {
@@ -443,9 +458,12 @@ lxb_dom_element_attr_by_name(lxb_dom_element_t *element,
     }
 
     while (attr != NULL) {
-        if (attr->node.local_name == data->attr_id
-            || attr->qualified_name == data->attr_id)
-        {
+        if (attr->qualified_name != 0) {
+            if (attr->qualified_name == data->attr_id) {
+                return attr;
+            }
+        }
+        else if (attr->node.local_name == data->attr_id) {
             return attr;
         }
 
@@ -772,9 +790,18 @@ lxb_dom_element_upper_update(lxb_dom_element_t *element, size_t *len)
 const lxb_char_t *
 lxb_dom_element_local_name(lxb_dom_element_t *element, size_t *len)
 {
+    size_t length;
+    const lxb_char_t *name;
     const lxb_tag_data_t *data;
+    const lxb_ns_prefix_data_t *prefix;
 
-    data = lxb_tag_data_by_id(element->node.local_name);
+    if (element->qualified_name != 0) {
+        data = lxb_tag_data_by_id(element->qualified_name);
+    }
+    else {
+        data = lxb_tag_data_by_id(element->node.local_name);
+    }
+
     if (data == NULL) {
         if (len != NULL) {
             *len = 0;
@@ -783,11 +810,25 @@ lxb_dom_element_local_name(lxb_dom_element_t *element, size_t *len)
         return NULL;
     }
 
-    if (len != NULL) {
-        *len = data->entry.length;
+    name = lexbor_hash_entry_str(&data->entry);
+    length = data->entry.length;
+
+    if (element->qualified_name != 0
+        && element->node.prefix != LXB_NS__UNDEF)
+    {
+        prefix = lxb_ns_prefix_data_by_id(element->node.owner_document->prefix,
+                                          element->node.prefix);
+        if (prefix != NULL) {
+            name += prefix->entry.length + 1;
+            length -= prefix->entry.length + 1;
+        }
     }
 
-    return lexbor_hash_entry_str(&data->entry);
+    if (len != NULL) {
+        *len = length;
+    }
+
+    return name;
 }
 
 const lxb_char_t *

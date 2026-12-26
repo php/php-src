@@ -104,6 +104,11 @@ PHP                                                                        NEWS
   . Updated Lexbor to lexbor/lexbor@c78ea52, fixing HTML parsing of <image> in
     tables, of truncated markup declarations, and of DOCTYPE and CDATA keywords
     split across input chunks. (alexandre-daubois)
+  . Updated Lexbor to lexbor/lexbor@d71c864, fixing a stack overflow when
+    querySelector() and related methods reject a deeply nested selector, and
+    HTML parsing of duplicate xmlns attributes, of whitespace in framesets and
+    templates, of misnested formatting elements, and of end tags in SVG and
+    MathML fragments. (alexandre-daubois)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE

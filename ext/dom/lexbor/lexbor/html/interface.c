@@ -146,8 +146,11 @@ lxb_html_interface_destroy(lxb_dom_interface_t *intrfc)
                     return lxb_dom_element_interface_destroy(intrfc);
                 }
             }
-            else {
+            else if (node->ns < LXB_NS__LAST_ENTRY) {
                 return lxb_html_interface_res_destructor[node->local_name][node->ns](intrfc);
+            }
+            else {
+                return lxb_dom_element_interface_destroy(intrfc);
             }
 
         case LXB_DOM_NODE_TYPE_ATTRIBUTE:

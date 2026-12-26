@@ -940,6 +940,56 @@ lxb_css_syntax_state_rc_bracket(lxb_css_syntax_tokenizer_t *tkz, lxb_css_syntax_
 /*
  * Numeric
  */
+lxb_inline int
+lxb_css_syntax_consume_numeric_exponent(size_t count)
+{
+    return (count < INT_MAX / 100) ? (int) count : INT_MAX / 100;
+}
+
+static const lxb_char_t *
+lxb_css_syntax_consume_numeric_digits(lxb_char_t *buf, lxb_char_t **buf_p,
+                                      const lxb_char_t *data,
+                                      const lxb_char_t *end,
+                                      size_t *dropped, bool *above)
+{
+    lxb_char_t *p, *z, *buf_end;
+
+    p = *buf_p;
+    buf_end = buf + LEXBOR_STRTOD_SIGNIFICANT_MAX;
+
+    while (data < end && *data >= 0x30 && *data <= 0x39) {
+        if (p < buf_end) {
+            *p++ = *data;
+        }
+        else if (*buf == 0x30) {
+            z = buf;
+
+            while (z < p && *z == 0x30) {
+                z += 1;
+            }
+
+            for (p = buf; z < buf_end; z++) {
+                *p++ = *z;
+            }
+
+            *p++ = *data;
+        }
+        else {
+            *dropped += 1;
+
+            if (*data != 0x30) {
+                *above = true;
+            }
+        }
+
+        data += 1;
+    }
+
+    *buf_p = p;
+
+    return data;
+}
+
 lxb_inline void
 lxb_css_syntax_consume_numeric_set(lxb_css_syntax_tokenizer_t *tkz,
                                    lxb_css_syntax_token_t *token,
@@ -956,6 +1006,10 @@ lxb_css_syntax_consume_numeric_set(lxb_css_syntax_tokenizer_t *tkz,
     }
 
     double num = lexbor_strtod_internal(start, (end - start), exponent);
+
+    if (num > DBL_MAX) {
+        num = DBL_MAX;
+    }
 
     token->type = LXB_CSS_SYNTAX_TOKEN_NUMBER;
 
@@ -980,25 +1034,28 @@ lxb_css_syntax_state_consume_numeric(lxb_css_syntax_tokenizer_t *tkz,
                                      const lxb_char_t *data,
                                      const lxb_char_t *end)
 {
-    bool e_is_negative, is_float;
+    bool e_is_negative, is_float, above;
     int exponent, e_digit;
+    size_t dropped;
     lxb_char_t ch, *buf_p;
     const lxb_char_t *begin, *buf_end;
     lxb_css_syntax_token_t *t_str;
     lxb_css_syntax_token_string_t *str;
-    lxb_char_t buf[128];
+    lxb_char_t buf[LEXBOR_STRTOD_SIGNIFICANT_MAX + 1];
 
     buf_p = buf;
-    buf_end = buf + sizeof(buf);
+    buf_end = buf + LEXBOR_STRTOD_SIGNIFICANT_MAX;
 
     str = lxb_css_syntax_token_dimension_string(token);
     t_str = (lxb_css_syntax_token_t *) (void *) str;
 
     /* U+0030 DIGIT ZERO (0) and U+0039 DIGIT NINE (9) */
     while (*data >= 0x30 && *data <= 0x39) {
-        if (buf_p != buf_end) {
-            *buf_p++ = *data;
+        if (buf_p == buf_end) {
+            break;
         }
+
+        *buf_p++ = *data;
 
         data += 1;
 
@@ -1010,6 +1067,28 @@ lxb_css_syntax_state_consume_numeric(lxb_css_syntax_tokenizer_t *tkz,
     }
 
     exponent = 0;
+
+    if (buf_p == buf_end) {
+        dropped = 0;
+        above = false;
+
+        data = lxb_css_syntax_consume_numeric_digits(buf, &buf_p, data, end,
+                                                     &dropped, &above);
+
+        exponent = lxb_css_syntax_consume_numeric_exponent(dropped);
+
+        if (above) {
+            *buf_p++ = 0x31;
+            exponent -= 1;
+        }
+
+        if (data >= end) {
+            lxb_css_syntax_consume_numeric_set(tkz, token, buf, buf_p,
+                                               false, false, exponent, 0);
+            return data;
+        }
+    }
+
     is_float = false;
 
     /* U+002E FULL STOP (.) */
@@ -1019,7 +1098,7 @@ lxb_css_syntax_state_consume_numeric(lxb_css_syntax_tokenizer_t *tkz,
         /* U+0030 DIGIT ZERO (0) and U+0039 DIGIT NINE (9) */
         if (data >= end || *data < 0x30 || *data > 0x39) {
             lxb_css_syntax_consume_numeric_set(tkz, token, buf, buf_p,
-                                               false, false, 0, 0);
+                                               false, false, exponent, 0);
             return data - 1;
         }
 
@@ -1027,15 +1106,39 @@ lxb_css_syntax_state_consume_numeric(lxb_css_syntax_tokenizer_t *tkz,
 
         /* U+0030 DIGIT ZERO (0) and U+0039 DIGIT NINE (9) */
         do {
-            if (buf_p != buf_end) {
+            if (buf_p < buf_end) {
                 *buf_p++ = *data;
+            }
+            else if (*buf == 0x30 || *data != 0x30) {
+                break;
             }
 
             data += 1;
         }
         while (data < end && *data >= 0x30 && *data <= 0x39);
 
-        exponent = -(int) (buf_p - begin);
+        exponent -= (int) (buf_p - begin);
+
+        if (buf_p >= buf_end && data < end
+            && *data >= 0x30 && *data <= 0x39)
+        {
+            dropped = 0;
+            above = false;
+            begin = data;
+
+            data = lxb_css_syntax_consume_numeric_digits(buf, &buf_p, data,
+                                                         end, &dropped,
+                                                         &above);
+
+            exponent -= lxb_css_syntax_consume_numeric_exponent((data - begin)
+                                                                - dropped);
+
+            if (above && buf_p == buf_end) {
+                *buf_p++ = 0x31;
+                exponent -= 1;
+            }
+        }
+
         is_float = true;
 
         if (data >= end) {

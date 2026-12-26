@@ -318,7 +318,7 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
                        const lxb_char_t *data, const lxb_char_t *end)
 {
     size_t i, len, cur;
-    bool got_pragma, have_content;
+    bool got_pragma, have_content, is_content;
     uint8_t need_pragma;
     const lxb_char_t *name, *name_end;
     const lxb_char_t *value, *value_end;
@@ -326,6 +326,7 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
 
     got_pragma = false;
     have_content = false;
+    is_content = false;
     need_pragma = 0x00;
     cur = lexbor_array_obj_length(&em->result);
 
@@ -343,7 +344,20 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
 
         len = name_end - name;
 
-        if (len < 7) {
+        if (len == 7) {
+            is_content = lexbor_str_data_ncasecmp((lxb_char_t *) "content",
+                                                  name, 7);
+
+            if (!is_content
+                && !lexbor_str_data_ncasecmp((lxb_char_t *) "charset", name, 7))
+            {
+                continue;
+            }
+        }
+        else if (len != (sizeof("http-equiv") - 1)
+                 || !lexbor_str_data_ncasecmp((lxb_char_t *) "http-equiv",
+                                              name, len))
+        {
             continue;
         }
 
@@ -373,10 +387,6 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
 
         /* http-equiv check */
         if (len == (sizeof("http-equiv") - 1)) {
-            if (!lexbor_str_data_ncasecmp((lxb_char_t *) "http-equiv", name, len)) {
-                continue;
-            }
-
             if ((value_end - value) == (sizeof("content-type") - 1)
                 && lexbor_str_data_ncasecmp((lxb_char_t *) "content-type",
                                             value, (sizeof("content-type") - 1)))
@@ -387,9 +397,7 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
             continue;
         }
 
-        if (len == 7
-            && lexbor_str_data_ncasecmp((lxb_char_t *) "content", name, 7))
-        {
+        if (is_content) {
             if (have_content == false && need_pragma != 0x01) {
 
                 name = lxb_html_encoding_content(value, value_end, &name_end);
@@ -412,24 +420,20 @@ lxb_html_encoding_meta(lxb_html_encoding_t *em,
             continue;
         }
 
-        if (len == 7
-            && lexbor_str_data_ncasecmp((lxb_char_t *) "charset", name, 7))
-        {
-            if (have_content) {
-                lexbor_array_obj_pop(&em->result);
-                have_content = false;
-            }
-
-            attr = lexbor_array_obj_push(&em->result);
-            if (attr == NULL) {
-                return NULL;
-            }
-
-            attr->name = value;
-            attr->end = value_end;
-
-            need_pragma = 0x01;
+        if (have_content) {
+            lexbor_array_obj_pop(&em->result);
+            have_content = false;
         }
+
+        attr = lexbor_array_obj_push(&em->result);
+        if (attr == NULL) {
+            return NULL;
+        }
+
+        attr->name = value;
+        attr->end = value_end;
+
+        need_pragma = 0x01;
     }
 
     if (need_pragma == 0x00 || (need_pragma == 0x02 && got_pragma == false)) {

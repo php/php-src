@@ -99,10 +99,13 @@ void *
 lexbor_array_obj_push(lexbor_array_obj_t *array)
 {
     void *entry;
+    size_t up_to;
 
     if (array->length >= array->size)
     {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -119,9 +122,12 @@ void *
 lexbor_array_obj_push_wo_cls(lexbor_array_obj_t *array)
 {
     void *entry;
+    size_t up_to;
 
     if (array->length >= array->size) {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -136,9 +142,16 @@ void *
 lexbor_array_obj_push_n(lexbor_array_obj_t *array, size_t count)
 {
     void *entry;
+    size_t up_to;
 
-    if ((array->length + count) > array->size) {
-        if ((lexbor_array_obj_expand(array, count + 128) == NULL)) {
+    if (count > array->size - array->length) {
+        up_to = (array->size > count) ? array->size : count;
+
+        if (up_to < 128) {
+            up_to = 128;
+        }
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
