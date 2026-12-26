@@ -264,6 +264,14 @@ PHP 8.7 UPGRADE NOTES
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
+- SPL:
+  . Added functions for arrays and Traversables in the iterable namespace.
+    iterable\map(), filter(), take(), skip(), chunk(), concat(), zip() and
+    range() return an iterable that is evaluated lazily. iterable\reduce(),
+    any(), all(), first(), first_key(), count() and collect() consume their
+    input. Callbacks are called with ($value, $key).
+    RFC: https://wiki.php.net/rfc/iterator_functions
+
 ========================================
 7. New Classes and Interfaces
 ========================================
