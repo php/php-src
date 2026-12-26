@@ -65,6 +65,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
     %{...} placeholder is unterminated). (Woody)
 
+- Hash:
+  . Fixed bug GH-25621 (PGO build failure with xxHash 0.8.2 and GCC 16).
+    (malekkadri)
+
 - Intl:
   . Fixed stale global intl error code and message in grapheme and Locale
     functions (GH-26146). (ChrisAbner)
