@@ -121,6 +121,7 @@ members:
 				}
 			}
 	|	member
+	|	member trailing_comma
 ;
 
 member:
@@ -181,6 +182,7 @@ elements:
 				}
 			}
 	|	element
+	|	element trailing_comma
 ;
 
 element:
@@ -199,6 +201,22 @@ element:
 					YYERROR;
 				}
 				ZVAL_COPY_VALUE(&$$, &$1);
+			}
+;
+
+trailing_comma:
+		','
+			{
+				if (!(parser->scanner.options & PHP_JSON_ALLOW_TRAILING_COMMAS)) {
+					/* Bison reduces this rule by default, for every lookahead
+					 * that it cannot shift. That includes PHP_JSON_T_ERROR, so
+					 * an error code from the scanner can already be set.
+					 * php_json_yyerror() keeps that code. It sets
+					 * PHP_JSON_ERROR_SYNTAX only if no error code is set.
+					 * YYERROR alone sets no error code. */
+					php_json_yyerror(parser, NULL);
+					YYERROR;
+				}
 			}
 ;
 

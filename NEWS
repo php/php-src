@@ -122,6 +122,8 @@ PHP                                                                        NEWS
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
     characters. (Artem Ukrainskiy)
+  . Added JSON_ALLOW_COMMENTS and JSON_ALLOW_TRAILING_COMMAS flags to
+    json_decode() and json_validate(). (Otar Chekurishvili)
 
 - Lexbor:
   . Merge patches lexbor/lexbor@8a14bc0 and lexbor/lexbor@f67ce4b, fixing a
