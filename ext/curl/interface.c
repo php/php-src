@@ -2246,7 +2246,10 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
 				zend_string *str = zval_get_tmp_string(zvalue, &tmp_str);
 				/* with curl 7.17.0 and later, we can use COPYPOSTFIELDS, but we have to provide size before */
 				error = curl_easy_setopt(ch->cp, CURLOPT_POSTFIELDSIZE_LARGE, (curl_off_t) ZSTR_LEN(str));
-				error = curl_easy_setopt(ch->cp, CURLOPT_COPYPOSTFIELDS, ZSTR_VAL(str));
+				/* The type checks of curl_easy_setopt() apply sizeof to the argument, which is
+				 * not possible for the flexible array member that ZSTR_VAL() expands to. */
+				const char *postfields = ZSTR_VAL(str);
+				error = curl_easy_setopt(ch->cp, CURLOPT_COPYPOSTFIELDS, postfields);
 				zend_tmp_string_release(tmp_str);
 			}
 			break;
