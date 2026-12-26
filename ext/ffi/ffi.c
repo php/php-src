@@ -153,6 +153,7 @@ typedef struct _zend_ffi_func_cif_cache {
 	uint32_t        arg_count;
 	ffi_abi         abi;
 	bool            variadic;
+	bool            small_ret;
 	uint8_t         ret_fast_kind;
 } zend_ffi_func_cif_cache;
 
@@ -229,6 +230,15 @@ typedef struct _zend_ffi {
 #define ZEND_FFI_STACK_ARG_COUNT 8
 #define ZEND_FFI_STACK_RET_SIZE  32
 
+typedef union _zend_ffi_stack_ret {
+	long double ld;
+	double d;
+	void *p;
+	ffi_arg arg;
+	uint64_t u[ZEND_FFI_STACK_RET_SIZE / sizeof(uint64_t)];
+	char c[ZEND_FFI_STACK_RET_SIZE];
+} zend_ffi_stack_ret;
+
 #ifdef WORDS_BIGENDIAN
 # define ZEND_FFI_PACK4(a, b, c, d) \
 	(((uint32_t)(uint8_t)(a) << 24) | ((uint32_t)(uint8_t)(b) << 16) | \
@@ -283,6 +293,7 @@ static ZEND_FUNCTION(ffi_trampoline);
 static ZEND_FUNCTION(ffi_trampoline_0);
 static ZEND_FUNCTION(ffi_trampoline_fast);
 static void zend_ffi_prepare_func_symbol(zend_ffi_symbol *sym, zend_string *name);
+static void zend_ffi_bind_call_handler(zend_internal_function *fn, zend_ffi_func_cif_cache *cache);
 static zend_always_inline zend_long zend_ffi_arg_get_long(zval *arg);
 static zend_always_inline double zend_ffi_arg_get_double(zval *arg);
 static ZEND_COLD void zend_ffi_return_unsupported(zend_ffi_type *type);
@@ -705,6 +716,7 @@ static zend_result zend_ffi_init_func_cif(zend_ffi_type *type, bool callback) /*
 	cache->arg_count = arg_count;
 	cache->abi = type->func.abi;
 	cache->variadic = (type->attr & ZEND_FFI_ATTR_VARIADIC) != 0;
+	cache->small_ret = false;
 	cache->ret_fast_kind = zend_ffi_classify_ret_fast_kind(cache->ret_zend_type);
 	type->func.cif_cache = cache;
 
@@ -734,6 +746,8 @@ static zend_result zend_ffi_init_func_cif(zend_ffi_type *type, bool callback) /*
 		zend_ffi_func_cif_clear(type);
 		return FAILURE;
 	}
+	cache->small_ret = cache->ret_type->size <= ZEND_FFI_STACK_RET_SIZE
+		&& cache->ret_type->alignment <= _Alignof(zend_ffi_stack_ret);
 
 	if (!cache->variadic
 	 && UNEXPECTED(ffi_prep_cif(&cache->cif, cache->abi, arg_count,
@@ -2481,10 +2495,14 @@ static zend_result zend_ffi_cdata_get_closure(zend_object *obj, zend_class_entry
 	} else {
 		func = emalloc(sizeof(zend_internal_function));
 	}
+	if (!check_only && UNEXPECTED(type->func.cif_cache == NULL)) {
+		zend_ffi_try_init_func_cif(type);
+	}
 	memcpy(func, &zend_ffi_cdata_fn, sizeof(zend_internal_function));
 	func->internal_function.reserved[0] = type->func.cif_cache;
 	func->internal_function.reserved[1] = *(void**)cdata->ptr;
 	func->internal_function.reserved[2] = type;
+	zend_ffi_bind_call_handler(&func->internal_function, type->func.cif_cache);
 
 	*ce_ptr = NULL;
 	*fptr_ptr= func;
@@ -3206,14 +3224,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 		uint64_t u[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG / sizeof(uint64_t)];
 		char c[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG];
 	} stack_arg_storage;
-	union zend_ffi_stack_ret {
-		long double ld;
-		double d;
-		void *p;
-		ffi_arg arg;
-		uint64_t u[ZEND_FFI_STACK_RET_SIZE / sizeof(uint64_t)];
-		char c[ZEND_FFI_STACK_RET_SIZE];
-	} stack_ret;
+	zend_ffi_stack_ret stack_ret;
 
 	if (UNEXPECTED(cache == NULL)) {
 		zend_ffi_type *type = EX(func)->internal_function.reserved[2];
@@ -3292,8 +3303,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 		cif = &cache->cif;
 	}
 
-	if (EXPECTED(ret_type->size <= sizeof(stack_ret)
-	 && ret_type->alignment <= _Alignof(union zend_ffi_stack_ret))) {
+	if (EXPECTED(cache->small_ret)) {
 		ret = &stack_ret;
 	} else {
 		ret = emalloc(MAX(ret_type->size, sizeof(ffi_arg)));
@@ -3323,26 +3333,45 @@ exit:
 }
 /* }}} */
 
+static zend_always_inline void zend_ffi_free_call_trampoline(zend_execute_data *execute_data)
+{
+	if (EX(func)->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+		zend_string_release(EX(func)->common.function_name);
+		zend_free_trampoline(EX(func));
+		EX(func) = NULL;
+	}
+}
+
 static ZEND_FUNCTION(ffi_trampoline_0) /* {{{ */
 {
 	zend_ffi_func_cif_cache *cache = EX(func)->internal_function.reserved[0];
 	void *addr = EX(func)->internal_function.reserved[1];
-	union {
-		long double ld;
-		double d;
-		void *p;
-		ffi_arg arg;
-		uint64_t u[ZEND_FFI_STACK_RET_SIZE / sizeof(uint64_t)];
-		char c[ZEND_FFI_STACK_RET_SIZE];
-	} stack_ret;
+	zend_ffi_stack_ret stack_ret;
 
 	if (UNEXPECTED(EX_NUM_ARGS() != 0)) {
 		zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting exactly 0 parameters", EX(func)->internal_function.function_name);
+		zend_ffi_free_call_trampoline(execute_data);
 		return;
 	}
 
 	ffi_call(&cache->cif, addr, &stack_ret, NULL);
 	zend_ffi_func_ret_to_zval(cache, &stack_ret, return_value);
+	zend_ffi_free_call_trampoline(execute_data);
+}
+/* }}} */
+
+static zend_always_inline zend_result zend_ffi_fast_pass_arg(zend_execute_data *execute_data, zend_ffi_func_cif_cache *cache, void **arg_values, char *arg_storage, uint32_t n) /* {{{ */
+{
+	zval *arg = ZEND_CALL_ARG(execute_data, n + 1);
+
+	if (UNEXPECTED(Z_TYPE_P(arg) == IS_REFERENCE)) {
+		arg = Z_REFVAL_P(arg);
+	}
+	arg_values[n] = arg_storage + ZEND_FFI_SIZEOF_ARG * n;
+	if (zend_ffi_try_pass_scalar(arg, cache->args_flat[n], arg_values[n])) {
+		return SUCCESS;
+	}
+	return zend_ffi_pass_arg(arg, cache->args_flat[n], NULL, arg_values, n, execute_data, false);
 }
 /* }}} */
 
@@ -3351,7 +3380,7 @@ static ZEND_FUNCTION(ffi_trampoline_fast) /* {{{ */
 	zend_ffi_func_cif_cache *cache = EX(func)->internal_function.reserved[0];
 	void *addr = EX(func)->internal_function.reserved[1];
 	void **arg_values = NULL;
-	uint32_t n, arg_count, passed;
+	uint32_t n, arg_count;
 	void *ret;
 	bool arg_values_heap = false;
 	bool ret_heap = false;
@@ -3363,53 +3392,58 @@ static ZEND_FUNCTION(ffi_trampoline_fast) /* {{{ */
 		uint64_t u[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG / sizeof(uint64_t)];
 		char c[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG];
 	} stack_arg_storage;
-	union zend_ffi_fast_stack_ret {
-		long double ld;
-		double d;
-		void *p;
-		ffi_arg arg;
-		uint64_t u[ZEND_FFI_STACK_RET_SIZE / sizeof(uint64_t)];
-		char c[ZEND_FFI_STACK_RET_SIZE];
-	} stack_ret;
+	zend_ffi_stack_ret stack_ret;
 
 	arg_count = cache->arg_count;
-	passed = EX_NUM_ARGS();
-	if (UNEXPECTED(arg_count != passed)) {
+	if (UNEXPECTED(arg_count != EX_NUM_ARGS())) {
 		zend_throw_error(zend_ffi_exception_ce, "Incorrect number of arguments for C function '%pS', expecting exactly %d parameter%s", EX(func)->internal_function.function_name, arg_count, (arg_count != 1) ? "s" : "");
+		zend_ffi_free_call_trampoline(execute_data);
 		return;
 	}
 
-	if (passed) {
-		char *arg_storage;
-
-		if (EXPECTED(passed <= ZEND_FFI_STACK_ARG_COUNT)) {
+	switch (arg_count) {
+		case 0:
+			break;
+		case 1:
 			arg_values = stack_arg_values;
-			arg_storage = stack_arg_storage.c;
-		} else {
-			size_t values_offset = ZEND_MM_ALIGNED_SIZE_EX(sizeof(void *) * passed, ZEND_FFI_ARG_ALIGN);
-			char *buf = emalloc(values_offset + ZEND_FFI_SIZEOF_ARG * passed);
-
-			arg_values = (void **)buf;
-			arg_storage = buf + values_offset;
-			arg_values_heap = true;
-		}
-
-		for (n = 0; n < passed; n++) {
-			zval *arg = EX_VAR_NUM(n);
-
-			if (UNEXPECTED(Z_TYPE_P(arg) == IS_REFERENCE)) {
-				arg = Z_REFVAL_P(arg);
+			if (UNEXPECTED(zend_ffi_fast_pass_arg(execute_data, cache, arg_values, stack_arg_storage.c, 0) == FAILURE)) {
+				zend_ffi_free_call_trampoline(execute_data);
+				return;
 			}
-			arg_values[n] = arg_storage + ZEND_FFI_SIZEOF_ARG * n;
-			if (!zend_ffi_try_pass_scalar(arg, cache->args_flat[n], arg_values[n])
-			 && UNEXPECTED(zend_ffi_pass_arg(arg, cache->args_flat[n], NULL, arg_values, n, execute_data, false) == FAILURE)) {
-				goto free_args;
+			break;
+		case 2:
+			arg_values = stack_arg_values;
+			if (UNEXPECTED(zend_ffi_fast_pass_arg(execute_data, cache, arg_values, stack_arg_storage.c, 0) == FAILURE)
+			 || UNEXPECTED(zend_ffi_fast_pass_arg(execute_data, cache, arg_values, stack_arg_storage.c, 1) == FAILURE)) {
+				zend_ffi_free_call_trampoline(execute_data);
+				return;
 			}
+			break;
+		default: {
+			char *arg_storage;
+
+			if (EXPECTED(arg_count <= ZEND_FFI_STACK_ARG_COUNT)) {
+				arg_values = stack_arg_values;
+				arg_storage = stack_arg_storage.c;
+			} else {
+				size_t values_offset = ZEND_MM_ALIGNED_SIZE_EX(sizeof(void *) * arg_count, ZEND_FFI_ARG_ALIGN);
+				char *buf = emalloc(values_offset + ZEND_FFI_SIZEOF_ARG * arg_count);
+
+				arg_values = (void **)buf;
+				arg_storage = buf + values_offset;
+				arg_values_heap = true;
+			}
+
+			for (n = 0; n < arg_count; n++) {
+				if (UNEXPECTED(zend_ffi_fast_pass_arg(execute_data, cache, arg_values, arg_storage, n) == FAILURE)) {
+					goto free_args;
+				}
+			}
+			break;
 		}
 	}
 
-	if (EXPECTED(cache->ret_type->size <= sizeof(stack_ret)
-	 && cache->ret_type->alignment <= _Alignof(union zend_ffi_fast_stack_ret))) {
+	if (EXPECTED(cache->small_ret)) {
 		ret = &stack_ret;
 	} else {
 		ret = emalloc(MAX(cache->ret_type->size, sizeof(ffi_arg)));
@@ -3424,6 +3458,21 @@ static ZEND_FUNCTION(ffi_trampoline_fast) /* {{{ */
 free_args:
 	if (UNEXPECTED(arg_values_heap)) {
 		efree(arg_values);
+	}
+	zend_ffi_free_call_trampoline(execute_data);
+}
+/* }}} */
+
+static void zend_ffi_bind_call_handler(zend_internal_function *fn, zend_ffi_func_cif_cache *cache) /* {{{ */
+{
+	if (cache && !cache->variadic) {
+		if (cache->arg_count == 0 && cache->small_ret) {
+			fn->handler = ZEND_FN(ffi_trampoline_0);
+		} else {
+			fn->handler = ZEND_FN(ffi_trampoline_fast);
+		}
+	} else {
+		fn->handler = ZEND_FN(ffi_trampoline);
 	}
 }
 /* }}} */
@@ -3446,15 +3495,7 @@ static void zend_ffi_prepare_func_symbol(zend_ffi_symbol *sym, zend_string *name
 	fn->reserved[0] = cache;
 	fn->reserved[1] = sym->addr;
 	fn->reserved[2] = type;
-	if (cache && !cache->variadic) {
-		if (cache->arg_count == 0
-		 && cache->ret_type->size <= ZEND_FFI_STACK_RET_SIZE
-		 && cache->ret_type->alignment <= _Alignof(long double)) {
-			fn->handler = ZEND_FN(ffi_trampoline_0);
-		} else {
-			fn->handler = ZEND_FN(ffi_trampoline_fast);
-		}
-	}
+	zend_ffi_bind_call_handler(fn, cache);
 }
 /* }}} */
 
