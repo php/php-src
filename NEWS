@@ -221,6 +221,8 @@ PHP                                                                        NEWS
     cookie when no file was uploaded. (Ho Hoang Phu)
   . Fixed bug GH-26085 (NULL dereference in upload progress when
     session.serialize_handler is invalid). (br1p4v3s1, lazerg)
+  . Fixed bug GH-25644 (NULL dereference when ending a session while session
+    data is being encoded). (Sanket Patel)
 
 - SQLite3:
   . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH

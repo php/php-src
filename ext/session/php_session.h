@@ -206,6 +206,7 @@ typedef struct _php_ps_globals {
 	zend_string *session_vars; /* serialized original session data */
 
 	bool in_rfc1867_update;    /* php_session_rfc1867_update() is running */
+	bool in_encode;            /* session data is being encoded */
 } php_ps_globals;
 
 typedef php_ps_globals zend_ps_globals;
