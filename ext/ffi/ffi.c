@@ -3030,7 +3030,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 		uint64_t u[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG / sizeof(uint64_t)];
 		char c[ZEND_FFI_STACK_ARG_COUNT * ZEND_FFI_SIZEOF_ARG];
 	} stack_arg_storage;
-	union {
+	union zend_ffi_stack_ret {
 		long double ld;
 		double d;
 		void *p;
@@ -3110,7 +3110,7 @@ static ZEND_FUNCTION(ffi_trampoline) /* {{{ */
 	}
 
 	if (EXPECTED(ret_type->size <= sizeof(stack_ret)
-	 && ret_type->alignment <= _Alignof(stack_ret))) {
+	 && ret_type->alignment <= _Alignof(union zend_ffi_stack_ret))) {
 		ret = &stack_ret;
 	} else {
 		ret = emalloc(MAX(ret_type->size, sizeof(ffi_arg)));
