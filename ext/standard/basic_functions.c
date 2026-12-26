@@ -471,9 +471,10 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 #endif
 
 	if (BG(user_tick_functions)) {
-		zend_llist_destroy(BG(user_tick_functions));
-		efree(BG(user_tick_functions));
+		zend_llist *user_tick_functions = BG(user_tick_functions);
 		BG(user_tick_functions) = NULL;
+		zend_llist_destroy(user_tick_functions);
+		efree(user_tick_functions);
 	}
 
 	BASIC_RSHUTDOWN_SUBMODULE(user_filters)
