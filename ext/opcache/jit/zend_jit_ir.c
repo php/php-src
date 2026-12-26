@@ -14090,8 +14090,16 @@ static int zend_jit_fe_fetch(zend_jit_ctx *jit, const zend_op *opline, uint32_t 
 
 			ZEND_ASSERT(jit->b >= 0);
 			bb = &jit->ssa->cfg.blocks[jit->b];
-			_zend_jit_add_predecessor_ref(jit, bb->successors[1], jit->b, ir_END());
 			ZEND_ASSERT(exit_inputs);
+			if (bb->successors[0] == bb->successors[1]) {
+				/* The loop body is empty, e.g. because of an immediate "break" */
+				ir_END_list(exit_inputs);
+				ir_MERGE_list(exit_inputs);
+				_zend_jit_add_predecessor_ref(jit, bb->successors[0], jit->b, ir_END());
+				jit->b = -1;
+				return 1;
+			}
+			_zend_jit_add_predecessor_ref(jit, bb->successors[1], jit->b, ir_END());
 			if (!jit->ctx.ir_base[exit_inputs].op2) {
 				ref = exit_inputs;
 			} else {
