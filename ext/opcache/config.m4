@@ -75,6 +75,11 @@ AS_VAR_IF([PHP_OPCACHE_JIT], [yes], [
       DASM_ARCH="x86"
       TLS_TARGET="x86"
     ],
+    [aarch64*-darwin*], [
+      IR_TARGET=IR_TARGET_AARCH64
+      DASM_ARCH="aarch64"
+      TLS_TARGET="darwin"
+    ],
     [aarch64*], [
       IR_TARGET=IR_TARGET_AARCH64
       DASM_ARCH="aarch64"

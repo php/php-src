@@ -18,30 +18,24 @@
 #include "Zend/zend_types.h"
 #include "TSRM/TSRM.h"
 #include "zend_accelerator_debug.h"
+#include "zend_jit_tls.h"
 
 #include <stdint.h>
 #include <unistd.h>
-#include <mach-o/dyld.h>
 
 TSRMLS_CACHE_EXTERN();
 
+/* Above the highest pthread key; rejects garbage from a mismatched thunk format. */
+#define ZEND_JIT_TSD_MAX_KEY 1024
+
 /* Thunk format used since dydl 1284 (approx. MacOS 15)
  * https://github.com/apple-oss-distributions/dyld/blob/9307719dd8dc9b385daa412b03cfceb897b2b398/libdyld/ThreadLocalVariables.h#L146 */
-#if defined(__x86_64__) || defined(__aarch64__)
 struct TLV_Thunkv2
 {
 	void*        func;
 	uint32_t     key;
 	uint32_t     offset;
 };
-#else
-struct TLV_Thunkv2
-{
-	void*        func;
-	uint16_t     key;
-	uint16_t     offset;
-};
-#endif
 
 /* Thunk format used in earlier versions */
 struct TLV_Thunkv1
@@ -51,70 +45,98 @@ struct TLV_Thunkv1
 	size_t      offset;
 };
 
+static void *zend_jit_tlv_thunk(void)
+{
+	void *thunk;
+
+#if defined(__x86_64__)
+	__asm__ __volatile__(
+		"leaq __tsrm_ls_cache(%%rip),%0"
+		: "=r" (thunk));
+#elif defined(__aarch64__)
+	__asm__ __volatile__(
+		"adrp %0, __tsrm_ls_cache@TLVPPAGE\n\t"
+		"ldr %0, [%0, __tsrm_ls_cache@TLVPPAGEOFF]"
+		: "=r" (thunk));
+#else
+# error "Unsupported architecture"
+#endif
+
+	return thunk;
+}
+
+static char *zend_jit_tsd_load(size_t slot_offset)
+{
+	char *value;
+
+#if defined(__x86_64__)
+	__asm__ __volatile__(
+		"movq %%gs:(%1), %0"
+		: "=r" (value)
+		: "r" (slot_offset));
+#elif defined(__aarch64__)
+	__asm__ __volatile__(
+		"mrs %0, tpidrro_el0\n\t"
+		"and %0, %0, #0xfffffffffffffff8\n\t"
+		"ldr %0, [%0, %1]"
+		: "=&r" (value)
+		: "r" (slot_offset));
+#endif
+
+	return value;
+}
+
+static bool zend_jit_try_tlv(
+	void *addr,
+	size_t key,
+	size_t offset,
+	size_t *module_index,
+	size_t *module_offset
+) {
+	if (key >= ZEND_JIT_TSD_MAX_KEY
+	 || zend_jit_tsrm_ls_cache_address(0, key * sizeof(void*), offset) != addr) {
+		return false;
+	}
+
+	*module_index = key * sizeof(void*);
+	*module_offset = offset;
+	return true;
+}
+
 zend_result zend_jit_resolve_tsrm_ls_cache_offsets(
 	size_t *tcb_offset,
 	size_t *module_index,
 	size_t *module_offset
 ) {
-	*tcb_offset = tsrm_get_ls_cache_tcb_offset();
-	if (*tcb_offset != 0) {
+	/* Accessing the variable allocates the TLS block; it must happen before the TSD slot is read. */
+	void *addr = &_tsrm_ls_cache;
+	__asm__ __volatile__("" : : "r" (addr) : "memory");
+
+	/* macOS has no static TLS. */
+	*tcb_offset = 0;
+
+	/* The thunk format is detected by checking which one yields the variable's address. */
+	void *thunk = zend_jit_tlv_thunk();
+	struct TLV_Thunkv2 *v2 = thunk;
+	struct TLV_Thunkv1 *v1 = thunk;
+
+	if (zend_jit_try_tlv(addr, v2->key, v2->offset, module_index, module_offset)
+	 || zend_jit_try_tlv(addr, v1->key, v1->offset, module_index, module_offset)) {
 		return SUCCESS;
 	}
-
-#if defined(__x86_64__)
-	struct TLV_Thunkv2 *thunk;
-	__asm__ __volatile__(
-		"leaq __tsrm_ls_cache(%%rip),%0"
-		: "=r" (thunk));
-
-	/* Detect dyld 1284: With dyld 1284, thunk->func will be _tlv_get_addr.
-	 * Unfortunately this symbol is private, but we can find it
-	 * as _tlv_bootstrap+8: https://github.com/apple-oss-distributions/dyld/blob/9307719dd8dc9b385daa412b03cfceb897b2b398/libdyld/threadLocalHelpers.s#L54
-	 * In earlier versions, thunk->func will be tlv_get_addr, which is not
-	 * _tlv_bootstrap+8.
-	 */
-	if (thunk->func == (void*)((char*)_tlv_bootstrap + 8)) {
-		*module_offset = thunk->offset;
-		*module_index = (size_t)thunk->key * 8;
-	} else {
-		struct TLV_Thunkv1 *thunkv1 = (struct TLV_Thunkv1*) thunk;
-		*module_offset = thunkv1->offset;
-		*module_index = thunkv1->key * 8;
-	}
-
-	return SUCCESS;
-#endif
 
 	return FAILURE;
 }
 
-/* Used for testing */
 void *zend_jit_tsrm_ls_cache_address(
 	size_t tcb_offset,
 	size_t module_index,
 	size_t module_offset
 ) {
-
-#if defined(__x86_64__)
-	if (tcb_offset) {
-		char *addr;
-		__asm__ __volatile__(
-			"movq   %%gs:(%1), %0\n"
-			: "=r" (addr)
-			: "r" (tcb_offset)
-		);
-		return addr;
+	if (module_index == (size_t)-1 || module_offset == (size_t)-1) {
+		return NULL;
 	}
-	if (module_index != (size_t)-1 && module_offset != (size_t)-1) {
-		char *base;
-		__asm__ __volatile__(
-			"movq   %%gs:(%1), %0\n"
-			: "=r" (base)
-			: "r" (module_index)
-		);
-		return base + module_offset;
-	}
-#endif
 
-	return NULL;
+	char *base = zend_jit_tsd_load(module_index);
+	return base ? base + module_offset : NULL;
 }
