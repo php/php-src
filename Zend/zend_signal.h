@@ -96,6 +96,12 @@ void zend_signal_init(void);
 ZEND_API void zend_signal(int signo, void (*handler)(int));
 ZEND_API void zend_sigaction(int signo, const struct sigaction *act, struct sigaction *oldact);
 
+# ifdef ZTS
+ZEND_API void zend_signal_fork_child(void);
+# else
+#  define zend_signal_fork_child()
+# endif
+
 #else /* ZEND_SIGNALS */
 
 # define ZEND_SIGNAL_BLOCK_INTERRUPTIONS()
@@ -105,10 +111,19 @@ ZEND_API void zend_sigaction(int signo, const struct sigaction *act, struct siga
 # define zend_signal_deactivate()
 # define zend_signal_startup()
 # define zend_signal_init()
+# define zend_signal_fork_child()
 
 # define zend_signal(signo, handler)           signal(signo, handler)
 # define zend_sigaction(signo, act, oldact)    sigaction(signo, act, oldact)
 
 #endif /* ZEND_SIGNALS */
+
+#if defined(ZTS) && !defined(ZEND_WIN32)
+# include <signal.h>
+
+ZEND_API bool zend_signal_is_synchronous(int signo, const siginfo_t *siginfo);
+ZEND_API bool zend_signal_reroute_from_foreign_thread(int signo, const siginfo_t *siginfo, void *context);
+ZEND_API void zend_signal_unblock_rerouted(void);
+#endif
 
 #endif /* ZEND_SIGNAL_H */
