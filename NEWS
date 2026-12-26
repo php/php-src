@@ -111,6 +111,8 @@ PHP                                                                        NEWS
   . Fixed mb_parse_str() and the mbstring GPC handler allocating tables sized
     on the number of separators before enforcing max_input_vars.
     (alexandre-daubois)
+  . Fixed bug GH-26485 (Crash in mb_ereg_search_getregs() after
+    mb_ereg_search_init() fails with an invalid pattern). (Anthony14FR)
 
 - MySQLnd:
   . Fixed crash when a server sends a truncated or missing metadata EOF packet
