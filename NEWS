@@ -151,6 +151,8 @@ PHP                                                                        NEWS
   . Fixed crash when the garbage collector freed SQLite user functions,
     aggregates, or collations of a persistent connection shared by several
     PDO objects. (Ilia Alshanetsky)
+  . Fixed crash when PDO::FETCH_KEY_PAIR is the default fetch mode and rows are
+    read with fetch() or foreach. (Raj Siva-Rajah)
 
 - PDO_Firebird:
   . Fixed bind PHP booleans to columns that are not BOOLEAN. (mariuz)
