@@ -61,7 +61,6 @@ jobs:
               libldap2-dev \
               libsodium-dev \
               libargon2-dev \
-              libmm-dev \
               libsnmp-dev \
               snmpd \
               `#snmp-mibs-downloader` \
