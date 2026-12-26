@@ -42,24 +42,6 @@ static zend_always_inline void zval_string_or_null_to_lexbor_str(zval *value, le
 	}
 }
 
-static zend_always_inline bool zval_long_or_null_to_lexbor_str(zval *value, lexbor_str_t *lexbor_str)
-{
-	if (Z_TYPE_P(value) == IS_LONG) {
-		ZVAL_STR(value, zend_long_to_str(Z_LVAL_P(value)));
-		const lxb_char_t *appended = lexbor_str_init_append(lexbor_str, lexbor_parser.mraw, (const lxb_char_t *) Z_STRVAL_P(value), Z_STRLEN_P(value));
-		zval_ptr_dtor_str(value);
-		if (UNEXPECTED(appended == NULL)) {
-			return false;
-		}
-	} else {
-		ZEND_ASSERT(Z_ISNULL_P(value));
-		lexbor_str->data = (lxb_char_t *) "";
-		lexbor_str->length = 0;
-	}
-
-	return true;
-}
-
 /**
  * Creates a Uri\WhatWg\UrlValidationError class by mapping error codes listed in
  * https://url.spec.whatwg.org/#writing to a Uri\WhatWg\UrlValidationErrorType enum.
@@ -454,17 +436,18 @@ static zend_result php_uri_parser_whatwg_port_read(void *uri, php_uri_component_
 static zend_result php_uri_parser_whatwg_port_write(void *uri, zval *value, zval *errors)
 {
 	lxb_url_t *lexbor_uri = uri;
-	lexbor_str_t str = {0};
+	char buf[MAX_LENGTH_OF_LONG + 1];
+	const char *port = "";
 
-	if (UNEXPECTED(!zval_long_or_null_to_lexbor_str(value, &str))) {
-		ZEND_ASSERT(ZEND_HAS_OOM());
-		zend_handle_delayed_oom();
-		return FAILURE;
+	if (Z_TYPE_P(value) == IS_LONG) {
+		port = zend_print_long_to_buf(buf + sizeof(buf) - 1, Z_LVAL_P(value));
+	} else {
+		ZEND_ASSERT(Z_ISNULL_P(value));
 	}
 
 	lxb_url_parser_clean(&lexbor_parser);
 
-	if (lxb_url_api_port_set(lexbor_uri, &lexbor_parser, str.data, str.length) != LXB_STATUS_OK) {
+	if (lxb_url_api_port_set(lexbor_uri, &lexbor_parser, (const lxb_char_t *) port, strlen(port)) != LXB_STATUS_OK) {
 		throw_invalid_url_exception_during_write(errors, "port");
 
 		return FAILURE;
