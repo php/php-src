@@ -1385,7 +1385,6 @@ static zend_result php_openssl_enable_server_sni(
 	zend_ulong key_index;
 	int i = 0;
 	char resolved_path_buff[MAXPATHLEN];
-	SSL_CTX *ctx = NULL;
 
 	/* If the stream ctx disables SNI we're finished here */
 	if (GET_VER_OPT("SNI_enabled") && !zend_is_true(val)) {
@@ -1418,6 +1417,7 @@ static zend_result php_openssl_enable_server_sni(
 	memset(sslsock->sni_certs, 0, sslsock->sni_cert_count * sizeof(php_openssl_sni_cert_t));
 
 	ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(val), key_index, key, current) {
+		SSL_CTX *ctx = NULL;
 		(void) key_index;
 
 		if (!key) {
@@ -1503,6 +1503,7 @@ static zend_result php_openssl_enable_server_sni(
 		if (!verify_peer) {
 			php_openssl_disable_peer_verification(ctx, stream);
 		} else if (FAILURE == php_openssl_enable_peer_verification(ctx, stream)) {
+			SSL_CTX_free(ctx);
 			return FAILURE;
 		}
 
@@ -1537,6 +1538,21 @@ static void php_openssl_enable_client_sni(php_stream *stream, php_openssl_netstr
 }
 /* }}} */
 #endif
+
+static void php_openssl_free_sni_certs(php_stream *stream, php_openssl_netstream_data_t *sslsock)
+{
+	if (sslsock->sni_certs) {
+		for (unsigned i = 0; i < sslsock->sni_cert_count; i++) {
+			if (sslsock->sni_certs[i].ctx) {
+				SSL_CTX_free(sslsock->sni_certs[i].ctx);
+				pefree(sslsock->sni_certs[i].name, php_stream_is_persistent(stream));
+			}
+		}
+		pefree(sslsock->sni_certs, php_stream_is_persistent(stream));
+		sslsock->sni_certs = NULL;
+		sslsock->sni_cert_count = 0;
+	}
+}
 
 #ifdef HAVE_TLS_ALPN
 /**
@@ -1676,6 +1692,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 #endif
 	if (cipherlist) {
 		if (SSL_CTX_set_cipher_list(sslsock->ctx, cipherlist) != 1) {
+			php_error_docref(NULL, E_WARNING, "Failed setting cipher list `%s'", cipherlist);
 			goto fail;
 		}
 	}
@@ -1752,7 +1769,7 @@ static zend_result php_openssl_setup_crypto(php_stream *stream,
 #ifdef HAVE_TLS_SNI
 	/* Enable server-side SNI */
 	if (!sslsock->is_client && php_openssl_enable_server_sni(stream, sslsock, verify_peer) == FAILURE) {
-		return FAILURE;
+		goto fail;
 	}
 #endif
 
@@ -1782,6 +1799,7 @@ fail:
 	sslsock->ssl_handle = NULL;
 	SSL_CTX_free(sslsock->ctx);
 	sslsock->ctx = NULL;
+	php_openssl_free_sni_certs(stream, sslsock);
 #ifdef HAVE_TLS_ALPN
 	if (sslsock->alpn_ctx.data) {
 		pefree(sslsock->alpn_ctx.data, php_stream_is_persistent(stream));
@@ -2204,7 +2222,6 @@ static int php_openssl_sockop_close(php_stream *stream, int close_handle) /* {{{
 #ifdef PHP_WIN32
 	int n;
 #endif
-	unsigned i;
 
 	if (close_handle) {
 		if (sslsock->ssl_active) {
@@ -2248,16 +2265,7 @@ static int php_openssl_sockop_close(php_stream *stream, int close_handle) /* {{{
 		}
 	}
 
-	if (sslsock->sni_certs) {
-		for (i = 0; i < sslsock->sni_cert_count; i++) {
-			if (sslsock->sni_certs[i].ctx) {
-				SSL_CTX_free(sslsock->sni_certs[i].ctx);
-				pefree(sslsock->sni_certs[i].name, php_stream_is_persistent(stream));
-			}
-		}
-		pefree(sslsock->sni_certs, php_stream_is_persistent(stream));
-		sslsock->sni_certs = NULL;
-	}
+	php_openssl_free_sni_certs(stream, sslsock);
 
 	if (sslsock->url_name) {
 		pefree(sslsock->url_name, php_stream_is_persistent(stream));

@@ -143,6 +143,10 @@ PHP                                                                        NEWS
     TLS stream after a later read succeeded). (Graham Campbell)
   . Fixed bug GH-21545 (openssl_x509_parse() validTo_time_t after the year
     3000). (Jakub Zelenka)
+  . Fixed bug GH-26549 (Double free when an invalid SNI_server_certs entry
+    follows a valid one). (Graham Campbell)
+  . Fixed bug GH-26550 (No warning when OpenSSL rejects the "ciphers" SSL
+    context option). (Graham Campbell)
 
 - PDO:
   . Fixed destroying a persistent PDO instance discarding SQLite functions,
