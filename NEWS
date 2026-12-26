@@ -53,6 +53,10 @@ PHP                                                                        NEWS
   . Fixed enchant_broker_set_dict_path() and enchant_broker_get_dict_path()
     returning null with libenchant 2. Both now return false. (lacatoire)
 
+- Exif:
+  . Fixed bug GH-25678 (exif_read_data() reports "Invalid WebP file" for a
+    valid WebP without an EXIF chunk). (Shane Rounce)
+
 - Filter:
   . Fixed bug GH-26058 (Creating a reference to a filter_var_array option
     breaks the filtering). (Harp404)
