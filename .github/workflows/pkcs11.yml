@@ -1,0 +1,109 @@
+# Copyright Vincent Jardin 2026 vjardin@free.fr
+#
+# Test PKCS#11 URIs with OpenSSL providers using SoftHSM
+
+name: PKCS#11
+on:
+  push:
+    paths: &paths
+      - '.github/workflows/pkcs11.yml'
+      - 'ext/openssl/**'
+    branches:
+      - master
+  pull_request:
+    paths: *paths
+    branches:
+      - '**'
+  workflow_dispatch: ~
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.url || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  PKCS11:
+    if: github.repository == 'php/php-src' || github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # https://github.com/latchset/pkcs11-provider
+          - name: LINUX_X64_OPENSSL_3_0
+            runs_on: ubuntu-24.04
+          - name: LINUX_X64_OPENSSL_3_5
+            runs_on: ubuntu-26.04
+          # https://github.com/OpenSC/libp11
+          - name: MACOS_ARM64_OPENSSL_4
+            runs_on: macos-26
+    name: PKCS11_${{ matrix.name }}
+    runs-on: ${{ matrix.runs_on }}
+    timeout-minutes: 20
+    steps:
+      - name: git checkout
+        uses: actions/checkout@v7
+
+      - name: apt
+        if: runner.os == 'Linux'
+        run: |
+          set -x
+          sudo apt-get update
+          sudo apt-get install -y \
+            autoconf \
+            bison \
+            gcc \
+            libssl-dev \
+            make \
+            opensc \
+            pkcs11-provider \
+            pkg-config \
+            re2c \
+            softhsm2
+
+      - name: brew
+        if: runner.os == 'macOS'
+        run: |
+          set -x
+          brew update
+          brew install \
+            autoconf \
+            bison \
+            libp11 \
+            openssl@4 \
+            re2c \
+            softhsm
+          BREW_OPT="$(brew --prefix)"/opt
+          echo "$BREW_OPT/bison/bin" >> "$GITHUB_PATH"
+          echo "PKG_CONFIG_PATH=$BREW_OPT/openssl@4/lib/pkgconfig" >> "$GITHUB_ENV"
+          echo "OPENSSL_MODULES=$BREW_OPT/libp11/lib/ossl-modules" >> "$GITHUB_ENV"
+
+      - name: ccache
+        uses: ./.github/actions/ccache
+        with:
+          name: PKCS11_${{ matrix.name }}
+
+      - name: ./configure (minimal build)
+        run: |
+          set -x
+          ./buildconf --force
+          ./configure --disable-all --enable-debug --enable-werror --with-openssl
+
+      - name: make
+        run: make -j$(getconf _NPROCESSORS_ONLN) >/dev/null
+
+      - name: Test
+        run: |
+          set -x
+          sapi/cli/php -r 'echo OPENSSL_VERSION_TEXT, "\n";'
+          sapi/cli/php run-tests.php -P -q \
+            --no-progress \
+            --offline \
+            --show-diff \
+            -W results.txt \
+            ext/openssl/tests/pkcs11_uri_{errors,functions,pin,stream}.phpt
+          # The tests are skipped if the token or the provider cannot be used.
+          if grep -v '^PASSED' results.txt; then
+            exit 1
+          fi
