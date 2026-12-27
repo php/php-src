@@ -349,6 +349,10 @@ static PHP_INI_MH(OnChangeMemoryLimit)
 		entry->value = zend_string_init(ZSTR_VAL(max_mem_limit_ini->value), ZSTR_LEN(max_mem_limit_ini->value), true);
 		GC_MAKE_PERSISTENT_LOCAL(entry->value);
 		PG(memory_limit) = PG(max_memory_limit);
+		if (zend_set_memory_limit(PG(memory_limit)) == FAILURE) {
+			zend_error(E_WARNING, "Failed to set memory limit to " ZEND_LONG_FMT " bytes (Current memory usage is %zd bytes)", PG(memory_limit), zend_memory_usage(true));
+			return FAILURE;
+		}
 
 		return SUCCESS;
 	}
