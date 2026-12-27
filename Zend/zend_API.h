@@ -2190,8 +2190,8 @@ ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string 
 	Z_PARAM_ZVAL_EX(dest, 1, 0)
 
 /* old "+" and "*" */
-#define Z_PARAM_VARIADIC_EX(spec, dest, dest_num, post_varargs) do { \
-		uint32_t _num_varargs = _num_args - _i - (post_varargs); \
+#define Z_PARAM_VARIADIC(spec, dest, dest_num) do { \
+		uint32_t _num_varargs = _num_args - _i; \
 		if (EXPECTED(_num_varargs > 0)) { \
 			dest = _real_arg + 1; \
 			dest_num = _num_varargs; \
@@ -2206,9 +2206,6 @@ ZEND_API ZEND_COLD void zend_class_redeclaration_error_ex(int type, zend_string 
 			break; \
 		} \
 	} while (0);
-
-#define Z_PARAM_VARIADIC(spec, dest, dest_num) \
-	Z_PARAM_VARIADIC_EX(spec, dest, dest_num, 0)
 
 #define Z_PARAM_VARIADIC_WITH_NAMED(dest, dest_num, dest_named) do { \
 		uint32_t _num_varargs = _num_args - _i; \
