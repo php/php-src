@@ -118,6 +118,9 @@ PHP                                                                        NEWS
     faster and avoid copying ASCII input on the fast path. (Xuyang Zhang)
   . Improved performance of grapheme_strrev() for long strings containing
     multibyte characters. (Weilin Du)
+  . Improved performance of grapheme_strlen(), grapheme_substr(),
+    grapheme_strpos() and related functions on ASCII strings longer than
+    8 bytes. (Artem Ukrainskiy)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
