@@ -193,6 +193,13 @@ PHP                                                                        NEWS
 
 - OpenSSL:
   . Added AES-GCM-SIV support. (Rakdos8)
+  . Added support for PKCS#11 URIs (RFC 7512) that identify a certificate or a
+    key in a token, using OpenSSL providers. (Vincent Jardin)
+  . Added support for PEM strings in the local_cert and local_pk SSL context
+    options (GH-7797). (Vincent Jardin)
+  . Added support for OpenSSLCertificate and OpenSSLAsymmetricKey objects and
+    for file:// paths in the local_cert and local_pk SSL context options.
+    (Vincent Jardin)
 
 - PDO:
   . Fixed PDOStatement::getColumnMeta() reading out of bounds for an invalid

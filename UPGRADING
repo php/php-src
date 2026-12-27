@@ -181,6 +181,21 @@ PHP 8.7 UPGRADE NOTES
     Locale::getKeywords() returns. An invalid keyword or value makes it return
     false.
 
+- OpenSSL:
+  . PKCS#11 URIs (RFC 7512), such as "pkcs11:token=name;object=label", can now
+    be used wherever a function accepts a certificate or a key.
+    This requires OpenSSL 3.0 or later and a PKCS#11 provider.
+    A token stays logged in until the PHP process ends, so later requests in
+    the same process can use its keys without the PIN.
+  . The local_cert and local_pk ssl stream context options now also accept
+    PKCS#11 URIs and strings in PEM format, so that certificates and private
+    keys do not have to be stored in files. As in a file, a PEM string for
+    local_cert can also contain the certificate chain and the private key.
+  . The local_cert and local_pk ssl stream context options can also be an
+    OpenSSLCertificate and an OpenSSLAsymmetricKey object, and file names can
+    start with "file://". A certificate object has neither a chain nor a private
+    key, so local_pk must be set.
+
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
     now also applied to unix and unix datagram sockets.

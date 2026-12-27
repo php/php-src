@@ -471,6 +471,15 @@ X509 *php_openssl_x509_from_str(
 	char cert_path[MAXPATHLEN];
 	BIO *in;
 
+	if (php_openssl_is_pkcs11_uri(ZSTR_VAL(cert_str), ZSTR_LEN(cert_str))) {
+		cert = php_openssl_pkcs11_load_x509(
+				ZSTR_VAL(cert_str), ZSTR_LEN(cert_str), NULL, 0, arg_num, NULL);
+		if (cert == NULL) {
+			php_openssl_store_errors();
+		}
+		return cert;
+	}
+
 	if (ZSTR_LEN(cert_str) > 7 && memcmp(ZSTR_VAL(cert_str), "file://", sizeof("file://") - 1) == 0) {
 		if (!php_openssl_check_path_str_ex(cert_str, cert_path, arg_num, true, is_from_array, option_name, NULL)) {
 			return NULL;
@@ -508,6 +517,7 @@ X509 *php_openssl_x509_from_str(
 	The parameter can be:
 		. X509 object created using openssl_read_x509()
 		. a path to that cert if it starts with file://
+		. a PKCS#11 URI of that cert if it starts with pkcs11:
 		. the cert data otherwise
 */
 X509 *php_openssl_x509_from_param(
@@ -1241,6 +1251,19 @@ EVP_PKEY *php_openssl_pkey_from_zval(
 		zend_string *val_str = zval_try_get_string(val);
 		if (!val_str) {
 			TMP_CLEAN;
+		}
+
+		if (php_openssl_is_pkcs11_uri(ZSTR_VAL(val_str), ZSTR_LEN(val_str))) {
+			key = php_openssl_pkcs11_load_pkey(ZSTR_VAL(val_str), ZSTR_LEN(val_str), public_key,
+					passphrase, passphrase_len, arg_num, NULL);
+			if (key == NULL) {
+				php_openssl_store_errors();
+			}
+			zend_string_release_ex(val_str, false);
+			if (Z_TYPE(tmp) == IS_STRING) {
+				zval_ptr_dtor_str(&tmp);
+			}
+			return key;
 		}
 
 		if (ZSTR_LEN(val_str) > 7 && memcmp(ZSTR_VAL(val_str), "file://", sizeof("file://") - 1) == 0) {

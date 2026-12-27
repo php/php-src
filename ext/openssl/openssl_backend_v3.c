@@ -9,6 +9,7 @@
    | SPDX-License-Identifier: BSD-3-Clause                                |
    +----------------------------------------------------------------------+
    | Authors: Jakub Zelenka <bukka@php.net>                               |
+   |          Vincent Jardin <vjardin@free.fr>                            |
    +----------------------------------------------------------------------+
  */
 
@@ -19,8 +20,26 @@
 #include <openssl/core_names.h>
 #include <openssl/param_build.h>
 #include <openssl/provider.h>
+#include <openssl/store.h>
+#include <openssl/ui.h>
 
 ZEND_EXTERN_MODULE_GLOBALS(openssl)
+
+static UI_METHOD *php_openssl_pkcs11_ui_method = NULL;
+
+static int php_openssl_pkcs11_pin_cb(char *buf, int size, int rwflag, void *userdata)
+{
+	struct php_openssl_pem_password *pin = userdata;
+
+	/* an empty answer avoids the terminal prompt and a failed login */
+	if (pin == NULL || pin->key == NULL || pin->len > size) {
+		return 0;
+	}
+
+	memcpy(buf, pin->key, pin->len);
+
+	return pin->len;
+}
 
 void php_openssl_backend_init(void)
 {
@@ -31,12 +50,15 @@ void php_openssl_backend_init(void)
 
 	OPENSSL_init_ssl(OPENSSL_INIT_LOAD_CONFIG, NULL);
 
+	php_openssl_pkcs11_ui_method = UI_UTIL_wrap_read_pem_callback(php_openssl_pkcs11_pin_cb, 0);
+
 	php_openssl_backend_init_common();
 }
 
 void php_openssl_backend_shutdown(void)
 {
-	(void) 0;
+	UI_destroy_method(php_openssl_pkcs11_ui_method);
+	php_openssl_pkcs11_ui_method = NULL;
 }
 
 #define PHP_OPENSSL_DEFAULT_CONF_MFLAGS \
@@ -924,6 +946,116 @@ EVP_PKEY *php_openssl_pem_read_bio_public_key(BIO *in)
 EVP_PKEY *php_openssl_pem_read_bio_private_key(BIO *in, pem_password_cb *cb, void *u)
 {
 	return PEM_read_bio_PrivateKey_ex(in, NULL, cb, u, PHP_OPENSSL_LIBCTX, PHP_OPENSSL_PROPQ);
+}
+
+static bool php_openssl_pkcs11_check_uri(
+		const char *uri, size_t uri_len, uint32_t arg_num, php_stream *stream)
+{
+	const char *error_msg;
+
+	if (zend_char_has_nul_byte(uri, uri_len)) {
+		error_msg = "must not contain any null bytes";
+		if (arg_num != 0) {
+			zend_argument_value_error(arg_num, "%s", error_msg);
+			return false;
+		}
+	} else if (PG(open_basedir) && *PG(open_basedir)
+			&& (strchr(uri, '/') != NULL || strstr(uri, "pin-source=") != NULL)) {
+		error_msg = "must not contain \"/\" or \"pin-source\" if open_basedir is in effect";
+	} else {
+		return true;
+	}
+
+	if (stream != NULL) {
+		php_stream_warn(stream, InvalidPath, "PKCS#11 URI %s", error_msg);
+	} else {
+		php_error_docref(NULL, E_WARNING, "PKCS#11 URI %s", error_msg);
+	}
+
+	return false;
+}
+
+static OSSL_STORE_INFO *php_openssl_pkcs11_load(const char *uri, int type, char *pin, size_t pin_len)
+{
+	struct php_openssl_pem_password password = { .key = pin, .len = (int) MIN(pin_len, INT_MAX) };
+	OSSL_STORE_INFO *info = NULL;
+	OSSL_STORE_CTX *store = OSSL_STORE_open_ex(
+			uri, NULL, NULL, php_openssl_pkcs11_ui_method, &password, NULL, NULL, NULL);
+
+	if (store != NULL && OSSL_STORE_expect(store, type)) {
+		/* NULL means that an object could not be loaded, there might be another one. */
+		while (info == NULL && !OSSL_STORE_eof(store)) {
+			info = OSSL_STORE_load(store);
+			if (info != NULL && OSSL_STORE_INFO_get_type(info) != type) {
+				OSSL_STORE_INFO_free(info);
+				info = NULL;
+			}
+		}
+	}
+	OSSL_STORE_close(store);
+
+	return info;
+}
+
+static void php_openssl_pkcs11_finish_errors(bool success)
+{
+	if (success) {
+		ERR_pop_to_mark();
+	} else {
+		ERR_clear_last_mark();
+	}
+}
+
+X509 *php_openssl_pkcs11_load_x509(
+		const char *uri, size_t uri_len, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream)
+{
+	X509 *cert = NULL;
+
+	if (!php_openssl_pkcs11_check_uri(uri, uri_len, arg_num, stream)) {
+		return NULL;
+	}
+
+	ERR_set_mark();
+
+	OSSL_STORE_INFO *info = php_openssl_pkcs11_load(uri, OSSL_STORE_INFO_CERT, pin, pin_len);
+	if (info != NULL) {
+		cert = OSSL_STORE_INFO_get1_CERT(info);
+		OSSL_STORE_INFO_free(info);
+	}
+
+	php_openssl_pkcs11_finish_errors(cert != NULL);
+
+	return cert;
+}
+
+EVP_PKEY *php_openssl_pkcs11_load_pkey(
+		const char *uri, size_t uri_len, bool public_key, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream)
+{
+	EVP_PKEY *pkey = NULL;
+
+	if (!php_openssl_pkcs11_check_uri(uri, uri_len, arg_num, stream)) {
+		return NULL;
+	}
+
+	ERR_set_mark();
+
+	OSSL_STORE_INFO *info = php_openssl_pkcs11_load(
+			uri, public_key ? OSSL_STORE_INFO_PUBKEY : OSSL_STORE_INFO_PKEY, pin, pin_len);
+	if (info != NULL) {
+		pkey = public_key ? OSSL_STORE_INFO_get1_PUBKEY(info) : OSSL_STORE_INFO_get1_PKEY(info);
+	} else if (public_key) {
+		info = php_openssl_pkcs11_load(uri, OSSL_STORE_INFO_CERT, pin, pin_len);
+		if (info != NULL) {
+			pkey = X509_get_pubkey(OSSL_STORE_INFO_get0_CERT(info));
+		}
+	}
+	OSSL_STORE_INFO_free(info);
+
+	php_openssl_pkcs11_finish_errors(pkey != NULL);
+
+	return pkey;
 }
 
 PKCS7 *php_openssl_pem_read_bio_pkcs7(BIO *in)

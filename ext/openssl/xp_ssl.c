@@ -12,6 +12,7 @@
   |          Daniel Lowrey <rdlowrey@php.net>                            |
   |          Chris Wright <daverandom@php.net>                           |
   |          Jakub Zelenka <bukka@php.net>                               |
+  |          Vincent Jardin <vjardin@free.fr>                            |
   +----------------------------------------------------------------------+
 */
 
@@ -1039,51 +1040,248 @@ static void php_openssl_disable_peer_verification(SSL_CTX *ctx, php_stream *stre
 }
 /* }}} */
 
-static zend_result php_openssl_set_local_cert(SSL_CTX *ctx, php_stream *stream) /* {{{ */
+static zend_result php_openssl_set_pkcs11_cert(SSL_CTX *ctx, php_stream *stream, zend_string *uri)
 {
-	zval *val = NULL;
-	char *certfile = NULL;
-	size_t certfile_len;
+	zval *val;
+	zend_string *pin = GET_VER_OPT("passphrase") ? zval_try_get_string(val) : ZSTR_EMPTY_ALLOC();
 
-	GET_VER_OPT_STRINGL("local_cert", certfile, certfile_len);
+	if (pin == NULL) {
+		return FAILURE;
+	}
 
-	if (certfile) {
-		char resolved_path_buff[MAXPATHLEN];
-		const char *private_key = NULL;
-		size_t private_key_len;
+	X509 *cert = php_openssl_pkcs11_load_x509(
+			ZSTR_VAL(uri), ZSTR_LEN(uri), ZSTR_VAL(pin), ZSTR_LEN(pin), 0, stream);
+	zend_string_release(pin);
+	if (cert == NULL || SSL_CTX_use_certificate(ctx, cert) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set local cert from PKCS#11 URI");
+		X509_free(cert);
+		return FAILURE;
+	}
+	X509_free(cert);
 
-		if (!php_openssl_check_path_ex(
-				certfile, certfile_len, resolved_path_buff, 0, false, false,
-				"local_cert in ssl stream context", stream)) {
-			php_stream_warn(stream, NotFound, "Unable to get real path of certificate file `%s'", certfile);
-			return FAILURE;
-		}
-		/* a certificate to use for authentication */
-		if (SSL_CTX_use_certificate_chain_file(ctx, resolved_path_buff) != 1) {
-			php_stream_warn(stream, WriteFailed,
-				"Unable to set local cert chain file `%s'; Check that your cafile/capath "
-				"settings include details of your certificate and its issuer",
-				certfile);
-			return FAILURE;
-		}
+	return SUCCESS;
+}
 
-		GET_VER_OPT_STRINGL("local_pk", private_key, private_key_len);
-		if (private_key && !php_openssl_check_path_ex(
-				private_key, private_key_len, resolved_path_buff, 0, false, false,
-				"local_pk in ssl stream context", stream)) {
-			php_stream_warn(stream, NotFound, "Unable to get real path of private key file `%s'", private_key);
-			return FAILURE;
+static zend_result php_openssl_set_pkcs11_private_key(
+		SSL_CTX *ctx, php_stream *stream, zend_string *uri)
+{
+	zval *val;
+	zend_string *pin = GET_VER_OPT("passphrase") ? zval_try_get_string(val) : ZSTR_EMPTY_ALLOC();
+
+	if (pin == NULL) {
+		return FAILURE;
+	}
+
+	EVP_PKEY *pkey = php_openssl_pkcs11_load_pkey(
+			ZSTR_VAL(uri), ZSTR_LEN(uri), false, ZSTR_VAL(pin), ZSTR_LEN(pin), 0, stream);
+	zend_string_release(pin);
+	if (pkey == NULL || SSL_CTX_use_PrivateKey(ctx, pkey) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set private key from PKCS#11 URI");
+		EVP_PKEY_free(pkey);
+		return FAILURE;
+	}
+	EVP_PKEY_free(pkey);
+
+	return SUCCESS;
+}
+
+static bool php_openssl_is_pem(const zend_string *str)
+{
+	return zend_memnstr(ZSTR_VAL(str), "-----BEGIN ", sizeof("-----BEGIN ") - 1,
+			ZSTR_VAL(str) + ZSTR_LEN(str)) != NULL;
+}
+
+static zend_result php_openssl_set_pem_cert(SSL_CTX *ctx, php_stream *stream, zend_string *pem)
+{
+	pem_password_cb *password_cb = SSL_CTX_get_default_passwd_cb(ctx);
+	void *password_data = SSL_CTX_get_default_passwd_cb_userdata(ctx);
+	BIO *in = BIO_new_mem_buf(ZSTR_VAL(pem), (int) ZSTR_LEN(pem));
+	X509 *cert = in != NULL ? PEM_read_bio_X509_AUX(in, NULL, password_cb, password_data) : NULL;
+	bool success = cert != NULL && SSL_CTX_use_certificate(ctx, cert) == 1;
+	X509_free(cert);
+
+	while (success && (cert = PEM_read_bio_X509(in, NULL, password_cb, password_data)) != NULL) {
+		if (SSL_CTX_add0_chain_cert(ctx, cert) != 1) {
+			X509_free(cert);
+			success = false;
 		}
-		if (SSL_CTX_use_PrivateKey_file(ctx, resolved_path_buff, SSL_FILETYPE_PEM) != 1) {
-			php_stream_warn(stream, WriteFailed, "Unable to set private key file `%s'", resolved_path_buff);
-			return FAILURE;
-		}
-		if (!SSL_CTX_check_private_key(ctx)) {
-			php_stream_warn(stream, PermissionDenied, "Private key does not match certificate!");
-		}
+	}
+	BIO_free(in);
+
+	/* the end of the string is the only valid reason to stop */
+	unsigned long error = ERR_peek_last_error();
+	if (!success || ERR_GET_LIB(error) != ERR_LIB_PEM
+			|| ERR_GET_REASON(error) != PEM_R_NO_START_LINE) {
+		php_stream_warn(stream, WriteFailed, "Unable to set local cert from PEM string");
+		return FAILURE;
+	}
+	ERR_clear_error();
+
+	return SUCCESS;
+}
+
+static zend_result php_openssl_set_pem_private_key(
+		SSL_CTX *ctx, php_stream *stream, zend_string *pem)
+{
+	pem_password_cb *password_cb = SSL_CTX_get_default_passwd_cb(ctx);
+	void *password_data = SSL_CTX_get_default_passwd_cb_userdata(ctx);
+	BIO *in = BIO_new_mem_buf(ZSTR_VAL(pem), (int) ZSTR_LEN(pem));
+	EVP_PKEY *pkey = in != NULL ? PEM_read_bio_PrivateKey(in, NULL, password_cb, password_data) : NULL;
+	BIO_free(in);
+
+	if (pkey == NULL || SSL_CTX_use_PrivateKey(ctx, pkey) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set private key from PEM string");
+		EVP_PKEY_free(pkey);
+		return FAILURE;
+	}
+	EVP_PKEY_free(pkey);
+
+	return SUCCESS;
+}
+
+static zend_result php_openssl_set_certificate(
+		SSL_CTX *ctx, php_stream *stream, zend_string *certfile)
+{
+	char resolved_path_buff[MAXPATHLEN];
+
+	if (php_openssl_is_pkcs11_uri(ZSTR_VAL(certfile), ZSTR_LEN(certfile))) {
+		return php_openssl_set_pkcs11_cert(ctx, stream, certfile);
+	}
+	if (php_openssl_is_pem(certfile)) {
+		return php_openssl_set_pem_cert(ctx, stream, certfile);
+	}
+
+	if (!php_openssl_check_path_str_ex(
+			certfile, resolved_path_buff, 0,
+			zend_string_starts_with_literal(certfile, "file://"), false,
+			"local_cert in ssl stream context", stream)) {
+		php_stream_warn(stream, NotFound, "Unable to get real path of certificate file `%s'", ZSTR_VAL(certfile));
+		return FAILURE;
+	}
+	/* a certificate to use for authentication */
+	if (SSL_CTX_use_certificate_chain_file(ctx, resolved_path_buff) != 1) {
+		php_stream_warn(stream, WriteFailed,
+			"Unable to set local cert chain file `%s'; Check that your cafile/capath "
+			"settings include details of your certificate and its issuer",
+			ZSTR_VAL(certfile));
+		return FAILURE;
 	}
 
 	return SUCCESS;
+}
+
+static zend_result php_openssl_set_private_key(
+		SSL_CTX *ctx, php_stream *stream, zend_string *private_key)
+{
+	char resolved_path_buff[MAXPATHLEN];
+
+	if (php_openssl_is_pkcs11_uri(ZSTR_VAL(private_key), ZSTR_LEN(private_key))) {
+		return php_openssl_set_pkcs11_private_key(ctx, stream, private_key);
+	}
+	if (php_openssl_is_pem(private_key)) {
+		return php_openssl_set_pem_private_key(ctx, stream, private_key);
+	}
+
+	if (!php_openssl_check_path_str_ex(
+			private_key, resolved_path_buff, 0,
+			zend_string_starts_with_literal(private_key, "file://"), false,
+			"local_pk in ssl stream context", stream)) {
+		php_stream_warn(stream, NotFound, "Unable to get real path of private key file `%s'", ZSTR_VAL(private_key));
+		return FAILURE;
+	}
+	if (SSL_CTX_use_PrivateKey_file(ctx, resolved_path_buff, SSL_FILETYPE_PEM) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set private key file `%s'", resolved_path_buff);
+		return FAILURE;
+	}
+
+	return SUCCESS;
+}
+
+static zend_result php_openssl_set_certificate_object(SSL_CTX *ctx, php_stream *stream, zval *val)
+{
+	if (SSL_CTX_use_certificate(ctx, Z_OPENSSL_CERTIFICATE_P(val)->x509) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set local cert from OpenSSLCertificate object");
+		return FAILURE;
+	}
+
+	return SUCCESS;
+}
+
+static zend_result php_openssl_set_private_key_object(SSL_CTX *ctx, php_stream *stream, zval *val)
+{
+	php_openssl_pkey_object *key = Z_OPENSSL_PKEY_P(val);
+
+	/* SSL_CTX_use_PrivateKey() accepts a public key */
+	if (!key->is_private || SSL_CTX_use_PrivateKey(ctx, key->pkey) != 1) {
+		php_stream_warn(stream, WriteFailed, "Unable to set private key from OpenSSLAsymmetricKey object");
+		return FAILURE;
+	}
+
+	return SUCCESS;
+}
+
+static zend_result php_openssl_set_local_pk(SSL_CTX *ctx, php_stream *stream, zend_string *certfile)
+{
+	zval *val;
+
+	if (!GET_VER_OPT("local_pk")) {
+		if (certfile == NULL) {
+			php_stream_warn(stream, NotFound, "local_pk must be set if local_cert is an OpenSSLCertificate object");
+			return FAILURE;
+		}
+		/* by default, the private key is in the same place as the certificate */
+		return php_openssl_set_private_key(ctx, stream, certfile);
+	}
+
+	ZVAL_DEREF(val);
+	if (php_openssl_is_pkey_ce(val)) {
+		return php_openssl_set_private_key_object(ctx, stream, val);
+	}
+
+	zend_string *private_key = zval_try_get_string(val);
+	if (private_key == NULL) {
+		return FAILURE;
+	}
+	zend_result result = php_openssl_set_private_key(ctx, stream, private_key);
+	zend_string_release(private_key);
+
+	return result;
+}
+
+static zend_result php_openssl_set_local_cert(SSL_CTX *ctx, php_stream *stream) /* {{{ */
+{
+	zval *val;
+	zend_string *certfile = NULL;
+	zend_result result;
+
+	if (!GET_VER_OPT("local_cert")) {
+		return SUCCESS;
+	}
+
+	ZVAL_DEREF(val);
+	if (php_openssl_is_certificate_ce(val)) {
+		result = php_openssl_set_certificate_object(ctx, stream, val);
+	} else {
+		/* getting another option can call __toString(), which can change this one */
+		certfile = zval_try_get_string(val);
+		if (certfile == NULL) {
+			return FAILURE;
+		}
+		result = php_openssl_set_certificate(ctx, stream, certfile);
+	}
+
+	if (result == SUCCESS) {
+		result = php_openssl_set_local_pk(ctx, stream, certfile);
+	}
+	if (certfile != NULL) {
+		zend_string_release(certfile);
+	}
+
+	if (result == SUCCESS && !SSL_CTX_check_private_key(ctx)) {
+		php_stream_warn(stream, PermissionDenied, "Private key does not match certificate!");
+	}
+
+	return result;
 }
 /* }}} */
 
