@@ -636,7 +636,11 @@ static bool spl_array_has_dimension_ex(bool check_inherited, zend_object *object
 
 static int spl_array_has_dimension(zend_object *object, zval *offset, int check_empty) /* {{{ */
 {
-	return spl_array_has_dimension_ex(/* check_inherited */ true, object, offset, check_empty);
+	/* An overridden offsetExists() or offsetGet() may release the object. */
+	GC_ADDREF(object);
+	bool result = spl_array_has_dimension_ex(/* check_inherited */ true, object, offset, check_empty);
+	OBJ_RELEASE(object);
+	return result;
 } /* }}} */
 
 /* {{{ Returns whether the requested $index exists. */
