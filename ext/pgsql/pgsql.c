@@ -4401,7 +4401,8 @@ static ssize_t php_pgsql_fd_read(php_stream *stream, char *buf, size_t count) /*
 
 static int php_pgsql_fd_close(php_stream *stream, int close_handle) /* {{{ */
 {
-	return EOF;
+	/* the connection owns the socket, so there is nothing to close here */
+	return 0;
 }
 /* }}} */
 
