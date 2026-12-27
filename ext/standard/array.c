@@ -285,6 +285,11 @@ static zend_always_inline int php_array_key_compare_string_locale_unstable_i(Buc
 
 static zend_always_inline int php_array_data_compare_unstable_i(Bucket *f, Bucket *s) /* {{{ */
 {
+	/* The sort cannot be aborted, but it must not run further comparisons. */
+	if (UNEXPECTED(EG(exception))) {
+		return 0;
+	}
+
 	int result = zend_compare(&f->val, &s->val);
 	/* Special enums handling for array_unique. We don't want to add this logic to zend_compare as
 	 * that would be observable via comparison operators. */
@@ -1201,6 +1206,10 @@ PHP_FUNCTION(key)
 
 static int php_data_compare(const void *f, const void *s) /* {{{ */
 {
+	if (UNEXPECTED(EG(exception))) {
+		return 0;
+	}
+
 	return zend_compare((zval*)f, (zval*)s);
 }
 /* }}} */
@@ -1285,6 +1294,9 @@ PHP_FUNCTION(min)
 				generic_compare:
 				if (zend_compare(&args[i], min) < 0) {
 					min = &args[i];
+				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
 				}
 			}
 		}
@@ -1413,6 +1425,9 @@ PHP_FUNCTION(max)
 				generic_compare:
 				if (zend_compare(&args[i], max) > 0) {
 					max = &args[i];
+				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
 				}
 			}
 		}
@@ -1704,6 +1719,9 @@ static inline void _php_search_array(zval *return_value, zval *value, zval *arra
 						}
 					}
 				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
+				}
 			} ZEND_HASH_FOREACH_END();
 		} else if (Z_TYPE_P(value) == IS_STRING) {
 			ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(array), num_idx, str_idx, entry) {
@@ -1718,6 +1736,9 @@ static inline void _php_search_array(zval *return_value, zval *value, zval *arra
 						}
 					}
 				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
+				}
 			} ZEND_HASH_FOREACH_END();
 		} else {
 			ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(array), num_idx, str_idx, entry) {
@@ -1731,6 +1752,9 @@ static inline void _php_search_array(zval *return_value, zval *value, zval *arra
 							RETURN_LONG(num_idx);
 						}
 					}
+				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
 				}
 			} ZEND_HASH_FOREACH_END();
 		}
@@ -4543,6 +4567,9 @@ PHP_FUNCTION(array_keys)
 					}
 					zend_hash_next_index_insert_new(Z_ARRVAL_P(return_value), &new_val);
 				}
+				if (UNEXPECTED(EG(exception))) {
+					RETURN_THROWS();
+				}
 			} ZEND_HASH_FOREACH_END();
 		}
 	} else {
@@ -5130,7 +5157,11 @@ PHP_FUNCTION(array_unique)
 	/* go through the sorted array and delete duplicates from the copy */
 	lastkept = arTmp;
 	for (cmpdata = arTmp + 1; Z_TYPE(cmpdata->b.val) != IS_UNDEF; cmpdata++) {
-		if (cmp(&lastkept->b, &cmpdata->b)) {
+		int result = cmp(&lastkept->b, &cmpdata->b);
+		if (UNEXPECTED(EG(exception))) {
+			goto out;
+		}
+		if (result) {
 			lastkept = cmpdata;
 		} else {
 			if (lastkept->i > cmpdata->i) {
