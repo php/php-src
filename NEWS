@@ -249,6 +249,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
 
+- Zip:
+  . Fixed closing a zip stream reporting failure even when it succeeded.
+    (oleksiisavenkov)
+
 
 17 Dec 2026, PHP 8.6.1
 

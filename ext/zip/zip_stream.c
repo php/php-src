@@ -105,7 +105,7 @@ static int php_zip_ops_close(php_stream *stream, int close_handle)
 	if (bailout) {
 		zend_bailout();
 	}
-	return EOF;
+	return 0;
 }
 /* }}} */
 
