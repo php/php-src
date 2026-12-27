@@ -5,7 +5,7 @@ cd "$(dirname "$0")/../../.."
 tmp_dir=/tmp/php-src-download-bundled/boost-context
 rm -rf "$tmp_dir"
 
-revision=refs/tags/boost-1.91.0
+revision=refs/tags/boost-1.93.0
 
 git clone --depth 1 --revision="$revision" https://github.com/boostorg/context.git "$tmp_dir"
 
@@ -15,6 +15,7 @@ cp -R "$tmp_dir"/src/asm Zend/asm
 cd Zend/asm
 
 # remove unneeded files
+rm jump_alpha_sysv_elf_gas.S
 rm jump_arm_aapcs_pe_armasm.asm
 rm jump_arm64_aapcs_pe_armclang.S
 rm jump_i386_ms_pe_clang_gas.S
@@ -22,6 +23,7 @@ rm jump_i386_ms_pe_gas.asm
 rm jump_i386_x86_64_sysv_macho_gas.S
 rm jump_ppc32_ppc64_sysv_macho_gas.S
 rm jump_x86_64_ms_pe_clang_gas.S
+rm make_alpha_sysv_elf_gas.S
 rm make_arm_aapcs_pe_armasm.asm
 rm make_arm64_aapcs_pe_armclang.S
 rm make_i386_ms_pe_clang_gas.S
