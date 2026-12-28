@@ -24,6 +24,11 @@ PHP 8.7 UPGRADE NOTES
     did not function properly.
   . Float to string conversion no longer leaves a trailing zero when rounding
     an exact tie down: sprintf('%.3G', 370500.0) now returns "3.7E+5".
+  . An inherited private method no longer satisfies an abstract method
+    required by a trait, as the using class cannot call it. Such a class now
+    fails to compile unless it implements the method itself or is declared
+    abstract. Previously, it loaded, and the call from the trait threw an
+    Error.
   . Zend Signals has been removed, along with the --disable-zend-signals
     configure option and the "Zend Signal Handling" phpinfo() entry. Signals
     are no longer deferred while the engine runs, including while OPcache
