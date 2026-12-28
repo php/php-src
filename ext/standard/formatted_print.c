@@ -881,6 +881,13 @@ PHP_FUNCTION(fprintf)
 		RETURN_THROWS();
 	}
 
+	/* Converting the arguments can run user code that closes the stream. */
+	php_stream_from_zval_no_verify(stream, ZEND_CALL_ARG(execute_data, 1));
+	if (UNEXPECTED(!stream)) {
+		zend_string_efree(result);
+		RETURN_THROWS();
+	}
+
 	php_stream_write(stream, ZSTR_VAL(result), ZSTR_LEN(result));
 
 	RETVAL_LONG(ZSTR_LEN(result));
@@ -912,6 +919,13 @@ PHP_FUNCTION(vfprintf)
 	result = php_formatted_print(format, format_len, args, argc, -1);
 	efree(args);
 	if (result == NULL) {
+		RETURN_THROWS();
+	}
+
+	/* Converting the arguments can run user code that closes the stream. */
+	php_stream_from_zval_no_verify(stream, ZEND_CALL_ARG(execute_data, 1));
+	if (UNEXPECTED(!stream)) {
+		zend_string_efree(result);
 		RETURN_THROWS();
 	}
 
