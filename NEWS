@@ -279,6 +279,9 @@ PHP                                                                        NEWS
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
+  . Fixed bug GH-26122 (DateTimeZone::getTransitions() treats a transition
+    exactly on $timestampEnd differently for stored and computed transitions).
+    (Nguyễn Trung Dũng)
 
 
 17 Dec 2026, PHP 8.4.29
