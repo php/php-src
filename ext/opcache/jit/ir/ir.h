@@ -56,22 +56,6 @@ extern "C" {
 #ifndef IR_TARGET_TRIPLET
 # if defined(IR_TARGET_X64)
 #  if defined(_WIN32)
-#   define IR_TARGET_TRIPLET "x86-windows-msvc"
-#  elif defined(__APPLE__)
-#   define IR_TARGET_TRIPLET "x86-darwin"
-#  elif defined(__linux__)
-#   define IR_TARGET_TRIPLET "x86-linux-sysv"
-#  elif defined(__FreeBSD__)
-#   define IR_TARGET_TRIPLET "x86-freebsd-sysv"
-#  elif defined(__NetBSD__)
-#   define IR_TARGET_TRIPLET "x86-netbsd-sysv"
-#  elif defined(__OpenBSD__)
-#   define IR_TARGET_TRIPLET "x86-openbsd-sysv"
-#  else
-#   define IR_TARGET_TRIPLET "x86-unknown-sysv"
-#  endif
-# elif defined(IR_TARGET_X86)
-#  if defined(_WIN32)
 #   define IR_TARGET_TRIPLET "x86_64-windows-msvc"
 #  elif defined(__APPLE__)
 #   define IR_TARGET_TRIPLET "x86_64-darwin"
@@ -85,6 +69,22 @@ extern "C" {
 #   define IR_TARGET_TRIPLET "x86_64-openbsd-sysv"
 #  else
 #   define IR_TARGET_TRIPLET "x86_64-unknown-sysv"
+#  endif
+# elif defined(IR_TARGET_X86)
+#  if defined(_WIN32)
+#   define IR_TARGET_TRIPLET "x86-windows-msvc"
+#  elif defined(__APPLE__)
+#   define IR_TARGET_TRIPLET "x86-darwin"
+#  elif defined(__linux__)
+#   define IR_TARGET_TRIPLET "x86-linux-sysv"
+#  elif defined(__FreeBSD__)
+#   define IR_TARGET_TRIPLET "x86-freebsd-sysv"
+#  elif defined(__NetBSD__)
+#   define IR_TARGET_TRIPLET "x86-netbsd-sysv"
+#  elif defined(__OpenBSD__)
+#   define IR_TARGET_TRIPLET "x86-openbsd-sysv"
+#  else
+#   define IR_TARGET_TRIPLET "x86-unknown-sysv"
 #  endif
 # elif defined(IR_TARGET_AARCH64)
 #  if defined(_WIN32)

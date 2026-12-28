@@ -1088,7 +1088,7 @@ int ir_get_target_constraints(ir_ctx *ctx, ir_ref ref, ir_target_constraints *co
 			}
 			break;
 		case IR_VECTOR_COND:
-			flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG;
+			flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG | IR_OP2_MUST_BE_IN_REG | IR_OP3_MUST_BE_IN_REG;
 			break;
 #endif
 	}
@@ -9763,7 +9763,7 @@ void ir_fix_stack_frame(ir_ctx *ctx)
 			additional_size += sizeof(void*) * cc->int_param_regs_count;
 		}
 		if ((ctx->flags2 & (IR_HAS_VA_ARG_FP|IR_HAS_VA_COPY)) && ctx->fp_reg_params < cc->fp_param_regs_count) {
-			additional_size += 16 * cc->int_param_regs_count;
+			additional_size += 16 * cc->fp_param_regs_count;
 		}
 	}
 
@@ -10743,7 +10743,7 @@ void *ir_emit_thunk(ir_code_buffer *code_buffer, void *addr, size_t *size_ptr)
 	}
 
 	*size_ptr = size;
-	code_buffer->pos = (char*)code_buffer->pos + size;
+	code_buffer->pos = (char*)entry + size;
 
 	dasm_free(&dasm_state);
 	ir_mem_flush(entry, size);

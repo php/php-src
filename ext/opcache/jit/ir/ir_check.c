@@ -225,6 +225,7 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 		case IR_SUB_OV:
 		case IR_MUL_OV:
 		case IR_BSWAP:
+		case IR_BITREVERSE:
 		case IR_MIN:
 		case IR_MAX:
 		case IR_PHI:
@@ -392,9 +393,9 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 			}
 			return NULL;
 		case IR_REDUCE:
-			if (IR_IS_TYPE_VECTOR(input_type)
-			 && IR_VECTOR_BASE_TYPE(input_type) != type
-			 && (IR_VECTOR_BASE_TYPE(input_type) != IR_I8 || type != IR_CHAR)) {
+			if (!IR_IS_TYPE_VECTOR(input_type)
+			 || (IR_VECTOR_BASE_TYPE(input_type) != type
+			  && (IR_VECTOR_BASE_TYPE(input_type) != IR_I8 || type != IR_CHAR))) {
 				return "a vector compatible with result";
 			}
 			return NULL;
@@ -572,7 +573,7 @@ static bool ir_check_case_add(ir_arena **arena, ir_check_case **root, uint64_t m
 					p = p->right;
 				} else if (min == p->max + 1) {
 					p->max = max;
-					return p;
+					return 1;
 				} else {
 					q = ir_arena_alloc(arena, sizeof(ir_check_case));
 					p->right = q;
@@ -584,7 +585,7 @@ static bool ir_check_case_add(ir_arena **arena, ir_check_case **root, uint64_t m
 					p = p->left;
 				} else if (max + 1 == p->min) {
 					p->min = min;
-					return p;
+					return 1;
 				} else {
 					q = ir_arena_alloc(arena, sizeof(ir_check_case));
 					p->left = q;
