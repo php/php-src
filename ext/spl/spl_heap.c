@@ -302,6 +302,7 @@ static void *spl_ptr_heap_top(spl_ptr_heap *heap) { /* {{{ */
 static zend_result spl_ptr_heap_delete_top(spl_ptr_heap *heap, void *elem, void *cmp_userdata) { /* {{{ */
 	const size_t limit = (heap->count-1)/2;
 	void *bottom;
+	spl_pqueue_elem removed;
 
 	if (heap->count == 0) {
 		return FAILURE;
@@ -309,11 +310,7 @@ static zend_result spl_ptr_heap_delete_top(spl_ptr_heap *heap, void *elem, void 
 
 	heap->flags |= SPL_HEAP_WRITE_LOCKED;
 
-	if (elem) {
-		spl_heap_elem_copy(heap, elem, spl_heap_elem(heap, 0));
-	} else {
-		heap->dtor(spl_heap_elem(heap, 0));
-	}
+	spl_heap_elem_copy(heap, elem ? elem : &removed, spl_heap_elem(heap, 0));
 
 	bottom = spl_heap_elem(heap, --heap->count);
 
@@ -343,6 +340,9 @@ static zend_result spl_ptr_heap_delete_top(spl_ptr_heap *heap, void *elem, void 
 	void *to = spl_heap_elem(heap, parent_idx);
 	if (to != bottom) {
 		spl_heap_elem_copy(heap, to, bottom);
+	}
+	if (!elem) {
+		heap->dtor(&removed);
 	}
 	return SUCCESS;
 }
