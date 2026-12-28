@@ -11,6 +11,30 @@
 #include "lexbor/css/selectors/selectors.h"
 
 
+static lxb_status_t
+lxb_css_rule_serialize_tree(const lxb_css_rule_t *rule,
+                            lexbor_serialize_cb_f cb, void *ctx);
+
+static lxb_status_t
+lxb_css_rule_serialize_open(const lxb_css_rule_t *rule,
+                            const lxb_css_rule_t **child,
+                            lexbor_serialize_cb_f cb, void *ctx);
+
+static lxb_status_t
+lxb_css_rule_serialize_close(const lxb_css_rule_t *rule,
+                             lexbor_serialize_cb_f cb, void *ctx);
+
+static lxb_status_t
+lxb_css_rule_at_serialize_open(const lxb_css_rule_at_t *at,
+                               const lxb_css_rule_t **child,
+                               lexbor_serialize_cb_f cb, void *ctx);
+
+static lxb_status_t
+lxb_css_rule_style_serialize_open(const lxb_css_rule_style_t *style,
+                                  const lxb_css_rule_t **child,
+                                  lexbor_serialize_cb_f cb, void *ctx);
+
+
 void *
 lxb_css_rule_destroy(lxb_css_rule_t *rule, bool self_destroy)
 {
@@ -99,6 +123,134 @@ lxb_css_rule_serialize_chain(const lxb_css_rule_t *rule,
     }
 
     return LXB_STATUS_OK;
+}
+
+static lxb_status_t
+lxb_css_rule_serialize_tree(const lxb_css_rule_t *rule,
+                            lexbor_serialize_cb_f cb, void *ctx)
+{
+    lxb_status_t status;
+    const lxb_css_rule_t *child;
+    const lxb_css_rule_t *root = rule;
+
+    static const lxb_char_t nl_str[] = "\n";
+
+    for (;;) {
+        status = lxb_css_rule_serialize_open(rule, &child, cb, ctx);
+        if (status != LXB_STATUS_OK) {
+            return status;
+        }
+
+        if (child != NULL) {
+            rule = child;
+            continue;
+        }
+
+        for (;;) {
+            status = lxb_css_rule_serialize_close(rule, cb, ctx);
+            if (status != LXB_STATUS_OK) {
+                return status;
+            }
+
+            if (rule == root) {
+                return LXB_STATUS_OK;
+            }
+
+            if (rule->next != NULL) {
+                lexbor_serialize_write(cb, nl_str, (sizeof(nl_str) - 1),
+                                       ctx, status);
+                rule = rule->next;
+                break;
+            }
+
+            rule = rule->parent;
+        }
+    }
+
+    return LXB_STATUS_OK;
+}
+
+static lxb_status_t
+lxb_css_rule_serialize_open(const lxb_css_rule_t *rule,
+                            const lxb_css_rule_t **child,
+                            lexbor_serialize_cb_f cb, void *ctx)
+{
+    *child = NULL;
+
+    switch (rule->type) {
+        case LXB_CSS_RULE_LIST:
+            *child = lxb_css_rule_list(rule)->first;
+            return LXB_STATUS_OK;
+
+        case LXB_CSS_RULE_AT_RULE:
+            return lxb_css_rule_at_serialize_open(lxb_css_rule_at(rule),
+                                                  child, cb, ctx);
+        case LXB_CSS_RULE_STYLE:
+            return lxb_css_rule_style_serialize_open(lxb_css_rule_style(rule),
+                                                     child, cb, ctx);
+        case LXB_CSS_RULE_BAD_STYLE:
+            return lxb_css_rule_bad_style_serialize(lxb_css_rule_bad_style(rule),
+                                                    cb, ctx);
+        case LXB_CSS_RULE_DECLARATION:
+            return lxb_css_rule_declaration_serialize(lxb_css_rule_declaration(rule),
+                                                      cb, ctx);
+        case LXB_CSS_RULE_DECLARATION_LIST:
+            return lxb_css_rule_declaration_list_serialize(lxb_css_rule_declaration_list(rule),
+                                                           cb, ctx);
+        case LXB_CSS_RULE_STYLESHEET:
+        case LXB_CSS_RULE_UNDEF:
+            break;
+    }
+
+    return LXB_STATUS_ERROR_WRONG_ARGS;
+}
+
+static lxb_status_t
+lxb_css_rule_serialize_close(const lxb_css_rule_t *rule,
+                             lexbor_serialize_cb_f cb, void *ctx)
+{
+    const lxb_css_rule_at_t *at;
+    const lxb_css_rule_list_t *block;
+
+    static const lxb_char_t rc_str[] = "}";
+
+    switch (rule->type) {
+        case LXB_CSS_RULE_AT_RULE:
+            at = lxb_css_rule_at(rule);
+
+            switch (at->type) {
+                case LXB_CSS_AT_RULE__UNDEF:
+                    block = at->u.undef->block;
+                    break;
+
+                case LXB_CSS_AT_RULE__CUSTOM:
+                    block = at->u.custom->block;
+                    break;
+
+                case LXB_CSS_AT_RULE_FONT_FACE:
+                    block = at->u.font_face->block;
+                    break;
+
+                default:
+                    return LXB_STATUS_OK;
+            }
+
+            if (block != NULL) {
+                return cb(rc_str, (sizeof(rc_str) - 1), ctx);
+            }
+
+            return LXB_STATUS_OK;
+
+        case LXB_CSS_RULE_STYLE:
+            if (lxb_css_rule_style(rule)->declarations != NULL) {
+                return cb(rc_str, (sizeof(rc_str) - 1), ctx);
+            }
+
+            return LXB_STATUS_OK;
+
+        default:
+            return LXB_STATUS_OK;
+    }
 }
 
 lxb_css_rule_list_t *
@@ -233,36 +385,7 @@ lxb_status_t
 lxb_css_rule_list_serialize(const lxb_css_rule_list_t *list,
                             lexbor_serialize_cb_f cb, void *ctx)
 {
-    lxb_status_t status;
-    lxb_css_rule_t *rule;
-
-    static const lxb_char_t nl_str[] = "\n";
-
-    rule = list->first;
-
-    if (rule == NULL) {
-        return LXB_STATUS_OK;
-    }
-
-    status = lxb_css_rule_serialize(rule, cb, ctx);
-    if (status != LXB_STATUS_OK) {
-        return status;
-    }
-
-    rule = rule->next;
-
-    while (rule != NULL) {
-        lexbor_serialize_write(cb, nl_str, (sizeof(nl_str) - 1), ctx, status);
-
-        status = lxb_css_rule_serialize(rule, cb, ctx);
-        if (status != LXB_STATUS_OK) {
-            return status;
-        }
-
-        rule = rule->next;
-    }
-
-    return LXB_STATUS_OK;
+    return lxb_css_rule_serialize_tree(lxb_css_rule(list), cb, ctx);
 }
 
 lxb_css_rule_at_t *
@@ -270,22 +393,7 @@ lxb_css_rule_at_destroy(lxb_css_rule_at_t *at, bool self_destroy)
 {
     lxb_css_memory_t *memory = lxb_css_rule(at)->memory;
 
-    switch (at->type) {
-        case LXB_CSS_AT_RULE__UNDEF:
-            (void) lxb_css_at_rule__undef_destroy(memory, at->u.undef, true);
-            break;
-
-        case LXB_CSS_AT_RULE_MEDIA:
-            (void) lxb_css_at_rule_media_destroy(memory, at->u.media, true);
-            break;
-
-        case LXB_CSS_AT_RULE_NAMESPACE:
-            (void) lxb_css_at_rule_namespace_destroy(memory, at->u.ns, true);
-            break;
-
-        case LXB_CSS_AT_RULE__LAST_ENTRY:
-            break;
-    }
+    at->u.user = lxb_css_at_rule_destroy(memory, at->u.user, at->type, true);
 
     if (self_destroy) {
         return lexbor_mraw_free(memory->tree, at);
@@ -298,12 +406,26 @@ lxb_status_t
 lxb_css_rule_at_serialize(const lxb_css_rule_at_t *at, lexbor_serialize_cb_f cb,
                           void *ctx)
 {
+    return lxb_css_rule_serialize_tree(lxb_css_rule(at), cb, ctx);
+}
+
+static lxb_status_t
+lxb_css_rule_at_serialize_open(const lxb_css_rule_at_t *at,
+                               const lxb_css_rule_t **child,
+                               lexbor_serialize_cb_f cb, void *ctx)
+{
     lxb_status_t status;
+    const lexbor_str_t *prelude;
+    const lxb_css_rule_list_t *block;
     const lxb_css_at_rule__undef_t *undef;
     const lxb_css_at_rule__custom_t *custom;
     const lxb_css_entry_at_rule_data_t *data, *undata;
 
     static const lxb_char_t at_str[] = "@";
+    static const lxb_char_t ws_str[] = " ";
+    static const lxb_char_t lb_str[] = "{";
+    static const lxb_char_t sm_str[] = ";";
+    static const lxb_char_t ff_str[] = " {";
 
     data = lxb_css_at_rule_by_id(at->type);
     if (data == NULL) {
@@ -312,27 +434,68 @@ lxb_css_rule_at_serialize(const lxb_css_rule_at_t *at, lexbor_serialize_cb_f cb,
 
     lexbor_serialize_write(cb, at_str, (sizeof(at_str) - 1), ctx, status);
 
-    if (at->type == LXB_CSS_AT_RULE__UNDEF) {
-        undef = at->u.undef;
+    switch (at->type) {
+        case LXB_CSS_AT_RULE__UNDEF:
+            undef = at->u.undef;
 
-        undata = lxb_css_at_rule_by_id(undef->type);
-        if (undata == NULL) {
-            return LXB_STATUS_ERROR_NOT_EXISTS;
-        }
+            undata = lxb_css_at_rule_by_id(undef->type);
+            if (undata == NULL) {
+                return LXB_STATUS_ERROR_NOT_EXISTS;
+            }
 
-        lexbor_serialize_write(cb, undata->name, undata->length, ctx, status);
+            lexbor_serialize_write(cb, undata->name, undata->length,
+                                   ctx, status);
+
+            prelude = &undef->prelude;
+            block = undef->block;
+            break;
+
+        case LXB_CSS_AT_RULE__CUSTOM:
+            custom = at->u.custom;
+
+            lexbor_serialize_write(cb, custom->name.data, custom->name.length,
+                                   ctx, status);
+
+            prelude = &custom->prelude;
+            block = custom->block;
+            break;
+
+        case LXB_CSS_AT_RULE_FONT_FACE:
+            lexbor_serialize_write(cb, data->name, data->length, ctx, status);
+
+            block = at->u.font_face->block;
+
+            if (block != NULL) {
+                lexbor_serialize_write(cb, ff_str, (sizeof(ff_str) - 1),
+                                       ctx, status);
+
+                *child = block->first;
+            }
+
+            return LXB_STATUS_OK;
+
+        default:
+            lexbor_serialize_write(cb, data->name, data->length, ctx, status);
+
+            return data->serialize(at->u.user, cb, ctx);
     }
-    else if (at->type == LXB_CSS_AT_RULE__CUSTOM) {
-        custom = at->u.custom;
 
-        lexbor_serialize_write(cb, custom->name.data,
-                               custom->name.length, ctx, status);
-    }
-    else {
-        lexbor_serialize_write(cb, data->name, data->length, ctx, status);
+    if (prelude->data != NULL) {
+        lexbor_serialize_write(cb, ws_str, (sizeof(ws_str) - 1), ctx, status);
+        lexbor_serialize_write(cb, prelude->data, prelude->length,
+                               ctx, status);
     }
 
-    return data->serialize(at->u.user, cb, ctx);
+    if (block != NULL) {
+        lexbor_serialize_write(cb, lb_str, (sizeof(lb_str) - 1), ctx, status);
+
+        *child = block->first;
+    }
+    else if (at->type == LXB_CSS_AT_RULE__UNDEF) {
+        return cb(sm_str, (sizeof(sm_str) - 1), ctx);
+    }
+
+    return LXB_STATUS_OK;
 }
 
 lxb_status_t
@@ -366,6 +529,14 @@ lxb_status_t
 lxb_css_rule_style_serialize(const lxb_css_rule_style_t *style,
                              lexbor_serialize_cb_f cb, void *ctx)
 {
+    return lxb_css_rule_serialize_tree(lxb_css_rule(style), cb, ctx);
+}
+
+static lxb_status_t
+lxb_css_rule_style_serialize_open(const lxb_css_rule_style_t *style,
+                                  const lxb_css_rule_t **child,
+                                  lexbor_serialize_cb_f cb, void *ctx)
+{
     lxb_status_t status;
 
     static const lxb_char_t lc_str[] = " {";
@@ -395,14 +566,7 @@ lxb_css_rule_style_serialize(const lxb_css_rule_style_t *style,
     if (style->child != NULL && style->child->first != NULL) {
         lexbor_serialize_write(cb, cm_str, (sizeof(cm_str) - 1), ctx, status);
 
-        status = lxb_css_rule_list_serialize(style->child, cb, ctx);
-        if (status != LXB_STATUS_OK) {
-            return status;
-        }
-    }
-
-    if (style->declarations != NULL) {
-        lexbor_serialize_write(cb, rc_str, (sizeof(rc_str) - 1), ctx, status);
+        *child = style->child->first;
     }
 
     return LXB_STATUS_OK;

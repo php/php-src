@@ -43,6 +43,26 @@ extern "C" {
 #include "lexbor/core/base.h"
 
 
+/*
+ * The significant digits lexbor_strtod_internal() keeps; of the others it
+ * only matters whether one of them is not zero.  A caller may keep this
+ * many after the leading zeros and, if a digit after them is not zero,
+ * one digit "1" more, and get the same double.
+ */
+#define LEXBOR_STRTOD_SIGNIFICANT_MAX 800
+
+
+/*
+ * The double nearest to the digits times 10^exp, half way to the even one
+ * (correctly rounded): infinity above the doubles and 0 below them, for any
+ * exp and length.
+ *
+ * @param[in] Decimal digits, ASCII "0" to "9" only.
+ * @param[in] Number of the digits.
+ * @param[in] Decimal exponent.
+ *
+ * @return the double.
+ */
 LXB_API double
 lexbor_strtod_internal(const lxb_char_t *start, size_t length, int exp);
 

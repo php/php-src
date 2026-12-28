@@ -382,7 +382,9 @@ lxb_url_parse_host_ipv6(lxb_url_parser_t *parser, const lxb_char_t *data,
  * If space_as_plus is true, U+0020 SPACE is encoded as '+' before the map is
  * checked.
  *
- * The input is expected to be valid UTF-8; the function does not validate it.
+ * The input is decoded by the UTF-8 decoder of the WHATWG Encoding Standard:
+ * every error in ill-formed UTF-8 is U+FFFD, whose UTF-8 bytes are encoded
+ * in its place.
  *
  * @param[in] Pointer to UTF-8 data. Not NULL.
  * @param[in] Length of data. Can be 0.
@@ -406,7 +408,7 @@ lxb_url_percent_encode_utf_8(const lxb_char_t *data, size_t length,
 /*
  * Percent-encode after encoding.
  *
- * Converts valid UTF-8 data to the specified encoding and appends the
+ * Converts UTF-8 data to the specified encoding and appends the
  * percent-encoded result to str. Each encoded byte for which
  * (url_map[byte] & enmap) is non-zero is written as "%HH" using uppercase
  * hexadecimal digits. If a code point cannot be represented in the target
@@ -418,7 +420,8 @@ lxb_url_percent_encode_utf_8(const lxb_char_t *data, size_t length,
  *
  * If encoding is UTF-8, no conversion is performed. If space_as_plus is true,
  * an encoded U+0020 SPACE is replaced with '+' before the map is checked.
- * The input is expected to be valid UTF-8; the function does not validate it.
+ * The input is decoded by the UTF-8 decoder of the WHATWG Encoding Standard:
+ * every error in ill-formed UTF-8 is U+FFFD.
  *
  * @param[in] Pointer to UTF-8 data. Not NULL.
  * @param[in] Length of data. Can be 0.

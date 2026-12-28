@@ -6,6 +6,10 @@
 
 #include "lexbor/core/mem.h"
 
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    #include <sanitizer/asan_interface.h>
+#endif
+
 
 lexbor_mem_t *
 lexbor_mem_create(void)
@@ -113,11 +117,21 @@ lexbor_mem_chunk_init(lexbor_mem_t *mem,
     }
 
     chunk->length = 0;
-    chunk->data = lexbor_malloc(chunk->size * sizeof(uint8_t));
+    chunk->data = NULL;
+
+    if (chunk->size <= SIZE_MAX - LEXBOR_MEM_CHUNK_GUARD) {
+        chunk->data = lexbor_malloc(chunk->size + LEXBOR_MEM_CHUNK_GUARD);
+    }
 
     if (chunk->data == NULL) {
         chunk->size = 0;
+        return NULL;
     }
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    ASAN_POISON_MEMORY_REGION(chunk->data + chunk->size,
+                              LEXBOR_MEM_CHUNK_GUARD);
+#endif
 
     return chunk->data;
 }

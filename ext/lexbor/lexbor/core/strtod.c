@@ -34,6 +34,7 @@
  */
 
 #include <stdint.h>
+#include <float.h>
 #include <math.h>
 
 #include "lexbor/core/diyfp.h"
@@ -55,8 +56,29 @@
 #define LEXBOR_UINT64_MAX lexbor_uint64_hl(0xFFFFFFFF, 0xFFFFFFFF)
 #define LEXBOR_UINT64_DECIMAL_DIGITS_MAX 19
 
+#define LEXBOR_STRTOD_DIGITS_MAX LEXBOR_STRTOD_SIGNIFICANT_MAX
+
+#define LEXBOR_STRTOD_BIGNUM_LIMBS 128
+
+#define LEXBOR_STRTOD_LEFT_MAX ((size_t) INT_MAX * 2)
+
 #define LEXBOR_DENOM_LOG   3
 #define LEXBOR_DENOM       (1 << LEXBOR_DENOM_LOG)
+
+#define LEXBOR_EXACT_DIGITS_MAX 15
+#define LEXBOR_EXACT_POWER_MAX  22
+
+#if defined(FLT_EVAL_METHOD) && FLT_EVAL_METHOD == 0
+#define LEXBOR_STRTOD_EXACT 1
+#endif
+
+
+typedef struct {
+    uint32_t limbs[LEXBOR_STRTOD_BIGNUM_LIMBS];
+    size_t   length;
+    bool     overflow;
+}
+lexbor_strtod_bignum_t;
 
 
 static lexbor_diyfp_t
@@ -64,7 +86,19 @@ lexbor_strtod_diyfp_read(const lxb_char_t *start, size_t length,
                          int *remaining);
 
 static double
-lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp);
+lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp,
+                           bool *certain);
+
+static double
+lexbor_strtod_bignum_strtod(const lxb_char_t *start, size_t length, int exp,
+                            bool above, double guess);
+
+#ifdef LEXBOR_STRTOD_EXACT
+static const double lexbor_strtod_pow10[LEXBOR_EXACT_POWER_MAX + 1] = {
+    1e0,  1e1,  1e2,  1e3,  1e4,  1e5,  1e6,  1e7,  1e8,  1e9,  1e10, 1e11,
+    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22
+};
+#endif
 
 
 /*
@@ -173,12 +207,9 @@ lexbor_strtod_diyfp_sgnd_size(int order)
     return order - LEXBOR_DBL_EXPONENT_DENORMAL;
 }
 
-/*
- * Returns either the correct double or the double that is just below
- * the correct double.
- */
 static double
-lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp)
+lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp,
+                           bool *certain)
 {
     int magnitude, prec_digits;
     int remaining, dec_exp, adj_exp, orig_e, shift;
@@ -204,6 +235,7 @@ lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp)
     error <<= orig_e - value.exp;
 
     if (exp < LEXBOR_DECIMAL_EXPONENT_MIN) {
+        *certain = true;
         return 0.0;
     }
 
@@ -277,65 +309,315 @@ lexbor_strtod_diyfp_strtod(const lxb_char_t *start, size_t length, int exp)
 
     if (prec_bits >= half_way + error) {
         rounded.significand++;
+        *certain = true;
+    }
+    else {
+        *certain = half_way >= (uint64_t) error
+                   && prec_bits <= half_way - (uint64_t) error;
     }
 
     return lexbor_diyfp_2d(rounded);
 }
 
+static void
+lexbor_strtod_bignum_mul_add(lexbor_strtod_bignum_t *num, uint32_t mul,
+                             uint32_t add)
+{
+    size_t i;
+    uint64_t carry;
+
+    carry = add;
+
+    for (i = 0; i < num->length; i++) {
+        carry += (uint64_t) num->limbs[i] * mul;
+        num->limbs[i] = (uint32_t) carry;
+        carry >>= 32;
+    }
+
+    if (carry != 0) {
+        if (num->length == LEXBOR_STRTOD_BIGNUM_LIMBS) {
+            num->overflow = true;
+            return;
+        }
+
+        num->limbs[num->length++] = (uint32_t) carry;
+    }
+}
+
+static void
+lexbor_strtod_bignum_digits(lexbor_strtod_bignum_t *num,
+                            const lxb_char_t *start, size_t length)
+{
+    size_t i, n;
+    uint32_t chunk, mul;
+
+    num->length = 0;
+    num->overflow = false;
+
+    while (length != 0) {
+        n = (length < 9) ? length : 9;
+
+        chunk = 0;
+        mul = 1;
+
+        for (i = 0; i < n; i++) {
+            chunk = chunk * 10 + (uint32_t) (start[i] - '0');
+            mul *= 10;
+        }
+
+        lexbor_strtod_bignum_mul_add(num, mul, chunk);
+
+        start += n;
+        length -= n;
+    }
+}
+
+static void
+lexbor_strtod_bignum_pow5(lexbor_strtod_bignum_t *num, unsigned exp)
+{
+    static const uint32_t pow5[14] = {
+        1, 5, 25, 125, 625, 3125, 15625, 78125, 390625, 1953125, 9765625,
+        48828125, 244140625, 1220703125
+    };
+
+    while (exp >= 13) {
+        lexbor_strtod_bignum_mul_add(num, pow5[13], 0);
+        exp -= 13;
+    }
+
+    if (exp != 0) {
+        lexbor_strtod_bignum_mul_add(num, pow5[exp], 0);
+    }
+}
+
+static void
+lexbor_strtod_bignum_shift(lexbor_strtod_bignum_t *num, unsigned shift)
+{
+    size_t i, words;
+    unsigned bits;
+    uint32_t top;
+
+    if (num->length == 0) {
+        return;
+    }
+
+    words = shift / 32;
+    bits = shift % 32;
+
+    top = (bits != 0) ? num->limbs[num->length - 1] >> (32 - bits) : 0;
+
+    if (num->length + words + (top != 0) > LEXBOR_STRTOD_BIGNUM_LIMBS) {
+        num->overflow = true;
+        return;
+    }
+
+    if (top != 0) {
+        num->limbs[num->length + words] = top;
+    }
+
+    for (i = num->length; i > 0; i--) {
+        num->limbs[i - 1 + words] = num->limbs[i - 1] << bits;
+
+        if (bits != 0 && i > 1) {
+            num->limbs[i - 1 + words] |= num->limbs[i - 2] >> (32 - bits);
+        }
+    }
+
+    for (i = 0; i < words; i++) {
+        num->limbs[i] = 0;
+    }
+
+    num->length += words + (top != 0);
+}
+
+static int
+lexbor_strtod_bignum_compare(const lexbor_strtod_bignum_t *a,
+                             const lexbor_strtod_bignum_t *b)
+{
+    size_t i;
+
+    if (a->length != b->length) {
+        return (a->length < b->length) ? -1 : 1;
+    }
+
+    for (i = a->length; i > 0; i--) {
+        if (a->limbs[i - 1] != b->limbs[i - 1]) {
+            return (a->limbs[i - 1] < b->limbs[i - 1]) ? -1 : 1;
+        }
+    }
+
+    return 0;
+}
+
+static double
+lexbor_strtod_bignum_strtod(const lxb_char_t *start, size_t length, int exp,
+                            bool above, double guess)
+{
+    int cmp, e2;
+    long long pow2_value, pow2_half;
+    uint64_t bits, m;
+    double next;
+    lexbor_strtod_bignum_t value, half;
+
+    union {
+        double   d;
+        uint64_t u64;
+    }
+    u;
+
+    u.d = guess;
+    bits = u.u64;
+
+    if ((bits & LEXBOR_DBL_EXPONENT_MASK) == LEXBOR_DBL_EXPONENT_MASK) {
+        return guess;
+    }
+
+    if ((bits & LEXBOR_DBL_EXPONENT_MASK) == 0) {
+        m = bits & LEXBOR_DBL_SIGNIFICAND_MASK;
+        e2 = LEXBOR_DBL_EXPONENT_DENORMAL;
+    }
+    else {
+        m = (bits & LEXBOR_DBL_SIGNIFICAND_MASK) | LEXBOR_DBL_HIDDEN_BIT;
+        e2 = (int) ((bits & LEXBOR_DBL_EXPONENT_MASK)
+                    >> LEXBOR_DBL_SIGNIFICAND_SIZE)
+             - LEXBOR_DBL_EXPONENT_BIAS;
+    }
+
+    u.u64 = bits + 1;
+    next = u.d;
+
+    lexbor_strtod_bignum_digits(&value, start, length);
+
+    half.limbs[0] = (uint32_t) (2 * m + 1);
+    half.limbs[1] = (uint32_t) ((2 * m + 1) >> 32);
+    half.length = (half.limbs[1] != 0) ? 2 : 1;
+    half.overflow = false;
+
+    pow2_half = (long long) e2 - 1;
+
+    if (exp >= 0) {
+        lexbor_strtod_bignum_pow5(&value, (unsigned) exp);
+        pow2_value = exp;
+    }
+    else {
+        lexbor_strtod_bignum_pow5(&half, (unsigned) -exp);
+        pow2_value = 0;
+        pow2_half -= exp;
+    }
+
+    if (pow2_value > pow2_half) {
+        lexbor_strtod_bignum_shift(&value, (unsigned) (pow2_value - pow2_half));
+    }
+    else {
+        lexbor_strtod_bignum_shift(&half, (unsigned) (pow2_half - pow2_value));
+    }
+
+    if (value.overflow || half.overflow) {
+        return guess;
+    }
+
+    cmp = lexbor_strtod_bignum_compare(&value, &half);
+
+    if (cmp == 0 && above) {
+        cmp = 1;
+    }
+
+    if (cmp < 0) {
+        return guess;
+    }
+
+    if (cmp > 0) {
+        return next;
+    }
+
+    return ((m & 1) == 0) ? guess : next;
+}
+
 double
 lexbor_strtod_internal(const lxb_char_t *start, size_t length, int exp)
 {
+    bool above, certain;
     size_t left, right;
-    const lxb_char_t *p, *e, *b;
+    double guess;
+    long long order;
+    const lxb_char_t *p, *e;
 
     /* Trim leading zeroes. */
 
     p = start;
     e = p + length;
 
-    while (p < e) {
-        if (*p != '0') {
-            start = p;
-            break;
-        }
-
+    while (p < e && *p == '0') {
         p++;
     }
 
+    if (p == e) {
+        return 0.0;
+    }
+
+    start = p;
     left = e - p;
 
-    /* Trim trailing zeroes. */
+    p = e - 1;
 
-    b = start;
-    p = b + left - 1;
-
-    while (p > b) {
-        if (*p != '0') {
-            break;
-        }
-
+    while (*p == '0') {
         p--;
     }
 
-    right = p - b + 1;
+    right = p - start + 1;
 
-    length = right;
-
-    if (length == 0) {
-        return 0.0;
+    if (left > LEXBOR_STRTOD_LEFT_MAX) {
+        left = LEXBOR_STRTOD_LEFT_MAX;
     }
 
-    exp += (int) (left - right);
+    order = (long long) exp + (long long) left;
 
-    if (exp + (int) length - 1 >= LEXBOR_DECIMAL_POWER_MAX) {
+    if (order - 1 >= LEXBOR_DECIMAL_POWER_MAX) {
         return INFINITY;
     }
 
-    if (exp + (int) length <= LEXBOR_DECIMAL_POWER_MIN) {
+    if (order <= LEXBOR_DECIMAL_POWER_MIN) {
         return 0.0;
     }
 
-    return lexbor_strtod_diyfp_strtod(start, length, exp);
+    above = false;
+
+    if (right > LEXBOR_STRTOD_DIGITS_MAX) {
+        right = LEXBOR_STRTOD_DIGITS_MAX;
+        above = true;
+    }
+
+    length = right;
+    exp = (int) (order - (long long) right);
+
+#ifdef LEXBOR_STRTOD_EXACT
+    if (length <= LEXBOR_EXACT_DIGITS_MAX
+        && exp >= -LEXBOR_EXACT_POWER_MAX && exp <= LEXBOR_EXACT_POWER_MAX)
+    {
+        uint64_t significand;
+
+        significand = 0;
+        e = start + length;
+
+        for (p = start; p < e; p++) {
+            significand = significand * 10 + (*p - '0');
+        }
+
+        if (exp >= 0) {
+            return (double) significand * lexbor_strtod_pow10[exp];
+        }
+
+        return (double) significand / lexbor_strtod_pow10[-exp];
+    }
+#endif
+
+    guess = lexbor_strtod_diyfp_strtod(start, length, exp, &certain);
+
+    if (certain) {
+        return guess;
+    }
+
+    return lexbor_strtod_bignum_strtod(start, length, exp, above, guess);
 }
 
 #undef LEXBOR_DECIMAL_POWER_MAX
@@ -343,6 +625,13 @@ lexbor_strtod_internal(const lxb_char_t *start, size_t length, int exp)
 
 #undef LEXBOR_UINT64_MAX
 #undef LEXBOR_UINT64_DECIMAL_DIGITS_MAX
+#undef LEXBOR_STRTOD_DIGITS_MAX
+#undef LEXBOR_STRTOD_BIGNUM_LIMBS
+#undef LEXBOR_STRTOD_LEFT_MAX
+
+#undef LEXBOR_EXACT_DIGITS_MAX
+#undef LEXBOR_EXACT_POWER_MAX
+#undef LEXBOR_STRTOD_EXACT
 
 #undef LEXBOR_DENOM_LOG
 #undef LEXBOR_DENOM
