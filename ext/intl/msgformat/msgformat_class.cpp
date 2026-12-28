@@ -13,6 +13,7 @@
  */
 
 #include <unicode/unum.h>
+#include <unicode/timezone.h>
 
 #include "msgformat_class.h"
 #include "php_intl.h"
@@ -24,7 +25,7 @@ END_EXTERN_C()
 
 #include <zend_exceptions.h>
 
-zend_class_entry *MessageFormatter_ce_ptr = NULL;
+zend_class_entry *MessageFormatter_ce_ptr = nullptr;
 static zend_object_handlers MessageFormatter_handlers;
 
 /*
@@ -66,21 +67,29 @@ static zend_object *MessageFormatter_object_clone(zend_object *object)
 	/* clone standard parts */
 	zend_objects_clone_members(&new_mfo->zo, &mfo->zo);
 
-	if (mfo->mf_data.orig_format != NULL) {
+	if (mfo->mf_data.orig_format != nullptr) {
 		new_mfo->mf_data.orig_format = estrndup(mfo->mf_data.orig_format, mfo->mf_data.orig_format_len);
 		new_mfo->mf_data.orig_format_len = mfo->mf_data.orig_format_len;
 	}
 	new_mfo->mf_data.tz_set = mfo->mf_data.tz_set;
+	if (mfo->mf_data.tz != nullptr) {
+		new_mfo->mf_data.tz = mfo->mf_data.tz->clone();
+		if (UNEXPECTED(new_mfo->mf_data.tz == nullptr)) {
+			zend_throw_error(nullptr, "Failed to clone MessageFormatter");
+			return new_obj;
+		}
+	}
+	new_mfo->mf_data.tz_explicit = mfo->mf_data.tz_explicit;
 
 	/* clone formatter object */
-	if (MSG_FORMAT_OBJECT(mfo) != NULL) {
+	if (MSG_FORMAT_OBJECT(mfo) != nullptr) {
 		MSG_FORMAT_OBJECT(new_mfo) = static_cast<MessageFormat *>(MSG_FORMAT_OBJECT(mfo)->clone());
 
-		if (MSG_FORMAT_OBJECT(new_mfo) == NULL) {
-			zend_throw_error(NULL, "Failed to clone MessageFormatter");
+		if (MSG_FORMAT_OBJECT(new_mfo) == nullptr) {
+			zend_throw_error(nullptr, "Failed to clone MessageFormatter");
 		}
 	} else {
-		zend_throw_error(NULL, "Cannot clone uninitialized MessageFormatter");
+		zend_throw_error(nullptr, "Cannot clone uninitialized MessageFormatter");
 	}
 	return new_obj;
 }
