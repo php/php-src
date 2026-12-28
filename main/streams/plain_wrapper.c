@@ -1396,6 +1396,8 @@ static int php_plain_files_rename(php_stream_wrapper *wrapper, const char *url_f
 #  endif
 					if (success) {
 						VCWD_UNLINK(url_from);
+						/* Clear stat cache (and realpath cache) */
+						php_clear_stat_cache(1, NULL, 0);
 					}
 				} else {
 					php_error_docref2(NULL, url_from, url_to, E_WARNING, "%s",
