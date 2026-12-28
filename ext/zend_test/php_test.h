@@ -58,6 +58,7 @@ ZEND_BEGIN_MODULE_GLOBALS(zend_test)
 	HashTable *global_weakmap;
 	int replace_zend_execute_ex;
 	int register_passes;
+	bool register_warning_pass;
 	bool rearm_vm_interrupt;
 	bool print_stderr_mshutdown;
 	bool warn_on_startup;

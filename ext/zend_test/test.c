@@ -130,6 +130,11 @@ static void pass2(zend_script *script, void *context)
 	php_printf("pass2\n");
 }
 
+static void warning_pass(zend_script *script, void *context)
+{
+	zend_error_at(E_WARNING, script->filename, 1, "Warning emitted by optimizer pass");
+}
+
 static ZEND_FUNCTION(zend_test_deprecated)
 {
 	zval *arg1;
@@ -1581,6 +1586,7 @@ PHP_INI_BEGIN()
 	PHP_INI_ENTRY("zend_test.register_system_entropy", "0", PHP_INI_SYSTEM, NULL)
 	STD_PHP_INI_BOOLEAN("zend_test.replace_zend_execute_ex", "0", PHP_INI_SYSTEM, OnUpdateBool, replace_zend_execute_ex, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.register_passes", "0", PHP_INI_SYSTEM, OnUpdateBool, register_passes, zend_zend_test_globals, zend_test_globals)
+	STD_PHP_INI_BOOLEAN("zend_test.register_warning_pass", "0", PHP_INI_SYSTEM, OnUpdateBool, register_warning_pass, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.rearm_vm_interrupt", "0", PHP_INI_SYSTEM, OnUpdateBool, rearm_vm_interrupt, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.print_stderr_mshutdown", "0", PHP_INI_SYSTEM, OnUpdateBool, print_stderr_mshutdown, zend_zend_test_globals, zend_test_globals)
 #ifdef HAVE_COPY_FILE_RANGE
@@ -1796,6 +1802,10 @@ PHP_MINIT_FUNCTION(zend_test)
 	if (ZT_G(register_passes)) {
 		zend_optimizer_register_pass(pass1);
 		zend_optimizer_register_pass(pass2);
+	}
+
+	if (ZT_G(register_warning_pass)) {
+		zend_optimizer_register_pass(warning_pass);
 	}
 
 	if (ZT_G(rearm_vm_interrupt)) {
