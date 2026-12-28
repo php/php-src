@@ -21,10 +21,6 @@ tar="${tar:-$(which tar)}"
 md5sum="$(which md5sum)"
 md5sum="${md5sum:-$(which md5)}"
 
-# GNU touch is preferred since it handles local TZ in timestamps
-touch="$(which gtouch)"
-touch="${touch:-$(which touch)}"
-
 if [[ $($tar --version) == *"bsdtar"* ]]; then
   echo "Found bsdtar at $tar, but this script needs GNU tar."
   exit 1
@@ -174,13 +170,6 @@ fi
 # Remove not needed files.
 rm -rf autom4te.cache/
 
-# Reset the modification and access times of all files to be packaged.
-commitDate="$(git log -1 --format=%cI $treeish)"
-echo ""
-echo "makedist: Resetting the modification and access times of package files to $commitDate"
-"$touch" -c -d"$commitDate" NEWS
-find . -exec "$touch" -r NEWS -c {} \;
-
 cd ..
 
 echo ""
@@ -188,7 +177,10 @@ echo "makedist: Creating $prefix.tar archive."
 # File modes must not depend on the user, the umask, the tar.umask setting of Git,
 # or a setgid bit inherited from the parent directory. Without --mode, files
 # created by re2c are only readable by their owner.
-"$tar" cf "$prefix".tar --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,ug-s --sort=name "$prefix"
+#
+# Git sets the modification time of all exported files to the commit date. Use the
+# one of NEWS for all files, including the generated ones.
+"$tar" cf "$prefix".tar --format=gnu --owner=0 --group=0 --numeric-owner --mode=u=rwX,go=rX,ug-s --mtime="./$prefix/NEWS" --sort=name "$prefix"
 rm -rf "$prefix" "$prefix".tar.*
 
 echo "makedist: Creating $prefix.tar.gz archive."
