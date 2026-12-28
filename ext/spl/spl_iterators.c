@@ -2810,17 +2810,34 @@ static zend_result spl_append_it_next_iterator(spl_dual_it_object *intern) /* {{
 		}
 	}
 	if (intern->u.append.iterator->funcs->valid(intern->u.append.iterator) == SUCCESS) {
-		zval *it;
+		zval *it, inner;
 
 		it  = intern->u.append.iterator->funcs->get_current_data(intern->u.append.iterator);
+		ZVAL_DEREF(it);
 		/* getArrayIterator() exposes the storage, so it may hold any value. */
 		if (Z_TYPE_P(it) != IS_OBJECT || !instanceof_function(Z_OBJCE_P(it), zend_ce_traversable)) {
 			zend_type_error("AppendIterator::getArrayIterator() must only contain iterators, %s given", zend_zval_value_name(it));
 			return FAILURE;
 		}
-		ZVAL_COPY(&intern->inner.zobject, it);
-		intern->inner.ce = Z_OBJCE_P(it);
-		intern->inner.iterator = intern->inner.ce->get_iterator(intern->inner.ce, it, 0);
+		ZVAL_COPY(&inner, it);
+		while (instanceof_function(Z_OBJCE(inner), zend_ce_aggregate)) {
+			zval aggregate = inner;
+			zend_result result = spl_get_iterator_from_aggregate(&inner, Z_OBJCE(aggregate), Z_OBJ(aggregate));
+			if (result == SUCCESS && Z_OBJ(inner) == Z_OBJ(aggregate)) {
+				zend_throw_exception_ex(spl_ce_LogicException, 0,
+					"%s::getIterator() must not return the object itself",
+					ZSTR_VAL(Z_OBJCE(aggregate)->name));
+				zval_ptr_dtor(&inner);
+				result = FAILURE;
+			}
+			zval_ptr_dtor(&aggregate);
+			if (result == FAILURE) {
+				return FAILURE;
+			}
+		}
+		ZVAL_COPY_VALUE(&intern->inner.zobject, &inner);
+		intern->inner.ce = Z_OBJCE(inner);
+		intern->inner.iterator = intern->inner.ce->get_iterator(intern->inner.ce, &intern->inner.zobject, 0);
 		spl_dual_it_rewind(intern);
 		return SUCCESS;
 	} else {

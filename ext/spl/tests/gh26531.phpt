@@ -35,10 +35,45 @@ $it->append(new ArrayIterator([3]));
 var_dump($it->current());
 
 echo "-- IteratorAggregate still works --\n";
+class Outer implements IteratorAggregate {
+    public function getIterator(): Traversable {
+        return new ArrayObject([6]);
+    }
+}
 $it = new AppendIterator();
 $it->getArrayIterator()->append(new ArrayObject([4, 5]));
+$it->getArrayIterator()->append(new Outer);
 foreach ($it as $v) {
     var_dump($v);
+    var_dump(get_class($it->getInnerIterator()));
+}
+
+echo "-- IteratorAggregate that returns itself --\n";
+class Itself implements IteratorAggregate {
+    public function getIterator(): Traversable {
+        return $this;
+    }
+}
+$it = new AppendIterator();
+$it->getArrayIterator()->append(new Itself);
+try {
+    $it->rewind();
+} catch (LogicException $e) {
+    echo $e->getMessage(), "\n";
+}
+var_dump($it->getInnerIterator());
+
+echo "-- references --\n";
+$valid = new ArrayIterator([7]);
+$invalid = 42;
+$it = new AppendIterator();
+$it->getArrayIterator()->__construct([&$valid, &$invalid]);
+try {
+    foreach ($it as $v) {
+        var_dump($v);
+    }
+} catch (TypeError $e) {
+    echo $e->getMessage(), "\n";
 }
 
 ?>
@@ -63,4 +98,14 @@ AppendIterator::getArrayIterator() must only contain iterators, stdClass given
 int(3)
 -- IteratorAggregate still works --
 int(4)
+string(13) "ArrayIterator"
 int(5)
+string(13) "ArrayIterator"
+int(6)
+string(13) "ArrayIterator"
+-- IteratorAggregate that returns itself --
+Itself::getIterator() must not return the object itself
+NULL
+-- references --
+int(7)
+AppendIterator::getArrayIterator() must only contain iterators, int given
