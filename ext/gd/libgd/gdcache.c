@@ -59,7 +59,7 @@ gdCache_head_t *gdCacheCreate(int size, gdCacheTestFn_t gdCacheTest, gdCacheFetc
 {
     gdCache_head_t *head;
 
-    head = (gdCache_head_t *)gdMalloc(sizeof(gdCache_head_t));
+    head = (gdCache_head_t *)gdPMalloc(sizeof(gdCache_head_t));
     if (!head) {
         return NULL;
     }
@@ -82,9 +82,9 @@ void gdCacheDelete(gdCache_head_t *head)
         (*(head->gdCacheRelease))(elem->userdata);
         prev = elem;
         elem = elem->next;
-        gdFree((char *)prev);
+        gdPFree((char *)prev);
     }
-    gdFree((char *)head);
+    gdPFree((char *)head);
 }
 
 void *gdCacheGet(gdCache_head_t *head, void *keydata)
@@ -118,7 +118,7 @@ void *gdCacheGet(gdCache_head_t *head, void *keydata)
 
     if (i < head->size) {
         /* cache still growing - add new elem */
-        elem = (gdCache_element_t *)gdMalloc(sizeof(gdCache_element_t));
+        elem = (gdCache_element_t *)gdPMalloc(sizeof(gdCache_element_t));
         if (!elem) {
             (*(head->gdCacheRelease))(userdata);
             return NULL;
