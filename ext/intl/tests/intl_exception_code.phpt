@@ -48,7 +48,7 @@ try {
 // Constructor failure reported without an exception, then thrown by the caller
 ini_set('intl.use_exceptions', 0);
 try {
-    intlgregcal_create_instance(new DateTimeZone('CEST'));
+    intlgregcal_create_instance(new DateTimeZone('+24:00'));
 } catch (IntlException $e) {
     echo intl_error_name($e->getCode()), PHP_EOL;
 }

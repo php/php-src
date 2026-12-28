@@ -30,6 +30,19 @@ using icu::UnicodeString;
 
 #include "zend_portability.h"
 
+/* {{{ timezone_format_offset_id */
+static int32_t timezone_format_offset_id(char *buf, size_t size, int offset)
+{
+	int		seconds = abs(offset);
+	int32_t	len = slprintf(buf, size, "GMT%c%02d:%02d",
+		offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
+	if (seconds % 60 != 0) {
+		len += slprintf(buf + len, size - len, ":%02d", seconds % 60);
+	}
+	return len;
+}
+/* }}} */
+
 /* {{{ timezone_convert_datetimezone
  *      The timezone in DateTime and DateTimeZone is not unified. */
 TimeZone *timezone_convert_datetimezone(
@@ -60,13 +73,8 @@ TimeZone *timezone_convert_datetimezone(
 				return NULL;
 			}
 
-			int seconds = abs((int)offset);
 			id = offset_id;
-			id_len = slprintf(id, sizeof(offset_id), "GMT%c%02d:%02d",
-				offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
-			if (seconds % 60 != 0) {
-				id_len += slprintf(id + id_len, sizeof(offset_id) - id_len, ":%02d", seconds % 60);
-			}
+			id_len = timezone_format_offset_id(offset_id, sizeof(offset_id), (int)offset);
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
@@ -79,6 +87,15 @@ TimeZone *timezone_convert_datetimezone(
 
 	UnicodeString s = UnicodeString(id, id_len, US_INV);
 	timeZone = TimeZone::createTimeZone(s);
+	if (type == TIMELIB_ZONETYPE_ABBR && *timeZone == TimeZone::getUnknown()) {
+		/* ICU does not know every abbreviation (Z, CEST). ext/date treats them as fixed offsets. */
+		timelib_sll offset = is_datetime
+			? ((php_date_obj*)object)->time->z + 3600 * ((php_date_obj*)object)->time->dst
+			: ((php_timezone_obj*)object)->tzi.z.utc_offset + 3600 * ((php_timezone_obj*)object)->tzi.z.dst;
+		id_len = timezone_format_offset_id(offset_id, sizeof(offset_id), (int)offset);
+		delete timeZone;
+		timeZone = TimeZone::createTimeZone(UnicodeString(offset_id, id_len, US_INV));
+	}
 	if (*timeZone == TimeZone::getUnknown()) {
 		spprintf(&message, 0, "time zone id '%s' "
 			"extracted from ext/date DateTimeZone not recognized", id);
