@@ -127,8 +127,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     and to declare the globals with ZEND_MODULE_GLOBALS_EX() instead of
     ZEND_MODULE_GLOBALS(). Such fields will be automatically zeroed between
     requests.
-  . zend_suppress_exception(), zend_restore_exception() to temporarily clear an
-    exception around a function call.
+  . Added the zend_suppress_exception() and zend_restore_exception() functions,
+    and the zend_suppressed_exception type to temporarily clear an exception
+    around a function call.
   . zend_is_uncatchable() to check if an exception can be caught.
 
 - Deprecated:
