@@ -27,6 +27,10 @@ fwrite($socket, "12345");
 var_dump(stream_get_meta_data($client));
 
 echo "\n\nRead some data from the client:\n";
+/* The data may take longer than the 1 ms timeout to arrive. */
+$read = [$client];
+$write = $except = null;
+stream_select($read, $write, $except, 10);
 fread($client, 5);
 var_dump(stream_get_meta_data($client));
 
