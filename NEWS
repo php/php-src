@@ -76,6 +76,9 @@ PHP                                                                        NEWS
     false when the multiplier is -1. (Xuyang Zhang)
   . Fixed IntlTimeZone::getWindowsID() and getIDForWindowsID() keeping the
     error message of an earlier call after they succeed. (Anthony14FR)
+  . Fixed conversion of DateTime and DateTimeZone objects failing for time zone
+    abbreviations that ICU does not know, such as Z.
+    (Chris Abner Herrera Navarro)
 
 - LDAP:
   . Fixed use-after-free when using an LDAP\ResultEntry after its result was
