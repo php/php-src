@@ -1058,6 +1058,13 @@ ZEND_METHOD(Generator, throw)
 	if (generator->execute_data) {
 		zend_generator *root = zend_generator_get_current(generator);
 
+		/* Updating the root resumes the generator if the one it delegates to was
+		 * aborted, which can close it */
+		if (UNEXPECTED(!generator->execute_data)) {
+			zend_throw_exception_object(exception);
+			return;
+		}
+
 		if (zend_generator_throw_exception(root, exception) == FAILURE) {
 			return;
 		}
