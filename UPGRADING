@@ -264,6 +264,11 @@ PHP 8.7 UPGRADE NOTES
     clusters, the grapheme counterpart of str_pad() and mb_str_pad().
     RFC: https://wiki.php.net/rfc/grapheme_str_pad
 
+- Standard:
+  . Added array_flatten() to flatten nested arrays into a list. The function
+    discards all keys. The optional $depth argument limits how many nesting
+    levels it flattens. By default, there is no limit.
+
 ========================================
 7. New Classes and Interfaces
 ========================================
