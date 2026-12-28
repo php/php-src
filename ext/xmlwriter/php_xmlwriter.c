@@ -61,11 +61,10 @@ static zend_always_inline void xmlwriter_destroy_libxml_objects(ze_xmlwriter_obj
 static int xmlwriter_output_write(void *context, const char *buffer, int len)
 {
 	ze_xmlwriter_object *intern = context;
-	bool was_in_callback = intern->in_callback;
 
-	intern->in_callback = true;
+	intern->callback_depth++;
 	int written = intern->write_callback(intern->callback_context, buffer, len);
-	intern->in_callback = was_in_callback;
+	intern->callback_depth--;
 
 	return written;
 }
@@ -73,11 +72,10 @@ static int xmlwriter_output_write(void *context, const char *buffer, int len)
 static int xmlwriter_output_close(void *context)
 {
 	ze_xmlwriter_object *intern = context;
-	bool was_in_callback = intern->in_callback;
 
-	intern->in_callback = true;
+	intern->callback_depth++;
 	int result = intern->close_callback(intern->callback_context);
-	intern->in_callback = was_in_callback;
+	intern->callback_depth--;
 
 	return result;
 }
@@ -110,7 +108,7 @@ static xmlTextWriterPtr xmlwriter_open_file(const char *file, xmlOutputBufferPtr
 
 static bool xmlwriter_check_can_reopen(const ze_xmlwriter_object *intern)
 {
-	if (UNEXPECTED(intern->in_callback)) {
+	if (UNEXPECTED(intern->callback_depth > 0)) {
 		zend_throw_error(NULL, "Cannot reopen XMLWriter while it is writing");
 		return false;
 	}

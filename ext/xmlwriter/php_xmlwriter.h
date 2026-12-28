@@ -38,7 +38,8 @@ typedef struct _ze_xmlwriter_object {
 	xmlOutputWriteCallback write_callback;
 	xmlOutputCloseCallback close_callback;
 	void *callback_context;
-	bool in_callback;
+	/* Number of running callbacks. This is not a flag because callbacks can overlap when they suspend fibers. */
+	uint32_t callback_depth;
 	xmlTextWriterPtr ptr;
 	xmlBufferPtr output;
 	zend_object std;
