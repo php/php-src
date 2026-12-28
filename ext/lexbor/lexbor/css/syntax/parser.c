@@ -1858,6 +1858,8 @@ begin:
                 rule->state = rule->cbx.cb->failed;
                 rule->begin = token->offset;
                 rule->context = NULL;
+                rule->skip_consume = false;
+                rule->important = false;
                 rule->failed = true;
 
                 parser->offset.value_end = 0;

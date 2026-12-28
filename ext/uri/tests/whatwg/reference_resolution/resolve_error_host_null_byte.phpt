@@ -13,4 +13,4 @@ try {
 
 ?>
 --EXPECT--
-Uri\WhatWg\InvalidUrlException: The specified URI is malformed (DomainInvalidCodePoint)
+Uri\WhatWg\InvalidUrlException: The specified URI is malformed (DomainToAscii)

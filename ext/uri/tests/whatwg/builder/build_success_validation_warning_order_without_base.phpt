@@ -42,8 +42,17 @@ object(Uri\WhatWg\Url)#%d (%d) {
   ["fragment"]=>
   NULL
 }
-array(2) {
+array(3) {
   [0]=>
+  object(Uri\WhatWg\UrlValidationError)#%d (%d) {
+    ["context"]=>
+    string(10) "127.0.0.1."
+    ["type"]=>
+    enum(Uri\WhatWg\UrlValidationErrorType::DomainToAscii)
+    ["failure"]=>
+    bool(false)
+  }
+  [1]=>
   object(Uri\WhatWg\UrlValidationError)#%d (%d) {
     ["context"]=>
     string(0) ""
@@ -52,7 +61,7 @@ array(2) {
     ["failure"]=>
     bool(false)
   }
-  [1]=>
+  [2]=>
   object(Uri\WhatWg\UrlValidationError)#%d (%d) {
     ["context"]=>
     string(8) "\newPath"

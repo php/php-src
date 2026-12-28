@@ -95,8 +95,12 @@ lexbor_array_expand(lexbor_array_t *array, size_t up_to)
 lxb_status_t
 lexbor_array_push(lexbor_array_t *array, void *value)
 {
+    size_t up_to;
+
     if (array->length >= array->size) {
-        if ((lexbor_array_expand(array, 128) == NULL)) {
+        up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_expand(array, up_to) == NULL)) {
             return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
         }
     }

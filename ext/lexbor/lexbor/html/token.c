@@ -8,6 +8,7 @@
 #include "lexbor/html/tokenizer.h"
 
 #ifndef LEXBOR_DISABLE_INTERNAL_EXTERN
+    LXB_EXTERN const lxb_char_t lexbor_tokenizer_chars_map[256];
     LXB_EXTERN const lxb_char_t lexbor_str_res_map_lowercase[256];
     LXB_EXTERN const lxb_char_t lexbor_str_res_ansi_replacement_character[4];
     LXB_EXTERN const lxb_char_t lexbor_str_res_map_num[256];
@@ -190,6 +191,37 @@ lxb_html_token_make_text_replace_null(lxb_html_token_t *token,
 
     str->data[len] = 0x00;
     str->length = len;
+
+    return LXB_STATUS_OK;
+}
+
+lxb_status_t
+lxb_html_token_make_text_ws(lxb_html_token_t *token, lexbor_str_t *str,
+                            lexbor_mraw_t *mraw)
+{
+    lxb_char_t *p, c;
+    const lxb_char_t *data = token->text_start;
+    const lxb_char_t *end = token->text_end;
+
+    (void) lexbor_str_init(str, mraw, end - data);
+    if (str->data == NULL) {
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
+    }
+
+    p = str->data;
+
+    while (data < end) {
+        c = *data++;
+
+        if (lexbor_tokenizer_chars_map[c]
+            == LEXBOR_STR_RES_MAP_CHAR_WHITESPACE)
+        {
+            *p++ = c;
+        }
+    }
+
+    *p = 0x00;
+    str->length = p - str->data;
 
     return LXB_STATUS_OK;
 }

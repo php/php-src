@@ -71,6 +71,7 @@ lxb_css_selector_attribute_t;
 typedef struct {
     unsigned type;
     void     *data;
+    bool     featureless;
 }
 lxb_css_selector_pseudo_t;
 
@@ -274,6 +275,9 @@ lxb_css_selector_list_append_next(lxb_css_selector_list_t *dist,
 
 LXB_API void
 lxb_css_selector_append_next(lxb_css_selector_t *dist, lxb_css_selector_t *src);
+
+LXB_API bool
+lxb_css_selector_compound_featureless(const lxb_css_selector_t *selector);
 
 
 #ifdef __cplusplus

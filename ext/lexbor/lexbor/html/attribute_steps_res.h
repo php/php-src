@@ -311,9 +311,9 @@ static const lxb_dom_document_attr_mutation_cb_t lxb_html_attribute_steps_res_de
     /* LXB_TAG_OL */
     {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
     /* LXB_TAG_OPTGROUP */
-    {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
+    {.change = NULL, .append = lxb_html_opt_group_attr_steps_change, .remove = lxb_html_opt_group_attr_steps_change, .replace = NULL},
     /* LXB_TAG_OPTION */
-    {.change = lxb_html_option_attr_steps_change, .append = lxb_html_option_attr_steps_change, .remove = lxb_html_option_attr_steps_remove, .replace = NULL},
+    {.change = NULL, .append = lxb_html_option_attr_steps_change, .remove = lxb_html_option_attr_steps_remove, .replace = NULL},
     /* LXB_TAG_OUTPUT */
     {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
     /* LXB_TAG_P */
@@ -355,7 +355,7 @@ static const lxb_dom_document_attr_mutation_cb_t lxb_html_attribute_steps_res_de
     /* LXB_TAG_SECTION */
     {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
     /* LXB_TAG_SELECT */
-    {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
+    {.change = lxb_html_select_attr_steps_change, .append = lxb_html_select_attr_steps_append, .remove = lxb_html_select_attr_steps_remove, .replace = NULL},
     /* LXB_TAG_SELECTEDCONTENT */
     {.change = NULL, .append = NULL, .remove = NULL, .replace = NULL},
     /* LXB_TAG_SLOT */

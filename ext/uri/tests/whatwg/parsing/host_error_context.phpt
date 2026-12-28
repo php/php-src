@@ -15,6 +15,7 @@ foreach (["http://0x7f.1/", "http://0X7F.1:80/path", "https://1.2.3.4./x", "http
 --EXPECT--
 http://0x7f.1/: Ipv4NonDecimalPart '0x7f.1/'
 http://0X7F.1:80/path: Ipv4NonDecimalPart '0X7F.1:80/path'
+https://1.2.3.4./x: DomainToAscii '1.2.3.4./x'
 https://1.2.3.4./x: Ipv4EmptyPart '/x'
-http://a%3Cb.com/: DomainInvalidCodePoint '%3Cb.com/'
-http://EX<ample/: DomainInvalidCodePoint '<ample/'
+http://a%3Cb.com/: DomainToAscii 'a%3Cb.com/'
+http://EX<ample/: DomainToAscii 'EX<ample/'
