@@ -158,6 +158,8 @@ PHP                                                                        NEWS
     expression throws. (Dmitry Litvin)
   . Fixed bug GH-26518 (JIT: C1 - (C2 - $x) gives wrong results).
     (Jack Worman)
+  . Fixed bug GH-26299 (Tracing JIT: segfault on static method call after the
+    parent class file was modified). (David Carlier, Fneufneu)
 
 - OpenSSL:
   . Fixed memory leaks when stream_socket_enable_crypto() is retried after a

@@ -7052,6 +7052,10 @@ done:
 						while (call_info) {
 							if (call_info->caller_init_opline == init_opline
 									&& !call_info->is_prototype) {
+								/* callee_info is only valid as long as the callee can't be re-linked */
+								if (zend_jit_may_be_modified(p->func, op_array)) {
+									break;
+								}
 								if (op_array->fn_flags & ZEND_ACC_TRAIT_CLONE) {
 									if (init_opline->opcode == ZEND_INIT_STATIC_METHOD_CALL
 									 && init_opline->op1_type != IS_CONST) {
