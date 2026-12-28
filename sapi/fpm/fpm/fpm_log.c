@@ -6,10 +6,6 @@
 #include <unistd.h>
 #include <fcntl.h>
 
-#ifdef HAVE_TIMES
-#include <sys/times.h>
-#endif
-
 #include "fpm_config.h"
 #include "fpm_log.h"
 #include "fpm_clock.h"
@@ -116,8 +112,8 @@ int fpm_log_write(char *log_format) /* {{{ */
 	char tmp[129];
 	char format[129];
 	time_t now_epoch;
-#ifdef HAVE_TIMES
-	clock_t tms_total;
+#ifdef HAVE_GETRUSAGE
+	int cpu_which = FPM_SCOREBOARD_CPU_TOTAL;
 #endif
 
 	if (!log_format && (!fpm_log_format || fpm_log_fd == -1)) {
@@ -186,20 +182,14 @@ int fpm_log_write(char *log_format) /* {{{ */
 					len2 = 1;
 					break;
 
-#ifdef HAVE_TIMES
+#ifdef HAVE_GETRUSAGE
 				case 'C': /* %CPU */
 					if (format[0] == '\0' || !strcasecmp(format, "total")) {
-						if (!test) {
-							tms_total = proc.last_request_cpu.tms_utime + proc.last_request_cpu.tms_stime + proc.last_request_cpu.tms_cutime + proc.last_request_cpu.tms_cstime;
-						}
+						cpu_which = FPM_SCOREBOARD_CPU_TOTAL;
 					} else if (!strcasecmp(format, "user")) {
-						if (!test) {
-							tms_total = proc.last_request_cpu.tms_utime + proc.last_request_cpu.tms_cutime;
-						}
+						cpu_which = FPM_SCOREBOARD_CPU_USER;
 					} else if (!strcasecmp(format, "system")) {
-						if (!test) {
-							tms_total = proc.last_request_cpu.tms_stime + proc.last_request_cpu.tms_cstime;
-						}
+						cpu_which = FPM_SCOREBOARD_CPU_SYSTEM;
 					} else {
 						zlog(ZLOG_WARNING, "only 'total', 'user' or 'system' are allowed as a modifier for %%%c ('%s')", *s, format);
 						return -1;
@@ -207,7 +197,7 @@ int fpm_log_write(char *log_format) /* {{{ */
 
 					format[0] = '\0';
 					if (!test) {
-						len2 = snprintf(b, FPM_LOG_BUFFER - len, "%.2f", tms_total / fpm_scoreboard_get_tick() / (proc.cpu_duration.tv_sec + proc.cpu_duration.tv_usec / 1000000.) * 100.);
+						len2 = snprintf(b, FPM_LOG_BUFFER - len, "%.2f", fpm_scoreboard_proc_cpu_usage(&proc, cpu_which));
 					}
 					break;
 #endif

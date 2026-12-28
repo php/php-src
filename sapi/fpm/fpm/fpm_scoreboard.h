@@ -4,8 +4,8 @@
 #define FPM_SCOREBOARD_H 1
 
 #include <sys/time.h>
-#ifdef HAVE_TIMES
-#include <sys/times.h>
+#ifdef HAVE_GETRUSAGE
+#include <sys/resource.h>
 #endif
 
 #include "fpm_request.h"
@@ -19,6 +19,16 @@
 #define FPM_SCOREBOARD_LOCK_NOHANG 1
 
 #define FPM_SCOREBOARD_SPINLOCK_MAX_RETRIES 50000
+
+#ifdef HAVE_GETRUSAGE
+/* CPU time used by a worker itself and by the children it has waited for */
+struct fpm_scoreboard_cpu_s {
+	struct timeval utime;
+	struct timeval stime;
+	struct timeval cutime;
+	struct timeval cstime;
+};
+#endif
 
 struct fpm_scoreboard_proc_s {
 	union {
@@ -40,10 +50,10 @@ struct fpm_scoreboard_proc_s {
 	size_t content_length; /* used with POST only */
 	char script_filename[256];
 	char auth_user[32];
-#ifdef HAVE_TIMES
-	struct tms cpu_accepted;
+#ifdef HAVE_GETRUSAGE
+	struct fpm_scoreboard_cpu_s cpu_accepted;
 	struct timeval cpu_duration;
-	struct tms last_request_cpu;
+	struct fpm_scoreboard_cpu_s last_request_cpu;
 	struct timeval last_request_cpu_duration;
 #endif
 	size_t memory;
@@ -101,8 +111,13 @@ int fpm_scoreboard_proc_alloc(struct fpm_child_s *child);
 struct fpm_scoreboard_s *fpm_scoreboard_copy(struct fpm_scoreboard_s *scoreboard, int copy_procs);
 void fpm_scoreboard_free_copy(struct fpm_scoreboard_s *scoreboard);
 
-#ifdef HAVE_TIMES
-float fpm_scoreboard_get_tick(void);
+#ifdef HAVE_GETRUSAGE
+#define FPM_SCOREBOARD_CPU_USER 1
+#define FPM_SCOREBOARD_CPU_SYSTEM 2
+#define FPM_SCOREBOARD_CPU_TOTAL (FPM_SCOREBOARD_CPU_USER | FPM_SCOREBOARD_CPU_SYSTEM)
+
+void fpm_scoreboard_cpu_get(struct fpm_scoreboard_cpu_s *cpu);
+double fpm_scoreboard_proc_cpu_usage(const struct fpm_scoreboard_proc_s *proc, int which);
 #endif
 
 #endif
