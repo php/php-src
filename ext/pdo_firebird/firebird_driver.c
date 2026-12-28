@@ -912,6 +912,8 @@ static bool php_firebird_begin_transaction(pdo_dbh_t *dbh, bool is_auto_commit_t
 		}
 	}
 
+	ZEND_ASSERT(tpb_size <= sizeof(tpb));
+
 	if (isc_start_transaction(H->isc_status, &H->tr, 1, &H->db, tpb_size, tpb)) {
 		php_firebird_error(dbh);
 		return false;
@@ -1233,13 +1235,13 @@ static bool pdo_firebird_set_attribute(pdo_dbh_t *dbh, zend_long attr, zval *val
 					return false;
 				}
 
-				if (H->in_manually_txn) {
-					pdo_raise_impl_error(dbh, NULL, "HY000", "Cannot change lock timeout while a transaction is already open");
+				if (lval < -1 || lval > 32767) {
+					zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
 					return false;
 				}
 
-				if (lval < -1 || lval > 32767) {
-					zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
+				if (H->in_manually_txn) {
+					pdo_raise_impl_error(dbh, NULL, "HY000", "Cannot change lock timeout while a transaction is already open");
 					return false;
 				}
 
@@ -1426,10 +1428,14 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 
 	H->in_manually_txn = false;
 	H->is_writable_txn = pdo_attr_lval(driver_options, PDO_FB_WRITABLE_TRANSACTION, 1);
-	H->lock_timeout = pdo_attr_lval(driver_options, PDO_FB_LOCK_TIMEOUT, -1);
-	if (H->lock_timeout < -1 || H->lock_timeout > 32767) {
-		zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
-		ret = 0;
+	H->lock_timeout = -1;
+	if (driver_options) {
+		/* same type checks as setAttribute(): null or a non-numeric string is a TypeError, not 0 (NO WAIT) */
+		zval *lock_timeout = zend_hash_index_find(Z_ARRVAL_P(driver_options), PDO_FB_LOCK_TIMEOUT);
+		if (lock_timeout && pdo_get_long_param(&H->lock_timeout, lock_timeout)
+			&& (H->lock_timeout < -1 || H->lock_timeout > 32767)) {
+			zend_value_error("Pdo\\Firebird::LOCK_TIMEOUT must be -1 (wait), 0 (no wait) or between 1 and 32767 seconds");
+		}
 	}
 	zend_long txn_isolation_level = pdo_attr_lval(driver_options, PDO_FB_TRANSACTION_ISOLATION_LEVEL, PDO_FB_REPEATABLE_READ);
 	if (txn_isolation_level == PDO_FB_READ_COMMITTED ||
