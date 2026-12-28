@@ -163,8 +163,8 @@ static void zend_test_fiber_object_destroy(zend_object *object)
 		return;
 	}
 
-	zend_object *exception = EG(exception);
-	EG(exception) = NULL;
+	zend_suppressed_exception suppressed_exception;
+	zend_suppress_exception(&suppressed_exception);
 
 	fiber->flags |= ZEND_FIBER_FLAG_DESTROYED;
 
@@ -173,19 +173,14 @@ static void zend_test_fiber_object_destroy(zend_object *object)
 	if (transfer.flags & ZEND_FIBER_TRANSFER_FLAG_ERROR) {
 		EG(exception) = Z_OBJ(transfer.value);
 
-		if (!exception && EG(current_execute_data) && EG(current_execute_data)->func
-			&& ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
-			zend_rethrow_exception(EG(current_execute_data));
-		}
-
-		zend_exception_set_previous(EG(exception), exception);
+		zend_restore_exception(&suppressed_exception);
 
 		if (!EG(current_execute_data)) {
 			zend_exception_error(EG(exception), E_ERROR);
 		}
 	} else {
 		zval_ptr_dtor(&transfer.value);
-		EG(exception) = exception;
+		zend_restore_exception(&suppressed_exception);
 	}
 }
 
