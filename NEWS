@@ -29,6 +29,10 @@ PHP                                                                        NEWS
   . Fixed crash in the flatfile handler when reading the database file fails.
     (hohphu8)
 
+- Date:
+  . Fixed DateTime::setDate() leaving an inconsistent object when the time of
+    day falls in a DST gap. (lacatoire)
+
 - DOM:
   . Fixed crash when reading a DTD attribute declaration through a doctype's
     childNodes. (Ilia Alshanetsky)
