@@ -21,10 +21,34 @@ tar="${tar:-$(which tar)}"
 md5sum="$(which md5sum)"
 md5sum="${md5sum:-$(which md5)}"
 
-if [[ $($tar --version) == *"bsdtar"* ]]; then
-  echo "Found bsdtar at $tar, but this script needs GNU tar."
-  exit 1
-fi
+# Prints the first line of the version information of a tool.
+tool_version() {
+  "$@" --version 2>&1 < /dev/null | head -n 1
+}
+
+# Converts a version to a number that can be compared.
+version_number() {
+  echo "$1" | awk -F. '{ printf "%d", $1 * 10000 + $2 * 100 + $3 }'
+}
+
+# Exits when a tool is missing or older than the required version.
+require_version() {
+  current_version="$("$3" --version 2>/dev/null < /dev/null | sed -n '1s/^[^0-9]*\([0-9][0-9.]*\).*/\1/p')"
+
+  if test -z "$current_version"; then
+    echo "makedist: $1 not found." >&2
+    echo "          You need $1 version $2 or newer installed." >&2
+    exit 1
+  fi
+
+  if test "$(version_number "$current_version")" -lt "$(version_number "$2")"; then
+    echo "makedist: $1 version $current_version found." >&2
+    echo "          You need $1 version $2 or newer installed." >&2
+    exit 1
+  fi
+
+  echo "makedist: $1 version $current_version (ok)"
+}
 
 # Go to project root directory.
 cd "$(CDPATH='' cd -- "$(dirname -- "$0")/../../" && pwd -P)" || exit
@@ -122,6 +146,22 @@ HELP
   shift
 done
 
+# Verify that the required tools are installed. The versions required for Autoconf,
+# Bison, and re2c depend on the branch. They are declared in configure.ac and are
+# verified by buildconf and genfiles.
+case $(tool_version "$tar") in
+  *"GNU tar"*)
+    ;;
+  *)
+    echo "makedist: GNU tar not found. Other implementations of tar are not supported." >&2
+    exit 1
+    ;;
+esac
+
+require_version "GNU tar" 1.28 "$tar" # --sort
+require_version gzip 1.6 gzip         # --keep
+require_version xz 5.4.0 xz           # --threads=0 is always multi-threaded
+
 # Verify that the temporary directory for the package files doesn't exist.
 if test -d "$prefix"; then
   echo "makedist: The directory $prefix" >&2
@@ -158,7 +198,7 @@ cd $prefix || exit 5
 # Generate configure script so autoconf is not required to install.
 echo ""
 echo "makedist: Generating files."
-./buildconf --force
+./buildconf --force || exit
 
 # Generate lexer and parser files so bison and re2c aren't required to install.
 ./scripts/dev/genfiles
@@ -207,11 +247,6 @@ echo "makedist: Creating $prefix.tar.xz archive."
 xz -9 -T0 --no-adjust -k "$prefix".tar || exit 9
 "$md5sum" "$prefix".tar.xz
 xz -t "$prefix".tar.xz
-
-# Prints the first line of the version information of a tool.
-tool_version() {
-  "$@" --version 2>&1 < /dev/null | head -n 1
-}
 
 # The environment variables are the ones used by buildconf and genfiles.
 echo ""
