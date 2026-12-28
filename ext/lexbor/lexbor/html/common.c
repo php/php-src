@@ -12,7 +12,8 @@ lxb_html_common_parsing_integer(const lxb_char_t *data, size_t length,
                                 int64_t *result)
 {
     bool sign;
-    uint64_t value;
+    lxb_char_t c;
+    uint64_t value, limit;
     const lxb_char_t *end;
 
     if (data == NULL || length == 0) {
@@ -65,16 +66,30 @@ lxb_html_common_parsing_integer(const lxb_char_t *data, size_t length,
      * integer. Let value be that integer. */
 
     value = 0;
+    limit = (sign) ? (uint64_t) INT64_MAX : (uint64_t) INT64_MAX + 1;
 
     while (data < end && *data >= '0' && *data <= '9') {
-        value = value * 10 + (*data - '0');
+        c = *data - '0';
+
+        if (value >= limit / 10 && (value > limit / 10 || c > limit % 10)) {
+            value = limit;
+        }
+        else {
+            value = value * 10 + c;
+        }
+
         data++;
     }
 
     /* 9. If sign is "positive", return value, otherwise return the result
      * of subtracting value from zero. */
 
-    *result = (sign) ? (int64_t) value : -((int64_t) value);
+    if (sign) {
+        *result = (int64_t) value;
+    }
+    else {
+        *result = (value <= INT64_MAX) ? -((int64_t) value) : INT64_MIN;
+    }
 
     return LXB_STATUS_OK;
 

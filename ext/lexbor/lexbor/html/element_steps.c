@@ -59,6 +59,13 @@ lxb_html_element_steps_removing(lxb_dom_node_t *removed_node,
     lxb_tag_id_t tag_id;
     lxb_dom_node_cb_removing_f removed;
 
+    if (removed_node->first_child != NULL
+        && (removed_node->local_name != LXB_TAG_OPTION
+            || removed_node->ns != LXB_NS_HTML))
+    {
+        lxb_html_select_descendants_removed(removed_node, old_parent);
+    }
+
     if (removed_node->ns != LXB_NS_HTML) {
         return LXB_STATUS_OK;
     }

@@ -1,23 +1,22 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Niels Dossche <7771979+nielsdos@users.noreply.github.com>
 Date: Wed, 29 Nov 2023 21:29:31 +0100
-Subject: [PATCH 5/6] Shrink size of static binary search tree
+Subject: [PATCH 5/8] Shrink size of static binary search tree
 
 This also makes it more efficient on the data cache.
 ---
- source/lexbor/core/sbst.h                   | 19 ++++++++++++++-----
- source/lexbor/html/tokenizer/state.c        |  2 +-
- utils/lexbor/html/tokenizer_entities_bst.py |  8 ++++----
+ source/lexbor/html/tokenizer.h              | 18 ++++++++++++++----
+ utils/lexbor/html/tokenizer_entities_bst.py |  2 +-
  utils/lexbor/lexbor/LXB.py                  |  2 +-
- 4 files changed, 20 insertions(+), 11 deletions(-)
+ 3 files changed, 16 insertions(+), 6 deletions(-)
 
-diff --git a/source/lexbor/core/sbst.h b/source/lexbor/core/sbst.h
-index b0fbc54..15a1d40 100644
---- a/source/lexbor/core/sbst.h
-+++ b/source/lexbor/core/sbst.h
-@@ -15,16 +15,25 @@ extern "C" {
+diff --git a/source/lexbor/html/tokenizer.h b/source/lexbor/html/tokenizer.h
+index 20fa5a8..faf0f1a 100644
+--- a/source/lexbor/html/tokenizer.h
++++ b/source/lexbor/html/tokenizer.h
+@@ -39,15 +39,25 @@ typedef lxb_html_token_t *
+                               lxb_html_token_t *token, void *ctx);
  
- #include "lexbor/core/base.h"
  
 +#ifdef __has_attribute
 +# if __has_attribute(nonstring) && defined(__GNUC__) && !defined(__clang__) && __GNUC__ >= 15
@@ -28,67 +27,27 @@ index b0fbc54..15a1d40 100644
 +#else
 +# define LXB_NONSTRING
 +#endif
- 
++
  typedef struct {
      lxb_char_t key;
  
--    void       *value;
--    size_t     value_len;
-+    lxb_char_t         value[6] LXB_NONSTRING;
-+    unsigned char      value_len;
+-    lxb_char_t value[6];
++    lxb_char_t value[6] LXB_NONSTRING;
+     uint8_t    value_len;
  
--    size_t     left;
--    size_t     right;
--    size_t     next;
-+    unsigned short     left;
-+    unsigned short     right;
-+    unsigned short     next;
+-    uint32_t   left;
+-    uint32_t   right;
+-    uint32_t   next;
++    uint16_t   left;
++    uint16_t   right;
++    uint16_t   next;
  }
- lexbor_sbst_entry_static_t;
+ lxb_html_entity_t;
  
-diff --git a/source/lexbor/html/tokenizer/state.c b/source/lexbor/html/tokenizer/state.c
-index 2713767..20b6da7 100644
---- a/source/lexbor/html/tokenizer/state.c
-+++ b/source/lexbor/html/tokenizer/state.c
-@@ -2182,7 +2182,7 @@ lxb_html_tokenizer_state_char_ref_named(lxb_html_tokenizer_t *tkz,
-             goto done;
-         }
- 
--        if (entry->value != NULL) {
-+        if (entry->value[0] != 0) {
-             tkz->entity_end = (tkz->pos + (data - begin)) - tkz->start;
-             tkz->entity_match = entry;
-         }
 diff --git a/utils/lexbor/html/tokenizer_entities_bst.py b/utils/lexbor/html/tokenizer_entities_bst.py
-index b34bca1..2bfea81 100755
+index a2d3d97..35b2bf7 100755
 --- a/utils/lexbor/html/tokenizer_entities_bst.py
 +++ b/utils/lexbor/html/tokenizer_entities_bst.py
-@@ -1,6 +1,6 @@
- 
- import json
--import sys, re, os
-+import sys, os
- 
- # Find and append run script run dir to module search path
- ABS_PATH = os.path.dirname(os.path.abspath(__file__))
-@@ -62,7 +62,7 @@ def entities_bst_create_layer(name, entry, index):
- 
- def entities_bst_create(index):
-     bst = {}
--    bst[0] = ["\0", 0, 0, 0, "NULL"]
-+    bst[0] = ["\0", 0, 0, 0, "{0}"]
- 
-     begin = 1
-     idx = end = entities_bst_create_tree(index, bst, begin)
-@@ -114,7 +114,7 @@ def entities_bst_create_tree(index, bst, idx):
-         assert len(index[ split[0] ]['values']) < 2, 'Double values'
- 
-         if len(index[ split[0] ]['values']) == 0:
--            value = "NULL"
-+            value = "{0}"
-         else:
-             value = '"{}"'.format(toHex(index[ split[0] ]['values'][0]['characters']))
- 
 @@ -146,7 +146,7 @@ def toHex(s):
      lst = []
  

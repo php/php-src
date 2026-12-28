@@ -31,6 +31,7 @@ lxb_dom_document_type_interface_create(lxb_dom_document_t *document)
     lxb_dom_node_t *node = lxb_dom_interface_node(element);
 
     node->owner_document = lxb_dom_document_owner(document);
+    node->local_name = LXB_TAG__EM_DOCTYPE;
     node->type = LXB_DOM_NODE_TYPE_DOCUMENT_TYPE;
 
     element->name = LXB_DOM_ATTR_HTML;
@@ -73,17 +74,19 @@ lxb_dom_document_type_interface_clone(lxb_dom_document_t *document,
             return lxb_dom_document_type_interface_destroy(new);
         }
 
-        new->name = (lxb_dom_attr_id_t) data;
+        new->name = data->attr_id;
     }
 
-    if (lexbor_str_copy(&new->public_id,
-                        &dtype->public_id, document->text) == NULL)
+    if (dtype->public_id.data != NULL
+        && lexbor_str_copy(&new->public_id,
+                           &dtype->public_id, document->text) == NULL)
     {
         return lxb_dom_document_type_interface_destroy(new);
     }
 
-    if (lexbor_str_copy(&new->system_id,
-                        &dtype->system_id, document->text) == NULL)
+    if (dtype->system_id.data != NULL
+        && lexbor_str_copy(&new->system_id,
+                           &dtype->system_id, document->text) == NULL)
     {
         return lxb_dom_document_type_interface_destroy(new);
     }

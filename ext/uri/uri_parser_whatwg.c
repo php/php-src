@@ -65,7 +65,7 @@ static zend_always_inline bool zval_long_or_null_to_lexbor_str(zval *value, lexb
  * https://url.spec.whatwg.org/#writing to a Uri\WhatWg\UrlValidationErrorType enum.
  * The result is passed by reference to the errors parameter.
  */
-static const char *fill_errors(zval *errors)
+static const char *fill_errors(zval *errors, bool failed)
 {
 	if (lexbor_parser.log == NULL || lexbor_plog_length(lexbor_parser.log) == 0) {
 		ZVAL_EMPTY_ARRAY(errors);
@@ -86,7 +86,8 @@ static const char *fill_errors(zval *errors)
 		switch (lxb_error->id) {
 			case LXB_URL_ERROR_TYPE_DOMAIN_TO_ASCII:
 				error_str = "DomainToAscii";
-				ZVAL_TRUE(&failure);
+				/* Also logged for hosts that are not strictly valid but still accepted, only the last logged error is fatal. */
+				ZVAL_BOOL(&failure, failed && zend_hash_num_elements(Z_ARRVAL_P(errors)) == 0);
 				break;
 			case LXB_URL_ERROR_TYPE_DOMAIN_TO_UNICODE:
 				error_str = "DomainToUnicode";
@@ -231,7 +232,7 @@ static void throw_invalid_url_exception_during_write(zval *errors, const char *c
 	}
 
 	zval err;
-	const char *reason = fill_errors(&err);
+	const char *reason = fill_errors(&err, true);
 	if (ZEND_HAS_OOM()) {
 		zval_ptr_dtor(&err);
 		zend_handle_delayed_oom();
@@ -626,7 +627,7 @@ lxb_url_t *php_uri_parser_whatwg_parse_ex(const char *uri_str, size_t uri_str_le
 
 	if ((url == NULL && !silent) || errors != NULL) {
 		zval err;
-		const char *reason = fill_errors(&err);
+		const char *reason = fill_errors(&err, url == NULL);
 		if (ZEND_HAS_OOM()) {
 			zval_ptr_dtor(&err);
 			zend_handle_delayed_oom();

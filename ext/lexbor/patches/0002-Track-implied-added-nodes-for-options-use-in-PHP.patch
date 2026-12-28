@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Niels Dossche <7771979+nielsdos@users.noreply.github.com>
 Date: Mon, 14 Aug 2023 20:18:51 +0200
-Subject: [PATCH 2/6] Track implied added nodes for options use in PHP
+Subject: [PATCH 2/8] Track implied added nodes for options use in PHP
 
 ---
  source/lexbor/html/tree.h                            | 3 +++
@@ -50,7 +50,7 @@ index 5ec0970..b340c93 100644
  
              break;
 diff --git a/source/lexbor/html/tree/insertion_mode/before_html.c b/source/lexbor/html/tree/insertion_mode/before_html.c
-index 50b11d9..6412097 100644
+index 707fb41..c8438db 100644
 --- a/source/lexbor/html/tree/insertion_mode/before_html.c
 +++ b/source/lexbor/html/tree/insertion_mode/before_html.c
 @@ -89,6 +89,8 @@ lxb_html_tree_insertion_mode_before_html_open(lxb_html_tree_t *tree,

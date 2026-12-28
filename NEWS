@@ -87,6 +87,14 @@ PHP                                                                        NEWS
     the memory pools, Punycode and the URL parser, and HTML parsing of <image>
     in tables, of truncated markup declarations, and of DOCTYPE and CDATA
     keywords split across input chunks. (alexandre-daubois)
+  . Updated Lexbor to lexbor/lexbor@3a79abc, fixing a stack overflow when
+    querySelector() and related methods reject a deeply nested selector,
+    exponential tree growth on nested <selectedcontent> elements, and HTML
+    parsing of duplicate xmlns attributes, of whitespace in framesets and
+    templates, of misnested formatting elements, and of end tags in SVG and
+    MathML fragments. Uri\WhatWg\Url uses Unicode 18.0.0, checks all IDNA
+    validity criteria, and reports DomainToAscii instead of
+    DomainInvalidCodePoint. (alexandre-daubois)
 
 - MBString:
   . Fixed bug GH-26110 (mb_decode_mimeheader() with internal encoding UUENCODE

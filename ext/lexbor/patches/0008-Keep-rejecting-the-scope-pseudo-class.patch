@@ -1,0 +1,22 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Alexandre Daubois <alex.daubois@gmail.com>
+Date: Wed, 23 Dec 2026 14:56:20 +0100
+Subject: [PATCH 8/8] Keep rejecting the :scope pseudo-class
+
+PHP uses its own selector matching code, which does not implement :scope.
+---
+ source/lexbor/css/selectors/state.c | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/source/lexbor/css/selectors/state.c b/source/lexbor/css/selectors/state.c
+index e3551fd..fe6ef4b 100644
+--- a/source/lexbor/css/selectors/state.c
++++ b/source/lexbor/css/selectors/state.c
+@@ -1463,6 +1463,7 @@ lxb_css_selectors_state_pseudo_class(lxb_css_parser_t *parser,
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_LOCAL_LINK:
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_OUT_OF_RANGE:
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_PAST:
++        case LXB_CSS_SELECTOR_PSEUDO_CLASS_SCOPE:
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_TARGET:
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_TARGET_WITHIN:
+         case LXB_CSS_SELECTOR_PSEUDO_CLASS_USER_INVALID:

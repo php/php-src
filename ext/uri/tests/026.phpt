@@ -132,7 +132,7 @@ string(8) "test.com"
 string(11) "192.168.0.1"
 string(40) "[2001:db8:3333:4444:5555:6666:7777:8888]"
 The specified host is malformed
-The specified host is malformed (DomainInvalidCodePoint)
+The specified host is malformed (DomainToAscii)
 The specified host is malformed
 The specified host is malformed (HostMissing)
 string(7) "foo.com"

@@ -313,7 +313,7 @@ static const lxb_html_document_open_elements_pop_f lxb_html_tree_open_elements_p
     /* LXB_TAG_OPTGROUP */
     NULL,
     /* LXB_TAG_OPTION */
-    lxb_html_option_element_pop_open_elements,
+    NULL,
     /* LXB_TAG_OUTPUT */
     NULL,
     /* LXB_TAG_P */
@@ -355,7 +355,7 @@ static const lxb_html_document_open_elements_pop_f lxb_html_tree_open_elements_p
     /* LXB_TAG_SECTION */
     NULL,
     /* LXB_TAG_SELECT */
-    NULL,
+    lxb_html_select_element_pop_open_elements,
     /* LXB_TAG_SELECTEDCONTENT */
     NULL,
     /* LXB_TAG_SLOT */

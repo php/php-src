@@ -7,7 +7,7 @@
 #include "lexbor/html/tree/open_elements.h"
 #include "lexbor/html/tree.h"
 
-#include "lexbor/html/interfaces/option_element.h"
+#include "lexbor/html/interfaces/select_element.h"
 #include "lexbor/html/tree/open_elements_res.h"
 
 
