@@ -614,10 +614,11 @@ PHP_FUNCTION(gzfile)
 	char *filename;
 	size_t filename_len;
 	int flags = REPORT_ERRORS;
-	char buf[8192] = {0};
 	int i = 0;
 	zend_long use_include_path = 0;
 	php_stream *stream;
+	char *line;
+	size_t line_len;
 
 	if (SUCCESS != zend_parse_parameters(ZEND_NUM_ARGS(), "p|l", &filename, &filename_len, &use_include_path)) {
 		RETURN_THROWS();
@@ -638,15 +639,15 @@ PHP_FUNCTION(gzfile)
 	/* Initialize return array */
 	array_init(return_value);
 
-	/* Now loop through the file and do the magic quotes thing if needed */
-	memset(buf, 0, sizeof(buf));
-
-	while (php_stream_gets(stream, buf, sizeof(buf) - 1) != NULL) {
+	/* Use php_stream_get_line to preserve NUL bytes and handle arbitrarily long lines */
+	while ((line = php_stream_get_line(stream, NULL, 0, &line_len)) != NULL) {
 		if (ZEND_HAS_OOM()) {
+			efree(line);
 			php_stream_close(stream);
 			RETURN_OOM();
 		}
-		add_index_string(return_value, i++, buf);
+		add_index_stringl(return_value, i++, line, line_len);
+		efree(line);
 	}
 	php_stream_close(stream);
 }
