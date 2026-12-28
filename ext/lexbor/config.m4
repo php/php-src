@@ -197,7 +197,7 @@ PHP_NEW_EXTENSION([lexbor], m4_normalize([
     $LEXBOR_DIR/url/url.c
   ]),
   [no],,
-  [$PHP_LEXBOR_CFLAGS])
+  [$PHP_LEXBOR_CFLAGS $PHP_SHORTEN_64_TO_32_CFLAGS])
 
 PHP_ADD_BUILD_DIR([
   $ext_builddir/
