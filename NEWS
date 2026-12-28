@@ -65,6 +65,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26205 (Out-of-bounds read in FPM access.format when a
     %{...} placeholder is unterminated). (Woody)
 
+- GD:
+  . Fixed bug GH-26210 (heap corruption in the GD font cache on ZTS).
+    (Mathias Grimm, ynishi2014)
+
 - Intl:
   . Fixed stale global intl error code and message in grapheme and Locale
     functions (GH-26146). (ChrisAbner)
