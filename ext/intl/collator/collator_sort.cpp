@@ -248,24 +248,9 @@ static int collator_compare_func(Bucket *f, Bucket *s)
 	if( INTL_G(compare_func)( &result, first, second) == FAILURE )
 		return 0;
 
-	if( Z_TYPE(result) == IS_DOUBLE )
-	{
-		if( Z_DVAL(result) < 0 )
-			return -1;
-		else if( Z_DVAL(result) > 0 )
-			return 1;
-		else
-			return 0;
-	}
-
-	convert_to_long(&result);
-
-	if( Z_LVAL(result) < 0 )
-		return -1;
-	else if( Z_LVAL(result) > 0 )
-		return 1;
-
-	return 0;
+	/* All three comparison callbacks set an integer result on success. */
+	ZEND_ASSERT(Z_TYPE(result) == IS_LONG);
+	return ZEND_NORMALIZE_BOOL(Z_LVAL(result));
 }
 /* }}} */
 
