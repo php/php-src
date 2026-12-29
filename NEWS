@@ -154,6 +154,8 @@ PHP                                                                        NEWS
     TLS stream after a later read succeeded). (Graham Campbell)
   . Fixed bug GH-21545 (openssl_x509_parse() validTo_time_t after the year
     3000). (Jakub Zelenka)
+  . Fixed bug GH-25088 (SNI server contexts do not inherit ciphers, ALPN,
+    DH params and security level). (Roman Ondráček)
 
 - PDO:
   . Fixed destroying a persistent PDO instance discarding SQLite functions,
