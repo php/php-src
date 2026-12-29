@@ -47,7 +47,9 @@ void zend_accel_hash_init(zend_accel_hash *accel_hash, uint32_t hash_size)
 
 	accel_hash->num_entries = 0;
 	accel_hash->num_direct_entries = 0;
-	accel_hash->max_num_entries = hash_size;
+	accel_hash->max_direct_entries = hash_size;
+	/* scripts and additional keys each get hash_size entries */
+	accel_hash->max_num_entries = hash_size * 2;
 
 	/* set up hash pointers table */
 	accel_hash->hash_table = zend_shared_alloc(sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
@@ -65,7 +67,7 @@ void zend_accel_hash_init(zend_accel_hash *accel_hash, uint32_t hash_size)
 	memset((uintptr_t *)accel_hash->hash_table, 0, sizeof(*accel_hash->hash_table)*accel_hash->max_num_entries);
 }
 
-/* Returns NULL if hash is full
+/* Returns NULL if there is no room left for this kind of entry
  * Returns pointer the actual hash entry on success
  * key needs to be already allocated as it is not copied
  */
@@ -122,7 +124,7 @@ zend_accel_hash_entry* zend_accel_hash_update(zend_accel_hash *accel_hash, zend_
 	}
 
 	/* Does not exist, add a new entry */
-	if (accel_hash->num_entries == accel_hash->max_num_entries) {
+	if (indirect ? zend_accel_hash_is_indirect_full(accel_hash) : zend_accel_hash_is_full(accel_hash)) {
 		return NULL;
 	}
 

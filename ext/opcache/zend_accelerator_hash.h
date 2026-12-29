@@ -108,6 +108,7 @@ typedef struct _zend_accel_hash {
 	uint32_t               num_entries;
 	uint32_t               max_num_entries;
 	uint32_t               num_direct_entries;
+	uint32_t               max_direct_entries;
 } zend_accel_hash;
 
 BEGIN_EXTERN_C()
@@ -129,13 +130,28 @@ zend_accel_hash_entry* zend_accel_hash_find_entry(
 		const zend_accel_hash        *accel_hash,
 		zend_string            *key);
 
+/* Whether there is no room left for scripts (direct entries) */
 static inline bool zend_accel_hash_is_full(const zend_accel_hash *accel_hash)
 {
-	if (accel_hash->num_entries == accel_hash->max_num_entries) {
-		return true;
-	} else {
-		return false;
-	}
+	return accel_hash->num_direct_entries >= accel_hash->max_direct_entries
+		|| accel_hash->num_entries >= accel_hash->max_num_entries;
+}
+
+static inline uint32_t zend_accel_hash_num_indirect_entries(const zend_accel_hash *accel_hash)
+{
+	return accel_hash->num_entries - accel_hash->num_direct_entries;
+}
+
+static inline uint32_t zend_accel_hash_max_indirect_entries(const zend_accel_hash *accel_hash)
+{
+	return accel_hash->max_num_entries - accel_hash->max_direct_entries;
+}
+
+/* Whether there is no room left for additional keys (indirect entries). These
+ * have their own limit so that they cannot use up the room for scripts. */
+static inline bool zend_accel_hash_is_indirect_full(const zend_accel_hash *accel_hash)
+{
+	return zend_accel_hash_num_indirect_entries(accel_hash) >= zend_accel_hash_max_indirect_entries(accel_hash);
 }
 
 END_EXTERN_C()

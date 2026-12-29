@@ -1684,7 +1684,8 @@ ldap.max_links = -1
 ; The amount of memory for interned strings in Mbytes.
 ;opcache.interned_strings_buffer=8
 
-; The maximum number of keys (scripts) in the OPcache hash table.
+; The maximum number of scripts in the OPcache hash table. The same number of
+; additional keys, for scripts included using unresolved paths, can be stored.
 ; Only numbers in {223, 463, 983, 1979, 3907, 7963, 16229, 32531, 65407, 130987, 262237, 524521, 1048793} are allowed.
 ;opcache.max_accelerated_files=16229
 

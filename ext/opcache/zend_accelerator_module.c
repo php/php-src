@@ -601,10 +601,14 @@ void zend_accel_info(ZEND_MODULE_INFO_FUNC_ARGS)
 			}
 			snprintf(buf, sizeof(buf), "%" PRIu32, ZCSG(hash).num_direct_entries);
 			php_info_print_table_row(2, "Cached scripts", buf);
-			snprintf(buf, sizeof(buf), "%" PRIu32, ZCSG(hash).num_entries);
+			snprintf(buf, sizeof(buf), "%" PRIu32, ZCSG(hash).num_direct_entries);
 			php_info_print_table_row(2, "Cached keys", buf);
-			snprintf(buf, sizeof(buf), "%" PRIu32, ZCSG(hash).max_num_entries);
+			snprintf(buf, sizeof(buf), "%" PRIu32, ZCSG(hash).max_direct_entries);
 			php_info_print_table_row(2, "Max keys", buf);
+			snprintf(buf, sizeof(buf), "%" PRIu32, zend_accel_hash_num_indirect_entries(&ZCSG(hash)));
+			php_info_print_table_row(2, "Unresolved path keys", buf);
+			snprintf(buf, sizeof(buf), "%" PRIu32, zend_accel_hash_max_indirect_entries(&ZCSG(hash)));
+			php_info_print_table_row(2, "Max unresolved path keys", buf);
 			snprintf(buf, sizeof(buf), ZEND_ULONG_FMT, ZCSG(oom_restarts));
 			php_info_print_table_row(2, "OOM restarts", buf);
 			snprintf(buf, sizeof(buf), ZEND_ULONG_FMT, ZCSG(hash_restarts));
@@ -757,8 +761,11 @@ ZEND_FUNCTION(opcache_get_status)
 	/* Accelerator statistics */
 	array_init(&statistics);
 	add_assoc_long(&statistics, "num_cached_scripts", ZCSG(hash).num_direct_entries);
-	add_assoc_long(&statistics, "num_cached_keys",    ZCSG(hash).num_entries);
-	add_assoc_long(&statistics, "max_cached_keys",    ZCSG(hash).max_num_entries);
+	/* Additional keys are reported separately, as only these two tell how many more scripts fit */
+	add_assoc_long(&statistics, "num_cached_keys",    ZCSG(hash).num_direct_entries);
+	add_assoc_long(&statistics, "max_cached_keys",    ZCSG(hash).max_direct_entries);
+	add_assoc_long(&statistics, "num_unresolved_path_keys", zend_accel_hash_num_indirect_entries(&ZCSG(hash)));
+	add_assoc_long(&statistics, "max_unresolved_path_keys", zend_accel_hash_max_indirect_entries(&ZCSG(hash)));
 	add_assoc_long(&statistics, "hits", (zend_long)ZCSG(hits));
 	add_assoc_long(&statistics, "start_time", ZCSG(start_time));
 	add_assoc_long(&statistics, "last_restart_time", ZCSG(last_restart_time));

@@ -1648,11 +1648,8 @@ static zend_string* accel_new_interned_key(zend_string *key)
 static void zend_accel_add_key(zend_string *key, zend_accel_hash_entry *bucket)
 {
 	if (!zend_accel_hash_find(&ZCSG(hash), key)) {
-		if (zend_accel_hash_is_full(&ZCSG(hash))) {
-			zend_accel_error(ACCEL_LOG_DEBUG, "No more entries in hash table!");
-			ZSMMG(memory_exhausted) = true;
-			zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_HASH);
-		} else {
+		/* Without the key the script is still found by its resolved path */
+		if (!zend_accel_hash_is_indirect_full(&ZCSG(hash))) {
 			zend_string *new_key = accel_new_interned_key(key);
 			if (new_key) {
 				if (zend_accel_hash_update(&ZCSG(hash), new_key, 1, bucket)) {
@@ -1834,17 +1831,15 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 		if (key &&
 		    /* key may contain non-persistent PHAR aliases (see issues #115 and #149) */
 		    !zend_string_starts_with_literal(key, "phar://") &&
-		    !zend_string_equals(new_persistent_script->script.filename, key)) {
+		    !zend_string_equals(new_persistent_script->script.filename, key) &&
+		    /* an existing key must be updated even if there is no room for new ones */
+		    (!zend_accel_hash_is_indirect_full(&ZCSG(hash)) || zend_accel_hash_find(&ZCSG(hash), key))) {
 			/* link key to the same persistent script in hash table */
 			zend_string *new_key = accel_new_interned_key(key);
 
 			if (new_key) {
 				if (zend_accel_hash_update(&ZCSG(hash), new_key, 1, bucket)) {
 					zend_accel_error(ACCEL_LOG_INFO, "Added key '%s'", ZSTR_VAL(key));
-				} else {
-					zend_accel_error(ACCEL_LOG_DEBUG, "No more entries in hash table!");
-					ZSMMG(memory_exhausted) = true;
-					zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_HASH);
 				}
 			} else {
 				zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_OOM);
@@ -2479,7 +2474,8 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 				if (bucket) {
 					persistent_script = zend_accel_hash_entry_data(bucket);
 
-					if (key && !persistent_script->corrupted) {
+					if (key && !persistent_script->corrupted
+					 && !zend_accel_hash_is_indirect_full(&ZCSG(hash))) {
 						SHM_UNPROTECT();
 						zend_shared_alloc_lock();
 						zend_accel_add_key(key, bucket);
@@ -2996,11 +2992,13 @@ static zend_string* persistent_zend_resolve_path(zend_string *filename)
 					if (!persistent_script->corrupted) {
 						if (key) {
 							/* add another "key" for the same bucket */
-							SHM_UNPROTECT();
-							zend_shared_alloc_lock();
-							zend_accel_add_key(key, bucket);
-							zend_shared_alloc_unlock();
-							SHM_PROTECT();
+							if (!zend_accel_hash_is_indirect_full(&ZCSG(hash))) {
+								SHM_UNPROTECT();
+								zend_shared_alloc_lock();
+								zend_accel_add_key(key, bucket);
+								zend_shared_alloc_unlock();
+								SHM_PROTECT();
+							}
 						} else {
 							ZSTR_LEN(ZCG(key)) = 0;
 						}
