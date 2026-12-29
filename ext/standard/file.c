@@ -1759,7 +1759,9 @@ PHPAPI ssize_t php_fputcsv(php_stream *stream, zval *fields, char delimiter, cha
 
 	ZEND_ASSERT((escape_char >= 0 && escape_char <= UCHAR_MAX) || escape_char == PHP_CSV_NO_ESCAPE);
 	/* Converting the fields can run user code that closes the stream. */
-	GC_ADDREF(res);
+	if (res) {
+		GC_ADDREF(res);
+	}
 	count = zend_hash_num_elements(Z_ARRVAL_P(fields));
 	ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(fields), field_tmp) {
 		zend_string *tmp_field_str;
@@ -1808,11 +1810,13 @@ PHPAPI ssize_t php_fputcsv(php_stream *stream, zval *fields, char delimiter, cha
 	}
 	smart_str_0(&csvline);
 
-	stream = zend_fetch_resource2(res, "stream", php_file_le_stream(), php_file_le_pstream());
-	zend_list_delete(res);
-	if (UNEXPECTED(!stream)) {
-		smart_str_free(&csvline);
-		return -1;
+	if (res) {
+		stream = zend_fetch_resource2(res, "stream", php_file_le_stream(), php_file_le_pstream());
+		zend_list_delete(res);
+		if (UNEXPECTED(!stream)) {
+			smart_str_free(&csvline);
+			return -1;
+		}
 	}
 
 	ret = php_stream_write(stream, ZSTR_VAL(csvline.s), ZSTR_LEN(csvline.s));
