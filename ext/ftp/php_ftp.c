@@ -591,6 +591,8 @@ PHP_FUNCTION(ftp_fget)
 		Z_PARAM_LONG(resumepos)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 2);
+
 	GET_FTPBUF(ftp, z_ftp);
 	XTYPE(xtype, mode);
 
@@ -639,6 +641,8 @@ PHP_FUNCTION(ftp_nb_fget)
 		Z_PARAM_LONG(mode)
 		Z_PARAM_LONG(resumepos)
 	ZEND_PARSE_PARAMETERS_END();
+
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 2);
 
 	GET_FTPBUF(ftp, z_ftp);
 	XTYPE(xtype, mode);

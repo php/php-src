@@ -335,6 +335,14 @@ static zend_always_inline bool php_stream_zend_parse_arg_into_stream(
 #define PHP_Z_PARAM_STREAM(dest) PHP_Z_PARAM_STREAM_EX(dest, false)
 #define PHP_Z_PARAM_STREAM_OR_NULL(dest) PHP_Z_PARAM_STREAM_EX(dest, true)
 
+/* Re-validate a stream parsed with PHP_Z_PARAM_STREAM() after subsequent
+ * arguments whose conversion may run user code (e.g. __toString()) and close it. */
+#define PHP_Z_PARAM_STREAM_REVALIDATE(destination_stream_ptr, arg_num) do { \
+	if (UNEXPECTED(!php_stream_zend_parse_arg_into_stream(ZEND_CALL_ARG(execute_data, (arg_num)), &(destination_stream_ptr), false, (arg_num)))) { \
+		RETURN_THROWS(); \
+	} \
+} while (0)
+
 PHPAPI php_stream *php_stream_encloses(php_stream *enclosing, php_stream *enclosed);
 #define php_stream_free_enclosed(stream_enclosed, close_options) _php_stream_free_enclosed((stream_enclosed), (close_options))
 PHPAPI int _php_stream_free_enclosed(php_stream *stream_enclosed, int close_options);

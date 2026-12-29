@@ -875,6 +875,8 @@ PHP_FUNCTION(fprintf)
 		Z_PARAM_VARIADIC('*', args, argc)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
+
 	result = php_formatted_print(format, format_len, args, argc, 2);
 	if (result == NULL) {
 		RETURN_THROWS();
@@ -903,6 +905,8 @@ PHP_FUNCTION(vfprintf)
 		Z_PARAM_STRING(format, format_len)
 		Z_PARAM_ARRAY_HT(array)
 	ZEND_PARSE_PARAMETERS_END();
+
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
 
 	args = php_formatted_print_get_array(array, &argc);
 

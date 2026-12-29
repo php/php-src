@@ -368,6 +368,8 @@ PHP_FUNCTION(stream_socket_sendto)
 		Z_PARAM_STRING(target_addr, target_addr_len)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
+
 	if (target_addr_len) {
 		/* parse the address */
 		if (FAILURE == php_network_parse_network_address_with_port(target_addr, target_addr_len, (struct sockaddr*)&sa, &sl)) {
@@ -1222,6 +1224,8 @@ static void apply_filter_to_stream(bool append, INTERNAL_FUNCTION_PARAMETERS)
 		Z_PARAM_ZVAL(filterparams)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
+
 	if ((read_write & PHP_STREAM_FILTER_ALL) == 0) {
 		/* Chain not specified.
 		 * Examine stream->mode to determine which filters are needed
@@ -1351,6 +1355,8 @@ PHP_FUNCTION(stream_get_line)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_STRING(str, str_len)
 	ZEND_PARSE_PARAMETERS_END();
+
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
 
 	if (max_length < 0) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");

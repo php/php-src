@@ -518,6 +518,8 @@ PHP_FUNCTION(stream_bucket_new)
 		Z_PARAM_STRING(buffer, buffer_len)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_Z_PARAM_STREAM_REVALIDATE(stream, 1);
+
 	pbuffer = pemalloc(buffer_len, php_stream_is_persistent(stream));
 
 	memcpy(pbuffer, buffer, buffer_len);
