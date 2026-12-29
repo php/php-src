@@ -170,6 +170,8 @@ PHP                                                                        NEWS
   . Fixed bug GH-26179 (Double free of the driver handle when the autocommit
     transaction fails after attach). (Ilia Alshanetsky)
   . Accept only "true"/"false" as BOOLEAN strings, not prefixes. (mariuz)
+  . Fixed bug GH-26414 (CHAR output parameter of EXECUTE PROCEDURE is read as
+    VARCHAR (heap over-read)). (mariuz)
 
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
