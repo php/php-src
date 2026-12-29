@@ -2911,6 +2911,25 @@ static zend_result accel_gen_uname_id(void)
 	PHP_MD5Init(&ctx);
 	PHP_MD5Update(&ctx, (void *) uname, (unsize - 1) * sizeof(wchar_t));
 	PHP_MD5Update(&ctx, ZCG(accel_directives).cache_id, strlen(ZCG(accel_directives).cache_id));
+	/* extension DLLs may be relocated too */
+	ZEND_HASH_MAP_FOREACH_PTR(&module_registry, zend_module_entry *module) {
+		PHP_MD5Update(&ctx, &module->handle, sizeof(module->handle));
+	} ZEND_HASH_FOREACH_END();
+	for (zend_llist_element *p = zend_extensions.head; p; p = p->next) {
+		zend_extension *ext = (zend_extension *) p->data;
+		PHP_MD5Update(&ctx, ext->name, strlen(ext->name) + 1);
+		PHP_MD5Update(&ctx, &ext->handle, sizeof(ext->handle));
+	}
+	/* processes may use different preload scripts... */
+	const char *preload = ZCG(accel_directives).preload;
+	if (preload && *preload) {
+		PHP_MD5Update(&ctx, preload, strlen(preload) + 1);
+		/* ...and internal classes can sit at different addresses */
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(CG(class_table), zend_string *name, zend_class_entry *ce) {
+			PHP_MD5Update(&ctx, ZSTR_VAL(name), ZSTR_LEN(name) + 1);
+			PHP_MD5Update(&ctx, &ce, sizeof(ce));
+		} ZEND_HASH_FOREACH_END();
+	}
 	PHP_MD5Final(digest, &ctx);
 	zend_bin2hex(accel_uname_id, digest, sizeof digest);
 	return SUCCESS;
