@@ -872,27 +872,45 @@ PHP_METHOD(Io_Poll_Context, add)
 		RETURN_THROWS();
 	}
 
-	if (!php_io_poll_context_rebuild_after_fork_or_throw(intern)) {
-		RETURN_THROWS();
-	}
+	/* Getting the fd can run userspace code so repeat until the handle fd has no watcher */
+	php_socket_t fd;
+	while (true) {
+		fd = php_poll_handle_get_fd(handle);
+		if (fd == SOCK_ERR) {
+			zend_throw_exception(
+					php_io_poll_invalid_handle_class_entry, "Invalid handle for polling", 0);
+			RETURN_THROWS();
+		}
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
 
-	/* Get file descriptor */
-	php_socket_t fd = php_poll_handle_get_fd(handle);
-	if (fd == SOCK_ERR) {
-		zend_throw_exception(
-				php_io_poll_invalid_handle_class_entry, "Invalid handle for polling", 0);
-		RETURN_THROWS();
-	}
-
-	zval *existing_zv = zend_hash_index_find(intern->watchers, (zend_ulong) fd);
-	if (existing_zv) {
+		zval *existing_zv = zend_hash_index_find(intern->watchers, (zend_ulong) fd);
+		if (!existing_zv) {
+			break;
+		}
 		php_io_poll_watcher_object *existing = PHP_POLL_WATCHER_OBJ_FROM_ZOBJ(Z_OBJ_P(existing_zv));
-		if (php_poll_handle_get_fd(existing->handle) == fd) {
+
+		GC_ADDREF(&existing->std);
+		bool already_watched = php_poll_handle_get_fd(existing->handle) == fd && existing->active;
+		if (!already_watched && existing->active && !EG(exception)) {
+			php_io_poll_context_retire_watcher(intern, existing);
+		}
+		OBJ_RELEASE(&existing->std);
+
+		if (EG(exception)) {
+			RETURN_THROWS();
+		}
+		if (already_watched) {
 			zend_throw_exception(
 					php_io_poll_handle_already_watched_class_entry, "Handle already added", 0);
 			RETURN_THROWS();
 		}
-		php_io_poll_context_retire_watcher(intern, existing);
+	}
+
+	/* After the loop as userspace code can fork */
+	if (!php_io_poll_context_rebuild_after_fork_or_throw(intern)) {
+		RETURN_THROWS();
 	}
 
 	/* Create watcher object */
