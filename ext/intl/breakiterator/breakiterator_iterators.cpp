@@ -57,7 +57,9 @@ static void _breakiterator_move_forward(zend_object_iterator *iter)
 	BreakIterator *biter = _breakiter_prolog(iter);
 	zoi_with_current *zoi_iter = (zoi_with_current*)iter;
 
-	iter->funcs->invalidate_current(iter);
+	/* Consumers may convert the offset in place so we release it before advancing *anyways* */
+	i_zval_ptr_dtor(&zoi_iter->current);
+	ZVAL_UNDEF(&zoi_iter->current);
 
 	if (biter == NULL) {
 		return;
