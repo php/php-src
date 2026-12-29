@@ -324,7 +324,10 @@ struct _zend_executor_globals {
 	zend_ulong reserved_stack_size;
 #endif
 
-#ifdef ZEND_MAX_EXECUTION_TIMERS
+	/* Gated on platform support (ZEND_MAX_EXECUTION_TIMERS_SUPPORTED), not on the
+	 * feature toggle (ZEND_MAX_EXECUTION_TIMERS), so that the layout of this
+	 * struct is independent of --enable/--disable-zend-max-execution-timers. */
+#ifdef ZEND_MAX_EXECUTION_TIMERS_SUPPORTED
 	timer_t max_execution_timer_timer;
 	pid_t pid;
 	struct sigaction oldact;
