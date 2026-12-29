@@ -62,9 +62,6 @@ U_CFUNC zend_object *MessageFormatter_object_clone(zend_object *object)
 	zend_object             *new_obj = MessageFormatter_ce_ptr->create_object(object->ce);
 	MessageFormatter_object *new_mfo = php_intl_messageformatter_fetch_object(new_obj);
 
-	/* clone standard parts */
-	zend_objects_clone_members(&new_mfo->zo, &mfo->zo);
-
 	if (mfo->mf_data.orig_format != NULL) {
 		new_mfo->mf_data.orig_format = estrndup(mfo->mf_data.orig_format, mfo->mf_data.orig_format_len);
 		new_mfo->mf_data.orig_format_len = mfo->mf_data.orig_format_len;
@@ -82,6 +79,10 @@ U_CFUNC zend_object *MessageFormatter_object_clone(zend_object *object)
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized MessageFormatter");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_mfo->zo, &mfo->zo);
+
 	return new_obj;
 }
 /* }}} */

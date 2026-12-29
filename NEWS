@@ -58,6 +58,8 @@ PHP                                                                        NEWS
     %{...} placeholder is unterminated). (Woody)
 
 - Intl:
+  . Fixed cloning of Intl objects so __clone() sees initialized ICU state.
+    (Ievgen Bondarenko)
   . Fixed stale global intl error code and message in grapheme and Locale
     functions (GH-26146). (ChrisAbner)
   . Fixed grapheme searches ignoring the locale for ASCII input and failing

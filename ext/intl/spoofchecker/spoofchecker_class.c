@@ -65,20 +65,19 @@ static zend_object *spoofchecker_clone_obj(zend_object *object) /* {{{ */
 	zend_object *new_obj_val               = Spoofchecker_ce_ptr->create_object(object->ce);
 	Spoofchecker_object *spoofchecker_new  = php_intl_spoofchecker_fetch_object(new_obj_val);
 
-	zend_objects_clone_members(&spoofchecker_new->zo, &spoofchecker_orig->zo);
-
 	if (spoofchecker_orig->uspoof != NULL) {
 		/* guaranteed to return NULL if it fails */
 		UErrorCode error = U_ZERO_ERROR;
 		spoofchecker_new->uspoof = uspoof_clone(spoofchecker_orig->uspoof, &error);
 		if (U_FAILURE(error)) {
-			/* free new object */
-			Spoofchecker_objects_free(&spoofchecker_new->zo);
 			zend_throw_error(NULL, "Failed to clone SpoofChecker");
 		}
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized SpoofChecker");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&spoofchecker_new->zo, &spoofchecker_orig->zo);
 
 	return new_obj_val;
 }
