@@ -837,19 +837,19 @@ jobs:
           mysql -uroot -proot -e "CREATE DATABASE IF NOT EXISTS test"
           # Ensure local_infile tests can run.
           mysql -uroot -proot -e "SET GLOBAL local_infile = true"
-      - name: Build mysql-8.0
-        uses: ./.github/actions/build-libmysqlclient
-        with:
-          configurationParameters: '--enable-werror'
-          libmysql: mysql-8.0.37-linux-glibc2.28-x86_64.tar.xz
-      - name: Test mysql-8.0
-        uses: ./.github/actions/test-libmysqlclient
       - name: Build mysql-8.4
         uses: ./.github/actions/build-libmysqlclient
         with:
           configurationParameters: '--enable-werror'
-          libmysql: mysql-8.4.0-linux-glibc2.28-x86_64.tar.xz
+          version: '8.4'
       - name: Test mysql-8.4
+        uses: ./.github/actions/test-libmysqlclient
+      - name: Build mysql-9.7
+        uses: ./.github/actions/build-libmysqlclient
+        with:
+          configurationParameters: '--enable-werror'
+          version: '9.7'
+      - name: Test mysql-9.7
         uses: ./.github/actions/test-libmysqlclient
       - name: Verify generated files are up to date
         uses: ./.github/actions/verify-generated-files
