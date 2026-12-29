@@ -419,6 +419,7 @@ static zend_always_inline bool zend_is_callable(const zval *callable, zend_fcall
 ZEND_API const char *zend_get_module_version(const char *module_name);
 ZEND_API zend_result zend_get_module_started(const char *module_name);
 
+void zend_extend_default_static_members_table(zend_class_entry *ce, uint32_t count, uint32_t offset);
 ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, zend_string *name, zval *property, int access_type, zend_string *doc_comment, zend_type type);
 
 ZEND_API void zend_declare_property_ex(zend_class_entry *ce, zend_string *name, zval *property, int access_type, zend_string *doc_comment);

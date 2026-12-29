@@ -1928,30 +1928,7 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 	if (parent_ce->default_static_members_count) {
 		zval *src, *dst, *end;
 		uint32_t parent_count = parent_ce->default_static_members_count;
-		uint32_t count = ce->default_static_members_count + parent_count;
-		zval *table = ce->default_static_members_table;
-		if (ce->type == ZEND_INTERNAL_CLASS) {
-			size_t capacity = 1;
-			while (capacity < count) {
-				capacity *= 2;
-			}
-			if (ce->default_static_members_count <= capacity / 2) {
-				ce->default_static_members_table = zend_internal_alloc(sizeof(zval) * capacity);
-				if (table) {
-					memcpy(ce->default_static_members_table + parent_count, table, sizeof(zval) * ce->default_static_members_count);
-					zend_internal_free(table);
-				}
-			} else {
-				memmove(table + parent_count, table, sizeof(zval) * ce->default_static_members_count);
-			}
-		} else {
-			ce->default_static_members_table = emalloc(sizeof(zval) * count);
-			if (table) {
-				memcpy(ce->default_static_members_table + parent_count, table, sizeof(zval) * ce->default_static_members_count);
-				efree(table);
-			}
-		}
-		ce->default_static_members_count = count;
+		zend_extend_default_static_members_table(ce, ce->default_static_members_count + parent_count, parent_count);
 		end = ce->default_static_members_table;
 		dst = end + parent_count;
 		src = parent_ce->default_static_members_table + parent_count;
@@ -1968,12 +1945,6 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 				ce->ce_flags |= ZEND_ACC_HAS_AST_STATICS;
 			}
 		} while (dst != end);
-		if (!ZEND_MAP_PTR(ce->static_members_table)) {
-			if (ce->type == ZEND_INTERNAL_CLASS &&
-					ce->info.internal.module->type == MODULE_PERSISTENT) {
-				ZEND_MAP_PTR_NEW(ce->static_members_table);
-			}
-		}
 	}
 
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, property_info) {
