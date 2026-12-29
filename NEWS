@@ -276,6 +276,10 @@ PHP                                                                        NEWS
   . Fixed xml_parse_into_struct() out-of-bounds access on unbalanced end tags.
     (David Carlier)
 
+- XMLWriter:
+  . Fixed bug GH-26586 (Use-after-free when XMLWriter is reopened while it is
+    writing). (ultradevx)
+
 - Date:
   . Fixed bug GH-26032 (DateTimeZone->getTransitions() includes too-early
     results on 32-bit platforms, which are then garbled). (Derick)
