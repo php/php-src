@@ -1,6 +1,9 @@
 PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-?? ??? ????, PHP 8.6.2
+?? ??? ????, PHP 8.6.3
+
+
+14 Jan 2027, PHP 8.6.2
 
 - Core:
   . Fixed crash on memory limit error before a function saved its current
