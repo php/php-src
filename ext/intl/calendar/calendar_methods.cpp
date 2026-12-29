@@ -198,8 +198,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_get_available_locales)
 	const Locale *availLocales = Calendar::getAvailableLocales(count);
 	array_init_size(return_value, count);
 	for (int i = 0; i < count; i++) {
-		Locale locale = availLocales[i];
-		add_next_index_string(return_value, locale.getName());
+		add_next_index_string(return_value, availLocales[i].getName());
 	}
 }
 
