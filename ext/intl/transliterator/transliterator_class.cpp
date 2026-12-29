@@ -133,7 +133,6 @@ static zend_object *Transliterator_clone_obj( zend_object *object )
 	zend_object           *ret_val = Transliterator_ce_ptr->create_object(object->ce);
 	Transliterator_object  *to_new = php_intl_transliterator_fetch_object(ret_val);
 
-	zend_objects_clone_members( &to_new->zo, &to_orig->zo );
 	if (to_orig->utrans != nullptr) {
 		Transliterator *utrans = to_orig->utrans->clone();
 
@@ -146,6 +145,9 @@ static zend_object *Transliterator_clone_obj( zend_object *object )
 		/* We shouldn't have unconstructed objects in the first place */
 		zend_throw_error(nullptr, "Cannot clone uninitialized Transliterator");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members( &to_new->zo, &to_orig->zo );
 
 	return ret_val;
 }

@@ -65,8 +65,6 @@ static zend_object *NumberFormatter_object_clone(zend_object *object)
 	zend_object            *new_obj = NumberFormatter_ce_ptr->create_object(object->ce);
 	NumberFormatter_object *new_nfo = php_intl_number_format_fetch_object(new_obj);
 
-	/* clone standard parts */
-	zend_objects_clone_members(&new_nfo->zo, &nfo->zo);
 	new_nfo->configuration_version = nfo->configuration_version;
 
 	/* clone formatter object. It may fail, the destruction code must handle this case */
@@ -78,6 +76,10 @@ static zend_object *NumberFormatter_object_clone(zend_object *object)
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized NumberFormatter");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_nfo->zo, &nfo->zo);
+
 	return new_obj;
 }
 /* }}} */
