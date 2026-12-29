@@ -34,6 +34,12 @@ extern zend_module_entry xmlwriter_module_entry;
 
 /* Extends zend object */
 typedef struct _ze_xmlwriter_object {
+	/* Original callbacks of the output buffer, see xmlwriter_wrap_callbacks() */
+	xmlOutputWriteCallback write_callback;
+	xmlOutputCloseCallback close_callback;
+	void *callback_context;
+	/* Number of running callbacks. This is not a flag because callbacks can overlap when they suspend fibers. */
+	uint32_t callback_depth;
 	xmlTextWriterPtr ptr;
 	smart_str *output;
 	zend_object std;
