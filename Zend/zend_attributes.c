@@ -501,7 +501,8 @@ ZEND_API zend_attribute *zend_add_attribute(HashTable **attributes, zend_string 
 {
 	bool persistent = flags & ZEND_ATTRIBUTE_PERSISTENT;
 	if (*attributes == NULL) {
-		*attributes = pemalloc(sizeof(HashTable), persistent);
+		/* inherited internal methods in shm need attribute tables at predictable addresses */
+		*attributes = persistent ? zend_internal_alloc(sizeof(HashTable)) : emalloc(sizeof(HashTable));
 		zend_hash_init(*attributes, 8, NULL, attr_free, persistent);
 	}
 
