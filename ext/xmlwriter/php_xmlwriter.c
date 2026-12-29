@@ -106,10 +106,15 @@ static xmlTextWriterPtr xmlwriter_open_file(const char *file, xmlOutputBufferPtr
 	return ptr;
 }
 
+static ZEND_COLD void xmlwriter_throw_reopen_error(void)
+{
+	zend_throw_error(NULL, "Cannot reopen XMLWriter while it is writing");
+}
+
 static bool xmlwriter_check_can_reopen(const ze_xmlwriter_object *intern)
 {
 	if (UNEXPECTED(intern->callback_depth > 0)) {
-		zend_throw_error(NULL, "Cannot reopen XMLWriter while it is writing");
+		xmlwriter_throw_reopen_error();
 		return false;
 	}
 	return true;
@@ -899,6 +904,12 @@ PHP_FUNCTION(xmlwriter_open_uri)
 	}
 
 	if (self) {
+		/* Opening the file can run user code that starts writing. */
+		if (UNEXPECTED(ze_obj->callback_depth > 0)) {
+			xmlFreeTextWriter(ptr);
+			xmlwriter_throw_reopen_error();
+			RETURN_THROWS();
+		}
 		xmlwriter_destroy_libxml_objects(ze_obj);
 		ze_obj->ptr = ptr;
 		ze_obj->output = NULL;
