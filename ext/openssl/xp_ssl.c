@@ -1090,7 +1090,8 @@ static zend_result php_openssl_set_local_cert(SSL_CTX *ctx, php_stream *stream) 
 static inline int php_openssl_get_min_proto_version_flag(int flags) /* {{{ */
 {
 	int ver;
-	for (ver = PHP_OPENSSL_MIN_PROTO_VERSION; ver <= PHP_OPENSSL_MAX_PROTO_VERSION; ver <<= 1) {
+	/* TLS 1.3 can be asked for on a build that does not have it */
+	for (ver = PHP_OPENSSL_MIN_PROTO_VERSION; ver <= STREAM_CRYPTO_METHOD_TLSv1_3; ver <<= 1) {
 		if (flags & ver) {
 			return ver;
 		}
@@ -1170,6 +1171,17 @@ static int php_openssl_get_proto_version_flags(int flags, int min, int max) /* {
 	return flags;
 }
 /* }}} */
+
+#ifndef HAVE_TLS13
+static bool php_openssl_is_tls13_required(int flags, int min)
+{
+	if (!min) {
+		min = php_openssl_get_min_proto_version_flag(flags);
+	}
+
+	return min > PHP_OPENSSL_MAX_PROTO_VERSION;
+}
+#endif
 
 static void php_openssl_limit_handshake_reneg(const SSL *ssl) /* {{{ */
 {
@@ -2713,6 +2725,18 @@ static zend_result php_openssl_create_server_ctx(php_stream *stream,
 		php_openssl_netstream_data_t *sslsock, int method_flags)
 {
 	zval *val;
+	zend_long min_version = 0;
+	zend_long max_version = 0;
+
+	GET_VER_OPT_LONG("min_proto_version", min_version);
+	GET_VER_OPT_LONG("max_proto_version", max_version);
+#ifndef HAVE_TLS13
+	if (php_openssl_is_tls13_required(method_flags, min_version)) {
+		php_stream_warn(stream, ProtocolUnsupported,
+			"TLSv1.3 support is not compiled into the OpenSSL library against which PHP is linked");
+		return FAILURE;
+	}
+#endif
 
 	const SSL_METHOD *method = sslsock->is_client ? SSLv23_client_method() : SSLv23_server_method();
 	sslsock->ctx = SSL_CTX_new(method);
@@ -2724,10 +2748,6 @@ static zend_result php_openssl_create_server_ctx(php_stream *stream,
 
 	SSL_CTX_set_ex_data(sslsock->ctx, php_openssl_get_ctx_stream_data_index(), stream);
 
-	zend_long min_version = 0;
-	zend_long max_version = 0;
-	GET_VER_OPT_LONG("min_proto_version", min_version);
-	GET_VER_OPT_LONG("max_proto_version", max_version);
 	method_flags = php_openssl_get_proto_version_flags(method_flags, min_version, max_version);
 	int ssl_ctx_options = SSL_OP_ALL;
 
