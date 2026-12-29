@@ -445,6 +445,17 @@ bool zend_optimizer_update_op2_const(zend_op_array *op_array,
 		case ZEND_ASSIGN_REF:
 		case ZEND_FAST_CALL:
 			return 0;
+		case ZEND_FETCH_CLASS_CONSTANT:
+			/* The VM handles the magic "class" constant for non-CONST OP2 only. */
+			if (Z_TYPE_P(val) == IS_STRING
+					&& zend_string_equals_literal_ci(Z_STR_P(val), "class")) {
+				return 0;
+			}
+			opline->op2.constant = zend_optimizer_add_literal(op_array, val);
+			if (opline->op1_type != IS_CONST) {
+				opline->extended_value = alloc_cache_slots(op_array, 2);
+			}
+			break;
 		case ZEND_FETCH_CLASS:
 		case ZEND_INSTANCEOF:
 			REQUIRES_STRING(val);
@@ -658,14 +669,28 @@ bool zend_optimizer_replace_by_const(zend_op_array *op_array,
 								&& (opline->opcode != ZEND_FREE
 									|| opline->extended_value != ZEND_FREE_ON_RETURN);
 
-							Z_TRY_ADDREF_P(val);
-							if (!zend_optimizer_update_op1_const(op_array, opline, val)) {
-								zval_ptr_dtor(val);
+							/* The update may modify or replace the value, use a copy. */
+							zval copy;
+							ZVAL_COPY(&copy, val);
+							if (!zend_optimizer_update_op1_const(op_array, opline, &copy)) {
+								zval_ptr_dtor_nogc(&copy);
 								return 0;
 							}
 							if (is_last) {
 								break;
 							}
+						} else if (opline->op2_type == type && opline->op2.var == var
+								&& opline->opcode != ZEND_FE_FETCH_R
+								&& opline->opcode != ZEND_FE_FETCH_RW) {
+							/* An OP2 operand is always consumed, so this is the last use.
+							 * OP2 of FE_FETCH is a def rather than a use, stop there. */
+							zval copy;
+							ZVAL_COPY(&copy, val);
+							if (!zend_optimizer_update_op2_const(op_array, opline, &copy)) {
+								zval_ptr_dtor_nogc(&copy);
+								return false;
+							}
+							break;
 						}
 						opline++;
 					}
