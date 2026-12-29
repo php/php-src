@@ -172,6 +172,7 @@ PHP                                                                        NEWS
   . Accept only "true"/"false" as BOOLEAN strings, not prefixes. (mariuz)
   . Fixed bug GH-26414 (CHAR output parameter of EXECUTE PROCEDURE is read as
     VARCHAR (heap over-read)). (mariuz)
+  . Refuse string parameters longer than 32767 bytes. (mariuz)
 
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
