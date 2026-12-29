@@ -188,6 +188,7 @@ PHP                                                                        NEWS
   . Fixed bug GH-26340 (leaked per-thread globals in ZTS builds). (Thomas)
   . Fixed closing a pg_socket() stream reporting failure even when it
     succeeded. (oleksiisavenkov)
+  . Accept only "true"/"false" as BOOLEAN strings, not prefixes. (mariuz)
 
 - Phar:
   . Fixed rewriting a phar silently dropping data when reading an entry fails.
