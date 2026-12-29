@@ -683,6 +683,12 @@ static inline zend_result process_numeric_entity(const char **buf, unsigned *cod
 		return FAILURE;
 	}
 
+	/* strtol with base 16 also accepts a "0x" or "0X" prefix, which is not
+	 * part of a character reference */
+	if (hexadecimal && (*buf)[0] == '0' && ((*buf)[1] == 'x' || (*buf)[1] == 'X')) {
+		return FAILURE;
+	}
+
 	code_l = ZEND_STRTOL(*buf, &endptr, hexadecimal ? 16 : 10);
 	/* we're guaranteed there were valid digits, so *endptr > buf */
 	*buf = endptr;
