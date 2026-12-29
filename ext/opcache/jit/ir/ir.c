@@ -407,6 +407,7 @@ void ir_print_const(const ir_ctx *ctx, const ir_insn *insn, FILE *f, bool quoted
 #define ir_op_kind_alg     IR_OPND_OPT
 #define ir_op_kind_pro     IR_OPND_PROTO
 #define ir_op_kind_lbl     IR_OPND_LABEL_REF
+#define ir_op_kind_opc     IR_OPND_OPC
 
 #define _IR_OP_FLAGS(name, flags, op1, op2, op3) \
 	IR_OP_FLAGS(ir_op_flag_ ## flags, ir_op_kind_ ## op1, ir_op_kind_ ## op2, ir_op_kind_ ## op3),
@@ -1140,6 +1141,22 @@ IR_ALWAYS_INLINE ir_ref _ir_fold_cast(ir_ctx *ctx, ir_ref ref, ir_type type)
 		ir_use_list_add(ctx, ref, ret);
 		return ret;
 	}
+}
+
+IR_ALWAYS_INLINE bool ir_is_safe_folding(ir_ctx *ctx, uint32_t dst_opt, ir_type src_type)
+{
+	ir_type dst_type = IR_OPT_TYPE(dst_opt);
+
+	if (dst_type == src_type) {
+		return 1;
+	} else if (dst_type == IR_ADDR) {
+		IR_ASSERT(IR_IS_TYPE_INT(src_type));
+		return ir_type_size[src_type] == sizeof(void*);
+	} else if (src_type == IR_ADDR) {
+		IR_ASSERT(IR_IS_TYPE_INT(dst_type));
+		return ir_type_size[dst_type] == sizeof(void*);
+	}
+	return 0;
 }
 
 #define IR_FOLD(X)        IR_FOLD1(X, __LINE__)
@@ -2382,9 +2399,9 @@ static ir_alias ir_check_aliasing(const ir_ctx *ctx, ir_ref addr1, ir_ref addr2,
 		} else if (offset1 == offset2) {
 			return IR_MUST_ALIAS;
 		} else if (offset1 < offset2) {
-			return offset1 + (intptr_t)ir_get_type_size(type1) <= offset2 ? IR_NO_ALIAS : IR_MUST_ALIAS;
+			return (uintptr_t)offset1 + ir_get_type_size(type1) <= (uintptr_t)offset2 ? IR_NO_ALIAS : IR_MUST_ALIAS;
 		} else {
-			return offset2 + (intptr_t)ir_get_type_size(type2) <= offset1 ? IR_NO_ALIAS : IR_MUST_ALIAS;
+			return (uintptr_t)offset2 + ir_get_type_size(type2) <= (uintptr_t)offset1 ? IR_NO_ALIAS : IR_MUST_ALIAS;
 		}
 	}
 
@@ -2404,6 +2421,68 @@ static ir_alias ir_check_aliasing(const ir_ctx *ctx, ir_ref addr1, ir_ref addr2,
 	}
 
 	return IR_MAY_ALIAS;
+}
+
+static ir_alias ir_check_aliasing_mem(const ir_ctx *ctx, ir_ref addr, ir_type type, ir_ref mem)
+{
+	const ir_insn *insn, *mem_insn;
+	ir_ref base, index;
+	intptr_t offset;
+
+	/* this must be already check */
+	IR_ASSERT(addr != mem);
+
+	mem_insn = &ctx->ir_base[mem];
+	if (mem_insn->op != IR_ALLOCA
+	 || !IR_IS_CONST_REF(mem_insn->op2)
+	 || !IR_IS_TYPE_INT(ctx->ir_base[mem_insn->op2].type)
+	 || IR_IS_SYM_CONST(ctx->ir_base[mem_insn->op2].op)) {
+		return IR_MAY_ALIAS;
+	}
+
+	/* check if addresses overlap */
+	insn = ir_decompose_addr(ctx, addr, &base, &index, &offset);
+
+	if (base == mem) {
+		size_t size = ctx->ir_base[mem_insn->op2].val.u64;
+
+		if (index) {
+			return IR_MAY_ALIAS;
+		} else if (offset < 0) {
+			return (uintptr_t)-offset >= ir_get_type_size(type) ? IR_NO_ALIAS : IR_MUST_ALIAS;
+		} else {
+			return (uintptr_t)offset >= size ? IR_NO_ALIAS : IR_MUST_ALIAS;
+		}
+	}
+
+	/* check if addresses lay in different memory areas (e.g. local variables cannot alias with arguments) */
+	insn = ir_get_base_addr(ctx, insn);
+
+	if (insn == mem_insn) {
+		return IR_MAY_ALIAS;
+	}
+
+	if (insn->op == IR_ALLOCA
+	 || insn->op == IR_VADDR
+	 || insn->op == IR_SYM
+	 || insn->op == IR_PARAM) {
+		return IR_NO_ALIAS;
+	}
+
+	return IR_MAY_ALIAS;
+}
+
+static bool ir_var_has_vaddr(const ir_ctx *ctx, ir_ref var)
+{
+	ir_use_list *use_list = &ctx->use_lists[var];
+	ir_ref *p, n = use_list->count;
+
+	for (p = ctx->use_edges + use_list->refs; n > 0; p++, n--) {
+		if (ctx->ir_base[*p].op == IR_VADDR) {
+			return 1;
+		}
+	}
+	return 0;
 }
 
 IR_ALWAYS_INLINE ir_ref ir_find_aliasing_load_i(const ir_ctx *ctx, ir_ref ref, ir_type type, ir_ref addr, ir_ref limit)
@@ -2466,11 +2545,21 @@ IR_ALWAYS_INLINE ir_ref ir_find_aliasing_load_i(const ir_ctx *ctx, ir_ref ref, i
 			if (!(proto->flags & (IR_CONST_FUNC|IR_PURE_FUNC))) {
 				break;
 			}
+		} else if (insn->op == IR_EXITCALL) {
+			break;
+		} else if (insn->op == IR_VSTORE || insn->op == IR_VSTORE_v) {
+			if (!ctx->use_lists || ir_var_has_vaddr(ctx, insn->op2)) {
+				break;
+			}
 		} else if (insn->op == IR_MERGE
 				|| insn->op == IR_LOOP_BEGIN
-				|| insn->op == IR_VSTORE
 				|| (insn->op == IR_BEGIN && insn->op2)) {
 			return IR_UNUSED;
+		} else if (insn->op == IR_VA_ARG || insn->op == IR_VA_COPY || insn->op == IR_VA_START) {
+			if (insn->op2 == addr
+			 || ir_check_aliasing_mem(ctx, addr, type, insn->op2) != IR_NO_ALIAS) {
+				return IR_UNUSED;
+			}
 		}
 		ref = insn->op1;
 	}
@@ -2534,9 +2623,14 @@ IR_ALWAYS_INLINE ir_ref ir_find_aliasing_vload_i(const ir_ctx *ctx, ir_ref ref, 
 			if (!(proto->flags & (IR_CONST_FUNC|IR_PURE_FUNC))) {
 				break;
 			}
+		} else if (insn->op == IR_EXITCALL) {
+			break;
+		} else if (insn->op == IR_STORE || insn->op == IR_STORE_v) {
+			if (!ctx->use_lists || ir_var_has_vaddr(ctx, var)) {
+				break;
+			}
 		} else if (insn->op == IR_MERGE
 				|| insn->op == IR_LOOP_BEGIN
-				|| insn->op == IR_STORE
 				|| (insn->op == IR_BEGIN && insn->op2)) {
 			break;
 		}
@@ -2634,6 +2728,10 @@ check_aliasing:
 			}
 		} else if (insn->op == IR_GUARD || insn->op == IR_GUARD_NOT) {
 			guarded = 1;
+		} else if (insn->op == IR_VLOAD || insn->op == IR_VLOAD_v || insn->op == IR_VSTORE || insn->op == IR_VSTORE_v) {
+			if (!ctx->use_lists || ir_var_has_vaddr(ctx, insn->op2)) {
+				break;
+			}
 		} else if (insn->op >= IR_START) {
 			if (insn->op == IR_BEGIN && insn->op1 && !insn->op2) {
 				/* skip END */
@@ -2642,8 +2740,20 @@ check_aliasing:
 			} else {
 				break;
 			}
-		} else if (insn->op == IR_CALL) {
+		} else if (insn->op == IR_CALL || insn->op == IR_EXITCALL) {
 			break;
+		} else if (insn->op == IR_VA_ARG || insn->op == IR_VA_START) {
+			if (insn->op2 == addr
+			 || ir_check_aliasing_mem(ctx, addr, type, insn->op2) != IR_NO_ALIAS) {
+				break;
+			}
+		} else if (insn->op == IR_VA_COPY) {
+			if (insn->op2 == addr
+			 || insn->op3 == addr
+			 || ir_check_aliasing_mem(ctx, addr, type, insn->op2) != IR_NO_ALIAS
+			 || ir_check_aliasing_mem(ctx, addr, type, insn->op3) != IR_NO_ALIAS) {
+				break;
+			}
 		}
 		next = ref;
 		ref = insn->op1;
@@ -2736,8 +2846,15 @@ IR_ALWAYS_INLINE ir_ref ir_find_aliasing_vstore_i(ir_ctx *ctx, ir_ref ref, ir_re
 			} else {
 				break;
 			}
-		} else if (insn->op == IR_CALL || insn->op == IR_LOAD || insn->op == IR_STORE) {
-			break;
+		} else if (insn->op == IR_CALL
+		 || insn->op == IR_EXITCALL
+		 || insn->op == IR_LOAD
+		 || insn->op == IR_STORE
+		 || insn->op == IR_LOAD_v
+		 || insn->op == IR_STORE_v) {
+			if (!ctx->use_lists || ir_var_has_vaddr(ctx, var)) {
+				break;
+			}
 		}
 		next = ref;
 		ref = insn->op1;
@@ -3161,7 +3278,7 @@ ir_ref _ir_PHI_LIST(ir_ctx *ctx, ir_ref list)
 		for (i = 0; i < merge->inputs_count; i++) {
 			end = &ctx->ir_base[ops[i + 1]];
 			ir_set_op(ctx, phi, i + 2, end->op3);
-			end->op3 = IR_END;
+			end->op3 = IR_UNUSED;
 		}
 	}
 	return phi;

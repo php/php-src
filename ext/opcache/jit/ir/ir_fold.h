@@ -2081,6 +2081,7 @@ IR_FOLD(ABS(NEG))
 
 IR_FOLD(NEG(NEG))
 IR_FOLD(BSWAP(BSWAP))
+IR_FOLD(BITREVERSE(BITREVERSE))
 {
 	/* f(f(y)) => y */
 	IR_FOLD_COPY(op1_insn->op1);
@@ -2410,9 +2411,11 @@ IR_FOLD(NE(SUB, C_ADDR))
 {
 	/* (a - b) == 0 => a == b */
 	if (ctx->use_lists && ctx->use_lists[op1].count == 1 && op2_insn->val.u64 == 0) {
-		op1 = op1_insn->op1;
-		op2 = op1_insn->op2;
-		IR_FOLD_RESTART;
+		if (ctx->ir_base[op1_insn->op1].type == ctx->ir_base[op1_insn->op2].type) {
+			op1 = op1_insn->op1;
+			op2 = op1_insn->op2;
+			IR_FOLD_RESTART;
+		}
 	}
 	IR_FOLD_NEXT;
 }
@@ -2488,9 +2491,7 @@ IR_FOLD(SUB_OV(_, C_ADDR))
 			IR_FOLD_NEXT;
 		}
 		if (op1_insn->type != IR_OPT_TYPE(opt)) {
-			opt = IR_BITCAST | (opt & IR_OPT_TYPE_MASK);
-			op2 = IR_UNUSED;
-			IR_FOLD_RESTART;
+			IR_FOLD_DO_NAMED(bitcast_op1);
 		}
 		IR_FOLD_COPY(op1);
 	}
@@ -2511,14 +2512,26 @@ IR_FOLD(ADD(C_ADDR, _))
 	if (op1_insn->val.u64 == 0) {
 		/* 0 + a => a */
 		if (op2_insn->type != IR_OPT_TYPE(opt)) {
-			opt = IR_BITCAST | (opt & IR_OPT_TYPE_MASK);
-			op1 = op2;
-			op2 = IR_UNUSED;
-			IR_FOLD_RESTART;
+			IR_FOLD_DO_NAMED(bitcast_op2);
 		}
 		IR_FOLD_COPY(op2);
 	}
 	IR_FOLD_NEXT;
+}
+
+IR_FOLD_NAMED(bitcast_op1)
+{
+	opt = IR_BITCAST | (opt & IR_OPT_TYPE_MASK);
+	op2 = IR_UNUSED;
+	IR_FOLD_RESTART;
+}
+
+IR_FOLD_NAMED(bitcast_op2)
+{
+	opt = IR_BITCAST | (opt & IR_OPT_TYPE_MASK);
+	op1 = op2;
+	op2 = IR_UNUSED;
+	IR_FOLD_RESTART;
 }
 
 IR_FOLD(SUB(C_I8, _))
@@ -2801,8 +2814,10 @@ IR_FOLD(MUL(_, C_ADDR))
 {
 	if (op2_insn->val.u64 == 0) {
 		/* a * 0 => 0 */
+		IR_ASSERT(IR_OPT_TYPE(opt) == op2_insn->type);
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.u64 == 1) {
+		IR_ASSERT(IR_OPT_TYPE(opt) == op1_insn->type);
 		IR_FOLD_COPY(op1);
 	}
 	IR_FOLD_NEXT;
@@ -2815,9 +2830,15 @@ IR_FOLD(MUL(_, C_I64))
 {
 	if (op2_insn->val.i64 == 0) {
 		/* a * 0 => 0 */
+		if (op2_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op2);
+		}
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.i64 == 1) {
 		/* a * 1 => a */
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	} else if (op2_insn->val.i64 == -1 && op1_insn->type == IR_OPT_TYPE(opt)) {
 		/* a * -1 => -a */
@@ -2872,6 +2893,9 @@ IR_FOLD(DIV(_, C_U32))
 IR_FOLD(DIV(_, C_U64))
 {
 	if (op2_insn->val.u64 == 1) {
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	} else if (IR_IS_POWER_OF_TWO(op2_insn->val.u64)) {
 		/* a / C => a >> log2(C) ; C is power of 2 */
@@ -2890,6 +2914,9 @@ IR_FOLD(DIV(_, C_I64))
 {
 	if (op2_insn->val.i64 == 1) {
 		/* a / 1 => a */
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	} else if (op2_insn->val.i64 == -1) {
 		/* a / -1 => -a */
@@ -3013,8 +3040,14 @@ IR_FOLD(AND(_, C_I32))
 {
 	if (op2_insn->val.i32 == 0) {
 		/* a & 0 => 0 */
+		if (op2_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op2);
+		}
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.i32 == -1) {
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	}
 	IR_FOLD_NEXT;
@@ -3025,8 +3058,14 @@ IR_FOLD(AND(_, C_I64))
 {
 	if (op2_insn->val.i64 == 0) {
 		/* a & 0 => 0 */
+		if (op2_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op2);
+		}
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.i64 == -1) {
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	}
 	IR_FOLD_NEXT;
@@ -3067,8 +3106,14 @@ IR_FOLD(OR(_, C_I32))
 {
 	if (op2_insn->val.i32 == -1) {
 		/* a | 1 => 1 */
+		if (op2_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op2);
+		}
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.i32 == -0) {
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	}
 	IR_FOLD_NEXT;
@@ -3079,8 +3124,14 @@ IR_FOLD(OR(_, C_I64))
 {
 	if (op2_insn->val.i64 == -1) {
 		/* a | 1 => 1 */
+		if (op2_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op2);
+		}
 		IR_FOLD_COPY(op2);
 	} else if (op2_insn->val.i64 == 0) {
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	}
 	IR_FOLD_NEXT;
@@ -3135,6 +3186,9 @@ IR_FOLD(XOR(_, C_I32))
 {
 	if (op2_insn->val.i32 == 0) {
 		/* a ^ 0 => a */
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	} else if (op2_insn->val.i32 == -1 && op1_insn->type == IR_OPT_TYPE(opt)) {
 		/* a ^ 1 => ~a */
@@ -3150,6 +3204,9 @@ IR_FOLD(XOR(_, C_I64))
 {
 	if (op2_insn->val.i64 == 0) {
 		/* a ^ 0 => a */
+		if (op1_insn->type != IR_OPT_TYPE(opt)) {
+			IR_FOLD_DO_NAMED(bitcast_op1);
+		}
 		IR_FOLD_COPY(op1);
 	} else if (op2_insn->val.i64 == -1 && op1_insn->type == IR_OPT_TYPE(opt)) {
 		/* a ^ 1 => ~a */
@@ -3781,7 +3838,9 @@ IR_FOLD(ADD(ADD, C_U32))
 IR_FOLD(ADD(ADD, C_U64))
 IR_FOLD(ADD(ADD, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x + c1) + c2  => x + (c1 + c2) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 + op2_insn->val.u64);
@@ -3797,7 +3856,9 @@ IR_FOLD(ADD(ADD, C_I16))
 IR_FOLD(ADD(ADD, C_I32))
 IR_FOLD(ADD(ADD, C_I64))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x + c1) + c2  => x + (c1 + c2) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 + op2_insn->val.u64);
@@ -3814,14 +3875,18 @@ IR_FOLD(ADD(SUB, C_U32))
 IR_FOLD(ADD(SUB, C_U64))
 IR_FOLD(ADD(SUB, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x - c1) + c2  => x + (c2 - c1) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			op2_insn->val.u64 - ctx->ir_base[op1_insn->op2].val.u64);
 		op1 = op1_insn->op1;
 		op2 = ir_const(ctx, val, op2_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op1_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op1_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op2].type)) {
 		/* (c1 - x) + c2  => (c1 + c2) - x */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op1].val.u64 + op2_insn->val.u64);
@@ -3838,7 +3903,9 @@ IR_FOLD(ADD(SUB, C_I16))
 IR_FOLD(ADD(SUB, C_I32))
 IR_FOLD(ADD(SUB, C_I64))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x - c1) + c2  => x + (c2 - c1) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			op2_insn->val.u64 - ctx->ir_base[op1_insn->op2].val.u64);
@@ -3849,7 +3916,9 @@ IR_FOLD(ADD(SUB, C_I64))
 		op1 = op1_insn->op1;
 		op2 = ir_const(ctx, val, op2_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op1_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op1_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op2].type)) {
 		/* (c1 - x) + c2  => (c1 + c2) - x */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op1].val.u64 + op2_insn->val.u64);
@@ -3867,7 +3936,9 @@ IR_FOLD(SUB(ADD, C_U32))
 IR_FOLD(SUB(ADD, C_U64))
 IR_FOLD(SUB(ADD, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x + c1) - c2  => x + (c1 - c2) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 - op2_insn->val.u64);
@@ -3884,7 +3955,9 @@ IR_FOLD(SUB(ADD, C_I16))
 IR_FOLD(SUB(ADD, C_I32))
 IR_FOLD(SUB(ADD, C_I64))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x + c1) - c2  => x + (c1 - c2) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 - op2_insn->val.u64);
@@ -3906,7 +3979,9 @@ IR_FOLD(SUB(C_U32, ADD))
 IR_FOLD(SUB(C_U64, ADD))
 IR_FOLD(SUB(C_ADDR, ADD))
 {
-	if (IR_IS_CONST_REF(op2_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op2_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op1].type)) {
 		/* c1 - (x + c2) => (c1 - c2) - x */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 - ctx->ir_base[op2_insn->op2].val.u64);
@@ -3922,7 +3997,9 @@ IR_FOLD(SUB(C_I16, ADD))
 IR_FOLD(SUB(C_I32, ADD))
 IR_FOLD(SUB(C_I64, ADD))
 {
-	if (IR_IS_CONST_REF(op2_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op2_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op1].type)) {
 		/* c1 - (x + c2) => (c1 - c2) - x */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 - ctx->ir_base[op2_insn->op2].val.u64);
@@ -3939,7 +4016,9 @@ IR_FOLD(SUB(SUB, C_U32))
 IR_FOLD(SUB(SUB, C_U64))
 IR_FOLD(SUB(SUB, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x - c1) - c2  => x - (c1 + c2) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 + op2_insn->val.u64);
@@ -3950,7 +4029,9 @@ IR_FOLD(SUB(SUB, C_ADDR))
 		op1 = op1_insn->op1;
 		op2 = ir_const(ctx, val, op2_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op1_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op1_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op2].type)) {
 		/* (c1 - x) - c2  => (c1 - c2) - x */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op1].val.u64 - op2_insn->val.u64);
@@ -3966,7 +4047,9 @@ IR_FOLD(SUB(SUB, C_I16))
 IR_FOLD(SUB(SUB, C_I32))
 IR_FOLD(SUB(SUB, C_I64))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x - c1) - c2  => x - (c1 + c2) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 + op2_insn->val.u64);
@@ -3977,7 +4060,9 @@ IR_FOLD(SUB(SUB, C_I64))
 		op1 = op1_insn->op1;
 		op2 = ir_const(ctx, val, op2_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op1_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op1_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op2].type)) {
 		/* (c1 - x) - c2  => (c1 - c2) - x */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op1].val.u64 - op2_insn->val.u64);
@@ -3994,14 +4079,18 @@ IR_FOLD(SUB(C_U32, SUB))
 IR_FOLD(SUB(C_U64, SUB))
 IR_FOLD(SUB(C_ADDR, SUB))
 {
-	if (IR_IS_CONST_REF(op2_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op2_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op1].type)) {
 		/* c1 - (x - c2) => (c1 + c2) - x */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 + ctx->ir_base[op2_insn->op2].val.u64);
 		op2 = op2_insn->op1;
 		op1 = ir_const(ctx, val, op1_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op2_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op2_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op2].type)) {
 		/* c1 - (c2 - x) => x + (c1 - c2) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 - ctx->ir_base[op2_insn->op1].val.u64);
@@ -4022,14 +4111,18 @@ IR_FOLD(SUB(C_I16, SUB))
 IR_FOLD(SUB(C_I32, SUB))
 IR_FOLD(SUB(C_I64, SUB))
 {
-	if (IR_IS_CONST_REF(op2_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op2_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op1].type)) {
 		/* c1 - (x - c2) => (c1 + c2) - x */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 + ctx->ir_base[op2_insn->op2].val.u64);
 		op2 = op2_insn->op1;
 		op1 = ir_const(ctx, val, op1_insn->type);
 		IR_FOLD_RESTART;
-	} else if (IR_IS_CONST_REF(op2_insn->op1) && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op1].op)) {
+	} else if (IR_IS_CONST_REF(op2_insn->op1)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op1].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op2_insn->op2].type)) {
 		/* c1 - (c2 - x) => x + (c1 - c2) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			op1_insn->val.u64 - ctx->ir_base[op2_insn->op1].val.u64);
@@ -4051,7 +4144,9 @@ IR_FOLD(MUL(MUL, C_U32))
 IR_FOLD(MUL(MUL, C_U64))
 IR_FOLD(MUL(MUL, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x * c1) * c2  => x * (c1 * c2) */
 		val.u64 = ir_fix_unsigned(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 * op2_insn->val.u64);
@@ -4067,7 +4162,9 @@ IR_FOLD(MUL(MUL, C_I16))
 IR_FOLD(MUL(MUL, C_I32))
 IR_FOLD(MUL(MUL, C_I64))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x * c1) * c2  => x * (c1 * c2) */
 		val.u64 = ir_fix_signed(IR_OPT_TYPE(opt),
 			ctx->ir_base[op1_insn->op2].val.u64 * op2_insn->val.u64);
@@ -4088,7 +4185,9 @@ IR_FOLD(AND(AND, C_I32))
 IR_FOLD(AND(AND, C_I64))
 IR_FOLD(AND(AND, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x & c1) & c2  => x & (c1 & c2) */
 		val.u64 = ctx->ir_base[op1_insn->op2].val.u64 & op2_insn->val.u64;
 		op1 = op1_insn->op1;
@@ -4108,7 +4207,9 @@ IR_FOLD(OR(OR, C_I32))
 IR_FOLD(OR(OR, C_I64))
 IR_FOLD(OR(OR, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x | c1) | c2  => x | (c1 | c2) */
 		val.u64 = ctx->ir_base[op1_insn->op2].val.u64 | op2_insn->val.u64;
 		op1 = op1_insn->op1;
@@ -4128,7 +4229,9 @@ IR_FOLD(XOR(XOR, C_I32))
 IR_FOLD(XOR(XOR, C_I64))
 IR_FOLD(XOR(XOR, C_ADDR))
 {
-	if (IR_IS_CONST_REF(op1_insn->op2) && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)) {
+	if (IR_IS_CONST_REF(op1_insn->op2)
+	 && !IR_IS_SYM_CONST(ctx->ir_base[op1_insn->op2].op)
+	 && ir_is_safe_folding(ctx, opt, ctx->ir_base[op1_insn->op1].type)) {
 		/* (x ^ c1) ^ c2  => x ^ (c1 ^ c2) */
 		val.u64 = ctx->ir_base[op1_insn->op2].val.u64 ^ op2_insn->val.u64;
 		op1 = op1_insn->op1;

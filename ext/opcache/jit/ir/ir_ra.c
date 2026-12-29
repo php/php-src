@@ -280,6 +280,11 @@ static void ir_add_tmp(ir_ctx *ctx, ir_ref ref, ir_ref tmp_ref, int32_t tmp_op_n
 	ival->reg_hi = IR_REG_NONE;
 #endif
 	ival->flags = IR_LIVE_INTERVAL_TEMP;
+#if IR_X86_I64
+	if (tmp_reg.type == IR_I64 || tmp_reg.type == IR_U64) {
+		ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+	}
+#endif
 	ival->tmp_ref = tmp_ref;
 	ival->tmp_op_num = tmp_op_num;
 	ival->range.start = IR_START_LIVE_POS_FROM_REF(ref) + tmp_reg.start;
@@ -956,6 +961,10 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 							ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), use_pos);
 						} else {
 							ival = ctx->live_intervals[v];
+							if (ival->end < use_pos) {
+								IR_ASSERT(IR_LIVE_POS_TO_REF(ival->end) == ref);
+								ival->end = ival->range.end = use_pos;
+							}
 						}
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
@@ -1700,6 +1709,10 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 							ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), use_pos);
 						} else {
 							ival = ctx->live_intervals[v];
+							if (ival->end < use_pos) {
+								IR_ASSERT(IR_LIVE_POS_TO_REF(ival->end) == ref);
+								ival->end = ival->range.end = use_pos;
+							}
 						}
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
@@ -3335,7 +3348,7 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 		reg = other->reg;
 		IR_ASSERT(reg >= 0);
 		if (reg >= IR_REG_NUM) {
-			available = IR_REGSET_DIFFERENCE(available, ir_scratch_regset[reg - IR_REG_NUM]);
+			available = IR_REGSET_DIFFERENCE(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 		} else {
 			IR_REGSET_EXCL(available, reg);
 		}
@@ -3365,7 +3378,8 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 				reg = other->reg;
 				IR_ASSERT(reg >= 0);
 				if (reg >= IR_REG_NUM) {
-					ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+					ir_regset regset = IR_REGSET_INTERSECTION(available,
+						ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 					overlapped = IR_REGSET_UNION(overlapped, regset);
 					IR_REGSET_FOREACH(regset, reg) {
 						if (next < freeUntilPos[reg]) {
@@ -3693,7 +3707,7 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 		reg = other->reg;
 		IR_ASSERT(reg >= 0);
 		if (reg >= IR_REG_NUM) {
-			ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+			ir_regset regset = IR_REGSET_INTERSECTION(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 			IR_REGSET_FOREACH(regset, reg) {
 				blockPos[reg] = nextUsePos[reg] = 0;
 			} IR_REGSET_FOREACH_END();
@@ -3738,7 +3752,7 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 			ir_live_pos overlap = ir_ivals_overlap(&ival->range, other->current_range);
 
 			if (overlap) {
-				ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+				ir_regset regset = IR_REGSET_INTERSECTION(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 				IR_REGSET_FOREACH(regset, reg) {
 					if (overlap < blockPos[reg]) {
 						blockPos[reg] = overlap;
@@ -4509,19 +4523,17 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 	return 1;
 }
 
-static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0, ir_bitset available)
+static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0, ir_bitset available, ir_worklist *worklist)
 {
-    ir_worklist worklist;
 	ir_block *bb;
 	uint32_t b, *p, n;
 
-	ir_worklist_init(&worklist, ctx->cfg_blocks_count + 1);
-	ir_worklist_push(&worklist, b0);
-	while (ir_worklist_len(&worklist) != 0) {
-		b = ir_worklist_pop(&worklist);
+	ir_worklist_clear(worklist);
+	ir_worklist_push(worklist, b0);
+	while (ir_worklist_len(worklist) != 0) {
+		b = ir_worklist_pop(worklist);
         bb = &ctx->cfg_blocks[b];
 		if (bb->flags & (IR_BB_ENTRY|IR_BB_START)) {
-			ir_worklist_free(&worklist);
 			return 1;
 		}
 		n = bb->predecessors_count;
@@ -4530,14 +4542,12 @@ static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0,
 			bb = &ctx->cfg_blocks[b];
 
 			if (!ir_ival_covers(ival, IR_SAVE_LIVE_POS_FROM_REF(bb->end))) {
-				ir_worklist_free(&worklist);
 				return 1;
 			} else if (!ir_bitset_in(available, b)) {
-				ir_worklist_push(&worklist, b);
+				ir_worklist_push(worklist, b);
 			}
 		}
 	}
-	ir_worklist_free(&worklist);
 	return 0;
 }
 
@@ -4595,6 +4605,9 @@ static void assign_regs(ir_ctx *ctx)
 		}
 	} else {
 		ir_bitset available = ir_bitset_malloc(ctx->cfg_blocks_count + 1);
+		ir_worklist spill_worklist;
+
+		ir_worklist_init(&spill_worklist, ctx->cfg_blocks_count + 1);
 
 		for (i = 1; i <= ctx->vregs_count; i++) {
 			top_ival = ival = ctx->live_intervals[i];
@@ -4681,7 +4694,7 @@ static void assign_regs(ir_ctx *ctx)
 									}
 								} else {
 									if ((!prev_use_ref || ctx->cfg_map[prev_use_ref] != ctx->cfg_map[ref])
-									 && needs_spill_reload(ctx, ival, ctx->cfg_map[ref], available)) {
+									 && needs_spill_reload(ctx, ival, ctx->cfg_map[ref], available, &spill_worklist)) {
 										if (!(use_pos->flags & IR_USE_MUST_BE_IN_REG)
 //										 && ctx->ir_base[ref].op != IR_CALL
 //										 && ctx->ir_base[ref].op != IR_TAILCALL) {
@@ -4774,6 +4787,7 @@ static void assign_regs(ir_ctx *ctx)
 			}
 		}
 		ir_mem_free(available);
+		ir_worklist_free(&spill_worklist);
 	}
 
 	/* Temporary registers */
@@ -4783,6 +4797,13 @@ static void assign_regs(ir_ctx *ctx)
 			IR_ASSERT(ival->reg != IR_REG_NONE);
 			IR_REGSET_INCL(used_regs, ival->reg);
 			reg = ival->reg;
+#if IR_X86_I64
+			if (ival->flags & IR_LIVE_INTERVAL_TWO_REGS) {
+				IR_ASSERT(ival->reg_hi != IR_REG_NONE);
+				IR_REGSET_INCL(used_regs, ival->reg_hi);
+				reg = IR_REG_I64_PAIR(reg, ival->reg_hi);
+			}
+#endif
 			if (ival->tmp_op_num > 0) {
 				ir_insn *insn = &ctx->ir_base[ival->tmp_ref];
 
@@ -4799,7 +4820,18 @@ static void assign_regs(ir_ctx *ctx)
 					}
 				}
 			}
-			ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+			if (!(ctx->rules[ival->tmp_ref] & IR_FUSED)) {
+				ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+			} else {
+				ir_reg old_reg = ir_get_alocated_reg(ctx, ival->tmp_ref, ival->tmp_op_num);
+				if (old_reg == IR_REG_NONE) {
+					ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+				} else if (old_reg != reg) {
+					ref = IR_LIVE_POS_TO_REF(ival->end);
+					ctx->rules[ival->tmp_ref] |= IR_FUSED_REG;
+					ir_set_fused_reg(ctx, ref, ival->tmp_ref, ival->tmp_op_num, reg);
+				}
+			}
 			ival = ival->next;
 		} while (ival);
 	}
