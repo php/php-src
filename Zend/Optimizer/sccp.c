@@ -680,6 +680,28 @@ static inline zend_result ct_eval_add_obj_prop(zval *result, zval *value, const 
 	return SUCCESS;
 }
 
+static bool can_propagate_assign_obj(
+		const zend_ssa_var_info *var_info, const zend_op *opline, const zval *name) {
+	const zend_class_entry *ce = var_info->ce;
+	/* Typed properties may require type checks and conversions. */
+	if (!ce || (ce->ce_flags & ZEND_ACC_HAS_TYPE_HINTS)) {
+		return false;
+	}
+	if (ce->ce_flags & ZEND_ACC_ALLOW_DYNAMIC_PROPERTIES) {
+		return true;
+	}
+
+	/* A write to an undeclared property may emit a deprecation or throw. */
+	if (ce->type != ZEND_USER_CLASS || var_info->is_instanceof || !(ce->ce_flags & ZEND_ACC_LINKED)
+			|| opline->op2_type != IS_CONST || Z_TYPE_P(name) != IS_STRING) {
+		return false;
+	}
+	const zend_property_info *prop = zend_hash_find_ptr(&ce->properties_info, Z_STR_P(name));
+	return prop && (prop->flags & ZEND_ACC_PUBLIC)
+		&& !(prop->flags & (ZEND_ACC_STATIC | ZEND_ACC_READONLY | ZEND_ACC_PPP_SET_MASK))
+		&& !prop->hooks;
+}
+
 static inline zend_result ct_eval_assign_obj(zval *result, zval *value, const zval *key) {
 	switch (Z_TYPE_P(result)) {
 		case IS_NULL:
@@ -1013,11 +1035,7 @@ static void sccp_visit_instr(scdf_ctx *scdf, zend_op *opline, zend_ssa_op *ssa_o
 				zval *data = get_op1_value(ctx, opline+1, ssa_op+1);
 				zend_ssa_var_info *var_info = &ctx->scdf.ssa->var_info[ssa_op->op1_use];
 
-				/* Don't try to propagate assignments to (potentially) typed properties. We would
-				 * need to deal with errors and type conversions first. */
-				// TODO: Distinguish dynamic and declared property assignments here?
-				if (!var_info->ce || (var_info->ce->ce_flags & ZEND_ACC_HAS_TYPE_HINTS) ||
-						!(var_info->ce->ce_flags & ZEND_ACC_ALLOW_DYNAMIC_PROPERTIES)) {
+				if (!can_propagate_assign_obj(var_info, opline, op2)) {
 					SET_RESULT_BOT(result);
 					SET_RESULT_BOT(op1);
 					return;
