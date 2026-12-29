@@ -1105,14 +1105,14 @@ U_CFUNC PHP_FUNCTION(grapheme_levenshtein)
 	}
 
 	while (true) {
-		current1 = ubrk_current(bi1);
+		current1 = pos1;
 		pos1 = ubrk_next(bi1);
 		if (pos1 == UBRK_DONE) {
 			break;
 		}
 		p2[0] = p1[0] + cost_del;
 		for (i2 = 0, pos2 = 0; pos2 != UBRK_DONE; i2++) {
-			current2 = ubrk_current(bi2);
+			current2 = pos2;
 			pos2 = ubrk_next(bi2);
 			if (pos2 == UBRK_DONE) {
 				break;
