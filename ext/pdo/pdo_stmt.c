@@ -562,12 +562,12 @@ static inline void fetch_value(pdo_stmt_t *stmt, zval *dest, zend_long colno, en
 {
 	ZVAL_NULL(dest);
 
-	if (colno < 0) {
+	if (UNEXPECTED(colno < 0)) {
 		zend_value_error("Column index must be greater than or equal to 0");
 		return;
 	}
 
-	if (colno >= stmt->column_count) {
+	if (UNEXPECTED(colno >= stmt->column_count)) {
 		zend_value_error("Invalid column index");
 		return;
 	}
