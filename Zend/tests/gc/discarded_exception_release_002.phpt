@@ -1,5 +1,9 @@
 --TEST--
 Exception discarded by a pending exit() during GC may itself release an object with a throwing destructor - infinite
+--SKIPIF--
+<?php
+if (getenv("USE_ZEND_ALLOC") === "0") die("skip requires zmm");
+?>
 --FILE--
 <?php
 
