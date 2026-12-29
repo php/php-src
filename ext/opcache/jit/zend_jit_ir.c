@@ -1370,6 +1370,28 @@ static bool zend_jit_spilling_may_cause_conflict(zend_jit_ctx *jit, int var, ir_
 	return 1;
 }
 
+static bool zend_jit_is_derived_from_old_value(zend_jit_ctx *jit, int var, ir_ref val)
+{
+	const ir_insn *insn = &jit->ctx.ir_base[val];
+	ir_ref slot = -EX_NUM_TO_VAR(jit->ssa->vars[var].var);
+
+	switch (insn->op) {
+		case IR_ADD:
+		case IR_SUB:
+		case IR_MUL:
+		case IR_OR:
+		case IR_AND:
+		case IR_XOR:
+		case IR_SHL:
+		case IR_SHR:
+		case IR_SAR:
+			return (insn->op1 > 0 && ir_binding_find(&jit->ctx, insn->op1) == slot)
+				|| (insn->op2 > 0 && ir_binding_find(&jit->ctx, insn->op2) == slot);
+		default:
+			return false;
+	}
+}
+
 static void zend_jit_def_reg(zend_jit_ctx *jit, zend_jit_addr addr, ir_ref val)
 {
 	int var;
@@ -1387,6 +1409,10 @@ static void zend_jit_def_reg(zend_jit_ctx *jit, zend_jit_addr addr, ir_ref val)
 		if (jit->ctx.binding) {
 			ir_ref old = ir_binding_find(&jit->ctx, val);
 			if (old && old != -EX_NUM_TO_VAR(jit->ssa->vars[var].var)) {
+				val = ir_emit2(&jit->ctx, IR_OPT(IR_COPY, jit->ctx.ir_base[val].type), val, 1);
+			} else if (!old && zend_jit_is_derived_from_old_value(jit, var, val)) {
+				/* Give the new value its own instruction, or CSE can store it in the slot while the old value is still
+				 * used, and folding can read the old value from the slot after it's overwritten. */
 				val = ir_emit2(&jit->ctx, IR_OPT(IR_COPY, jit->ctx.ir_base[val].type), val, 1);
 			}
 		}
