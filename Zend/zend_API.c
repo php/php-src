@@ -3702,15 +3702,20 @@ ZEND_API zend_result zend_set_hash_symbol(zval *symbol, const char *name, size_t
 
 static void zend_disable_function(const char *function_name, size_t function_name_length)
 {
+	zend_string *lcname = zend_string_alloc(function_name_length, 0);
+	zend_str_tolower_copy(ZSTR_VAL(lcname), function_name, function_name_length);
+
 	if (UNEXPECTED(
-		(function_name_length == strlen("exit") && !memcmp(function_name, "exit", strlen("exit")))
-		|| (function_name_length == strlen("die") && !memcmp(function_name, "die", strlen("die")))
-		|| (function_name_length == strlen("clone") && !memcmp(function_name, "clone", strlen("clone")))
+		zend_string_equals_literal(lcname, "exit")
+		|| zend_string_equals_literal(lcname, "die")
+		|| zend_string_equals_literal(lcname, "clone")
 	)) {
 		zend_error(E_WARNING, "Cannot disable function %s()", function_name);
+		zend_string_release_ex(lcname, 0);
 		return;
 	}
-	zend_hash_str_del(CG(function_table), function_name, function_name_length);
+	zend_hash_del(CG(function_table), lcname);
+	zend_string_release_ex(lcname, 0);
 }
 
 ZEND_API void zend_disable_functions(const char *function_list) /* {{{ */
