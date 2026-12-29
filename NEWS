@@ -15,6 +15,8 @@ PHP                                                                        NEWS
   . Fixed a memory leak when parsing doc comments in attribute arguments.
     (Yudai Takada)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
+  . Prevent duplicate assignments to readonly properties when unserializing
+    cycles. (timwolla)
 
 - Curl:
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
