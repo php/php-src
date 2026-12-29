@@ -165,6 +165,8 @@ PHP                                                                        NEWS
 
 - PDO_Firebird:
   . Fixed bind PHP booleans to columns that are not BOOLEAN. (mariuz)
+  . Fixed bug GH-26179 (Double free of the driver handle when the autocommit
+    transaction fails after attach). (Ilia Alshanetsky)
 
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
