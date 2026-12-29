@@ -3495,7 +3495,13 @@ ZEND_API zend_result zend_set_hash_symbol(zval *symbol, const char *name, size_t
 
 static void zend_disable_function(const char *function_name, size_t function_name_length)
 {
-	zend_hash_str_del(CG(function_table), function_name, function_name_length);
+	/* Function names are case-insensitive and stored lowercased in the function
+	 * table, so normalise the configured name before matching. Otherwise
+	 * e.g. disable_functions=EXEC would silently fail to disable exec(). */
+	zend_string *lcname = zend_string_alloc(function_name_length, 0);
+	zend_str_tolower_copy(ZSTR_VAL(lcname), function_name, function_name_length);
+	zend_hash_del(CG(function_table), lcname);
+	zend_string_release_ex(lcname, 0);
 }
 
 ZEND_API void zend_disable_functions(const char *function_list) /* {{{ */
