@@ -2,6 +2,7 @@
 Stepping after an unwinding fatal error was reported does not crash
 --SKIPIF--
 <?php
+/* Can not use --EXTENSIONS-- and --PHPDBG-- at the same time */
 if (!extension_loaded('zend_test')) die('skip zend_test extension required');
 ?>
 --PHPDBG--

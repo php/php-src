@@ -132,7 +132,8 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Added the zend_suppress_exception() and zend_restore_exception() functions,
     and the zend_suppressed_exception type to temporarily clear an exception
     around a function call.
-  . zend_is_uncatchable() to check if an exception can be caught.
+  . Added zend_is_uncatchable(), zend_is_exception(),
+    zend_exception_is_throwable(), zend_exception_takes_precedence().
   . The zend_error_unwind() function was added to trigger a fatal error without
     bailing out.
   . zend_is_fatal_error() was added. Extensions that special-case on

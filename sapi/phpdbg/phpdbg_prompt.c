@@ -690,7 +690,7 @@ static inline void phpdbg_handle_exception(void) /* {{{ */
 
 	EG(exception) = NULL;
 
-	if (ex->ce == zend_ce_fatal_error) {
+	if (zend_is_fatal_error(ex)) {
 		zend_exception_error(ex, E_WARNING);
 		return;
 	}

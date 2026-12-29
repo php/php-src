@@ -3374,7 +3374,7 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV_
 			/* Chain potential exception from wrapping finally block */
 			if (Z_OBJ_P(fast_call)) {
 				if (ex) {
-					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
+					if (!zend_exception_is_throwable(ex)) {
 						/* discard the previously thrown exception */
 						OBJ_RELEASE(Z_OBJ_P(fast_call));
 					} else {
@@ -106778,7 +106778,7 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV_EX  z
 			/* Chain potential exception from wrapping finally block */
 			if (Z_OBJ_P(fast_call)) {
 				if (ex) {
-					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
+					if (!zend_exception_is_throwable(ex)) {
 						/* discard the previously thrown exception */
 						OBJ_RELEASE(Z_OBJ_P(fast_call));
 					} else {

@@ -143,7 +143,7 @@ ZEND_API void zend_restore_exception(zend_suppressed_exception *old)
 
 	if (!exception) {
 		EG(exception) = old->exception;
-	} else if (zend_is_unwind_exit(old->exception)) {
+	} else if (zend_exception_takes_precedence(old->exception, exception)) {
 		EG(exception) = old->exception;
 		OBJ_RELEASE(exception);
 	} else {
@@ -162,14 +162,10 @@ void zend_exception_set_previous(zend_object *exception, zend_object *add_previo
 	}
 
 	if (exception == add_previous
-	 || zend_is_unwind_exit(exception) || zend_is_graceful_exit(exception) || zend_is_fatal_error(exception)
-	 || zend_is_unwind_exit(add_previous) || zend_is_graceful_exit(add_previous) || zend_is_fatal_error(add_previous)) {
+	 || !zend_exception_is_throwable(exception) || !zend_exception_is_throwable(add_previous)) {
 		OBJ_RELEASE(add_previous);
 		return;
 	}
-
-	ZEND_ASSERT(instanceof_function(add_previous->ce, zend_ce_throwable)
-		&& "Previous exception must implement Throwable");
 
 	ZVAL_OBJ(&pv, add_previous);
 	ZVAL_OBJ(&zv, exception);
@@ -222,8 +218,8 @@ ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /*
 
 	if (exception != NULL) {
 		const zend_object *previous = EG(exception);
-		if (previous && (zend_is_unwind_exit(previous) || zend_is_fatal_error(previous))) {
-			/* Don't replace unwinding exception with different exception. */
+		if (previous && zend_exception_takes_precedence(previous, exception)) {
+			/* previous exception takes precedence. */
 			OBJ_RELEASE(exception);
 			return;
 		}
@@ -238,14 +234,12 @@ ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception) /*
 		if (exception && (exception->ce == zend_ce_parse_error || exception->ce == zend_ce_compile_error)) {
 			return;
 		}
-		if (exception && exception->ce == zend_ce_fatal_error && !(EG(flags) & EG_FLAGS_IN_SHUTDOWN)) {
+		if (exception && zend_is_fatal_error(exception) && !(EG(flags) & EG_FLAGS_IN_SHUTDOWN)) {
 			return;
 		}
 		if (EG(exception)) {
 			if (Z_TYPE(EG(user_exception_handler)) != IS_UNDEF
-			 && !zend_is_unwind_exit(EG(exception))
-			 && !zend_is_graceful_exit(EG(exception))
-			 && !zend_is_fatal_error(EG(exception))) {
+			 && zend_exception_is_throwable(EG(exception))) {
 				zend_user_exception_handler();
 				if (EG(exception)) {
 					zend_exception_error(EG(exception), E_ERROR);
@@ -1216,7 +1210,44 @@ ZEND_API bool zend_is_fatal_error(const zend_object *ex)
 
 ZEND_API bool zend_is_uncatchable(const zend_object *ex)
 {
-	return zend_is_fatal_error(ex) || zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex);
+	return !zend_exception_is_throwable(ex);
+}
+
+ZEND_API bool zend_is_exception(const zend_object *ex)
+{
+	if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
+		return true;
+	}
+
+	if (instanceof_function(ex->ce, zend_ce_throwable)) {
+		return true;
+	}
+
+	return false;
+}
+
+/* 'ex' must be an exception */
+ZEND_API bool zend_exception_is_throwable(const zend_object *ex)
+{
+	if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
+		return false;
+	}
+
+	ZEND_ASSERT(instanceof_function(ex->ce, zend_ce_throwable));
+
+	return true;
+}
+
+/* Whether old exception takes precedence over the new one, when considering replacement */
+ZEND_API bool zend_exception_takes_precedence(const zend_object *old_ex, const zend_object *new_ex)
+{
+	if (zend_is_fatal_error(old_ex)) {
+		return true;
+	}
+	if (zend_is_fatal_error(new_ex)) {
+		return false;
+	}
+	return zend_is_unwind_exit(old_ex);
 }
 
 void zend_destroy_fatal_error_exception(void)

@@ -8232,7 +8232,7 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 			/* Chain potential exception from wrapping finally block */
 			if (Z_OBJ_P(fast_call)) {
 				if (ex) {
-					if (zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex) || zend_is_fatal_error(ex)) {
+					if (!zend_exception_is_throwable(ex)) {
 						/* discard the previously thrown exception */
 						OBJ_RELEASE(Z_OBJ_P(fast_call));
 					} else {

@@ -86,8 +86,11 @@ ZEND_API ZEND_COLD void zend_throw_unwind_exit(void);
 ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
-ZEND_API bool zend_is_uncatchable(const zend_object *ex);
 ZEND_API bool zend_is_fatal_error(const zend_object *ex);
+ZEND_API bool zend_is_uncatchable(const zend_object *ex);
+ZEND_API bool zend_is_exception(const zend_object *ex);
+ZEND_API bool zend_exception_is_throwable(const zend_object *ex);
+ZEND_API bool zend_exception_takes_precedence(const zend_object *old_ex, const zend_object *new_ex);
 
 #include "zend_globals.h"
 
