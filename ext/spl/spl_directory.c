@@ -1241,11 +1241,6 @@ PHP_METHOD(SplFileInfo, getRealPath)
 
 
 	if (filename && VCWD_REALPATH(filename, buff)) {
-#ifdef ZTS
-		if (VCWD_ACCESS(buff, F_OK)) {
-			RETURN_FALSE;
-		} else
-#endif
 		RETURN_STRING(buff);
 	} else {
 		RETURN_FALSE;
