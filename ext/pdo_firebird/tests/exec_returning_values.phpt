@@ -3,7 +3,12 @@ PDO_Firebird: exec() of statements that return values
 --EXTENSIONS--
 pdo_firebird
 --SKIPIF--
-<?php require('skipif.inc'); ?>
+<?php
+require('skipif.inc');
+if (PHP_INT_MAX <= 2147483647) {
+    die('skip only 64 bit');
+}
+?>
 --XLEAK--
 A bug in firebird causes a memory leak when calling `isc_attach_database()`.
 See https://github.com/FirebirdSQL/firebird/issues/7849
