@@ -1407,7 +1407,7 @@ PHP_METHOD(PDOStatement, bindValue)
 	}
 
 	ZVAL_COPY(&param.parameter, parameter);
-	if (!really_register_bound_param(&param, stmt, TRUE)) {
+	if (!really_register_bound_param(&param, stmt, true)) {
 		if (!Z_ISUNDEF(param.parameter)) {
 			zval_ptr_dtor(&(param.parameter));
 			ZVAL_UNDEF(&param.parameter);
