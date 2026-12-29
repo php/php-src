@@ -1,6 +1,9 @@
 PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
-?? ??? ????, PHP 8.5.15
+?? ??? ????, PHP 8.5.16
+
+
+14 Jan 2027, PHP 8.5.15
 
 - Core:
   . Fixed crash on memory limit error before a function saved its current
