@@ -1764,6 +1764,7 @@ ZEND_API ZEND_COLD void zend_error_unwind(int type, const char *format, ...)
 	va_end(args);
 
 	zend_object *ex = zend_create_fatal_error(type, message);
+	zend_string_release(message);
 
 	zend_throw_exception_internal(ex);
 
