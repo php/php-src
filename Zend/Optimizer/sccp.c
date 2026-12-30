@@ -1544,6 +1544,11 @@ static void sccp_visit_instr(scdf_ctx *scdf, zend_op *opline, zend_ssa_op *ssa_o
 			SET_RESULT_BOT(result);
 			break;
 		case ZEND_ARRAY_KEY_EXISTS:
+			if (!op2) {
+				/* Lookup in $GLOBALS, unknown at compile time. */
+				SET_RESULT_BOT(result);
+				break;
+			}
 			SKIP_IF_TOP(op1);
 			SKIP_IF_TOP(op2);
 			if (ct_eval_array_key_exists(&zv, op1, op2) == SUCCESS) {

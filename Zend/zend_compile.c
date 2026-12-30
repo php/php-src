@@ -4967,6 +4967,12 @@ static zend_result zend_compile_func_array_key_exists(znode *result, const zend_
 	}
 
 	zend_compile_expr(&needle, args->child[0]);
+	if (is_globals_fetch(args->child[1])) {
+		/* An unused op2 makes ARRAY_KEY_EXISTS look the key up in the global symbol table,
+		 * avoiding the full copy that FETCH_GLOBALS creates. */
+		zend_emit_op_tmp(result, ZEND_ARRAY_KEY_EXISTS, &needle, NULL);
+		return SUCCESS;
+	}
 	zend_compile_expr(&subject, args->child[1]);
 
 	zend_emit_op_tmp(result, ZEND_ARRAY_KEY_EXISTS, &needle, &subject);
