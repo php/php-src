@@ -932,8 +932,22 @@ extern const char *ir_type_name[IR_LAST_TYPE];
 extern const char *ir_type_cname[IR_LAST_TYPE];
 extern const uint8_t ir_type_size[IR_LAST_TYPE];
 
+#define IR_VECTOR_BASE_TYPE(t)            ir_vector_base_type(t)
+#define IR_VECTOR_LENGTH(t)               ir_vector_length(t)
 #define IR_VECTOR_SIZE(t)                 (ir_type_size[IR_VECTOR_BASE_TYPE(t)] * IR_VECTOR_LENGTH(t))
 #define IR_MAKE_VECTOR_TYPE(base, length) ir_make_vector_type(base, length)
+
+IR_ALWAYS_INLINE ir_type ir_vector_base_type(ir_type t)
+{
+	IR_ASSERT(IR_IS_TYPE_VECTOR(t));
+	return ((t) & IR_BASE_TYPE_MASK);
+}
+
+IR_ALWAYS_INLINE uint32_t ir_vector_length(ir_type t)
+{
+	IR_ASSERT(IR_IS_TYPE_VECTOR(t));
+	return (1U << ((((t) & IR_VECTOR_MASK) >> 4) - 1));
+}
 
 IR_ALWAYS_INLINE ir_type ir_make_vector_type(ir_type base, uint8_t length)
 {

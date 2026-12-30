@@ -1052,7 +1052,7 @@ ir_str ir_proto(ir_ctx *ctx, uint8_t flags, ir_type ret_type, uint32_t params_co
 {
 	ir_proto_t *proto = alloca(offsetof(ir_proto_t, param_types) + params_count);
 
-	IR_ASSERT(params_count <= IR_MAX_PROTO_PARAMS);
+	IR_ASSERT(params_count < IR_MAX_PROTO_PARAMS);
 	proto->flags = flags;
 	proto->ret_type = ret_type;
 	proto->params_count = params_count;

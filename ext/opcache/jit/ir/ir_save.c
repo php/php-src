@@ -465,6 +465,9 @@ void ir_save(const ir_ctx *ctx, uint32_t save_flags, FILE *f)
 			if (rule & IR_SKIPPED) {
 				fprintf(f, ":SKIPPED");
 			}
+			if (rule & IR_MOVED) {
+				fprintf(f, ":MOVED");
+			}
 			if (rule & IR_SIMPLE) {
 				fprintf(f, ":SIMPLE");
 			}

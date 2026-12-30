@@ -447,6 +447,28 @@ static int8_t ir_get_fused_reg(ir_ctx *ctx, ir_ref root, ir_ref ref, ir_ref op)
 	return ir_get_fused_reg_ex(ctx, root, ref * sizeof(ir_ref) + op);
 }
 
+static bool ir_has_other_arg_usages(ir_ctx *ctx, const ir_insn *call_insn, ir_ref arg, int pos)
+{
+	IR_ASSERT(!IR_IS_CONST_REF(arg));
+	IR_ASSERT(ctx->vregs[arg] > 0 && ctx->live_intervals[ctx->vregs[arg]]);
+
+	if (ctx->live_intervals[ctx->vregs[arg]]->flags & IR_LIVE_INTERVAL_COALESCED) {
+		int i, n = call_insn->inputs_count;
+		int32_t v = ctx->vregs[arg];
+
+		for (i = pos + 1; i <= n; i++) {
+			ir_ref ref = ir_insn_op(call_insn, i);
+
+			if (ref == arg || (!IR_IS_CONST_REF(ref) && ctx->vregs[ref] == v)) {
+				return 1;
+			}
+		}
+		return 0;
+    } else {
+		return ir_insn_find_op_ex(call_insn, arg, pos + 1) != 0;
+	}
+}
+
 #if defined(__GNUC__)
 # pragma GCC diagnostic push
 # pragma GCC diagnostic ignored "-Warray-bounds"

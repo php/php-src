@@ -2378,8 +2378,6 @@ IR_FOLD(NOT(ULT))
 IR_FOLD(NOT(UGE))
 IR_FOLD(NOT(ULE))
 IR_FOLD(NOT(UGT))
-IR_FOLD(NOT(ORDERED))
-IR_FOLD(NOT(UNORDERED))
 {
 	if (IR_IS_TYPE_INT(ctx->ir_base[op1_insn->op1].type)) {
 		opt = op1_insn->opt ^ 1;
@@ -2388,6 +2386,15 @@ IR_FOLD(NOT(UNORDERED))
 		IR_FOLD_RESTART;
 	}
 	IR_FOLD_NEXT;
+}
+
+IR_FOLD(NOT(ORDERED))
+IR_FOLD(NOT(UNORDERED))
+{
+	opt = op1_insn->opt ^ 1;
+	op1 = op1_insn->op1;
+	op2 = op1_insn->op2;
+	IR_FOLD_RESTART;
 }
 
 IR_FOLD(EQ(SUB, C_U8))
@@ -4456,11 +4463,17 @@ IR_FOLD(MAX(_, _))
 	IR_FOLD_DO_NAMED(swap_ops);
 }
 
-IR_FOLD(XOR(_,_))
+IR_FOLD(XOR(_, _))
 {
 	/* a xor a => 0 */
 	if (op1 == op2) {
-		IR_FOLD_CONST_U(0);
+		ir_type type = IR_OPT_TYPE(opt);
+		if (IR_IS_TYPE_VECTOR(type)) {
+			// TODO: make zero vector ???
+		} else {
+			IR_ASSERT(IR_IS_TYPE_INT(type));
+			IR_FOLD_CONST_U(0);
+		}
 	}
 	IR_FOLD_DO_NAMED(swap_ops);
 }
