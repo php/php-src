@@ -254,7 +254,7 @@ ftp_login(ftpbuf_t *ftp, const char *user, const size_t user_len, const char *pa
 {
 #ifdef HAVE_FTP_SSL
 	SSL_CTX	*ctx = NULL;
-	long ssl_ctx_options = SSL_OP_ALL;
+	uint64_t ssl_ctx_options = SSL_OP_ALL;
 	int err, res;
 	bool retry;
 #endif
