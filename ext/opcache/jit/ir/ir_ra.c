@@ -969,7 +969,8 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
 						if (ctx->rules) {
-							if ((ctx->rules[input] & (IR_FUSED|IR_SKIPPED)) == IR_FUSED) {
+							if ((ctx->rules[input] & (IR_FUSED|IR_SKIPPED)) == IR_FUSED
+							 && insn->op != IR_OVERFLOW) {
 								ir_add_fusion_ranges(ctx, ref, input, bb, live);
 							} else if (ctx->rules[input] == (IR_SKIPPED|IR_RLOAD)) {
 								ir_set_alocated_reg(ctx, ref, j, ctx->ir_base[input].op2);
@@ -1717,7 +1718,8 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
 						if (ctx->rules) {
-							if ((ctx->rules[input] & (IR_FUSED|IR_SKIPPED)) == IR_FUSED) {
+							if ((ctx->rules[input] & (IR_FUSED|IR_SKIPPED)) == IR_FUSED
+							 && insn->op != IR_OVERFLOW) {
 								ir_add_fusion_ranges(ctx, ref, input, bb, live_in_block, b);
 							} else if (ctx->rules[input] == (IR_SKIPPED|IR_RLOAD)) {
 								ir_set_alocated_reg(ctx, ref, j, ctx->ir_base[input].op2);

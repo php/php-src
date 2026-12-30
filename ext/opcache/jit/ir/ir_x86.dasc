@@ -2864,6 +2864,73 @@ get_arg_hints:
 				n++;
 			}
 			break;
+		case IR_REDUCE:
+			insn = &ctx->ir_base[ref];
+			type = ctx->ir_base[insn->op1].type;
+			IR_ASSERT(IR_IS_TYPE_VECTOR(type));
+			if (IR_VECTOR_LENGTH(type) == 1) {
+				if (IR_IS_TYPE_FP(insn->type)) {
+					flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+				} else {
+					flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+				}
+#if IR_X86_I64
+				if ((insn->type == IR_I64 || insn->type == IR_U64) && !(ctx->mflags & (IR_X86_SSE41|IR_X86_AVX))) {
+					constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+					n++;
+				}
+#endif
+			} else if (insn->op2 == IR_MUL && (insn->type == IR_I64 || insn->type == IR_U64)) {
+				flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+#if IR_X86_I64
+				constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+				n++;
+				constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+				n++;
+				constraints->tmp_regs[n] = IR_TMP_REG(4, type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+				n++;
+#else
+				constraints->tmp_regs[n] = IR_TMP_REG(2, insn->type, IR_USE_SUB_REF, IR_SAVE_SUB_REF);
+				n++;
+				if (IR_VECTOR_LENGTH(type) > 2) {
+					constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+					n++;
+				} else if (!(ctx->mflags & (IR_X86_SSE41|IR_X86_AVX))) {
+					constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_USE_SUB_REF, IR_SAVE_SUB_REF);
+					n++;
+				}
+#endif
+			} else if (IR_VECTOR_LENGTH(type) == 2) {
+				if (IR_IS_TYPE_FP(insn->type)) {
+					flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG | IR_DEF_CONFLICTS_WITH_INPUT_REGS;
+				} else {
+					flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+					constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
+					n++;
+				}
+			} else {
+				flags = IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
+				if (IR_IS_TYPE_FP(insn->type)) {
+					constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_LOAD_SUB_REF, IR_SAVE_SUB_REF);
+					n++;
+					constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
+					n++;
+				} else {
+					constraints->tmp_regs[n] = IR_TMP_REG(2, type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+					n++;
+					constraints->tmp_regs[n] = IR_TMP_REG(3, type, IR_USE_SUB_REF, IR_DEF_SUB_REF);
+					n++;
+					if (insn->op2 == IR_MUL && IR_VECTOR_LENGTH(type) == 32) {
+						constraints->tmp_regs[n] = IR_TMP_REG(4, type, IR_LOAD_SUB_REF, IR_DEF_SUB_REF);
+						n++;
+					}
+				}
+			}
+			if (IR_IS_CONST_REF(insn->op1)) {
+				constraints->tmp_regs[n] = IR_TMP_REG(1, IR_DOUBLE, IR_LOAD_SUB_REF, IR_USE_SUB_REF);
+				n++;
+			}
+			break;
 		case IR_SHUFPD_11:
 		case IR_SHUFPS_11:
 			flags = IR_DEF_REUSES_OP1_REG | IR_USE_MUST_BE_IN_REG | IR_OP1_MUST_BE_IN_REG;
@@ -4991,10 +5058,10 @@ store_int:
 							     ctx->rules[op_insn->op2] == (IR_FUSED|IR_LOAD_INT))) {
 								ctx->rules[op_insn->op2] = ctx->ir_base[op_insn->op2].op == IR_VLOAD ? IR_VLOAD : IR_LOAD_INT;
 							}
-							if (insn->op3 == ref - 2
-							 && ctx->ir_base[ref - 1].op == IR_OVERFLOW
-							 && !ctx->rules[ref - 1]) {
-								ctx->rules[ref - 1] = IR_MOVED | IR_OVERFLOW;
+							if ((op_insn->op == IR_ADD_OV || op_insn->op == IR_SUB_OV)
+							 && ctx->ir_base[insn->op3 + 1].op == IR_OVERFLOW
+							 && !ctx->rules[insn->op3 + 1]) {
+								ctx->rules[insn->op3 + 1] = IR_MOVED | IR_OVERFLOW;
 							}
 							return IR_MEM_BINOP_INT;
 						} else if ((ir_op_flags[op_insn->op] & IR_OP_FLAG_COMMUTATIVE)
@@ -5006,10 +5073,10 @@ store_int:
 							ir_swap_ops(op_insn);
 							ctx->rules[insn->op3] = IR_FUSED | IR_BINOP_INT;
 							ctx->rules[op_insn->op1] = IR_SKIPPED | load_op;
-							if (insn->op3 == ref - 2
-							 && ctx->ir_base[ref - 1].op == IR_OVERFLOW
-							 && !ctx->rules[ref - 1]) {
-								ctx->rules[ref - 1] = IR_MOVED | IR_OVERFLOW;
+							if ((op_insn->op == IR_ADD_OV || op_insn->op == IR_SUB_OV)
+							 && ctx->ir_base[insn->op3 + 1].op == IR_OVERFLOW
+							 && !ctx->rules[insn->op3 + 1]) {
+								ctx->rules[insn->op3 + 1] = IR_MOVED | IR_OVERFLOW;
 							}
 							return IR_MEM_BINOP_INT;
 						}
@@ -5264,6 +5331,7 @@ store_int:
 						}
 #endif
 						if (IR_IS_CONST_REF(op2_insn->op2)
+						 && ctx->use_lists[insn->op2].count == 1
 						 && !IR_IS_SYM_CONST(ctx->ir_base[op2_insn->op2].op)
 						 && ctx->ir_base[op2_insn->op2].val.i64 == 0
 						 && op2_insn->op1 == insn->op2 - 1) { /* previous instruction */
@@ -5427,6 +5495,7 @@ store_int:
 				ir_match_fuse_load(ctx, insn->op2, ref);
 				return IR_IF_INT;
 			}
+			break;
 		case IR_COND:
 #if IR_SIMD
 			if (IR_IS_TYPE_VECTOR(insn->type)) {
@@ -5841,6 +5910,7 @@ store_int:
 #if IR_X86_I64
 		case IR_VA_ARG:
 		case IR_EXTRACT:
+		case IR_REDUCE:
 			if (insn->type == IR_I64 || insn->type == IR_U64) {
 				return IR_TWO_REGS | insn->op;
 			}
@@ -7900,9 +7970,8 @@ static void ir_emit_mem_binop_int(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	}
 
 	if (op_insn->op >= IR_ADD_OV && op_insn->op <= IR_MUL_OV
-	 && insn->op3 == def - 2
-	 && ctx->rules[def - 1] == (IR_MOVED | IR_OVERFLOW)) {
-		ir_emit_overflow(ctx, def - 1, op_insn + 1);
+	 && ctx->rules[insn->op3 + 1] == (IR_MOVED | IR_OVERFLOW)) {
+		ir_emit_overflow(ctx, insn->op3 + 1, op_insn + 1);
 	}
 }
 
@@ -8427,7 +8496,7 @@ static void ir_emit_mem_shift_const(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 	IR_ASSERT(IR_IS_CONST_REF(op_insn->op2));
 	IR_ASSERT(!IR_IS_SYM_CONST(ctx->ir_base[op_insn->op2].op));
-	shift = ctx->ir_base[op_insn->op2].val.i8; /* ignore the high bits of the shift counter */
+	shift = ctx->ir_base[op_insn->op2].val.u8; /* ignore the high bits of the shift counter */
 	if (insn->op == IR_STORE) {
 		mem = ir_fuse_mem(ctx, def, def, insn, ctx->regs[def][2]);
 	} else {
@@ -8682,7 +8751,12 @@ static void ir_emit_ctpop(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 
 	IR_ASSERT(def_reg != IR_REG_NONE && tmp_reg != IR_REG_NONE);
 	if (op1_reg == IR_REG_NONE) {
-		ir_emit_load(ctx, src_type, def_reg, op1);
+		if (!IR_IS_CONST_REF(op1) && (ir_rule(ctx, op1) & IR_FUSED)) {
+			ir_mem mem = ir_fuse_load(ctx, def, op1);
+			ir_emit_load_mem(ctx, src_type, def_reg, mem);
+		} else {
+			ir_emit_load(ctx, src_type, def_reg, op1);
+		}
 		if (ir_type_size[src_type] == 1) {
 			|	movzx Rd(def_reg), Rb(def_reg)
 		} else if (ir_type_size[src_type] == 2) {
@@ -14226,7 +14300,7 @@ static int32_t ir_emit_arguments(ir_ctx *ctx, ir_ref def, ir_insn *insn, const i
 				src_reg == IR_REG_NONE ||
 				(IR_REG_SPILLED(src_reg) &&
 					!IR_REGSET_IN(cc->preserved_regs, IR_REG_NUM(src_reg)) &&
-					ir_insn_find_op_ex(insn, arg, j + 1) == 0)) {
+					!ir_has_other_arg_usages(ctx, insn, arg, j))) {
 				/* delay CONST->REG and MEM->REG moves to third pass */
 				do_pass3 = 1;
 			} else {
@@ -14378,7 +14452,7 @@ static int32_t ir_emit_arguments(ir_ctx *ctx, ir_ref def, ir_insn *insn, const i
 					src_reg == IR_REG_NONE ||
 					(IR_REG_SPILLED(src_reg) &&
 					    !IR_REGSET_IN(cc->preserved_regs, IR_REG_NUM(src_reg)) &&
-						ir_insn_find_op_ex(insn, arg, j + 1) == 0)) {
+						!ir_has_other_arg_usages(ctx, insn, arg, j))) {
 					if (IR_IS_TYPE_INT(type)) {
 						if (IR_IS_CONST_REF(arg)) {
 							if (type == IR_I8 || type == IR_I16) {
@@ -24585,6 +24659,1330 @@ static void ir_emit_vector_binop_expand(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 	}
 }
 
+static void ir_emit_vector_reduce_sse(ir_ctx *ctx, ir_ref def, ir_insn *insn)
+{
+	ir_backend_data *data = ctx->data;
+	dasm_State **Dst = &data->dasm_state;
+	ir_type type = ctx->ir_base[insn->op1].type;
+	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
+	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg tmp1_reg = ctx->regs[def][2];
+	ir_reg tmp2_reg = ctx->regs[def][3];
+	ir_type element_type;
+	uint32_t length;
+
+	IR_ASSERT(IR_IS_TYPE_VECTOR(type) && IR_VECTOR_BASE_TYPE(type) == insn->type);
+	IR_ASSERT(IR_VECTOR_SIZE(type) <= 16);
+	element_type = IR_VECTOR_BASE_TYPE(type);
+	length = IR_VECTOR_LENGTH(type);
+
+	IR_ASSERT(def_reg != IR_REG_NONE && op1_reg != IR_REG_NONE);
+	if (IR_REG_SPILLED(op1_reg)) {
+		op1_reg = IR_REG_NUM(op1_reg);
+		ir_emit_load(ctx, type, op1_reg, insn->op1);
+	}
+
+	switch (element_type) {
+		default:
+			IR_ASSERT(0 && "unsupported vector type");
+		case IR_I8:
+		case IR_U8:
+			if (length == 1) {
+				|	movd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else if (insn->op2 == IR_ADD) {
+				if (length == 16) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					|	paddb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	psadbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (length == 8) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	psadbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (length == 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					|	movdqa	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	psrld	xmm(tmp2_reg-IR_REG_FP_FIRST), 16
+					|	paddb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	psrld	xmm(tmp1_reg-IR_REG_FP_FIRST), 8
+					|	paddb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(length == 2);
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+					|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	psrld	xmm(tmp1_reg-IR_REG_FP_FIRST), 8
+					|	paddb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+			} else if (insn->op2 == IR_MUL) {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 16) {
+						if (tmp1_reg != op1_reg) {
+							|	movdqa xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						}
+						if (tmp2_reg != op1_reg) {
+							|	movdqa xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						}
+						|	punpckhbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+						if (ctx->mflags & IR_X86_SSE41) {
+							|	pmovzxbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+						} else {
+							|	punpcklbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+						}
+						|	pmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (length == 8) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						if (tmp2_reg != op1_reg) {
+							|	movdqa xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						}
+						if (ctx->mflags & IR_X86_SSE41) {
+							|	pmovzxbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+						} else {
+							|	punpcklbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+						}
+					}
+					if (length >= 8) {
+						|	pshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 238
+						|	pmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						if (tmp1_reg != op1_reg) {
+							|	movdqa xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						}
+						if (ctx->mflags & IR_X86_SSE41) {
+							|	pmovzxbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+						} else {
+							|	punpcklbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+						}
+					}
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					|	pmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	psrld	xmm(tmp1_reg-IR_REG_FP_FIRST), 16
+					|	pmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	psrlw	xmm(tmp1_reg-IR_REG_FP_FIRST), 8
+					|	pmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 16 || length == 4) {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					} else {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					}
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+				}
+				if (length == 16) {
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	pminub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	pmaxub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	pminsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	pmaxsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 8) {
+					tmp2_reg = op1_reg;
+				}
+				if (length >= 8) {
+					|	pshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 85
+					if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	pminub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	pmaxub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	pminsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	pmaxsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 4) {
+					|	movdqa	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	psrld	xmm(tmp2_reg-IR_REG_FP_FIRST), 16
+					if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	pminub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	pmaxub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	pminsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	pmaxsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					tmp2_reg = op1_reg;
+				}
+				|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				|	psrlw	xmm(tmp1_reg-IR_REG_FP_FIRST), 8
+				if (insn->op2 == IR_AND) {
+					|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+					|	pminub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+					|	pmaxub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+					|	pminsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+					|	pmaxsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I16:
+		case IR_U16:
+			if (length == 1) {
+				|	movd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 8) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					}
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && op1_reg != tmp1_reg);
+				}
+				if (length == 8) {
+					|	pshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	paddw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	pmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+						|	pminsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+						|	pmaxsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+						|	pminuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+						|	pmaxuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 4) {
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					if (insn->op2 == IR_ADD) {
+						|	paddw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	pmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+						|	pminsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+						|	pmaxsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+						|	pminuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+						|	pmaxuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					tmp2_reg = op1_reg;
+				}
+				|	movdqa	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				|	psrld	xmm(tmp1_reg-IR_REG_FP_FIRST), 16
+				if (insn->op2 == IR_ADD) {
+					|	paddw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	pmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+					|	pminsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+					|	pmaxsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+					|	pminuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+					|	pmaxuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I32:
+		case IR_U32:
+			if (length == 1) {
+				|	movd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				if (length == 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	paddd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL /*&& (ctx->mflags & IR_X86_SSE41)*/) {
+						|	pmulld 	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	pand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	por		xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	pxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I32) {
+						|	pminsd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I32) {
+						|	pmaxsd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U32) {
+						|	pminud	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U32) {
+						|	pmaxud	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					IR_ASSERT(length == 2);
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+				}
+				|	pshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 85
+				if (insn->op2 == IR_ADD) {
+					|	paddd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL /*&& (ctx->mflags & IR_X86_SSE41)*/) {
+					|	pmulld 	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I32) {
+					|	pminsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I32) {
+					|	pmaxsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U32) {
+					|	pminud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U32) {
+					|	pmaxud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	movd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I64:
+		case IR_U64:
+			if (length == 1) {
+|.if X64
+				|	movq	Rq(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+|.else
+#if IR_X86_I64
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+				|	movd Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+				if (ctx->mflags & IR_X86_SSE41) {
+					|	pextrd Rd(def_reg_hi), xmm(op1_reg-IR_REG_FP_FIRST), 1
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE);
+					|	pshufd xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 85
+					|	movd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+
+			} else if (insn->op2 == IR_MUL) {
+|.if X64
+||				if (ctx->mflags & IR_X86_SSE41) {
+||					IR_ASSERT(tmp1_reg != IR_REG_NONE);
+					|	pextrq	Rq(tmp1_reg), xmm(op1_reg-IR_REG_FP_FIRST), 1
+					|	movq	Rq(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+||				} else {
+||					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					|	movq	Rq(tmp1_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	pshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					|	movq	Rq(def_reg), xmm(tmp2_reg-IR_REG_FP_FIRST)
+||				}
+				|	imul	Rq(def_reg), Rq(tmp1_reg)
+|.else
+#if IR_X86_I64
+				ir_reg tmp3_reg = ctx->tmp_regs[def];
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+
+				IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp3_reg != IR_REG_NONE && tmp3_reg != IR_REG_NONE);
+				IR_ASSERT(tmp1_reg != op1_reg && tmp3_reg != op1_reg && tmp3_reg != op1_reg);
+				|	pshufd  xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+				|	movdqa  xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	psrlq   xmm(tmp2_reg-IR_REG_FP_FIRST), 32
+				|	pmuludq xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				|	movdqa  xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	psrldq  xmm(tmp3_reg-IR_REG_FP_FIRST), 12
+				|	pmuludq xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	paddq   xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				|	psllq   xmm(tmp3_reg-IR_REG_FP_FIRST), 32
+				|	pmuludq xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	paddq   xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+				|	movd Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				if (ctx->mflags & IR_X86_SSE41) {
+					|	pextrd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST), 1
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE);
+					|	pshufd xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					|	movd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+			} else {
+				IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+				|	pshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+				if (insn->op2 == IR_ADD) {
+					|	paddq	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	pand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	por		xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	pxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+|.if X64
+				|	movq	Rq(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+|.else
+#if IR_X86_I64
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+				|	movd Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				if (ctx->mflags & IR_X86_SSE41) {
+					|	pextrd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST), 1
+				} else {
+					|	pshufd xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					|	movd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+			}
+			break;
+		case IR_FLOAT:
+			if (length == 1) {
+				if (def_reg != op1_reg) {
+					|	movss	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				if (length == 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg && tmp1_reg != def_reg);
+					|	movaps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	shufps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	addps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	mulps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN) {
+						|	minps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX) {
+						|	maxps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					IR_ASSERT(length == 2);
+					tmp1_reg = op1_reg;
+				}
+				|	movaps	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				|	shufps	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+				if (insn->op2 == IR_ADD) {
+					|	addss	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	mulss	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN) {
+					|	minss	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX) {
+					|	maxss	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+			}
+			break;
+		case IR_DOUBLE:
+			if (length == 1) {
+				if (def_reg != op1_reg) {
+					|	movsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				IR_ASSERT(def_reg != op1_reg);
+				|	movapd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	unpckhpd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				if (insn->op2 == IR_ADD) {
+					|	addsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	mulsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN) {
+					|	minsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX) {
+					|	maxsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+			}
+			break;
+	}
+
+	if (IR_REG_SPILLED(ctx->regs[def][0])) {
+		ir_emit_store(ctx, element_type, def, def_reg);
+	}
+}
+
+static void ir_emit_vector_reduce_avx(ir_ctx *ctx, ir_ref def, ir_insn *insn)
+{
+	ir_backend_data *data = ctx->data;
+	dasm_State **Dst = &data->dasm_state;
+	ir_type type = ctx->ir_base[insn->op1].type;
+	ir_reg def_reg = IR_REG_NUM(ctx->regs[def][0]);
+	ir_reg op1_reg = ctx->regs[def][1];
+	ir_reg tmp1_reg = ctx->regs[def][2];
+	ir_reg tmp2_reg = ctx->regs[def][3];
+	ir_type element_type;
+	uint32_t length;
+
+	IR_ASSERT(IR_IS_TYPE_VECTOR(type) && IR_VECTOR_BASE_TYPE(type) == insn->type);
+	IR_ASSERT(IR_VECTOR_SIZE(type) <= 32);
+	element_type = IR_VECTOR_BASE_TYPE(type);
+	length = IR_VECTOR_LENGTH(type);
+
+	IR_ASSERT(def_reg != IR_REG_NONE && op1_reg != IR_REG_NONE);
+	if (IR_REG_SPILLED(op1_reg)) {
+		op1_reg = IR_REG_NUM(op1_reg);
+		ir_emit_load(ctx, type, op1_reg, insn->op1);
+	}
+
+	switch (element_type) {
+		default:
+			IR_ASSERT(0 && "unsupported vector type");
+		case IR_I8:
+		case IR_U8:
+			if (length == 1) {
+				|	vmovd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else if (insn->op2 == IR_ADD) {
+				if (length >= 16) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 32) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						if (ctx->mflags & IR_X86_AVX2) {
+							|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+						} else {
+							|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+						}
+						|	vpaddb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						tmp1_reg = op1_reg;
+					}
+					|	vpshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 238
+					|	vpaddb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpsadbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (length == 8) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpsadbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (length == 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					|	vpsrld	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 16
+					|	vpaddb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vpsrld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 8
+					|	vpaddb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(length == 2);
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+					|	vpsrld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 8
+					|	vpaddb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+			} else if (insn->op2 == IR_MUL) {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 32) {
+						if (ctx->mflags & IR_X86_AVX2) {
+							if (tmp1_reg != op1_reg) {
+								|	vpunpckhbw	ymm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+								|	vpunpcklbw	ymm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+							} else {
+								|	vpunpcklbw	ymm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+								|	vpunpcklbw	ymm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST)
+							}
+							|	vpmullw ymm(tmp2_reg-IR_REG_FP_FIRST), ymm(tmp2_reg-IR_REG_FP_FIRST), ymm(tmp1_reg-IR_REG_FP_FIRST)
+							|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(tmp2_reg-IR_REG_FP_FIRST), 1
+							|	vpmullw xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+						} else {
+							ir_reg tmp3_reg = ctx->tmp_regs[def];
+
+							IR_ASSERT(tmp3_reg != IR_REG_NONE);
+							if (tmp1_reg == op1_reg) {
+								SWAP_REGS(tmp1_reg, tmp2_reg);
+							}
+							|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+							|	vpunpckhbw xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+							|	vpmovzxbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+							|	vpmullw xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+							|	vpunpckhbw xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+							|	vpmovzxbw xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+							|	vpmullw xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+							|	vpmullw xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+						}
+					} else if (length == 16) {
+						if (tmp1_reg != op1_reg) {
+							|	vpunpckhbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+							|	vpmovzxbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						} else {
+							|	vpunpcklbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+							|	vpmovzxbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+						}
+						|	vpmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (length == 8) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						|	vpmovzxbw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					}
+					if (length >= 8) {
+						|	vpshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 238
+						|	vpmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+						|	vpmovzxbw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					}
+					|	vpshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					|	vpmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpsrld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 16
+					|	vpmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					|	vpsrlw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 8
+					|	vpmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 16 || length == 4) {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					} else {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					}
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+				}
+				if (length == 32) {
+					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					} else {
+						|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					}
+					if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	vpminub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	vpmaxub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	vpminsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	vpmaxsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 16) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 16) {
+					|	vpshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	vpminub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	vpmaxub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	vpminsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	vpmaxsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 8) {
+					tmp2_reg = op1_reg;
+				}
+				if (length >= 8) {
+					|	vpshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 85
+					if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	vpminub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	vpmaxub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	vpminsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	vpmaxsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 4) {
+					|	vpsrld	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 16
+					if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+						|	vpminub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+						|	vpmaxub	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+						|	vpminsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+						|	vpmaxsb	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					tmp2_reg = op1_reg;
+				}
+				|	vpsrlw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 8
+				if (insn->op2 == IR_AND) {
+					|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U8) {
+					|	vpminub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U8) {
+					|	vpmaxub	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I8) {
+					|	vpminsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I8) {
+					|	vpmaxsb	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I16:
+		case IR_U16:
+			if (length == 1) {
+				|	vmovd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 8) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					}
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && op1_reg != tmp1_reg);
+				}
+				if (length == 16) {
+					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					} else {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					}
+					if (insn->op2 == IR_ADD) {
+						|	vpaddw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vpmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+						|	vpminsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+						|	vpmaxsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+						|	vpminuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+						|	vpmaxuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 8) {
+					tmp2_reg = op1_reg;
+				}
+				if (length >= 8) {
+					|	vpshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	vpaddw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vpmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+						|	vpminsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+						|	vpmaxsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+						|	vpminuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+						|	vpmaxuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 4) {
+					|	vpshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+					if (insn->op2 == IR_ADD) {
+						|	vpaddw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vpmullw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+						|	vpminsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+						|	vpmaxsw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+						|	vpminuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+						|	vpmaxuw	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					tmp2_reg = op1_reg;
+				}
+				|	vpsrld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 16
+				if (insn->op2 == IR_ADD) {
+					|	vpaddw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	vpmullw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I16) {
+					|	vpminsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I16) {
+					|	vpmaxsw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U16) {
+					|	vpminuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U16) {
+					|	vpmaxuw	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I32:
+		case IR_U32:
+			if (length == 1) {
+				|	vmovd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+			} else {
+				if (length > 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (length == 8) {
+						if (tmp1_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					} else {
+						if (tmp2_reg == op1_reg) {
+							SWAP_REGS(tmp1_reg, tmp2_reg);
+						}
+					}
+				} else {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && op1_reg != tmp1_reg);
+				}
+				if (length == 8) {
+					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					} else {
+						|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					}
+					if (insn->op2 == IR_ADD) {
+						|	vpaddd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vpmulld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I32) {
+						|	vpminsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I32) {
+						|	vpmaxsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U32) {
+						|	vpminud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U32) {
+						|	vpmaxud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp1_reg = op1_reg;
+				}
+				if (length >= 4) {
+					|	vpshufd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	vpaddd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vpmulld	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_I32) {
+						|	vpminsd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_I32) {
+						|	vpmaxsd	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN && element_type == IR_U32) {
+						|	vpminud	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX && element_type == IR_U32) {
+						|	vpmaxud	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					IR_ASSERT(length == 2);
+					tmp2_reg = op1_reg;
+				}
+				|	vpshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 85
+				if (insn->op2 == IR_ADD) {
+					|	vpaddd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	vpmulld	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_I32) {
+					|	vpminsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_I32) {
+					|	vpmaxsd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN && element_type == IR_U32) {
+					|	vpminud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX && element_type == IR_U32) {
+					|	vpmaxud	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+				|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+			}
+			break;
+		case IR_I64:
+		case IR_U64:
+			if (length == 1) {
+|.if X64
+				|	vmovq	Rq(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+|.else
+#if IR_X86_I64
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+				|	vmovd	Rd(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+				|	vpextrd	Rd(def_reg_hi), xmm(op1_reg-IR_REG_FP_FIRST), 1
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+
+			} else if (insn->op2 == IR_MUL) {
+|.if X64
+||				IR_ASSERT(tmp1_reg != IR_REG_NONE);
+||				if (length == 2) {
+					|	vpextrq	Rq(tmp1_reg), xmm(op1_reg-IR_REG_FP_FIRST), 1
+					|	vmovq	Rq(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	imul	Rq(def_reg), Rq(tmp1_reg)
+||				} else {
+||					IR_ASSERT(length == 4);
+||					IR_ASSERT(tmp2_reg != IR_REG_NONE && tmp2_reg != op1_reg);
+||					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+||					} else {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+||					}
+					|	vpextrq	Rq(tmp1_reg), xmm(op1_reg-IR_REG_FP_FIRST), 1
+					|	vmovq	Rq(def_reg), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	imul	Rq(def_reg), Rq(tmp1_reg)
+					|	vpextrq	Rq(tmp1_reg), xmm(tmp2_reg-IR_REG_FP_FIRST), 1
+					|	imul	Rq(def_reg), Rq(tmp1_reg)
+					|	vmovq	Rq(tmp1_reg), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	imul	Rq(def_reg), Rq(tmp1_reg)
+||				}
+|.else
+#if IR_X86_I64
+				ir_reg tmp3_reg = ctx->tmp_regs[def];
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+
+				IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp3_reg != IR_REG_NONE && tmp3_reg != IR_REG_NONE);
+				IR_ASSERT(tmp1_reg != op1_reg && tmp3_reg != op1_reg && tmp3_reg != op1_reg);
+				if (length == 4) {
+					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					} else {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					}
+					|	vpsrlq       xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq     xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+					|	vpsrlq       xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq     xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vpaddq       xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+					|	vpsllq       xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq     xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vpaddq       xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vpsrldq      xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 8
+					|	vmovd        Rd(def_reg), xmm(tmp2_reg-IR_REG_FP_FIRST) // save
+					|	vpsrlq       xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq     xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vpsrlq       xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq     xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpaddq       xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vpsllq       xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), 32
+					|	vmovd        xmm(tmp2_reg-IR_REG_FP_FIRST), Rd(def_reg) // restore
+					|	vpmuludq     xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vpaddq       xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(length == 2);
+					|	vpshufd  xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 238
+					|	vpsrlq   xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+					|	vpsrldq  xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST), 12
+					|	vpmuludq xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vpaddq   xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					|	vpsllq   xmm(tmp3_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST), 32
+					|	vpmuludq xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					|	vpaddq   xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp3_reg-IR_REG_FP_FIRST)
+				}
+				|	vmovd Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				|	vpextrd Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST), 1
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+			} else {
+				if (length == 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp2_reg != IR_REG_NONE);
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					if (ctx->mflags & IR_X86_AVX2) {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					} else {
+						|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					}
+					if (insn->op2 == IR_ADD) {
+						|	vpaddq	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_AND) {
+						|	vpand	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_OR) {
+						|	vpor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_XOR) {
+						|	vpxor	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 2) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != op1_reg);
+					tmp2_reg = op1_reg;
+				}
+				|	vpshufd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 238
+				if (insn->op2 == IR_ADD) {
+					|	vpaddq	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_AND) {
+					|	vpand	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_OR) {
+					|	vpor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_XOR) {
+					|	vpxor	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+|.if X64
+				|	vmovq	Rq(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+|.else
+#if IR_X86_I64
+				ir_reg def_reg_hi = IR_REG_I64_HI(def_reg);
+
+				def_reg = IR_REG_I64_LO(def_reg);
+				|	vmovd	Rd(def_reg), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				|	vpextrd	Rd(def_reg_hi), xmm(tmp1_reg-IR_REG_FP_FIRST), 1
+				if (IR_REG_SPILLED(ctx->regs[def][0])) {
+					ir_emit_store_i64_lo(ctx, def, def_reg);
+					ir_emit_store_i64_hi(ctx, def, def_reg_hi);
+				}
+				return;
+#endif
+|.endif
+			}
+			break;
+		case IR_FLOAT:
+			if (length == 1) {
+				if (def_reg != op1_reg) {
+					|	vmovss	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				if (length == 8) {
+					if (tmp2_reg == op1_reg) {
+						SWAP_REGS(tmp1_reg, tmp2_reg);
+					}
+					|	vextractf128 xmm(tmp2_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					if (insn->op2 == IR_ADD) {
+						|	vaddps	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vmulps	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN) {
+						|	vminps	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX) {
+						|	vmaxps	xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else if (length == 4) {
+					tmp2_reg = op1_reg;
+				}
+				if (length >= 4) {
+					IR_ASSERT(tmp1_reg != IR_REG_NONE && tmp1_reg != tmp2_reg && tmp1_reg != def_reg);
+					|	vshufps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST), 238
+					if (insn->op2 == IR_ADD) {
+						|	vaddps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vmulps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN) {
+						|	vminps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX) {
+						|	vmaxps	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp2_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					IR_ASSERT(length == 2);
+					tmp1_reg = op1_reg;
+				}
+				|	vshufps	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), 85
+				if (insn->op2 == IR_ADD) {
+					|	vaddss	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	vmulss	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN) {
+					|	vminss	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX) {
+					|	vmaxss	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+			}
+			break;
+		case IR_DOUBLE:
+			if (length == 1) {
+				if (def_reg != op1_reg) {
+					|	vmovsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+				}
+			} else {
+				if (length == 4) {
+					|	vextractf128 xmm(tmp1_reg-IR_REG_FP_FIRST), ymm(op1_reg-IR_REG_FP_FIRST), 1
+					if (insn->op2 == IR_ADD) {
+						|	vaddpd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MUL) {
+						|	vmulpd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MIN) {
+						|	vminpd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else if (insn->op2 == IR_MAX) {
+						|	vmaxpd	xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(op1_reg-IR_REG_FP_FIRST)
+					} else {
+						IR_ASSERT(0 && "unsupported reduction on");
+					}
+				} else {
+					IR_ASSERT(def_reg != op1_reg);
+					tmp1_reg = op1_reg;
+				}
+				|	vunpckhpd	xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				if (insn->op2 == IR_ADD) {
+					|	vaddsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MUL) {
+					|	vmulsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MIN) {
+					|	vminsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else if (insn->op2 == IR_MAX) {
+					|	vmaxsd	xmm(def_reg-IR_REG_FP_FIRST), xmm(def_reg-IR_REG_FP_FIRST), xmm(tmp1_reg-IR_REG_FP_FIRST)
+				} else {
+					IR_ASSERT(0 && "unsupported reduction on");
+				}
+			}
+			break;
+	}
+
+	if (IR_REG_SPILLED(ctx->regs[def][0])) {
+		ir_emit_store(ctx, element_type, def, def_reg);
+	}
+}
+
 static void ir_emit_vector_ext(ir_ctx *ctx, ir_ref def, ir_insn *insn)
 {
 	ir_backend_data *data = ctx->data;
@@ -28478,6 +29876,13 @@ void *ir_emit_code(ir_ctx *ctx, size_t *size_ptr)
 					break;
 				case IR_SHUFFLE:
 					ir_emit_vector_shuffle(ctx, i, insn);
+					break;
+				case IR_REDUCE:
+					if (ctx->mflags & IR_X86_AVX) {
+						ir_emit_vector_reduce_avx(ctx, i, insn);
+					} else {
+						ir_emit_vector_reduce_sse(ctx, i, insn);
+					}
 					break;
 				case IR_VECTOR_OP:
 					ir_emit_vector_op(ctx, i, insn);

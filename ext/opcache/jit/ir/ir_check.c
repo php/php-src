@@ -382,6 +382,8 @@ static const char *ir_check_input_type(const ir_ctx *ctx, const ir_insn *insn, i
 				if (!IR_IS_TYPE_VECTOR(input_type)
 				 || IR_VECTOR_BASE_TYPE(input_type) != IR_VECTOR_BASE_TYPE(type)) {
 					return "a vector of the same type as result vector";
+				} else if (j == 2 && input_type != ctx->ir_base[insn->op1].type) {
+					return "the same type as ops[1]";
 				}
 			} else if (j == 3) {
 				if (!IR_IS_TYPE_VECTOR(input_type)
