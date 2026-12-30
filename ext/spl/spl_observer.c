@@ -338,6 +338,7 @@ static zend_object *spl_object_storage_new_ex(zend_class_entry *class_type, zend
 
 	if (orig) {
 		spl_SplObjectStorage *other = spl_object_storage_from_obj(orig);
+		intern->flags = other->flags;
 		spl_object_storage_addall(intern, other);
 	}
 
