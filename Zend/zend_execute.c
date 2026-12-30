@@ -3002,6 +3002,11 @@ fetch_from_array:
 			ZVAL_UNDEF(result);
 		}
 		if (UNEXPECTED(GC_DELREF(obj) == 0)) {
+			/* The result may point into the storage of the object about to be destroyed. */
+			if (Z_TYPE_P(result) == IS_INDIRECT) {
+				zval *ptr = Z_INDIRECT_P(result);
+				ZVAL_COPY(result, ptr);
+			}
 			zend_objects_store_del(obj);
 		}
 	} else {
