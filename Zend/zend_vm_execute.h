@@ -24564,6 +24564,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -24677,6 +24678,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -24706,6 +24710,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -24721,6 +24728,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -24834,6 +24842,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -24861,6 +24872,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -24876,6 +24890,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -24989,6 +25004,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -25017,6 +25035,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -27272,6 +27293,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -27385,6 +27407,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -27414,6 +27439,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -27428,6 +27456,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -27541,6 +27570,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -27568,6 +27600,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -27582,6 +27617,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -27695,6 +27731,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -27723,6 +27762,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -31096,6 +31138,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -31209,6 +31252,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -31238,6 +31284,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -31253,6 +31302,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -31366,6 +31416,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -31393,6 +31446,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -31408,6 +31464,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -31521,6 +31578,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -31549,6 +31609,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -33682,6 +33745,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -33795,6 +33859,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -33824,6 +33891,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -33840,6 +33910,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -33953,6 +34024,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -33980,6 +34054,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -33996,6 +34073,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -34109,6 +34187,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -34137,6 +34218,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -35804,6 +35888,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -35917,6 +36002,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -35946,6 +36034,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -35961,6 +36052,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -36074,6 +36166,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -36101,6 +36196,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -36116,6 +36214,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -36229,6 +36328,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -36257,6 +36359,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -38400,6 +38505,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38513,6 +38619,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -38542,6 +38651,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -38558,6 +38670,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38671,6 +38784,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -38698,6 +38814,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -38714,6 +38833,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -38827,6 +38947,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -38855,6 +38978,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -42781,6 +42907,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -42894,6 +43021,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -42923,6 +43053,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -42939,6 +43072,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -43052,6 +43186,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -43079,6 +43216,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -43095,6 +43235,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -43208,6 +43349,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -43236,6 +43380,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -46604,6 +46751,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -46717,6 +46865,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -46746,6 +46897,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -46761,6 +46915,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -46874,6 +47029,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -46901,6 +47059,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -46916,6 +47077,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -47029,6 +47191,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -47057,6 +47222,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -51720,6 +51888,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -51833,6 +52002,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -51862,6 +52034,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -51878,6 +52053,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -51991,6 +52167,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -52018,6 +52197,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -52034,6 +52216,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV ZEND_ASSIGN_OBJ_SP
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -52147,6 +52330,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -52175,6 +52361,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -77272,6 +77461,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -77385,6 +77575,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -77414,6 +77607,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -77429,6 +77625,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -77542,6 +77739,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -77569,6 +77769,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -77584,6 +77787,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -77697,6 +77901,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -77725,6 +77932,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -79980,6 +80190,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -80093,6 +80304,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -80122,6 +80336,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -80136,6 +80353,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -80249,6 +80467,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -80276,6 +80497,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
 	/* assign_obj has two opcodes! */
@@ -80290,6 +80514,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -80403,6 +80628,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -80431,6 +80659,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -83804,6 +84035,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -83917,6 +84149,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -83946,6 +84181,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -83961,6 +84199,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -84074,6 +84313,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -84101,6 +84343,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 	zval_ptr_dtor_nogc(EX_VAR(opline->op1.var));
@@ -84116,6 +84361,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_VA
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = _get_zval_ptr_ptr_var(opline->op1.var EXECUTE_DATA_CC);
@@ -84229,6 +84475,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -84257,6 +84506,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -86390,6 +86642,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -86503,6 +86756,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -86532,6 +86788,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -86548,6 +86807,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -86661,6 +86921,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -86688,6 +86951,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -86704,6 +86970,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -86817,6 +87084,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -86845,6 +87115,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -88512,6 +88785,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -88625,6 +88899,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -88654,6 +88931,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -88669,6 +88949,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -88782,6 +89063,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -88809,6 +89093,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -88824,6 +89111,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -88937,6 +89225,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -88965,6 +89256,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -91108,6 +91402,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -91221,6 +91516,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -91250,6 +91548,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -91266,6 +91567,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -91379,6 +91681,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -91406,6 +91711,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -91422,6 +91730,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_UN
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = &EX(This);
@@ -91535,6 +91844,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -91563,6 +91875,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -95489,6 +95804,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -95602,6 +95918,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -95631,6 +95950,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -95647,6 +95969,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -95760,6 +96083,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -95787,6 +96113,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -95803,6 +96132,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -95916,6 +96246,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(RT_CONSTANT(opline, opline->op2));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(RT_CONSTANT(opline, opline->op2), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -95944,6 +96277,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 
@@ -99312,6 +99648,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -99425,6 +99762,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -99454,6 +99794,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -99469,6 +99812,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -99582,6 +99926,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -99609,6 +99956,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
 
@@ -99624,6 +99974,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -99737,6 +100088,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_tmp(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -99765,6 +100119,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	zval_ptr_dtor_nogc(EX_VAR(opline->op2.var));
 
@@ -104326,6 +104683,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -104439,6 +104797,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -104468,6 +104829,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -104484,6 +104848,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -104597,6 +104962,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			zval_ptr_dtor_nogc(EX_VAR((opline+1)->op1.var));
@@ -104624,6 +104992,9 @@ exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
 	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
+	}
 
 
 
@@ -104640,6 +105011,7 @@ static ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV ZEND_ASSIGN_OBJ_SPEC_CV
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = EX_VAR(opline->op1.var);
@@ -104753,6 +105125,9 @@ fast_assign_obj:
 		}
 		name = Z_STR_P(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(_get_zval_ptr_cv_BP_VAR_R(opline->op2.var EXECUTE_DATA_CC), &tmp_name);
 		if (UNEXPECTED(!name)) {
 
@@ -104781,6 +105156,9 @@ free_and_exit_assign_obj:
 exit_assign_obj:
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 
 

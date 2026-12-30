@@ -2495,6 +2495,7 @@ ZEND_VM_HANDLER(24, ZEND_ASSIGN_OBJ, VAR|UNUSED|THIS|CV, CONST|TMP|CV, CACHE_SLO
 	zend_object *zobj;
 	zend_string *name, *tmp_name;
 	zend_refcounted *garbage = NULL;
+	zend_object *held_obj = NULL;
 
 	SAVE_OPLINE();
 	object = GET_OP1_OBJ_ZVAL_PTR_PTR_UNDEF(BP_VAR_W);
@@ -2608,6 +2609,9 @@ ZEND_VM_C_LABEL(fast_assign_obj):
 		}
 		name = Z_STR_P(GET_OP2_ZVAL_PTR(BP_VAR_R));
 	} else {
+		/* Reading the name may run user code (warning, __toString) that releases the object. */
+		held_obj = zobj;
+		GC_ADDREF(held_obj);
 		name = zval_try_get_tmp_string(GET_OP2_ZVAL_PTR(BP_VAR_R), &tmp_name);
 		if (UNEXPECTED(!name)) {
 			FREE_OP_DATA();
@@ -2634,6 +2638,9 @@ ZEND_VM_C_LABEL(free_and_exit_assign_obj):
 ZEND_VM_C_LABEL(exit_assign_obj):
 	if (garbage) {
 		GC_DTOR_NO_REF(garbage);
+	}
+	if (held_obj) {
+		OBJ_RELEASE(held_obj);
 	}
 	FREE_OP2();
 	FREE_OP1();
