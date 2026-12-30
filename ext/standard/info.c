@@ -135,7 +135,7 @@ PHPAPI ZEND_COLD void php_info_print_module(zend_module_entry *zend_module) /* {
 			zend_string *url_name = php_url_encode(zend_module->name, strlen(zend_module->name));
 
 			zend_str_tolower(ZSTR_VAL(url_name), ZSTR_LEN(url_name));
-			php_info_printf("<h2><a name=\"module_%s\" href=\"#module_%s\">%s</a></h2>\n", ZSTR_VAL(url_name), ZSTR_VAL(url_name), zend_module->name);
+			php_info_printf("<h2><a name=\"module_%pS\" href=\"#module_%pS\">%s</a></h2>\n", url_name, url_name, zend_module->name);
 
 			efree(url_name);
 		} else {
@@ -857,12 +857,6 @@ PHPAPI ZEND_COLD void php_print_info(int flag)
 		php_info_print_table_row(2, "Thread API", tsrm_api_name() );
 #else
 		php_info_print_table_row(2, "Thread Safety", "disabled" );
-#endif
-
-#ifdef ZEND_SIGNALS
-		php_info_print_table_row(2, "Zend Signal Handling", "enabled" );
-#else
-		php_info_print_table_row(2, "Zend Signal Handling", "disabled" );
 #endif
 
 		php_info_print_table_row(2, "Zend Memory Manager", is_zend_mm() ? "enabled" : "disabled" );

@@ -25,8 +25,8 @@ typedef enum {
     LXB_UNICODE_IDNA_FLAG_UNDEF                   = 0x00,
     LXB_UNICODE_IDNA_FLAG_USE_STD3ASCII_RULES     = 1 << 1,
     LXB_UNICODE_IDNA_FLAG_CHECK_HYPHENS           = 1 << 2,
-    LXB_UNICODE_IDNA_FLAG_CHECK_BIDI              = 1 << 3, /* Not implemented. */
-    LXB_UNICODE_IDNA_FLAG_CHECK_JOINERS           = 1 << 4, /* Not implemented. */
+    LXB_UNICODE_IDNA_FLAG_CHECK_BIDI              = 1 << 3,
+    LXB_UNICODE_IDNA_FLAG_CHECK_JOINERS           = 1 << 4,
     LXB_UNICODE_IDNA_FLAG_TRANSITIONAL_PROCESSING = 1 << 5,
     LXB_UNICODE_IDNA_FLAG_VERIFY_DNS_LENGTH       = 1 << 6
 }
@@ -36,6 +36,18 @@ typedef struct {
     lxb_unicode_normalizer_t normalizer;
 }
 lxb_unicode_idna_t;
+
+/*
+ * State of CheckBidi over the labels of one domain name.
+ *
+ * The Bidi rule applies to all labels if at least one of them is right-to-left:
+ * https://www.rfc-editor.org/rfc/rfc5893#section-2
+ */
+typedef struct {
+    bool rtl;    /* There is a right-to-left label. */
+    bool failed; /* There is a label that does not satisfy the Bidi rule. */
+}
+lxb_unicode_idna_bidi_t;
 
 
 /*
@@ -220,13 +232,32 @@ lxb_unicode_idna_to_unicode_cp(lxb_unicode_idna_t *idna, const lxb_codepoint_t *
                                lxb_unicode_idna_flag_t flags);
 
 /*
+ * Validation of a label that starts with "xn--".
+ *
+ * Decodes the label from Punycode and checks it against the validity criteria.
+ *
+ * https://www.unicode.org/reports/tr46/#Processing
+ *
+ * @param[in] Characters of the label after "xn--". Not NULL.
+ * @param[in] Length of characters. Can be 0.
+ * @param[in] Bitmap of IDNA flags (LXB_UNICODE_IDNA_FLAG_*).
+ * @param[in,out] State of CheckBidi, one for all labels of the domain name.
+ * Set both fields to false before the first label. Not NULL.
+ *
+ * @return LXB_STATUS_OK if valid, otherwise an error status value.
+ */
+LXB_API lxb_status_t
+lxb_unicode_idna_ace_label(const lxb_char_t *data, size_t length,
+                           lxb_unicode_idna_flag_t flags,
+                           lxb_unicode_idna_bidi_t *bidi);
+
+/*
  * Validity Criteria.
  *
- * The function checks the domain name for validity according to a number of
- * criteria.
+ * The function checks a label for validity according to a number of criteria.
  *
- * LXB_UNICODE_IDNA_FLAG_CHECK_BIDI and LXB_UNICODE_IDNA_FLAG_CHECK_JOINERS
- * not implemented.
+ * With LXB_UNICODE_IDNA_FLAG_CHECK_BIDI the label is checked as a domain name
+ * of one label.
  *
  * https://www.unicode.org/reports/tr46/#Validity_Criteria
  *

@@ -132,6 +132,9 @@ zend_class_entry *gd_image_ce;
 
 typedef struct _gd_ext_image_object {
 	gdImagePtr image;
+	/* libgd only keeps a pointer to the brush and tile images: hold them alive */
+	zval brush;
+	zval tile;
 	zend_object std;
 } php_gd_image_object;
 
@@ -171,7 +174,21 @@ static void php_gd_image_object_free(zend_object *intern)
 	if (img_obj_ptr->image) {
 		gdImageDestroy(img_obj_ptr->image);
 	}
+	zval_ptr_dtor(&img_obj_ptr->brush);
+	zval_ptr_dtor(&img_obj_ptr->tile);
 	zend_object_std_dtor(intern);
+}
+
+static HashTable *php_gd_image_object_get_gc(zend_object *intern, zval **table, int *n)
+{
+	php_gd_image_object *img_obj_ptr = php_gd_exgdimage_from_zobj_p(intern);
+	zend_get_gc_buffer *gc_buffer = zend_get_gc_buffer_create();
+
+	zend_get_gc_buffer_add_zval(gc_buffer, &img_obj_ptr->brush);
+	zend_get_gc_buffer_add_zval(gc_buffer, &img_obj_ptr->tile);
+	zend_get_gc_buffer_use(gc_buffer, table, n);
+
+	return zend_std_get_properties(intern);
 }
 
 /**
@@ -196,6 +213,7 @@ static void php_gd_object_minit_helper(void)
 	memcpy(&php_gd_image_object_handlers, &std_object_handlers, sizeof(zend_object_handlers));
 	php_gd_image_object_handlers.clone_obj = NULL;
 	php_gd_image_object_handlers.free_obj = php_gd_image_object_free;
+	php_gd_image_object_handlers.get_gc = php_gd_image_object_get_gc;
 	php_gd_image_object_handlers.get_constructor = php_gd_image_object_get_constructor;
 	php_gd_image_object_handlers.compare = zend_objects_not_comparable;
 	php_gd_image_object_handlers.offset = offsetof(php_gd_image_object, std);
@@ -647,7 +665,7 @@ PHP_FUNCTION(imagesetstyle)
 			zend_argument_type_error(2, "must only have elements of type int, %s given", zend_zval_type_name(item));
 			RETURN_THROWS();
 		}
-		if (ZEND_LONG_EXCEEDS_INT(tmp)) {
+		if (!ZEND_IN_RANGE_OF(tmp, int)) {
 			efree(stylearr);
 			zend_argument_value_error(2, "elements must be between %d and %d", INT_MIN, INT_MAX);
 			RETURN_THROWS();
@@ -675,12 +693,12 @@ PHP_FUNCTION(imagecreatetruecolor)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (x_size <= 0 || x_size >= INT_MAX) {
-		zend_argument_value_error(1, "must be greater than 0");
+		zend_argument_value_error(1, "must be greater than 0 and less than %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
 	if (y_size <= 0 || y_size >= INT_MAX) {
-		zend_argument_value_error(2, "must be greater than 0");
+		zend_argument_value_error(2, "must be greater than 0 and less than %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
@@ -726,8 +744,8 @@ PHP_FUNCTION(imagetruecolortopalette)
 
 	im = php_gd_libgdimageptr_from_zval_p(IM);
 
-	if (ncolors <= 0 || ZEND_LONG_INT_OVFL(ncolors)) {
-		zend_argument_value_error(3, "must be greater than 0 and less than %d", INT_MAX);
+	if (ncolors <= 0 || !ZEND_IN_RANGE_OF(ncolors, int)) {
+		zend_argument_value_error(3, "must be between 1 and %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
@@ -784,7 +802,7 @@ PHP_FUNCTION(imagecolormatch)
 			zend_argument_value_error(2, "must be Palette");
 			RETURN_THROWS();
 		case -3:
-			zend_argument_value_error(2, "must be the same size as argument #1 ($im1)");
+			zend_argument_value_error(2, "must be the same size as argument #1 ($image1)");
 			RETURN_THROWS();
 		case -4:
 			zend_argument_value_error(2, "must have at least one color");
@@ -831,7 +849,7 @@ PHP_FUNCTION(imagefilledellipse)
 		Z_PARAM_LONG(color)
 	ZEND_PARSE_PARAMETERS_END();
 
-    if (w < 0 || ZEND_LONG_INT_OVFL(w)) {
+    if (w < 0 || !ZEND_IN_RANGE_OF(w, int)) {
         zend_argument_value_error(4, "must be between 0 and %d", INT_MAX);
         RETURN_THROWS();
     }
@@ -933,9 +951,18 @@ PHP_FUNCTION(imagelayereffect)
 		Z_PARAM_LONG(effect)
 	ZEND_PARSE_PARAMETERS_END();
 
+#ifdef gdEffectMultiply
+	if (effect < gdEffectReplace || effect > gdEffectMultiply) {
+#else
+	if (effect < gdEffectReplace || effect > gdEffectOverlay) {
+#endif
+		zend_argument_value_error(2, "must be one of the IMG_EFFECT_* constants");
+		RETURN_THROWS();
+	}
+
 	im = php_gd_libgdimageptr_from_zval_p(IM);
 
-	gdImageAlphaBlending(im, effect);
+	gdImageAlphaBlending(im, (int) effect);
 
 	RETURN_TRUE;
 }
@@ -1293,6 +1320,10 @@ PHP_FUNCTION(imagesettile)
 
 	gdImageSetTile(im, tile);
 
+	php_gd_image_object *dst = php_gd_exgdimage_from_zobj_p(Z_OBJ_P(IM));
+	zval_ptr_dtor(&dst->tile);
+	ZVAL_COPY(&dst->tile, TILE);
+
 	RETURN_TRUE;
 }
 /* }}} */
@@ -1313,6 +1344,10 @@ PHP_FUNCTION(imagesetbrush)
 
 	gdImageSetBrush(im, tile);
 
+	php_gd_image_object *dst = php_gd_exgdimage_from_zobj_p(Z_OBJ_P(IM));
+	zval_ptr_dtor(&dst->brush);
+	ZVAL_COPY(&dst->brush, TILE);
+
 	RETURN_TRUE;
 }
 /* }}} */
@@ -1329,12 +1364,12 @@ PHP_FUNCTION(imagecreate)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (x_size <= 0 || x_size >= INT_MAX) {
-		zend_argument_value_error(1, "must be greater than 0");
+		zend_argument_value_error(1, "must be greater than 0 and less than %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
 	if (y_size <= 0 || y_size >= INT_MAX) {
-		zend_argument_value_error(2, "must be greater than 0");
+		zend_argument_value_error(2, "must be greater than 0 and less than %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
@@ -1462,6 +1497,7 @@ PHP_FUNCTION(imagecreatefromstring)
 
 	if (ZSTR_LEN(data) > INT_MAX) {
 		zend_argument_value_error(1, "is too long");
+		RETURN_THROWS();
 	}
 
 	imtype = _php_image_type(data);
@@ -1791,7 +1827,7 @@ static void _php_image_output(INTERNAL_FUNCTION_PARAMETERS, int image_type)
 	}
 
 	/* quality must fit in an int */
-	if (quality < INT_MIN || quality > INT_MAX) {
+	if (!ZEND_IN_RANGE_OF(quality, int)) {
 		php_error_docref(NULL, E_WARNING, "Argument #3 ($chunk_size) must be between %d and %d", INT_MIN, INT_MAX);
 		RETURN_FALSE;
 	}
@@ -2113,7 +2149,7 @@ PHP_FUNCTION(imagejpeg)
 	}
 
 	if (quality < -1 || quality > 100) {
-		zend_argument_value_error(3, "must be at between -1 and 100");
+		zend_argument_value_error(3, "must be between -1 and 100");
 		ctx->gd_free(ctx);
 		RETURN_THROWS();
 	}
@@ -2895,7 +2931,12 @@ static void php_imagepolygon(INTERNAL_FUNCTION_PARAMETERS, int filled)
 
 	nelem = zend_hash_num_elements(Z_ARRVAL_P(POINTS));
 	if (npoints < 3) {
-		zend_argument_value_error(3, "must be greater than or equal to 3");
+		if (COL_IS_NULL) {
+			/* The count comes from the array, argument #3 is the color */
+			zend_argument_value_error(2, "must have at least 3 points");
+		} else {
+			zend_argument_value_error(3, "must be greater than or equal to 3");
+		}
 		RETURN_THROWS();
 	}
 
@@ -3434,6 +3475,11 @@ static void php_imagettftext_common(INTERNAL_FUNCTION_PARAMETERS, int mode)
 		RETURN_THROWS();
 	}
 
+	if (UNEXPECTED(!zend_finite(angle))) {
+		zend_argument_value_error(ptsize_arg_num + 1, "must be finite");
+		RETURN_THROWS();
+	}
+
 	/* convert angle to radians */
 	angle = angle * (M_PI/180);
 
@@ -3647,12 +3693,12 @@ static void php_image_filter_scatter(INTERNAL_FUNCTION_PARAMETERS)
 		Z_PARAM_ARRAY(hash_colors)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (scatter_sub < 0 || ZEND_SIZE_T_INT_OVFL(scatter_sub)) {
+	if (scatter_sub < 0 || !ZEND_IN_RANGE_OF(scatter_sub, int)) {
 		zend_argument_value_error(3, "must be between 0 and %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
-	if (scatter_plus < 0 || ZEND_SIZE_T_INT_OVFL(scatter_plus)) {
+	if (scatter_plus < 0 || !ZEND_IN_RANGE_OF(scatter_plus, int)) {
 		zend_argument_value_error(4, "must be between 0 and %d", INT_MAX);
 		RETURN_THROWS();
 	}
@@ -3680,7 +3726,7 @@ static void php_image_filter_scatter(INTERNAL_FUNCTION_PARAMETERS)
 				zend_argument_type_error(5, "must be of type int, %s given", zend_zval_type_name(color));
 				RETURN_THROWS();
 			}
-			if (tmp < 0 || ZEND_LONG_INT_OVFL(tmp)) {
+			if (tmp < 0 || !ZEND_IN_RANGE_OF(tmp, int)) {
 				efree(colors);
 				zend_argument_value_error(5, "value must be between 0 and %d", INT_MAX);
 				RETURN_THROWS();
@@ -3862,7 +3908,7 @@ static bool php_gd_zval_try_get_c_int(zval *tmp, const char *field, int *res) {
 		zend_argument_type_error(2, "\"%s\" key must be of type int, %s given", field, zend_zval_type_name(tmp));
 		return false;
 	}
-	if (UNEXPECTED(ZEND_LONG_EXCEEDS_INT(r))) {
+	if (!ZEND_IN_RANGE_OF(r, int)) {
 		zend_argument_value_error(2, "\"%s\" key must be between %d and %d", field, INT_MIN, INT_MAX);
 		return false;
 	}
@@ -4058,12 +4104,12 @@ PHP_FUNCTION(imagescale)
 		}
 	}
 
-	if (tmp_w <= 0 || ZEND_SIZE_T_INT_OVFL(tmp_w)) {
+	if (tmp_w <= 0 || !ZEND_IN_RANGE_OF(tmp_w, int)) {
 		zend_argument_value_error(2, "must be between 1 and %d", INT_MAX);
 		RETURN_THROWS();
 	}
 
-	if (tmp_h <= 0 || ZEND_SIZE_T_INT_OVFL(tmp_h)) {
+	if (tmp_h <= 0 || !ZEND_IN_RANGE_OF(tmp_h, int)) {
 		zend_argument_value_error(3, "must be between 1 and %d", INT_MAX);
 		RETURN_THROWS();
 	}
@@ -4128,7 +4174,7 @@ PHP_FUNCTION(imageaffine)
 					}
 					break;
 				default:
-					zend_argument_type_error(3, "contains invalid type for element %i", i);
+					zend_argument_type_error(2, "contains invalid type for element %i", i);
 					RETURN_THROWS();
 			}
 		}
@@ -4186,7 +4232,7 @@ PHP_FUNCTION(imageaffine)
 		dest_ht = NULL; \
 		if (UNEXPECTED(!zend_parse_arg_double(_arg, &dest_double, NULL, false, _i))) { \
 			zend_argument_type_error(_i, "must be of type array|float, %s given", zend_zval_value_name(_arg)); \
-			_error_code = ZPP_ERROR_FAILURE; \
+			_expected_type = Z_EXPECTED_FAILURE; \
 			break; \
 		} \
 	}
@@ -4400,25 +4446,25 @@ PHP_FUNCTION(imageresolution)
 	im = php_gd_libgdimageptr_from_zval_p(IM);
 
 	if (!res_x_is_null && !res_y_is_null) {
-		if (res_x < 0 || ZEND_SIZE_T_UINT_OVFL(res_x)) {
+		if (!ZEND_IN_RANGE_OF(res_x, unsigned int)) {
 			zend_argument_value_error(2, "must be between 0 and %u", UINT_MAX);
 			RETURN_THROWS();
 		}
-		if (res_y < 0 || ZEND_SIZE_T_UINT_OVFL(res_y)) {
+		if (!ZEND_IN_RANGE_OF(res_y, unsigned int)) {
 			zend_argument_value_error(3, "must be between 0 and %u", UINT_MAX);
 			RETURN_THROWS();
 		}
 		gdImageSetResolution(im, res_x, res_y);
 		RETURN_TRUE;
 	} else if (!res_x_is_null && res_y_is_null) {
-		if (res_x < 0 || ZEND_SIZE_T_UINT_OVFL(res_x)) {
+		if (!ZEND_IN_RANGE_OF(res_x, unsigned int)) {
 			zend_argument_value_error(2, "must be between 0 and %u", UINT_MAX);
 			RETURN_THROWS();
 		}
 		gdImageSetResolution(im, res_x, res_x);
 		RETURN_TRUE;
 	} else if (res_x_is_null && !res_y_is_null) {
-		if (res_y < 0 || ZEND_SIZE_T_UINT_OVFL(res_y)) {
+		if (!ZEND_IN_RANGE_OF(res_y, unsigned int)) {
 			zend_argument_value_error(3, "must be between 0 and %u", UINT_MAX);
 			RETURN_THROWS();
 		}
@@ -4540,7 +4586,7 @@ static gdIOCtx *create_output_context(zval *to_zval, uint32_t arg_num) {
 		ZEND_ASSERT(arg_num > 0);
 
 		if (Z_TYPE_P(to_zval) == IS_RESOURCE) {
-			php_stream_from_zval_no_verify(stream, to_zval);
+			php_stream_from_res_no_verify(stream, Z_RES_P(to_zval));
 			if (stream == NULL) {
 				return NULL;
 			}

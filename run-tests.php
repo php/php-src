@@ -828,6 +828,11 @@ function get_default_worker_count(): ?int
         return is_string($workerCount) ? parse_default_worker_count($workerCount) : null;
     }
 
+    $mflags = getenv('MAKEFLAGS');
+    if ($mflags && preg_match('/(?:^|\h)-j(?P<cores>\d+)(?:\h|$)/', $mflags, $res)) {
+       return (int)$res['cores'];
+    }
+
     $commands = [
         'nproc 2>/dev/null',
         'getconf _NPROCESSORS_ONLN 2>/dev/null',
@@ -2314,6 +2319,9 @@ TEST $file
         if (isset($ini_settings['opcache.opt_debug_level'])) {
             if ($num_repeats > 1) {
                 return skip_test($tested, $tested_file, $shortname, 'opt_debug_level tests are not repeatable');
+            }
+            if ($file_cache) {
+                return skip_test($tested, $tested_file, $shortname, 'opt_debug_level tests don\'t work with file cache');
             }
         }
     }

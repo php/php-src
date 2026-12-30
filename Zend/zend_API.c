@@ -227,7 +227,6 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_parameter_type_error(uint32_t n
 {
 	static const char * const expected_error[] = {
 		Z_EXPECTED_TYPES(Z_EXPECTED_TYPE_STR)
-		NULL
 	};
 
 	if (EG(exception)) {
@@ -360,49 +359,49 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_callback_or_null_error(uint32_t
 }
 /* }}} */
 
-ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_parameter_error(zpp_error error_code, uint32_t num, char *name, zend_expected_type expected_type, const zval *arg) /* {{{ */
+ZEND_API ZEND_COLD void ZEND_FASTCALL zend_wrong_parameter_error(uint32_t num, char *name, zend_expected_type expected_type, const zval *arg) /* {{{ */
 {
-	switch (error_code) {
-		case ZPP_ERROR_WRONG_CALLBACK:
+	switch (expected_type) {
+		case Z_EXPECTED_FUNC:
 			zend_wrong_callback_error(num, name);
 			break;
-		case ZPP_ERROR_WRONG_CALLBACK_OR_NULL:
+		case Z_EXPECTED_FUNC_OR_NULL:
 			zend_wrong_callback_or_null_error(num, name);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_NAME:
+		case Z_EXPECTED_CLASS_NAME:
 			zend_wrong_class_name_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_NAME_OR_NULL:
+		case Z_EXPECTED_CLASS_NAME_OR_NULL:
 			zend_wrong_class_name_or_null_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS:
+		case Z_EXPECTED_CLASS:
 			zend_wrong_parameter_class_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_OR_NULL:
+		case Z_EXPECTED_CLASS_OR_NULL:
 			zend_wrong_parameter_class_or_null_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_OR_STRING:
+		case Z_EXPECTED_CLASS_OR_STRING:
 			zend_wrong_parameter_class_or_string_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_OR_STRING_OR_NULL:
+		case Z_EXPECTED_CLASS_OR_STRING_OR_NULL:
 			zend_wrong_parameter_class_or_string_or_null_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_OR_LONG:
+		case Z_EXPECTED_CLASS_OR_LONG:
 			zend_wrong_parameter_class_or_long_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_CLASS_OR_LONG_OR_NULL:
+		case Z_EXPECTED_CLASS_OR_LONG_OR_NULL:
 			zend_wrong_parameter_class_or_long_or_null_error(num, name, arg);
 			break;
-		case ZPP_ERROR_WRONG_ARG:
+		default:
 			zend_wrong_parameter_type_error(num, expected_type, arg);
 			break;
-		case ZPP_ERROR_UNEXPECTED_EXTRA_NAMED:
+		case Z_EXPECTED_NO_EXTRA_NAMED:
 			zend_unexpected_extra_named_error();
 			break;
-		case ZPP_ERROR_FAILURE:
+		case Z_EXPECTED_FAILURE:
 			ZEND_ASSERT(EG(exception) && "Should have produced an error already");
 			break;
-		case ZPP_ERROR_OK:
+		case Z_EXPECTED_OK:
 			ZEND_UNREACHABLE();
 	}
 }
@@ -422,7 +421,6 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_argument_error_variadic(
 {
 	zend_string *func_name;
 	const char *arg_name;
-	char *message = NULL;
 	if (EG(exception)) {
 		return;
 	}
@@ -430,12 +428,12 @@ ZEND_API ZEND_COLD void ZEND_FASTCALL zend_argument_error_variadic(
 	func_name = get_function_or_method_name(function);
 	arg_name = get_function_arg_name(function, arg_num);
 
-	zend_vspprintf(&message, 0, format, va);
-	zend_throw_error(error_ce, "%pS(): Argument #%d%s%s%s %s",
+	zend_string *message = zend_vstrpprintf(0, format, va);
+	zend_throw_error(error_ce, "%pS(): Argument #%d%s%s%s %pS",
 		func_name, arg_num,
 		arg_name ? " ($" : "", arg_name ? arg_name : "", arg_name ? ")" : "", message
 	);
-	efree(message);
+	zend_string_release(message);
 	zend_string_release(func_name);
 }
 
@@ -621,10 +619,10 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_weak(const zval *arg, zend_long 
 {
 	if (EXPECTED(Z_TYPE_P(arg) == IS_DOUBLE)) {
 		if (UNEXPECTED(zend_isnan(Z_DVAL_P(arg)))) {
-			return 0;
+			return false;
 		}
 		if (UNEXPECTED(!ZEND_DOUBLE_FITS_LONG(Z_DVAL_P(arg)))) {
-			return 0;
+			return false;
 		} else {
 			zend_long lval = zend_dval_to_lval(Z_DVAL_P(arg));
 			if (UNEXPECTED(!zend_is_long_compatible(Z_DVAL_P(arg), lval))) {
@@ -634,7 +632,7 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_weak(const zval *arg, zend_long 
 					zend_incompatible_double_to_long_error(Z_DVAL_P(arg));
 				}
 				if (UNEXPECTED(EG(exception))) {
-					return 0;
+					return false;
 				}
 			}
 			*dest = lval;
@@ -647,10 +645,10 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_weak(const zval *arg, zend_long 
 			if (EXPECTED(type != 0)) {
 				zend_long lval;
 				if (UNEXPECTED(zend_isnan(d))) {
-					return 0;
+					return false;
 				}
 				if (UNEXPECTED(!ZEND_DOUBLE_FITS_LONG(d))) {
-					return 0;
+					return false;
 				}
 
 				lval = zend_dval_to_lval(d);
@@ -662,32 +660,32 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_weak(const zval *arg, zend_long 
 						zend_incompatible_string_to_long_error(Z_STR_P(arg));
 					}
 					if (UNEXPECTED(EG(exception))) {
-						return 0;
+						return false;
 					}
 				}
 				*dest = lval;
 			} else {
-				return 0;
+				return false;
 			}
 		}
 	} else if (EXPECTED(Z_TYPE_P(arg) < IS_TRUE)) {
 		if (UNEXPECTED(Z_TYPE_P(arg) == IS_NULL) && !zend_null_arg_deprecated("int", arg_num)) {
-			return 0;
+			return false;
 		}
 		*dest = 0;
 	} else if (EXPECTED(Z_TYPE_P(arg) == IS_TRUE)) {
 		*dest = 1;
 	} else {
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 /* }}} */
 
 ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_slow(const zval *arg, zend_long *dest, uint32_t arg_num) /* {{{ */
 {
 	if (UNEXPECTED(ZEND_ARG_USES_STRICT_TYPES())) {
-		return 0;
+		return false;
 	}
 	return zend_parse_arg_long_weak(arg, dest, arg_num);
 }
@@ -696,7 +694,7 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_long_slow(const zval *arg, zend_long 
 ZEND_API bool ZEND_FASTCALL zend_flf_parse_arg_long_slow(const zval *arg, zend_long *dest, uint32_t arg_num)
 {
 	if (UNEXPECTED(ZEND_FLF_ARG_USES_STRICT_TYPES())) {
-		return 0;
+		return false;
 	}
 	return zend_parse_arg_long_weak(arg, dest, arg_num);
 }
@@ -747,7 +745,7 @@ ZEND_API double ZEND_FASTCALL zend_parse_arg_double_slow(const zval *arg, uint32
 ZEND_API bool ZEND_FASTCALL zend_parse_arg_number_slow(zval *arg, zval **dest, uint32_t arg_num) /* {{{ */
 {
 	if (UNEXPECTED(ZEND_ARG_USES_STRICT_TYPES())) {
-		return 0;
+		return false;
 	}
 	if (Z_TYPE_P(arg) == IS_STRING) {
 		zend_string *str = Z_STR_P(arg);
@@ -759,21 +757,21 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_number_slow(zval *arg, zval **dest, u
 		} else if (type == IS_DOUBLE) {
 			ZVAL_DOUBLE(arg, dval);
 		} else {
-			return 0;
+			return false;
 		}
 		zend_string_release(str);
 	} else if (Z_TYPE_P(arg) < IS_TRUE) {
 		if (UNEXPECTED(Z_TYPE_P(arg) == IS_NULL) && !zend_null_arg_deprecated("int|float", arg_num)) {
-			return 0;
+			return false;
 		}
 		ZVAL_LONG(arg, 0);
 	} else if (Z_TYPE_P(arg) == IS_TRUE) {
 		ZVAL_LONG(arg, 1);
 	} else {
-		return 0;
+		return false;
 	}
 	*dest = arg;
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -854,17 +852,17 @@ ZEND_API bool ZEND_FASTCALL zend_parse_arg_str_or_long_slow(zval *arg, zend_stri
 {
 	zend_string *str;
 	if (UNEXPECTED(ZEND_ARG_USES_STRICT_TYPES())) {
-		return 0;
+		return false;
 	}
 	if (zend_parse_arg_long_weak(arg, dest_long, arg_num)) {
 		*dest_str = NULL;
-		return 1;
+		return true;
 	} else if ((str = zend_parse_arg_str_weak(arg, arg_num)) != NULL) {
 		*dest_long = 0;
 		*dest_str = str;
-		return 1;
+		return true;
 	} else {
-		return 0;
+		return false;
 	}
 }
 /* }}} */
@@ -1037,7 +1035,7 @@ static zend_expected_type zend_parse_arg_impl(zval *arg, va_list *va, const char
 					if (ce) {
 						*error = ZSTR_VAL(ce->name);
 					}
-					return check_null ? Z_EXPECTED_OBJECT_OR_NULL : Z_EXPECTED_OBJECT;
+					return check_null ? Z_EXPECTED_CLASS_OR_NULL : Z_EXPECTED_CLASS;
 				}
 			}
 			break;
@@ -1084,7 +1082,7 @@ static zend_expected_type zend_parse_arg_impl(zval *arg, va_list *va, const char
 
 	*spec = spec_walk;
 
-	return Z_EXPECTED_LAST;
+	return Z_EXPECTED_OK;
 }
 /* }}} */
 
@@ -1093,7 +1091,7 @@ static zend_result zend_parse_arg(uint32_t arg_num, zval *arg, va_list *va, cons
 	char *error = NULL;
 
 	zend_expected_type expected_type = zend_parse_arg_impl(arg, va, spec, &error, arg_num);
-	if (expected_type != Z_EXPECTED_LAST) {
+	if (expected_type != Z_EXPECTED_OK) {
 		if (EG(exception)) {
 			if (error && (expected_type == Z_EXPECTED_FUNC || expected_type == Z_EXPECTED_FUNC_OR_NULL)) {
 				efree(error);
@@ -1102,48 +1100,7 @@ static zend_result zend_parse_arg(uint32_t arg_num, zval *arg, va_list *va, cons
 		}
 
 		if (!(flags & ZEND_PARSE_PARAMS_QUIET)) {
-			/* More complex error, can only happen for:
-			 * Objects of a specific class
-			 * Z_EXPECTED_OBJECT
-			 * Z_EXPECTED_OBJECT_OR_NULL
-			 * Class names
-			 * Z_EXPECTED_CLASS_NAME
-			 * Z_EXPECTED_CLASS_NAME_OR_NULL
-			 * Functions
-			 * Z_EXPECTED_FUNC
-			 * Z_EXPECTED_FUNC_OR_NULL
-			 */
-			if (error) {
-				switch (expected_type) {
-					case Z_EXPECTED_OBJECT:
-						/* DO NOT FREE error: it's a pointer to ZSTR_VAL(ce->name) */
-						zend_wrong_parameter_class_error(arg_num, error, arg);
-						break;
-					case Z_EXPECTED_OBJECT_OR_NULL:
-						/* DO NOT FREE error: it's a pointer to ZSTR_VAL(ce->name) */
-						zend_wrong_parameter_class_or_null_error(arg_num, error, arg);
-						break;
-					case Z_EXPECTED_FUNC:
-						/* error is freed by zend_wrong_callback_error() */
-						zend_wrong_callback_error(arg_num, error);
-						break;
-					case Z_EXPECTED_FUNC_OR_NULL:
-						/* error is freed by zend_wrong_callback_or_null_error() */
-						zend_wrong_callback_or_null_error(arg_num, error);
-						break;
-					case Z_EXPECTED_CLASS_NAME:
-						/* DO NOT FREE error: it's a pointer to ZSTR_VAL(ce->name) */
-						zend_wrong_class_name_error(arg_num, error, arg);
-						break;
-					case Z_EXPECTED_CLASS_NAME_OR_NULL:
-						/* DO NOT FREE error: it's a pointer to ZSTR_VAL(ce->name) */
-						zend_wrong_class_name_or_null_error(arg_num, error, arg);
-						break;
-					default:
-						ZEND_UNREACHABLE();
-				}
-			}
-			zend_wrong_parameter_type_error(arg_num, expected_type, arg);
+			zend_wrong_parameter_error(arg_num, error, expected_type, arg);
 		} else if (error
 			/* Only free error if it's a callable expected type, as otherwise it's a pointer to ZSTR_VAL(ce->name) */
 			&& (expected_type == Z_EXPECTED_FUNC || expected_type == Z_EXPECTED_FUNC_OR_NULL)) {
@@ -1789,7 +1746,7 @@ ZEND_API void object_properties_load(zend_object *object, const HashTable *prope
 
 				/* Mimic unserialize behaviour for virtual properties. */
 				if (UNEXPECTED(property_info->flags & ZEND_ACC_VIRTUAL)) {
-					zend_throw_error(NULL, "Cannot unserialize value for virtual property %s::$%s", ZSTR_VAL(object->ce->name), zend_get_unmangled_property_name(property_info->name));
+					zend_throw_error(NULL, "Cannot unserialize value for virtual property %pS::$%s", object->ce->name, zend_get_unmangled_property_name(property_info->name));
 					return;
 				}
 
@@ -1861,7 +1818,10 @@ ZEND_API void object_properties_load(zend_object *object, const HashTable *prope
 					object->ce->name, h);
 			}
 
-			prop = zend_hash_index_update(zend_std_get_properties_ex(object), h, prop);
+			/* Property tables only have string keys */
+			zend_string *name = zend_long_to_str(h);
+			prop = zend_hash_update(zend_std_get_properties_ex(object), name, prop);
+			zend_string_release_ex(name, false);
 			zval_add_ref(prop);
 		}
 	} ZEND_HASH_FOREACH_END();
@@ -1944,19 +1904,21 @@ ZEND_API zend_result object_init_with_constructor(zval *arg, zend_class_entry *c
 		 * However, if there are named arguments (and it is not empty),
 		 * an Error must be thrown to be consistent with new ClassName() */
 		if (UNEXPECTED(named_params != NULL && zend_hash_num_elements(named_params) != 0)) {
-			/* Throw standard Error */
-			zend_string *arg_name = NULL;
-			zend_hash_get_current_key(named_params, &arg_name, /* num_index */ NULL);
-			ZEND_ASSERT(arg_name != NULL);
-			zend_throw_error(NULL, "Unknown named parameter $%pS", arg_name);
-			/* Do not call destructor, free object, and set arg to IS_UNDEF */
-			zend_object_store_ctor_failed(obj);
-			zval_ptr_dtor(arg);
-			ZVAL_UNDEF(arg);
-			return FAILURE;
-		} else {
-			return SUCCESS;
+			/* As named_arguments may contain positional args we need to check there is actually a string key */
+			ZEND_HASH_FOREACH_STR_KEY(named_params, zend_string *arg_name) {
+				if (arg_name == NULL) {
+					continue;
+				}
+				/* Throw standard Error */
+				zend_throw_error(NULL, "Unknown named parameter $%pS", arg_name);
+				/* Do not call destructor, free object, and set arg to IS_UNDEF */
+				zend_object_store_ctor_failed(obj);
+				zval_ptr_dtor(arg);
+				ZVAL_UNDEF(arg);
+				return FAILURE;
+			} ZEND_HASH_FOREACH_END();
 		}
+		return SUCCESS;
 	}
 	/* A constructor should not return a value, however if an exception is thrown
 	 * zend_call_known_function() will set the retval to IS_UNDEF */
@@ -2479,7 +2441,7 @@ ZEND_API zend_result zend_startup_module_ex(zend_module_entry *module) /* {{{ */
 	if (module->module_started) {
 		return SUCCESS;
 	}
-	module->module_started = 1;
+	module->module_started = true;
 
 	/* Check module dependencies */
 	if (module->deps) {
@@ -2493,7 +2455,7 @@ ZEND_API zend_result zend_startup_module_ex(zend_module_entry *module) /* {{{ */
 				if (req_mod == NULL || !req_mod->module_started) {
 					/* TODO: Check version relationship */
 					zend_error(E_CORE_WARNING, "Cannot load module \"%s\" because required module \"%s\" is not loaded", module->name, dep->name);
-					module->module_started = 0;
+					module->module_started = false;
 					return FAILURE;
 				}
 			}
@@ -2506,6 +2468,9 @@ ZEND_API zend_result zend_startup_module_ex(zend_module_entry *module) /* {{{ */
 #ifdef ZTS
 		ts_allocate_id(module->globals_id_ptr, module->globals_size, (ts_allocate_ctor) module->globals_ctor, (ts_allocate_dtor) module->globals_dtor);
 #else
+		/* In case of a second startup */
+		memset(module->globals_ptr, 0, module->globals_size);
+
 		if (module->globals_ctor) {
 			module->globals_ctor(module->globals_ptr);
 		}
@@ -2529,6 +2494,20 @@ static int zend_startup_module_zval(zval *zv) /* {{{ */
 	return (zend_startup_module_ex(module) == SUCCESS) ? ZEND_HASH_APPLY_KEEP : ZEND_HASH_APPLY_REMOVE;
 }
 /* }}} */
+
+void zend_reset_request_globals(void)
+{
+	ZEND_HASH_FOREACH_PTR(&module_registry, zend_module_entry *module) {
+		if (module->request_globals_size) {
+#ifdef ZTS
+			void *globals = TSRMG_BULK(*module->globals_id_ptr, void*);
+#else
+			void *globals = module->globals_ptr;
+#endif
+			memset((char*)globals + module->request_globals_offset, 0, module->request_globals_size);
+		}
+	} ZEND_HASH_FOREACH_END();
+}
 
 static void zend_sort_modules(void *base, size_t count, size_t siz, compare_func_t compare, swap_func_t swp) /* {{{ */
 {
@@ -2636,7 +2615,7 @@ ZEND_API void zend_destroy_modules(void) /* {{{ */
 }
 /* }}} */
 
-ZEND_API zend_module_entry* zend_register_module_ex(zend_module_entry *module, int module_type) /* {{{ */
+ZEND_API zend_module_entry* zend_register_module_ex(zend_module_entry *module, zend_module_type module_type) /* {{{ */
 {
 	size_t name_len;
 	zend_string *lcname;
@@ -3060,7 +3039,7 @@ ZEND_API void zend_convert_internal_arg_info(zend_arg_info *new_arg_info, const 
 }
 
 /* registers all functions in *library_functions in the function hash */
-ZEND_API zend_result zend_register_functions(zend_class_entry *scope, const zend_function_entry *functions, HashTable *function_table, int type) /* {{{ */
+ZEND_API zend_result zend_register_functions(zend_class_entry *scope, const zend_function_entry *functions, HashTable *function_table, zend_module_type type) /* {{{ */
 {
 	const zend_function_entry *ptr = functions;
 	zend_function function;
@@ -3427,7 +3406,7 @@ void module_destructor(zend_module_entry *module) /* {{{ */
 #endif
 	}
 
-	module->module_started=0;
+	module->module_started = false;
 	if (module->type == MODULE_TEMPORARY && module->functions) {
 		zend_unregister_functions(module->functions, -1, NULL);
 		/* Clean functions registered separately from module->functions */
@@ -3478,6 +3457,9 @@ ZEND_API void zend_deactivate_modules(void) /* {{{ */
 			if (module->request_shutdown_func) {
 				zend_try {
 					module->request_shutdown_func(module->type, module->module_number);
+				} zend_catch {
+					/* module shutdown is incomplete */
+					_exit(1);
 				} zend_end_try();
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -3488,6 +3470,9 @@ ZEND_API void zend_deactivate_modules(void) /* {{{ */
 			const zend_module_entry *module = *p;
 			zend_try {
 				module->request_shutdown_func(module->type, module->module_number);
+			} zend_catch {
+				/* module shutdown is incomplete */
+				_exit(1);
 			} zend_end_try();
 			p++;
 		}
@@ -3883,7 +3868,7 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 
 		if (colon == ZSTR_VAL(callable)) {
 			if (error) *error = estrdup("invalid function name");
-			return 0;
+			return false;
 		}
 
 		/* This is a compound name.
@@ -3914,7 +3899,7 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 			strict_class = true;
 		} else if (!zend_is_callable_check_class(class_name, scope, frame, fcc, &strict_class, error, suppress_deprecation || ce_org != NULL)) {
 			zend_string_release_ex(class_name, 0);
-			return 0;
+			return false;
 		}
 		zend_string_release_ex(class_name, 0);
 
@@ -3922,7 +3907,7 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 		if (ce_org && !instanceof_function(ce_org, fcc->calling_scope)) {
 			// NOT using %pS, see above
 			if (error) zend_spprintf(error, 0, "class %s is not a subclass of %s", ZSTR_VAL(ce_org->name), ZSTR_VAL(fcc->calling_scope->name));
-			return 0;
+			return false;
 		}
 		if (ce_org && !suppress_deprecation) {
 			// Can use %pS here since this message isn't stored in the `error`
@@ -3943,7 +3928,7 @@ static zend_always_inline bool zend_is_method_callable(zend_string *callable, co
 			// NOT using %pS, see above
 			zend_spprintf(error, 0, "function \"%s\" not found or invalid function name", ZSTR_VAL(callable));
 		}
-		return 0;
+		return false;
 	}
 
 	zend_string *lmname = zend_string_tolower(mname);
@@ -4135,51 +4120,15 @@ try_again:
 }
 /* }}} */
 
-static bool zend_fcc_function_handler_equals(const zend_function *func1, const zend_function *func2) /* {{{ */
+ZEND_API bool zend_fcc_closure_equals_ex(const zend_fcall_info_cache* a, const zend_fcall_info_cache* b)
 {
-	if (func1 == func2) {
-		return true;
-	}
+	const zend_function *fn_a = a->function_handler;
+	const zend_object *closure_zobj_a = a->closure && a->closure->ce == zend_ce_closure ? a->closure : NULL;
+	const zend_function *fn_b = b->function_handler;
+	const zend_object *closure_zobj_b = b->closure && b->closure->ce == zend_ce_closure ? b->closure : NULL;
 
-	const bool fake_closure1 = (func1->common.fn_flags & ZEND_ACC_FAKE_CLOSURE) != 0;
-	const bool fake_closure2 = (func2->common.fn_flags & ZEND_ACC_FAKE_CLOSURE) != 0;
-
-	if (!fake_closure1 && !fake_closure2) {
-		return false;
-	}
-	if (((func1->common.fn_flags & ZEND_ACC_CLOSURE) && !fake_closure1) ||
-			((func2->common.fn_flags & ZEND_ACC_CLOSURE) && !fake_closure2)) {
-		return false;
-	}
-	if (func1->type != func2->type ||
-			func1->common.scope != func2->common.scope ||
-			!zend_string_equals(func1->common.function_name, func2->common.function_name)) {
-		return false;
-	}
-
-	if (func1->type == ZEND_USER_FUNCTION) {
-		return func1->op_array.opcodes == func2->op_array.opcodes;
-	}
-
-	return func1->internal_function.handler == func2->internal_function.handler;
+	return zend_fn_closure_equals_ex(fn_a, closure_zobj_a, fn_b, closure_zobj_b);
 }
-/* }}} */
-
-ZEND_API bool zend_fcc_closure_equals_ex(const zend_fcall_info_cache* a, const zend_fcall_info_cache* b) /* {{{ */
-{
-	const zend_function *func1 = a->function_handler;
-	const zend_function *func2 = b->function_handler;
-
-	if (a->closure && a->closure->ce == zend_ce_closure) {
-		func1 = zend_get_closure_method_def(a->closure);
-	}
-	if (b->closure && b->closure->ce == zend_ce_closure) {
-		func2 = zend_get_closure_method_def(b->closure);
-	}
-
-	return zend_fcc_function_handler_equals(func1, func2);
-}
-/* }}} */
 
 ZEND_API bool zend_is_callable_at_frame(
 		const zval *callable, zend_object *object, const zend_execute_data *frame,
@@ -4234,35 +4183,35 @@ again:
 			{
 				if (zend_hash_num_elements(Z_ARRVAL_P(callable)) != 2) {
 					if (error) *error = estrdup("array callback must have exactly two members");
-					return 0;
+					return false;
 				}
 
 				zval *obj = zend_hash_index_find(Z_ARRVAL_P(callable), 0);
 				zval *method = zend_hash_index_find(Z_ARRVAL_P(callable), 1);
 				if (!obj || !method) {
 					if (error) *error = estrdup("array callback has to contain indices 0 and 1");
-					return 0;
+					return false;
 				}
 
 				ZVAL_DEREF(obj);
 				if (Z_TYPE_P(obj) != IS_STRING && Z_TYPE_P(obj) != IS_OBJECT) {
 					if (error) *error = estrdup("first array member is not a valid class name or object");
-					return 0;
+					return false;
 				}
 
 				ZVAL_DEREF(method);
 				if (Z_TYPE_P(method) != IS_STRING) {
 					if (error) *error = estrdup("second array member is not a valid method");
-					return 0;
+					return false;
 				}
 
 				if (Z_TYPE_P(obj) == IS_STRING) {
 					if (check_flags & IS_CALLABLE_CHECK_SYNTAX_ONLY) {
-						return 1;
+						return true;
 					}
 
 					if (!zend_is_callable_check_class(Z_STR_P(obj), get_scope(frame), frame, fcc, &strict_class, error, check_flags & IS_CALLABLE_SUPPRESS_DEPRECATIONS)) {
-						return 0;
+						return false;
 					}
 				} else {
 					ZEND_ASSERT(Z_TYPE_P(obj) == IS_OBJECT);
@@ -4271,7 +4220,7 @@ again:
 
 					if (check_flags & IS_CALLABLE_CHECK_SYNTAX_ONLY) {
 						fcc->called_scope = fcc->calling_scope;
-						return 1;
+						return true;
 					}
 				}
 
@@ -4280,9 +4229,9 @@ again:
 			}
 
 		case IS_OBJECT:
-			if (!Z_OBJ_HANDLER_P(callable, get_closure) || Z_OBJ_HANDLER_P(callable, get_closure)(Z_OBJ_P(callable), &fcc->calling_scope, &fcc->function_handler, &fcc->object, 1) == FAILURE) {
+			if (UNEXPECTED(!zend_get_closure(Z_OBJ_P(callable), &fcc->calling_scope, &fcc->function_handler, &fcc->object, true))) {
 				if (error) *error = estrdup("no array or string given");
-				return 0;
+				return false;
 			}
 			fcc->called_scope = fcc->calling_scope;
 			fcc->closure = Z_OBJ_P(callable);
@@ -4293,7 +4242,7 @@ again:
 			goto again;
 		default:
 			if (error) *error = estrdup("no array or string given");
-			return 0;
+			return false;
 	}
 
 	if (fcc == &fcc_local) {
@@ -5275,11 +5224,11 @@ ZEND_API bool zend_is_iterable(const zval *iterable) /* {{{ */
 {
 	switch (Z_TYPE_P(iterable)) {
 		case IS_ARRAY:
-			return 1;
+			return true;
 		case IS_OBJECT:
 			return zend_class_implements_interface(Z_OBJCE_P(iterable), zend_ce_traversable);
 		default:
-			return 0;
+			return false;
 	}
 }
 /* }}} */

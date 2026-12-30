@@ -300,6 +300,13 @@ lxb_url_parser_memory_destroy(lxb_url_parser_t *parser);
  * This functional an implementation of URL parsing according to the WHATWG
  * specification.
  *
+ * Validation errors are added to the log of the parser (parser->log) as
+ * lexbor_plog_entry_t: id is lxb_url_error_type_t, data is the position of
+ * the error in the input characters passed to the function. For an error in
+ * a host changed by domain to ASCII, data is the beginning of the host.
+ * The entries stay until lxb_url_parser_clean(), and data stays valid as long
+ * as the input characters.
+ *
  * @param[in] lxb_url_parser_t *.
  * @param[in] const lxb_url_t *. Base URL, can be NULL.
  * @param[in] Input characters. Not NULL.
@@ -318,6 +325,8 @@ lxb_url_parse(lxb_url_parser_t *parser, const lxb_url_t *base_url,
  * specification.
  *
  * Use the lxb_url_get() function to get the URL object.
+ *
+ * Validation errors are added to the log of the parser as for lxb_url_parse().
  *
  * @param[in] lxb_url_parser_t *.
  * @param[in] lxb_url_t *. Can be NULL.
@@ -349,6 +358,9 @@ lxb_url_parse_basic(lxb_url_parser_t *parser, lxb_url_t *url,
  * The output buffer is zeroed by the function, there is no need to prepare it.
  * Use the lxb_url_serialize_host_ipv6() function to serialize the result.
  *
+ * If the parser is passed, validation errors are added to its log as for
+ * lxb_url_parse().
+ *
  * @param[in] lxb_url_parser_t *. Can be NULL.
  * @param[in] Pointer to the beginning of the data. Not NULL.
  * @param[in] Length of the data. Can be 0.
@@ -370,7 +382,9 @@ lxb_url_parse_host_ipv6(lxb_url_parser_t *parser, const lxb_char_t *data,
  * If space_as_plus is true, U+0020 SPACE is encoded as '+' before the map is
  * checked.
  *
- * The input is expected to be valid UTF-8; the function does not validate it.
+ * The input is decoded by the UTF-8 decoder of the WHATWG Encoding Standard:
+ * every error in ill-formed UTF-8 is U+FFFD, whose UTF-8 bytes are encoded
+ * in its place.
  *
  * @param[in] Pointer to UTF-8 data. Not NULL.
  * @param[in] Length of data. Can be 0.
@@ -394,7 +408,7 @@ lxb_url_percent_encode_utf_8(const lxb_char_t *data, size_t length,
 /*
  * Percent-encode after encoding.
  *
- * Converts valid UTF-8 data to the specified encoding and appends the
+ * Converts UTF-8 data to the specified encoding and appends the
  * percent-encoded result to str. Each encoded byte for which
  * (url_map[byte] & enmap) is non-zero is written as "%HH" using uppercase
  * hexadecimal digits. If a code point cannot be represented in the target
@@ -406,7 +420,8 @@ lxb_url_percent_encode_utf_8(const lxb_char_t *data, size_t length,
  *
  * If encoding is UTF-8, no conversion is performed. If space_as_plus is true,
  * an encoded U+0020 SPACE is replaced with '+' before the map is checked.
- * The input is expected to be valid UTF-8; the function does not validate it.
+ * The input is decoded by the UTF-8 decoder of the WHATWG Encoding Standard:
+ * every error in ill-formed UTF-8 is U+FFFD.
  *
  * @param[in] Pointer to UTF-8 data. Not NULL.
  * @param[in] Length of data. Can be 0.
@@ -493,7 +508,9 @@ lxb_url_memory_destroy(lxb_url_t *url);
  * https://url.spec.whatwg.org/#api specification.
  *
  * It is not necessary to pass the lxb_url_parser_t object to API functions.
- * You need to pass the parser if you want to have logs of parsing.
+ * You need to pass the parser if you want to have logs of parsing. The
+ * validation errors are added to its log as for lxb_url_parse(), with
+ * positions in the data passed to the function.
  *
  * All API functions can be passed NULL as "const lxb_char_t *" data.
  */

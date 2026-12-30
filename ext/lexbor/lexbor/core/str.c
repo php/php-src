@@ -313,13 +313,11 @@ lexbor_str_strip_collapse_whitespace(lexbor_str_t *target)
         }
     }
 
-    if (offset != i) {
-        if (offset != 0) {
-            if (data[offset - 1] == 0x20) {
-                offset--;
-            }
-        }
+    if (offset != 0 && data[offset - 1] == 0x20) {
+        offset--;
+    }
 
+    if (offset != i) {
         data[offset] = 0x00;
         target->length = offset;
     }
@@ -514,6 +512,25 @@ lexbor_str_data_casecmp(const lxb_char_t *first, const lxb_char_t *sec)
         first++;
         sec++;
     }
+}
+
+const lxb_char_t *
+lexbor_str_data_ncmp_first(const lxb_char_t *first, const lxb_char_t *sec,
+                           size_t sec_size)
+{
+    size_t i;
+
+    for (i = 0; i < sec_size; i++) {
+        if (first[i] == '\0') {
+            return &first[i];
+        }
+
+        if (first[i] != sec[i]) {
+            return NULL;
+        }
+    }
+
+    return &first[i];
 }
 
 bool

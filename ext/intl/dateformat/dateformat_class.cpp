@@ -70,9 +70,6 @@ zend_object *IntlDateFormatter_object_clone(zend_object *object)
 	zend_object              *new_obj = IntlDateFormatter_ce_ptr->create_object(object->ce);
 	IntlDateFormatter_object *new_dfo = php_intl_dateformatter_fetch_object(new_obj);
 
-	/* clone standard parts */
-	zend_objects_clone_members(&new_dfo->zo, &dfo->zo);
-
 	new_dfo->date_type = dfo->date_type;
 	new_dfo->time_type = dfo->time_type;
 	new_dfo->calendar = dfo->calendar;
@@ -91,6 +88,10 @@ zend_object *IntlDateFormatter_object_clone(zend_object *object)
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized IntlDateFormatter");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_dfo->zo, &dfo->zo);
+
 	return new_obj;
 }
 /* }}} */

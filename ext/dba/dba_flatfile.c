@@ -118,7 +118,7 @@ DBA_DELETE_FUNC(flatfile)
 
 	gkey.dptr = ZSTR_VAL(key);
 	gkey.dsize = ZSTR_LEN(key);
-	return(flatfile_delete(dba, gkey) == -1 ? FAILURE : SUCCESS);
+	return flatfile_delete(dba, gkey) == 1 ? SUCCESS : FAILURE;
 }
 
 DBA_FIRSTKEY_FUNC(flatfile)

@@ -615,8 +615,7 @@ static void sqlite_value_to_zval(php_sqlite3_db_object *db_obj, sqlite3_stmt *st
 	switch (sqlite3_column_type(stmt, column)) {
 		case SQLITE_INTEGER:
 			val = sqlite3_column_int64(stmt, column);
-#if LONG_MAX <= 2147483647
-			if (val > ZEND_LONG_MAX || val < ZEND_LONG_MIN) {
+			if (!ZEND_IN_RANGE_OF(val, zend_long)) {
 				const char *text = (const char *) sqlite3_column_text(stmt, column);
 				if (UNEXPECTED(text == NULL)) {
 					php_sqlite3_error(db_obj, SQLITE_NOMEM, "Failed to retrieve column value due to out of memory");
@@ -625,11 +624,8 @@ static void sqlite_value_to_zval(php_sqlite3_db_object *db_obj, sqlite3_stmt *st
 					ZVAL_STRINGL(data, text, sqlite3_column_bytes(stmt, column));
 				}
 			} else {
-#endif
 				ZVAL_LONG(data, (zend_long) val);
-#if LONG_MAX <= 2147483647
 			}
-#endif
 			break;
 
 		case SQLITE_FLOAT:
@@ -789,7 +785,7 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 	for (i = 0; i < argc; i++) {
 		switch (sqlite3_value_type(argv[i])) {
 			case SQLITE_INTEGER:
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int64(argv[i]));
 #else
 				ZVAL_LONG(&zargs[i + is_agg], sqlite3_value_int(argv[i]));
@@ -840,7 +836,7 @@ static int sqlite3_do_callback(zend_fcall_info_cache *fcc, uint32_t argc, sqlite
 		if (!Z_ISUNDEF(retval)) {
 			switch (Z_TYPE(retval)) {
 				case IS_LONG:
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 					sqlite3_result_int64(context, Z_LVAL(retval));
 #else
 					sqlite3_result_int(context, Z_LVAL(retval));
@@ -1414,7 +1410,7 @@ PHP_METHOD(SQLite3, backup)
 		rc = sqlite3_backup_finish(dbBackup);
 	}
 	else {
-		rc = sqlite3_errcode(source_obj->db);
+		rc = sqlite3_errcode(destination_obj->db);
 	}
 
 	if (rc != SQLITE_OK) {
@@ -1425,7 +1421,7 @@ PHP_METHOD(SQLite3, backup)
 			php_sqlite3_error(source_obj, rc, "Backup failed: source database is locked");
 		}
 		else {
-			php_sqlite3_error(source_obj, rc, "Backup failed: %s", sqlite3_errmsg(source_obj->db));
+			php_sqlite3_error(source_obj, rc, "Backup failed: %s", sqlite3_errmsg(destination_obj->db));
 		}
 		RETURN_FALSE;
 	}
@@ -1632,7 +1628,7 @@ static int php_sqlite3_bind_params(php_sqlite3_stmt *stmt_obj) /* {{{ */
 			switch (param->type) {
 				case SQLITE_INTEGER:
 					convert_to_long(parameter);
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 					return_code = sqlite3_bind_int64(stmt_obj->stmt, param->param_number, Z_LVAL_P(parameter));
 #else
 					return_code = sqlite3_bind_int(stmt_obj->stmt, param->param_number, Z_LVAL_P(parameter));
@@ -1655,7 +1651,7 @@ static int php_sqlite3_bind_params(php_sqlite3_stmt *stmt_obj) /* {{{ */
 					php_stream *stream = NULL;
 					zend_string *buffer = NULL;
 					if (Z_TYPE_P(parameter) == IS_RESOURCE) {
-						php_stream_from_zval_no_verify(stream, parameter);
+						php_stream_from_res_no_verify(stream, Z_RES_P(parameter));
 						if (stream == NULL) {
 							php_sqlite3_error(stmt_obj->db_obj, 0, "Unable to read stream for parameter %ld", param->param_number);
 							return FAILURE;
@@ -2218,7 +2214,7 @@ static int php_sqlite3_authorizer(void *autharg, int action, const char *arg1, c
 			if (!arg1) {
 				return SQLITE_DENY;
 			}
-			if (memcmp(arg1, ":memory:", sizeof(":memory:")) && *arg1) {
+			if (strcmp(arg1, ":memory:") != 0 && *arg1) {
 				if (strncmp(arg1, "file:", 5) == 0) {
 					/* starts with "file:" */
 					return SQLITE_DENY;

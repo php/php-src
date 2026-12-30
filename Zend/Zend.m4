@@ -200,6 +200,10 @@ dnl Check for support for implicit fallthrough level 1, also add after previous
 dnl CFLAGS as level 3 is enabled in -Wextra.
 AX_CHECK_COMPILE_FLAG([-Wimplicit-fallthrough=1],
   [CFLAGS="$CFLAGS -Wimplicit-fallthrough=1"])
+dnl Add -Wno-unused-but-set-global (after previous CFLAGS as the warning is
+dnl enabled by -Wall)
+AX_CHECK_COMPILE_FLAG([-Wno-unused-but-set-global],
+  [CFLAGS="$CFLAGS -Wno-unused-but-set-global"])
 AX_CHECK_COMPILE_FLAG([-Wduplicated-cond],
   [CFLAGS="-Wduplicated-cond $CFLAGS"])
 AX_CHECK_COMPILE_FLAG([-Wlogical-op],
@@ -212,7 +216,6 @@ AX_CHECK_COMPILE_FLAG([-fno-common],
   [CFLAGS="-fno-common $CFLAGS"])
 
 ZEND_CHECK_ALIGNMENT
-ZEND_CHECK_SIGNALS
 ZEND_CHECK_MAX_EXECUTION_TIMERS
 ])
 
@@ -382,6 +385,7 @@ AC_DEFUN([ZEND_CHECK_ALIGNMENT],
 [AC_RUN_IFELSE([AC_LANG_SOURCE([
 #include <stdio.h>
 #include <stdlib.h>
+#include <stdalign.h>
 
 typedef union _mm_align_test {
   void *ptr;
@@ -389,11 +393,7 @@ typedef union _mm_align_test {
   long lng;
 } mm_align_test;
 
-#if (defined (__GNUC__) && __GNUC__ >= 2)
-#define ZEND_MM_ALIGNMENT (__alignof__ (mm_align_test))
-#else
-#define ZEND_MM_ALIGNMENT (sizeof(mm_align_test))
-#endif
+#define ZEND_MM_ALIGNMENT (alignof(mm_align_test))
 
 int main(void)
 {
@@ -432,28 +432,6 @@ AS_VAR_IF([php_cv_align_mm], [failed],
     [$zend_mm_8byte_realign],
     [Define to 1 if ZEND_MM needs 8-byte realignment, and to 0 if not.])
 ])
-])
-
-dnl
-dnl ZEND_CHECK_SIGNALS
-dnl
-dnl Check whether to enable Zend signal handling if supported by the system.
-dnl
-AC_DEFUN([ZEND_CHECK_SIGNALS], [dnl
-AC_ARG_ENABLE([zend-signals],
-  [AS_HELP_STRING([--disable-zend-signals],
-    [Disable Zend signal handling])],
-  [ZEND_SIGNALS=$enableval],
-  [ZEND_SIGNALS=yes])
-
-AC_CHECK_FUNCS([sigaction],, [ZEND_SIGNALS=no])
-AS_VAR_IF([ZEND_SIGNALS], [yes],
-  [AC_DEFINE([ZEND_SIGNALS], [1],
-    [Define to 1 if Zend signal handling is supported and enabled.])
-  AS_VAR_APPEND([CFLAGS], [" -DZEND_SIGNALS"])])
-
-AC_MSG_CHECKING([whether to enable Zend signal handling])
-AC_MSG_RESULT([$ZEND_SIGNALS])
 ])
 
 dnl

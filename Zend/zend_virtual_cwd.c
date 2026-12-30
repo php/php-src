@@ -82,7 +82,8 @@ MUTEX_T cwd_mutex;
 
 #ifdef ZTS
 ts_rsrc_id cwd_globals_id;
-size_t     cwd_globals_offset;
+TSRM_TLS TSRM_TLS_MODEL_ATTR virtual_cwd_globals cwd_globals;
+static void *cwd_globals_tls_addr(void) { return &cwd_globals; }
 #else
 virtual_cwd_globals cwd_globals;
 #endif
@@ -204,7 +205,7 @@ CWD_API void virtual_cwd_startup(void) /* {{{ */
 {
 	virtual_cwd_main_cwd_init(0);
 #ifdef ZTS
-	ts_allocate_fast_id(&cwd_globals_id, &cwd_globals_offset, sizeof(virtual_cwd_globals), (ts_allocate_ctor) cwd_globals_ctor, (ts_allocate_dtor) cwd_globals_dtor);
+	ts_allocate_tls_id(&cwd_globals_id, cwd_globals_tls_addr, sizeof(virtual_cwd_globals), (ts_allocate_ctor) cwd_globals_ctor, (ts_allocate_dtor) cwd_globals_dtor);
 #else
 	cwd_globals_ctor(&cwd_globals);
 #endif
@@ -1314,6 +1315,27 @@ CWD_API int virtual_filepath(const char *path, char **filepath) /* {{{ */
 }
 /* }}} */
 
+#ifndef ZEND_WIN32
+/* An absolute path without dot segments doesn't need a per-thread CWD emulation */
+static zend_always_inline bool virtual_path_is_direct(const char *path)
+{
+	const char *s = path;
+
+	if (*s != '/') {
+		return false;
+	}
+	do {
+		if (s[1] == '.'
+		 && (s[2] == '\0' || s[2] == '/'
+		  || (s[2] == '.' && (s[3] == '\0' || s[3] == '/')))) {
+			return false;
+		}
+		s = strchr(s + 1, '/');
+	} while (s != NULL);
+	return true;
+}
+#endif
+
 CWD_API FILE *virtual_fopen(const char *path, const char *mode) /* {{{ */
 {
 	cwd_state new_state;
@@ -1322,6 +1344,12 @@ CWD_API FILE *virtual_fopen(const char *path, const char *mode) /* {{{ */
 	if (path[0] == '\0') { /* Fail to open empty path */
 		return NULL;
 	}
+
+#ifndef ZEND_WIN32
+	if (virtual_path_is_direct(path)) {
+		return fopen(path, mode);
+	}
+#endif
 
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, path, NULL, CWD_EXPAND)) {
@@ -1345,6 +1373,12 @@ CWD_API int virtual_access(const char *pathname, int mode) /* {{{ */
 {
 	cwd_state new_state;
 	int ret;
+
+#ifndef ZEND_WIN32
+	if (pathname[0] == '/') {
+		return access(pathname, mode);
+	}
+#endif
 
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, pathname, NULL, CWD_REALPATH)) {
@@ -1455,6 +1489,21 @@ CWD_API int virtual_open(const char *path, int flags, ...) /* {{{ */
 	cwd_state new_state;
 	int f;
 
+#ifndef ZEND_WIN32
+	if (virtual_path_is_direct(path)) {
+		if (flags & O_CREAT) {
+			mode_t mode;
+			va_list arg;
+
+			va_start(arg, flags);
+			mode = (mode_t) va_arg(arg, int);
+			va_end(arg);
+			return open(path, flags, mode);
+		}
+		return open(path, flags);
+	}
+#endif
+
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, path, NULL, CWD_FILEPATH)) {
 		CWD_STATE_FREE_ERR(&new_state);
@@ -1546,6 +1595,12 @@ CWD_API int virtual_stat(const char *path, zend_stat_t *buf) /* {{{ */
 	cwd_state new_state;
 	int retval;
 
+#ifndef ZEND_WIN32
+	if (path[0] == '/') {
+		return php_sys_stat(path, buf);
+	}
+#endif
+
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, path, NULL, CWD_REALPATH)) {
 		CWD_STATE_FREE_ERR(&new_state);
@@ -1563,6 +1618,15 @@ CWD_API int virtual_lstat(const char *path, zend_stat_t *buf) /* {{{ */
 {
 	cwd_state new_state;
 	int retval;
+
+#ifndef ZEND_WIN32
+	/* CWD_EXPAND strips '..' textually (save=0 -> no symlink lookups),
+	 * but the kernel resolves it physically. Different file
+	 * when a parent component is a symlink. */
+	if (virtual_path_is_direct(path)) {
+		return php_sys_lstat(path, buf);
+	}
+#endif
 
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, path, NULL, CWD_EXPAND)) {
@@ -1649,6 +1713,12 @@ CWD_API DIR *virtual_opendir(const char *pathname) /* {{{ */
 {
 	cwd_state new_state;
 	DIR *retval;
+
+#ifndef ZEND_WIN32
+	if (virtual_path_is_direct(pathname)) {
+		return opendir(pathname);
+	}
+#endif
 
 	CWD_STATE_COPY(&new_state, &CWDG(cwd));
 	if (virtual_file_ex(&new_state, pathname, NULL, CWD_REALPATH)) {

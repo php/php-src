@@ -373,6 +373,15 @@ static void change_node_zval(xmlNodePtr node, zend_string *value)
 }
 /* }}} */
 
+static bool sxe_throw_if_document_read_only(const php_sxe_object *sxe)
+{
+	if (php_libxml_is_node_read_only(sxe->document, sxe->node ? sxe->node->node : NULL)) {
+		zend_throw_error(NULL, "Cannot modify a node while an XPath evaluation or XSLT transformation that uses it is in progress");
+		return true;
+	}
+	return false;
+}
+
 /* {{{ sxe_property_write() */
 static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, sxe_access_mode access_mode, xmlNodePtr *pnewnode)
 {
@@ -392,6 +401,10 @@ static zval *sxe_prop_dim_write(zend_object *object, zval *member, zval *value, 
 	zend_string    *value_str = NULL;
 
 	sxe = php_sxe_fetch_object(object);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		return &EG(error_zval);
+	}
 
 	if (!member) {
 		if (sxe->iter.type == SXE_ITER_ATTRLIST) {
@@ -796,6 +809,12 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, sxe_access_mo
 	zval            tmp_zv;
 	int             test = 0;
 
+	sxe = php_sxe_fetch_object(object);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		return;
+	}
+
 	if (Z_TYPE_P(member) != IS_STRING && Z_TYPE_P(member) != IS_LONG) {
 		zend_string *str = zval_try_get_string_func(member);
 		if (UNEXPECTED(!str)) {
@@ -804,8 +823,6 @@ static void sxe_prop_dim_delete(zend_object *object, zval *member, sxe_access_mo
 		ZVAL_STR(&tmp_zv, str);
 		member = &tmp_zv;
 	}
-
-	sxe = php_sxe_fetch_object(object);
 
 	GET_NODE(sxe, node);
 
@@ -1199,8 +1216,9 @@ static HashTable *sxe_get_gc(zend_object *object, zval **table, int *n) /* {{{ *
 	php_sxe_object *sxe;
 	sxe = php_sxe_fetch_object(object);
 
-	*table = NULL;
-	*n = 0;
+	/* sxe->tmp is handed out by reference and can hold the element itself */
+	*table = &sxe->tmp;
+	*n = 1;
 	return sxe->properties;
 }
 /* }}} */
@@ -1732,6 +1750,10 @@ PHP_METHOD(SimpleXMLElement, addChild)
 	sxe = Z_SXEOBJ_P(ZEND_THIS);
 	GET_NODE(sxe, node);
 
+	if (sxe_throw_if_document_read_only(sxe)) {
+		RETURN_THROWS();
+	}
+
 	if (sxe->iter.type == SXE_ITER_ATTRLIST) {
 		php_error_docref(NULL, E_WARNING, "Cannot add element to attributes");
 		return;
@@ -1806,6 +1828,10 @@ PHP_METHOD(SimpleXMLElement, addAttribute)
 
 	sxe = Z_SXEOBJ_P(ZEND_THIS);
 	GET_NODE(sxe, node);
+
+	if (sxe_throw_if_document_read_only(sxe)) {
+		RETURN_THROWS();
+	}
 
 	node = php_sxe_get_first_node_non_destructive(sxe, node);
 
@@ -2249,8 +2275,12 @@ PHP_FUNCTION(simplexml_load_file)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_value_error(3, "is too large");
+		RETURN_THROWS();
+	}
+
+	if (ce && UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
 		RETURN_THROWS();
 	}
 
@@ -2295,16 +2325,20 @@ PHP_FUNCTION(simplexml_load_string)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_SIZE_T_INT_OVFL(data_len)) {
+	if (!ZEND_IN_RANGE_OF(data_len, int)) {
 		zend_argument_value_error(1, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(ns))) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(ns), int)) {
 		zend_argument_value_error(4, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_value_error(3, "is too large");
+		RETURN_THROWS();
+	}
+
+	if (ce && UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
 		RETURN_THROWS();
 	}
 
@@ -2346,15 +2380,15 @@ PHP_METHOD(SimpleXMLElement, __construct)
 		RETURN_THROWS();
 	}
 
-	if (ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(data))) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(data), int)) {
 		zend_argument_error(zend_ce_exception, 1, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(ns))) {
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(ns), int)) {
 		zend_argument_error(zend_ce_exception, 4, "is too long");
 		RETURN_THROWS();
 	}
-	if (ZEND_LONG_EXCEEDS_INT(options)) {
+	if (!ZEND_IN_RANGE_OF(options, int)) {
 		zend_argument_error(zend_ce_exception, 2, "is invalid");
 		RETURN_THROWS();
 	}
@@ -2614,6 +2648,10 @@ PHP_FUNCTION(simplexml_import_dom)
 	zend_function    *fptr_count;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "o|C!", &node, &ce) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	if (ce && UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
 		RETURN_THROWS();
 	}
 

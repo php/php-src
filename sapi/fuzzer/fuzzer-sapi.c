@@ -28,6 +28,8 @@
 #include "fuzzer.h"
 #include "fuzzer-sapi.h"
 
+ZEND_TSRMLS_CACHE_DEFINE()
+
 static const char HARDCODED_INI[] =
 	"html_errors=0\n"
 	"implicit_flush=1\n"
@@ -150,6 +152,13 @@ int fuzzer_init_php(const char *extra_ini)
 	__lsan_disable();
 #endif
 
+#ifdef ZTS
+	php_tsrm_startup();
+# ifdef PHP_WIN32
+	ZEND_TSRMLS_CACHE_UPDATE();
+# endif
+#endif
+
 	sapi_startup(&fuzzer_module);
 	fuzzer_module.phpinfo_as_text = 1;
 
@@ -190,12 +199,6 @@ int fuzzer_request_startup(void)
 		php_module_shutdown();
 		return FAILURE;
 	}
-
-#ifdef ZEND_SIGNALS
-	/* Some signal handlers will be overridden,
-	 * don't complain about them during shutdown. */
-	SIGG(check) = 0;
-#endif
 
 	fuzzer_disable_classes();
 
@@ -252,6 +255,10 @@ int fuzzer_shutdown_php(void)
 {
 	php_module_shutdown();
 	sapi_shutdown();
+
+#ifdef ZTS
+	tsrm_shutdown();
+#endif
 
 	free((void *)fuzzer_module.ini_entries);
 	return SUCCESS;

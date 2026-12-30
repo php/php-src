@@ -323,6 +323,12 @@ static xmlDocPtr php_xsl_apply_stylesheet(zval *id, xsl_object *intern, xsltStyl
 		return NULL;
 	}
 
+	object = Z_LIBXML_NODE_P(docp);
+	if (!intern->hasKeys && php_libxml_is_node_read_only(object->document, (xmlNodePtr) doc)) {
+		php_dom_throw_read_only_node_error(object->document);
+		return NULL;
+	}
+
 	intern->transform_depth++;
 
 	if (intern->profiling) {
@@ -474,7 +480,10 @@ PHP_METHOD(XSLTProcessor, transformToDoc)
 				RETURN_THROWS();
 			}
 
-			object_init_ex(return_value, ret_class);
+			if (UNEXPECTED(object_init_ex(return_value, ret_class) != SUCCESS)) {
+				xmlFreeDoc(newdocp);
+				RETURN_THROWS();
+			}
 
 			interndoc = Z_LIBXML_NODE_P(return_value);
 			php_libxml_increment_doc_ref(interndoc, newdocp);

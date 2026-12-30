@@ -70,9 +70,9 @@ static void internal_parse_to_timestamp(IntlDateFormatter_object *dfo, const cha
 	}
 
 	INTL_METHOD_CHECK_STATUS( dfo, "Date parsing failed" );
-	/* Since return is in  sec. */
+	/* Since return is in sec. */
 	result = (double)timestamp / U_MILLIS_PER_SECOND;
-	if (result > (double)LONG_MAX || result < (double)LONG_MIN) {
+	if (!ZEND_DOUBLE_FITS_LONG(result)) {
 		ZVAL_DOUBLE(return_value, result<0?ceil(result):floor(result));
 	} else {
 		ZVAL_LONG(return_value, (zend_long)result);
@@ -172,7 +172,7 @@ U_CFUNC PHP_FUNCTION(datefmt_parse)
 			zend_argument_type_error(hasThis() ? 2 : 3, "must be of type int, %s given", zend_zval_value_name(z_parse_pos));
 			RETURN_THROWS();
 		}
-		if (ZEND_LONG_EXCEEDS_INT(long_parse_pos)) {
+		if (!ZEND_IN_RANGE_OF(long_parse_pos, int32_t)) {
 			intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 			intl_error_set_custom_msg(NULL, "String index is out of valid range.");
 			RETURN_FALSE;
@@ -215,7 +215,7 @@ U_CFUNC PHP_METHOD(IntlDateFormatter, parseToCalendar)
 			zend_argument_type_error(2, "must be of type int, %s given", zend_zval_value_name(z_parse_pos));
 			RETURN_THROWS();
 		}
-		if (ZEND_LONG_EXCEEDS_INT(long_parse_pos)) {
+		if (!ZEND_IN_RANGE_OF(long_parse_pos, int32_t)) {
 			intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 			intl_error_set_custom_msg(NULL, "String index is out of valid range.");
 			RETURN_FALSE;
@@ -257,7 +257,7 @@ U_CFUNC PHP_FUNCTION(datefmt_localtime)
 			zend_argument_type_error(hasThis() ? 2 : 3, "must be of type int, %s given", zend_zval_value_name(z_parse_pos));
 			RETURN_THROWS();
 		}
-		if (ZEND_LONG_EXCEEDS_INT(long_parse_pos)) {
+		if (!ZEND_IN_RANGE_OF(long_parse_pos, int32_t)) {
 			intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 			intl_error_set_custom_msg(NULL, "String index is out of valid range.");
 			RETURN_FALSE;

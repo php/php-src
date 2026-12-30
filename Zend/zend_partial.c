@@ -522,8 +522,10 @@ static zend_ast *zp_compile_forwarding_call(
 	bool forward_superfluous_args,
 	zend_ast *stmts_ast, uint32_t const_args)
 {
-	bool is_assert = zend_string_equals(function->common.function_name,
-			ZSTR_KNOWN(ZEND_STR_ASSERT));
+	bool is_assert = function->type == ZEND_INTERNAL_FUNCTION
+			&& !function->common.scope
+			&& zend_string_equals(function->common.function_name,
+				ZSTR_KNOWN(ZEND_STR_ASSERT));
 
 	zend_ast *args_ast = zend_ast_create_list(0, ZEND_AST_ARG_LIST);
 	zend_ast *call_ast = NULL;
@@ -663,8 +665,8 @@ static zend_ast *zp_compile_forwarding_call(
 		call_ast = zend_ast_create(ZEND_AST_CALL, func_name_ast, args_ast);
 	}
 
-	/* Void functions can not 'return $expr' */
-	if (ZEND_TYPE_FULL_MASK(return_type) & MAY_BE_VOID) {
+	/* Void and never functions can not 'return $expr' */
+	if (ZEND_TYPE_FULL_MASK(return_type) & (MAY_BE_VOID|MAY_BE_NEVER)) {
 		stmts_ast = zend_ast_list_add(stmts_ast, call_ast);
 	} else {
 		zend_ast *return_ast = zend_ast_create(ZEND_AST_RETURN, call_ast);
@@ -701,7 +703,8 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	zend_op_array *op_array = NULL;
@@ -1016,7 +1019,8 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 
 	/* Takes ownership of closure_ast */
 	op_array = zend_accel_compile_pfa(closure_ast, declaring_filename,
-			declaring_lineno_ptr, function, pfa_name, flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
+			declaring_lineno_ptr, declaring_op_array, function, pfa_name,
+			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
 
 clean:
 	zp_names_dtor(var_names, argc);
@@ -1040,7 +1044,8 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	if (EXPECTED(function->type == ZEND_INTERNAL_FUNCTION
@@ -1056,7 +1061,7 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 	if (UNEXPECTED(!op_array)) {
 		op_array = zp_compile(this_ptr, function, argc, argv,
 			extra_named_params, named_positions, declaring_filename, declaring_lineno_ptr,
-			cache_slot, pfa_name, flags, const_args);
+			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 	}
 
 	if (EXPECTED(op_array) && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
@@ -1135,7 +1140,8 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	ZEND_ASSERT(pfa_name);
@@ -1143,7 +1149,7 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 	const zend_op_array *op_array = zp_get_op_array(this_ptr, function, argc, argv,
 			extra_named_params, named_positions,
 			declaring_filename, declaring_lineno_ptr,
-			cache_slot, pfa_name, flags, const_args);
+			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 
 	if (UNEXPECTED(!op_array)) {
 		ZEND_ASSERT(EG(exception));
@@ -1184,5 +1190,9 @@ void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, 
 
 void zend_partial_op_array_dtor(zval *pDest)
 {
-	destroy_op_array(Z_PTR_P(pDest));
+	if (Z_TYPE_P(pDest) == IS_PTR) {
+		destroy_op_array(Z_PTR_P(pDest));
+	} else {
+		zval_ptr_dtor(pDest);
+	}
 }

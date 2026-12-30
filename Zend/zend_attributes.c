@@ -310,6 +310,11 @@ ZEND_API zend_attribute *zend_get_attribute_str(const HashTable *attributes, con
 	return get_attribute_str(attributes, str, len, 0);
 }
 
+ZEND_API zend_attribute *zend_get_attribute_str_ex(const HashTable *attributes, const char *str, size_t len, uint32_t offset)
+{
+	return get_attribute_str(attributes, str, len, offset);
+}
+
 ZEND_API zend_attribute *zend_get_parameter_attribute(const HashTable *attributes, const zend_string *lcname, uint32_t offset)
 {
 	return get_attribute(attributes, lcname, offset + 1);
@@ -459,12 +464,12 @@ ZEND_API bool zend_is_attribute_repeated(const HashTable *attributes, const zend
 	ZEND_HASH_PACKED_FOREACH_PTR(attributes, other) {
 		if (other != attr && other->offset == attr->offset) {
 			if (zend_string_equals(other->lcname, attr->lcname)) {
-				return 1;
+				return true;
 			}
 		}
 	} ZEND_HASH_FOREACH_END();
 
-	return 0;
+	return false;
 }
 
 static void attr_free(zval *v)
@@ -537,7 +542,7 @@ ZEND_API zend_internal_attribute *zend_mark_internal_attribute(zend_class_entry 
 	zend_attribute *attr;
 
 	if (ce->type != ZEND_INTERNAL_CLASS) {
-		zend_error_noreturn(E_ERROR, "Only internal classes can be registered as compiler attribute");
+		zend_error_noreturn(E_CORE_ERROR, "Only internal classes can be registered as compiler attribute");
 	}
 
 	ZEND_HASH_FOREACH_PTR(ce->attributes, attr) {
@@ -555,7 +560,7 @@ ZEND_API zend_internal_attribute *zend_mark_internal_attribute(zend_class_entry 
 		}
 	} ZEND_HASH_FOREACH_END();
 
-	zend_error_noreturn(E_ERROR, "Classes must be first marked as attribute before being able to be registered as internal attribute class");
+	zend_error_noreturn(E_CORE_ERROR, "Classes must be first marked as attribute before being able to be registered as internal attribute class");
 }
 
 ZEND_API zend_internal_attribute *zend_internal_attribute_register(zend_class_entry *ce, uint32_t flags)

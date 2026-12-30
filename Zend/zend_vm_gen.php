@@ -1463,18 +1463,7 @@ function gen_labels($f, $spec, $kind, $prolog, &$specs, $switch_labels = array()
             while ($next != $num) {
               // If some opcode numbers are not used then fill hole with pointers
               // to handler of undefined opcode
-                switch ($kind) {
-                    case ZEND_VM_KIND_CALL:
-                    case ZEND_VM_KIND_TAILCALL:
-                        out($f,$prolog."ZEND_NULL{$variant}_HANDLER,\n");
-                        break;
-                    case ZEND_VM_KIND_SWITCH:
-                        out($f,$prolog."-1,\n");
-                        break;
-                    case ZEND_VM_KIND_GOTO:
-                        out($f,$prolog."(void*)&&ZEND_NULL_LABEL,\n");
-                        break;
-                }
+                gen_null_label($f, $kind, $prolog);
                 $next++;
             }
             if ($num >= 256) {
@@ -1510,18 +1499,7 @@ function gen_labels($f, $spec, $kind, $prolog, &$specs, $switch_labels = array()
                 }
                 $list[] = $dsc["op"];
             } else {
-                switch ($kind) {
-                    case ZEND_VM_KIND_CALL:
-                    case ZEND_VM_KIND_TAILCALL:
-                        out($f,$prolog."ZEND_NULL{$variant}_HANDLER,\n");
-                        break;
-                    case ZEND_VM_KIND_SWITCH:
-                        out($f,$prolog."-1,\n");
-                        break;
-                    case ZEND_VM_KIND_GOTO:
-                        out($f,$prolog."(void*)&&ZEND_NULL_LABEL,\n");
-                        break;
-                }
+                gen_null_label($f, $kind, $prolog);
                 $list[] = null;
             }
         }
@@ -1580,7 +1558,7 @@ function gen_null_handler($f, $kind) {
     out($f,"\tUSE_OPLINE\n");
     out($f,"\n");
     out($f,"\tSAVE_OPLINE();\n");
-    out($f,"\tzend_error_noreturn(E_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
+    out($f,"\tzend_error_noreturn(E_CORE_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
     out($f,"}\n\n");
 }
 
@@ -1825,11 +1803,11 @@ function gen_executor_code($f, $spec, $kind, $prolog, &$switch_labels = array())
             break;
         case ZEND_VM_KIND_SWITCH:
             out($f,"default: ZEND_NULL_LABEL:\n");
-            out($f,"\tzend_error_noreturn(E_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
+            out($f,"\tzend_error_noreturn(E_CORE_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
             break;
         case ZEND_VM_KIND_GOTO:
             out($f,"ZEND_NULL_LABEL:\n");
-            out($f,"\tzend_error_noreturn(E_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
+            out($f,"\tzend_error_noreturn(E_CORE_ERROR, \"Invalid opcode %d/%d/%d.\", OPLINE->opcode, OPLINE->op1_type, OPLINE->op2_type);\n");
             break;
         case ZEND_VM_KIND_HYBRID:
             out($f,"\t\t\tHYBRID_CASE(HYBRID_HALT):\n");

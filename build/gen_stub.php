@@ -825,7 +825,7 @@ class ArgInfo {
     public function getDefaultValueAsMethodSynopsisString(): ?string {
         return match ($this->defaultValue) {
             'UNKNOWN' => null,
-            'false' | 'true' | 'null' => "&{$this->defaultValue};",
+            'false', 'true', 'null' => "&{$this->defaultValue};",
             default => $this->defaultValue,
         };
     }
@@ -2132,7 +2132,7 @@ OUPUT_EXAMPLE
         $methodSynopsis->appendChild(new DOMText("\n   "));
 
         foreach ($this->attributes as $attribute) {
-            $modifier = $doc->createElement("modifier", "#[\\" . $attribute->class . "]");
+            $modifier = $doc->createElement("modifier", (string) $attribute);
             $modifier->setAttribute("role", "attribute");
             $methodSynopsis->appendChild($modifier);
             $methodSynopsis->appendChild(new DOMText("\n   "));
@@ -2289,6 +2289,7 @@ class EvaluatedValue
         };
 
         $nodeTraverser = new PhpParser\NodeTraverser;
+        $nodeTraverser->addVisitor(new PhpParser\NodeVisitor\CloningVisitor);
         $nodeTraverser->addVisitor($visitor);
         $expr = $nodeTraverser->traverse([$expr])[0];
 
@@ -3981,8 +3982,7 @@ class ClassInfo {
                 $classSynopsis->appendChild(new DOMText("\n$classSynopsisIndentation "));
                 $includeElement = $this->createIncludeElement(
                     $doc,
-                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:constructorsynopsis[@role='$escapedName'])",
-                    $classSynopsisIndentationLevel + 1
+                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:constructorsynopsis[@role='$escapedName'])"
                 );
                 $classSynopsis->appendChild($includeElement);
             }
@@ -3991,8 +3991,7 @@ class ClassInfo {
                 $classSynopsis->appendChild(new DOMText("\n$classSynopsisIndentation "));
                 $includeElement = $this->createIncludeElement(
                     $doc,
-                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:methodsynopsis[@role='$escapedName'])",
-                    $classSynopsisIndentationLevel + 1
+                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:methodsynopsis[@role='$escapedName'])"
                 );
                 $classSynopsis->appendChild($includeElement);
             }
@@ -4001,8 +4000,7 @@ class ClassInfo {
                 $classSynopsis->appendChild(new DOMText("\n$classSynopsisIndentation "));
                 $includeElement = $this->createIncludeElement(
                     $doc,
-                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:destructorsynopsis[@role='$escapedName'])",
-                    $classSynopsisIndentationLevel + 1
+                    "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$classReference')/db:refentry/db:refsect1[@role='description']/descendant::db:destructorsynopsis[@role='$escapedName'])"
                 );
                 $classSynopsis->appendChild($includeElement);
             }
@@ -4025,8 +4023,7 @@ class ClassInfo {
                     $classSynopsis->appendChild(new DOMText("\n$classSynopsisIndentation "));
                     $includeElement = $this->createIncludeElement(
                         $doc,
-                        "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$parentReference')/db:refentry/db:refsect1[@role='description']/descendant::db:{$parentMethodsynopsisType}[@role='$escapedParentName'])",
-                        $classSynopsisIndentationLevel + 1
+                        "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$parentReference')/db:refentry/db:refsect1[@role='description']/descendant::db:{$parentMethodsynopsisType}[@role='$escapedParentName'])"
                     );
 
                     $classSynopsis->appendChild($includeElement);
@@ -4063,7 +4060,7 @@ class ClassInfo {
             $ooElement->appendChild(new DOMText("\n$indentation "));
         } elseif ($isMainClass) {
             foreach ($classInfo->attributes as $attribute) {
-                $modifier = $doc->createElement("modifier", "#[\\" . $attribute->class . "]");
+                $modifier = $doc->createElement("modifier", (string) $attribute);
                 $modifier->setAttribute("role", "attribute");
                 $ooElement->appendChild($modifier);
                 $ooElement->appendChild(new DOMText("\n$indentation "));
@@ -4252,18 +4249,12 @@ class ClassInfo {
         return $this->name->getLast();
     }
 
-    private function createIncludeElement(DOMDocument $doc, string $query, int $indentationLevel): DOMElement
+    private function createIncludeElement(DOMDocument $doc, string $query): DOMElement
     {
-        $indentation = str_repeat(" ", $indentationLevel);
-
         $includeElement = $doc->createElement("xi:include");
         $attr = $doc->createAttribute("xpointer");
         $attr->value = $query;
         $includeElement->appendChild($attr);
-        $fallbackElement = $doc->createElement("xi:fallback");
-        $includeElement->appendChild(new DOMText("\n$indentation "));
-        $includeElement->appendChild($fallbackElement);
-        $includeElement->appendChild(new DOMText("\n$indentation"));
 
         return $includeElement;
     }
@@ -4294,11 +4285,11 @@ class ClassInfo {
         foreach ($parents as $parent) {
             $classSynopsis->appendChild(new DOMText("\n$indentation"));
             $parentReference = self::getClassSynopsisReference($parent);
+            $parentSynopsis = count($parent->getParts()) > 1 ?"db:packagesynopsis/db:classsynopsis" : "db:classsynopsis";
 
             $includeElement = $this->createIncludeElement(
                 $doc,
-                "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$parentReference')/db:partintro/db:section/db:classsynopsis/db:fieldsynopsis[preceding-sibling::db:classsynopsisinfo[1][@role='comment' and text()='$label']]))",
-                $indentationLevel
+                "xmlns(db=http://docbook.org/ns/docbook) xpointer(id('$parentReference')/db:partintro/db:section/$parentSynopsis/db:fieldsynopsis[preceding-sibling::db:classsynopsisinfo[1][@role='comment' and text()='$label']]))"
             );
             $classSynopsis->appendChild($includeElement);
         }
@@ -6148,6 +6139,11 @@ function replaceMethodSynopses(
             continue;
         }
 
+        // Only function and method pages are regenerated
+        if ($doc->documentElement->nodeName !== "refentry") {
+            continue;
+        }
+
         $methodSynopsisElements = [];
         foreach ($doc->getElementsByTagName("constructorsynopsis") as $element) {
             $methodSynopsisElements[] = $element;
@@ -6175,6 +6171,11 @@ function replaceMethodSynopses(
 
             $funcInfo = $funcMap[$funcName];
             $documentedFuncMap[$funcInfo->name->__toString()] = $funcInfo->name->__toString();
+
+            // Hand-maintained synopses are never regenerated
+            if ($methodSynopsis->getAttribute("condition") === "stub-override") {
+                continue;
+            }
 
             $newMethodSynopsis = $funcInfo->getMethodSynopsisElement($doc);
             if ($newMethodSynopsis === null) {

@@ -206,6 +206,12 @@ ZEND_API HashTable *zend_std_get_debug_info(zend_object *object, int *is_temp) /
 		return object->handlers->get_properties(object);
 	}
 
+	if (EG(exception)) {
+		/* Method call will fail */
+		*is_temp = 1;
+		return zend_new_array(0);
+	}
+
 	zend_call_known_instance_method_with_0_params(ce->__debugInfo, object, &retval);
 	if (UNEXPECTED(Z_ISREF(retval))) {
 		zend_unwrap_reference(&retval);
@@ -231,7 +237,11 @@ ZEND_API HashTable *zend_std_get_debug_info(zend_object *object, int *is_temp) /
 		return ht;
 	}
 
-	zend_error_noreturn(E_ERROR, ZEND_DEBUGINFO_FUNC_NAME "() must return an array");
+	zend_type_error("%pS::__debugInfo() must return an array, %s returned", ce->name, zend_zval_value_name(&retval));
+	zval_ptr_dtor(&retval);
+
+	*is_temp = 1;
+	return zend_new_array(0);
 }
 /* }}} */
 
@@ -274,12 +284,12 @@ static zend_always_inline bool is_derived_class(const zend_class_entry *child_cl
 	child_class = child_class->parent;
 	while (child_class) {
 		if (child_class == parent_class) {
-			return 1;
+			return true;
 		}
 		child_class = child_class->parent;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -336,9 +346,9 @@ static ZEND_COLD zend_never_inline bool zend_deprecated_dynamic_property(
 			zend_throw_error(NULL, "Cannot create dynamic property %pS::$%pS",
 				ce->name, member);
 		}
-		return 0;
+		return false;
 	}
-	return 1;
+	return true;
 }
 
 static ZEND_COLD zend_never_inline void zend_readonly_property_unset_error(
@@ -1776,7 +1786,7 @@ ZEND_API bool zend_check_protected(const zend_class_entry *ce, const zend_class_
 	 */
 	while (fbc_scope) {
 		if (fbc_scope==scope) {
-			return 1;
+			return true;
 		}
 		fbc_scope = fbc_scope->parent;
 	}
@@ -1786,11 +1796,11 @@ ZEND_API bool zend_check_protected(const zend_class_entry *ce, const zend_class_
 	 */
 	while (scope) {
 		if (scope==ce) {
-			return 1;
+			return true;
 		}
 		scope = scope->parent;
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -1878,11 +1888,15 @@ static ZEND_FUNCTION(zend_parent_hook_get_trampoline)
 	}
 
 	zval rv;
-	const zval *retval = obj->handlers->read_property(obj, prop_name, BP_VAR_R, NULL, &rv);
+	zval *retval = obj->handlers->read_property(obj, prop_name, BP_VAR_R, NULL, &rv);
 	if (retval == &rv) {
 		RETVAL_COPY_VALUE(retval);
+		if (UNEXPECTED(Z_ISREF_P(return_value))) {
+			/* __get() may return by reference. */
+			zend_unwrap_reference(return_value);
+		}
 	} else {
-		RETVAL_COPY(retval);
+		RETVAL_COPY_DEREF(retval);
 	}
 
 clean:
@@ -1953,10 +1967,10 @@ ZEND_API zend_function *zend_get_property_hook_trampoline(
 
 ZEND_API ZEND_COLD zend_never_inline void zend_bad_method_call(const zend_function *fbc, const zend_string *method_name, const zend_class_entry *scope) /* {{{ */
 {
-	zend_throw_error(NULL, "Call to %s method %s::%pS() from %s%s",
-		zend_visibility_string(fbc->common.fn_flags), ZEND_FN_SCOPE_NAME(fbc), method_name,
+	zend_throw_error(NULL, "Call to %s method %pS::%pS() from %s%pS",
+		zend_visibility_string(fbc->common.fn_flags), fbc->common.scope->name, method_name,
 		scope ? "scope " : "global scope",
-		scope ? ZSTR_VAL(scope->name) : ""
+		scope ? scope->name : ZSTR_EMPTY_ALLOC()
 	);
 }
 /* }}} */

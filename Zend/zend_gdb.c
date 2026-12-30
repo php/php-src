@@ -64,7 +64,7 @@ ZEND_API bool zend_gdb_register_code(const void *object, size_t size)
 
 	entry = malloc(sizeof(zend_gdbjit_code_entry) + size);
 	if (entry == NULL) {
-		return 0;
+		return false;
 	}
 
 	entry->symfile_addr = ((char*)entry) + sizeof(zend_gdbjit_code_entry);
@@ -85,7 +85,7 @@ ZEND_API bool zend_gdb_register_code(const void *object, size_t size)
 	__jit_debug_descriptor.action_flag = ZEND_GDBJIT_REGISTER;
 	__jit_debug_register_code();
 
-	return 1;
+	return true;
 }
 
 ZEND_API void zend_gdb_unregister_all(void)

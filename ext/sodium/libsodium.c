@@ -298,13 +298,16 @@ static void sodium_separate_string(zval *zv) {
 		zend_string *copy = zend_string_init(Z_STRVAL_P(zv), Z_STRLEN_P(zv), 0);
 		Z_TRY_DELREF_P(zv);
 		ZVAL_STR(zv, copy);
+	} else {
+		/* The caller writes into the string: drop its cached hash and UTF-8 flag */
+		zend_string_forget_hash_val(Z_STR_P(zv));
 	}
 }
 
 PHP_MINIT_FUNCTION(sodium)
 {
 	if (sodium_init() < 0) {
-		zend_error_noreturn(E_ERROR, "sodium_init()");
+		zend_error_noreturn(E_CORE_ERROR, "sodium_init()");
 	}
 
 	sodium_exception_ce = register_class_SodiumException(zend_ce_exception);
@@ -1570,7 +1573,7 @@ PHP_FUNCTION(sodium_crypto_stream_xchacha20_xor_ic)
 		RETURN_THROWS();
 	}
 	if (key_len != crypto_stream_xchacha20_KEYBYTES) {
-		zend_argument_error(sodium_exception_ce, 3, "must be SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES bytes long");
+		zend_argument_error(sodium_exception_ce, 4, "must be SODIUM_CRYPTO_STREAM_XCHACHA20_KEYBYTES bytes long");
 		RETURN_THROWS();
 	}
 	ciphertext_len = msg_len;
@@ -4736,7 +4739,7 @@ PHP_FUNCTION(sodium_crypto_xof_turboshake128_squeeze)
 		zend_argument_error(sodium_exception_ce, 2, "must be greater than 0");
 		RETURN_THROWS();
 	}
-	
+
 	php_sodium_crypto_xof_turboshake128_state *state = php_sodium_crypto_xof_turboshake128_state_from_obj(Z_OBJ_P(state_zv));
 
 	zend_string *out = zend_string_alloc((size_t) out_len, 0);

@@ -3,9 +3,11 @@
 	auto_https disable_redirects
 }
 
-localhost
+{$PHP_CURL_CADDY_URL:https://localhost}
 
 respond / "Caddy is up and running"
+
+redir /redirect /
 
 # HTTP/2 Server Push
 respond /serverpush "main response"

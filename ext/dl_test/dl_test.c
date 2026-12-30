@@ -18,6 +18,7 @@
 
 #include "php.h"
 #include "ext/standard/info.h"
+#include "zend_extensions.h"
 #include "php_dl_test.h"
 #include "dl_test_arginfo.h"
 
@@ -239,4 +240,51 @@ zend_module_entry dl_test_module_entry = {
 ZEND_TSRMLS_CACHE_DEFINE()
 # endif
 ZEND_GET_MODULE(dl_test)
+
+/* zend_extension_entry
+ *
+ * Allows the extension to be loaded with zend_extension=dl_test, in addition
+ * to extension=dl_test and dl(). */
+
+static int dl_test_zend_startup(zend_extension *extension)
+{
+	if (getenv("PHP_DL_TEST_MODULE_DEBUG")) {
+		fprintf(stderr, "DL TEST ZEND EXTENSION STARTUP\n");
+	}
+
+	return zend_startup_module(&dl_test_module_entry);
+}
+
+static void dl_test_zend_shutdown(zend_extension *extension)
+{
+	if (getenv("PHP_DL_TEST_MODULE_DEBUG")) {
+		fprintf(stderr, "DL TEST ZEND EXTENSION SHUTDOWN\n");
+	}
+}
+
+# ifndef ZEND_EXT_API
+#  define ZEND_EXT_API ZEND_DLEXPORT
+# endif
+
+ZEND_EXT_API zend_extension zend_extension_entry = {
+	"dl_test",                              /* name */
+	PHP_DL_TEST_VERSION,                    /* version */
+	"The PHP Group",                        /* author */
+	"https://www.php.net/",                 /* URL */
+	"Copyright © The PHP Group",            /* copyright */
+	dl_test_zend_startup,                   /* startup */
+	dl_test_zend_shutdown,                  /* shutdown */
+	NULL,                                   /* per-script activation */
+	NULL,                                   /* per-script deactivation */
+	NULL,                                   /* message handler */
+	NULL,                                   /* op_array handler */
+	NULL,                                   /* extended statement handler */
+	NULL,                                   /* extended fcall begin handler */
+	NULL,                                   /* extended fcall end handler */
+	NULL,                                   /* op_array ctor */
+	NULL,                                   /* op_array dtor */
+	STANDARD_ZEND_EXTENSION_PROPERTIES
+};
+
+ZEND_EXTENSION();
 #endif

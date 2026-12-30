@@ -104,6 +104,8 @@ typedef struct yy_buffer_state *YY_BUFFER_STATE;
 
 #ifdef ZTS
 PHPAPI int basic_globals_id;
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR php_basic_globals basic_globals;
+static void *basic_globals_tls_addr(void) { return &basic_globals; }
 #else
 PHPAPI php_basic_globals basic_globals;
 #endif
@@ -277,7 +279,7 @@ PHPAPI double php_get_inf(void) /* {{{ */
 PHP_MINIT_FUNCTION(basic) /* {{{ */
 {
 #ifdef ZTS
-	ts_allocate_id(&basic_globals_id, sizeof(php_basic_globals), (ts_allocate_ctor) basic_globals_ctor, (ts_allocate_dtor) basic_globals_dtor);
+	ts_allocate_tls_id(&basic_globals_id, basic_globals_tls_addr, sizeof(php_basic_globals), (ts_allocate_ctor) basic_globals_ctor, (ts_allocate_dtor) basic_globals_dtor);
 # ifdef PHP_WIN32
 	ts_allocate_id(&php_win32_core_globals_id, sizeof(php_win32_core_globals), (ts_allocate_ctor)php_win32_core_globals_ctor, (ts_allocate_dtor)php_win32_core_globals_dtor );
 # endif
@@ -418,13 +420,6 @@ PHP_RINIT_FUNCTION(basic) /* {{{ */
 
 	/* Setup default context */
 	FG(default_context) = NULL;
-
-	/* Default to global wrappers only */
-	FG(stream_wrappers) = NULL;
-
-	/* Default to global filters only */
-	FG(stream_filters) = NULL;
-
 	return SUCCESS;
 }
 /* }}} */
@@ -457,9 +452,6 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 		}
 	}
 
-	/* FG(stream_wrappers) and FG(stream_filters) are destroyed
-	 * during php_request_shutdown() */
-
 	PHP_RSHUTDOWN(filestat)(SHUTDOWN_FUNC_ARGS_PASSTHRU);
 #ifdef HAVE_SYSLOG_H
 	BASIC_RSHUTDOWN_SUBMODULE(syslog);
@@ -481,6 +473,7 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 
 	/* Free last http headers */
 	zval_ptr_dtor(&BG(last_http_headers));
+	ZVAL_UNDEF(&BG(last_http_headers));
 
 	BG(page_uid) = -1;
 	BG(page_gid) = -1;
@@ -740,13 +733,9 @@ PHP_FUNCTION(getenv)
 	}
 
 	if (!local_only) {
-		/* SAPI method returns an emalloc()'d string */
-		char *ptr = sapi_getenv(str, str_len);
+		zend_string *ptr = sapi_getenv(str, str_len);
 		if (ptr) {
-			// TODO: avoid reallocation ???
-			RETVAL_STRING(ptr);
-			efree(ptr);
-			return;
+			RETURN_STR(ptr);
 		}
 	}
 
@@ -923,7 +912,7 @@ static int parse_opts(char * opts, opt_struct ** result)
 		}
 	}
 
-	paras = safe_emalloc(sizeof(opt_struct), count, 0);
+	paras = safe_emalloc(count, sizeof(opt_struct), 0);
 	memset(paras, 0, sizeof(opt_struct) * count);
 	*result = paras;
 	while ( (*opts >= 48 && *opts <= 57) || /* 0 - 9 */
@@ -990,7 +979,7 @@ PHP_FUNCTION(getopt)
 
 		/* Attempt to allocate enough memory to hold all of the arguments
 		 * and a trailing NULL */
-		argv = (char **) safe_emalloc(sizeof(char *), (argc + 1), 0);
+		argv = (char **) safe_emalloc((argc + 1), sizeof(char *), 0);
 
 		/* Iterate over the hash to construct the argv array. */
 		ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(args), entry) {
@@ -1020,7 +1009,7 @@ PHP_FUNCTION(getopt)
 
 		/* the first <len> slots are filled by the one short ops
 		 * we now extend our array and jump to the new added structs */
-		opts = (opt_struct *) safe_erealloc(opts, sizeof(opt_struct), (len + count + 1), 0);
+		opts = (opt_struct *) safe_erealloc(opts, (len + count + 1), sizeof(opt_struct), 0);
 		orig_opts = opts;
 		opts += len;
 
@@ -1731,7 +1720,7 @@ PHPAPI bool register_user_shutdown_function(const char *function_name, size_t fu
 	}
 
 	zend_hash_str_update_mem(BG(user_shutdown_function_names), function_name, function_len, shutdown_function_entry, sizeof(php_shutdown_function_entry));
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -1741,7 +1730,7 @@ PHPAPI bool remove_user_shutdown_function(const char *function_name, size_t func
 		return zend_hash_str_del(BG(user_shutdown_function_names), function_name, function_len) != FAILURE;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -1905,7 +1894,7 @@ PHP_FUNCTION(ini_parse_quantity)
 	RETVAL_LONG(zend_ini_parse_quantity(shorthand, &errstr));
 
 	if (errstr) {
-		zend_error(E_WARNING, "%s", ZSTR_VAL(errstr));
+		zend_error(E_WARNING, "%pS", errstr);
 		zend_string_release(errstr);
 	}
 }
@@ -1950,8 +1939,8 @@ PHP_FUNCTION(ini_get_all)
 	zend_ini_sort_entries();
 
 	if (extname) {
-		if ((module = zend_hash_find_ptr(&module_registry, extname)) == NULL) {
-			php_error_docref(NULL, E_WARNING, "Extension \"%s\" cannot be found", ZSTR_VAL(extname));
+		if ((module = zend_hash_find_ptr_lc(&module_registry, extname)) == NULL) {
+			php_error_docref(NULL, E_WARNING, "Extension \"%pS\" cannot be found", extname);
 			RETURN_FALSE;
 		}
 		module_number = module->module_number;
@@ -2422,7 +2411,7 @@ PHP_FUNCTION(move_uploaded_file)
 	if (successful) {
 		zend_hash_del(SG(rfc1867_uploaded_files), path);
 	} else {
-		php_error_docref(NULL, E_WARNING, "Unable to move \"%s\" to \"%s\"", ZSTR_VAL(path), ZSTR_VAL(new_path));
+		php_error_docref(NULL, E_WARNING, "Unable to move \"%pS\" to \"%pS\"", path, new_path);
 	}
 
 	RETURN_BOOL(successful);
@@ -2571,10 +2560,6 @@ PHP_FUNCTION(parse_ini_string)
 	if (UNEXPECTED(scanner_mode != ZEND_INI_SCANNER_NORMAL && scanner_mode != ZEND_INI_SCANNER_RAW && scanner_mode != ZEND_INI_SCANNER_TYPED)) {
 		zend_argument_value_error(3, "must be one of INI_SCANNER_NORMAL, INI_SCANNER_RAW, or INI_SCANNER_TYPED");
 		RETURN_THROWS();
-	}
-
-	if (INT_MAX - str_len < ZEND_MMAP_AHEAD) {
-		RETVAL_FALSE;
 	}
 
 	/* Set callback function */

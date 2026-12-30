@@ -512,9 +512,9 @@ static inline zend_result ct_eval_add_array_elem(zval *result, zval *value, cons
 
 	switch (Z_TYPE_P(key)) {
 		case IS_NULL:
-			SEPARATE_ARRAY(result);
-			value = zend_hash_update(Z_ARR_P(result), ZSTR_EMPTY_ALLOC(), value);
-			break;
+			/* "Using null as an array offset is deprecated" is emitted at
+			 * run-time. */
+			return FAILURE;
 		case IS_FALSE:
 			SEPARATE_ARRAY(result);
 			value = zend_hash_index_update(Z_ARR_P(result), 0, value);
@@ -560,6 +560,9 @@ static inline zend_result ct_eval_add_array_unpack(zval *result, const zval *arr
 	ZEND_HASH_FOREACH_STR_KEY_VAL(Z_ARRVAL_P(array), key, value) {
 		if (key) {
 			value = zend_hash_update(Z_ARR_P(result), key, value);
+		} else if (IS_PARTIAL_ARRAY(result)) {
+			/* The next free index of a partial array is unknown. */
+			continue;
 		} else {
 			value = zend_hash_next_index_insert(Z_ARR_P(result), value);
 		}
@@ -574,12 +577,15 @@ static inline zend_result ct_eval_add_array_unpack(zval *result, const zval *arr
 static inline zend_result ct_eval_assign_dim(zval *result, zval *value, const zval *key) {
 	switch (Z_TYPE_P(result)) {
 		case IS_NULL:
-		case IS_FALSE:
 			array_init(result);
 			ZEND_FALLTHROUGH;
 		case IS_ARRAY:
 		case PARTIAL_ARRAY:
 			return ct_eval_add_array_elem(result, value, key);
+		case IS_FALSE:
+			/* "Automatic conversion of false to array is deprecated" is
+			 * emitted at run-time. */
+			return FAILURE;
 		case IS_STRING:
 			// TODO Before enabling this case, make sure ARRAY_DIM result op is correct
 #if 0
@@ -763,9 +769,6 @@ static inline zend_result ct_eval_array_key_exists(zval *result, const zval *op1
 	zval *value;
 
 	if (Z_TYPE_P(op2) != IS_ARRAY && !IS_PARTIAL_ARRAY(op2)) {
-		return FAILURE;
-	}
-	if (Z_TYPE_P(op1) != IS_STRING && Z_TYPE_P(op1) != IS_LONG && Z_TYPE_P(op1) != IS_NULL) {
 		return FAILURE;
 	}
 	if (fetch_array_elem(&value, op2, op1) == FAILURE) {

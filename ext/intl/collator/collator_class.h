@@ -22,14 +22,19 @@
 #include "../intl_error.h"
 #include "../intl_data.h"
 
-#include <unicode/ucol.h>
+#ifdef __cplusplus
+#include <unicode/coll.h>
+using icu::Collator;
+#else
+typedef void Collator;
+#endif
 
 typedef struct {
 	// error handling
 	intl_error  err;
 
 	// ICU collator
-	UCollator*      ucoll;
+	Collator*       ucoll;
 
 	zend_object     zo;
 

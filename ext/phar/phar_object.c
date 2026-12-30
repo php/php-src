@@ -164,14 +164,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 	const char *cwd;
 	zend_syntax_highlighter_ini syntax_highlighter_ini;
 	sapi_header_line ctr = {0};
-	size_t got;
+	ssize_t got;
 	zval dummy;
 	size_t name_len;
 	zend_file_handle file_handle;
 	zend_op_array *new_op_array;
 	zval result;
 	php_stream *fp;
-	zend_off_t position;
+	uint32_t position;
 
 	switch (code) {
 		case PHAR_MIME_PHPS:
@@ -217,16 +217,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 			position = 0;
 			phar_seek_efp(info, 0, SEEK_SET, 0, true);
 
-			do {
+			while (position < info->uncompressed_filesize) {
 				got = php_stream_read(fp, buf, MIN(8192, info->uncompressed_filesize - position));
-				if (got > 0) {
-					PHPWRITE(buf, got);
-					position += got;
-					if (position == (zend_off_t) info->uncompressed_filesize) {
-						break;
-					}
+				if (got <= 0) {
+					break;
 				}
-			} while (1);
+				PHPWRITE(buf, (size_t) got);
+				position += (uint32_t) got;
+			}
 
 			return PHAR_ACT_DO_EXIT;
 		case PHAR_MIME_PHP:
@@ -646,33 +644,34 @@ PHP_METHOD(Phar, webPhar)
 			pt = estrndup(Z_STRVAL_P(z_script_name), Z_STRLEN_P(z_script_name));
 
 		} else {
-			char *testit = sapi_getenv("SCRIPT_NAME", sizeof("SCRIPT_NAME")-1);
+			zend_string *testit = sapi_getenv("SCRIPT_NAME", sizeof("SCRIPT_NAME")-1);
 			if (!testit) {
 				goto finish;
 			}
 
-			pt = strstr(testit, basename);
+			pt = strstr(ZSTR_VAL(testit), basename);
 			if (!pt) {
-				efree(testit);
+				zend_string_release(testit);
 				goto finish;
 			}
 
-			path_info = sapi_getenv("PATH_INFO", sizeof("PATH_INFO")-1);
+			zend_string *zs_path_info = sapi_getenv("PATH_INFO", sizeof("PATH_INFO")-1);
 
-			if (path_info) {
-				entry = path_info;
-				entry_len = strlen(entry);
-				spprintf(&path_info, 0, "%s%s", testit, path_info);
+			if (zs_path_info) {
+				entry = estrdup(ZSTR_VAL(zs_path_info));
+				entry_len = strlen(entry); /* not ZSTR_LEN, b/c strdup truncates on nul */
+				spprintf(&path_info, 0, "%s%s", ZSTR_VAL(testit), ZSTR_VAL(zs_path_info));
 				free_pathinfo = 1;
+				zend_string_release(zs_path_info);
 			} else {
-				path_info = estrdup(testit);
+				path_info = estrdup(ZSTR_VAL(testit));
 				free_pathinfo = 1;
 				entry = estrndup("", 0);
 				entry_len = 0;
 			}
 
-			pt = estrndup(testit, (pt - testit) + (fname_len - (basename - fname)));
-			efree(testit);
+			pt = estrndup(ZSTR_VAL(testit), (pt - ZSTR_VAL(testit)) + (fname_len - (basename - fname)));
+			zend_string_release(testit);
 		}
 		not_cgi = 0;
 	} else {
@@ -766,7 +765,7 @@ PHP_METHOD(Phar, webPhar)
 			sapi_header_op(SAPI_HEADER_REPLACE, &ctr);
 
 			if (not_cgi) {
-				tmp = strstr(path_info, basename) + fname_len;
+				tmp = strstr(path_info, basename) + (fname_len - (basename - fname));
 				sa = *tmp;
 				*tmp = '\0';
 			}
@@ -1360,7 +1359,7 @@ static phar_entry_data *phar_build_entry_data(zend_string *fname, char *path, si
 		}
 
 		/* Sanity check bounds. See GH-14141. */
-		if (ZEND_LONG_UINT_OVFL(Z_LVAL(rv))) {
+		if (!ZEND_IN_RANGE_OF(Z_LVAL(rv), uint32_t)) {
 			*error = estrdup("timestamp is limited to 32-bit");
 			return NULL;
 		}
@@ -1407,7 +1406,7 @@ static int phar_build(zend_object_iterator *iter, void *puser) /* {{{ */
 		case IS_STRING:
 			break;
 		case IS_RESOURCE:
-			php_stream_from_zval_no_verify(fp, value);
+			php_stream_from_res_no_verify(fp, Z_RES_P(value));
 
 			if (!fp) {
 				zend_throw_exception_ex(spl_ce_BadMethodCallException, 0, "Iterator %pS returned an invalid stream handle", ce->name);
@@ -2106,7 +2105,7 @@ static zend_object *phar_rename_archive(phar_archive_data **sphar, char *ext) /*
 				phar = pphar;
 				/* NOTE: this phar is now reused, so the refcount must be increased. */
 				phar->refcount++;
-				newpath = old_path;
+				newpath = phar->fname;
 				goto its_ok;
 			}
 		}
@@ -2849,7 +2848,7 @@ PHP_METHOD(Phar, setStub)
 			RETURN_THROWS();
 		}
 
-		if ((php_stream_from_zval_no_verify(stream, zstub)) != NULL) {
+		if ((php_stream_from_res_no_verify(stream, Z_RES_P(zstub))) != NULL) {
 			if (phar_obj->archive->is_persistent && FAILURE == phar_copy_on_write(&(phar_obj->archive))) {
 				zend_throw_exception_ex(phar_ce_PharException, 0, "phar \"%pS\" is persistent, unable to copy on write", phar_obj->archive->fname);
 				RETURN_THROWS();
@@ -2989,10 +2988,10 @@ PHP_METHOD(Phar, setDefaultStub)
 PHP_METHOD(Phar, setSignatureAlgorithm)
 {
 	zend_long algo;
-	char *error, *key = NULL;
-	size_t key_len = 0;
+	char *error;
+	zend_string *key = NULL;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|s!", &algo, &key, &key_len) != SUCCESS) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|S!", &algo, &key) != SUCCESS) {
 		RETURN_THROWS();
 	}
 
@@ -3018,8 +3017,10 @@ PHP_METHOD(Phar, setSignatureAlgorithm)
 			}
 			phar_obj->archive->sig_flags = (uint32_t)algo;
 			phar_obj->archive->is_modified = 1;
-			PHAR_G(openssl_privatekey) = key;
-			PHAR_G(openssl_privatekey_len) = key_len;
+			if (PHAR_G(openssl_privatekey)) {
+				zend_string_release(PHAR_G(openssl_privatekey));
+			}
+			PHAR_G(openssl_privatekey) = key ? zend_string_copy(key) : NULL;
 
 			phar_flush(phar_obj->archive, &error);
 			if (error) {
@@ -3095,7 +3096,7 @@ static int phar_set_compression(zval *zv, void *argument) /* {{{ */
 	phar_entry_info *entry = (phar_entry_info *)Z_PTR_P(zv);
 	uint32_t compress = *(uint32_t *)argument;
 
-	if (entry->is_deleted) {
+	if (entry->is_deleted || (entry->flags & PHAR_ENT_COMPRESSION_MASK) == compress) {
 		return ZEND_HASH_APPLY_KEEP;
 	}
 
@@ -3103,6 +3104,30 @@ static int phar_set_compression(zval *zv, void *argument) /* {{{ */
 	entry->flags &= ~PHAR_ENT_COMPRESSION_MASK;
 	entry->flags |= compress;
 	entry->is_modified = 1;
+	return ZEND_HASH_APPLY_KEEP;
+}
+/* }}} */
+
+typedef struct {
+	uint32_t compress;
+	char *error;
+} phar_compression_args;
+
+static int phar_decompress_for_compression_change(zval *zv, void *argument) /* {{{ */
+{
+	phar_entry_info *entry = (phar_entry_info *)Z_PTR_P(zv);
+	phar_compression_args *args = (phar_compression_args *)argument;
+	uint32_t current = entry->flags & PHAR_ENT_COMPRESSION_MASK;
+
+	if (entry->is_deleted || entry->is_dir || !current || current == args->compress) {
+		return ZEND_HASH_APPLY_KEEP;
+	}
+
+	/* phar_flush() would otherwise copy the old compressed bytes as the new contents */
+	if (FAILURE == phar_open_entry_fp(entry, &args->error, 0)) {
+		return ZEND_HASH_APPLY_STOP;
+	}
+
 	return ZEND_HASH_APPLY_KEEP;
 }
 /* }}} */
@@ -3133,9 +3158,18 @@ static int phar_test_compression(zval *zv, void *argument) /* {{{ */
 }
 /* }}} */
 
-static void pharobj_set_compression(HashTable *manifest, uint32_t compress) /* {{{ */
+static zend_result pharobj_set_compression(HashTable *manifest, uint32_t compress, char **error) /* {{{ */
 {
+	phar_compression_args args = { .compress = compress, .error = NULL };
+
+	zend_hash_apply_with_argument(manifest, phar_decompress_for_compression_change, &args);
+	if (args.error) {
+		*error = args.error;
+		return FAILURE;
+	}
+
 	zend_hash_apply_with_argument(manifest, phar_set_compression, &compress);
+	return SUCCESS;
 }
 /* }}} */
 
@@ -3326,7 +3360,11 @@ PHP_METHOD(Phar, compressFiles)
 		zend_throw_exception_ex(phar_ce_PharException, 0, "phar \"%pS\" is persistent, unable to copy on write", phar_obj->archive->fname);
 		RETURN_THROWS();
 	}
-	pharobj_set_compression(&phar_obj->archive->manifest, flags);
+	if (FAILURE == pharobj_set_compression(&phar_obj->archive->manifest, flags, &error)) {
+		zend_throw_exception_ex(spl_ce_BadMethodCallException, 0, "%s", error);
+		efree(error);
+		RETURN_THROWS();
+	}
 	phar_obj->archive->is_modified = 1;
 	phar_flush(phar_obj->archive, &error);
 
@@ -3365,7 +3403,11 @@ PHP_METHOD(Phar, decompressFiles)
 			zend_throw_exception_ex(phar_ce_PharException, 0, "phar \"%pS\" is persistent, unable to copy on write", phar_obj->archive->fname);
 			RETURN_THROWS();
 		}
-		pharobj_set_compression(&phar_obj->archive->manifest, PHAR_ENT_COMPRESSED_NONE);
+		if (FAILURE == pharobj_set_compression(&phar_obj->archive->manifest, PHAR_ENT_COMPRESSED_NONE, &error)) {
+			zend_throw_exception_ex(spl_ce_BadMethodCallException, 0, "%s", error);
+			efree(error);
+			RETURN_THROWS();
+		}
 	}
 
 	phar_obj->archive->is_modified = 1;
@@ -3453,9 +3495,23 @@ PHP_METHOD(Phar, copy)
 	newentry.filename = zend_string_copy(new_file);
 	newentry.fp_refcount = 0;
 
+	if (newentry.symlink) {
+		newentry.symlink = zend_string_copy(newentry.symlink);
+	}
+
+	if (newentry.tmp) {
+		newentry.tmp = estrdup(newentry.tmp);
+	}
+
 	if (oldentry->fp_type != PHAR_FP) {
 		if (FAILURE == phar_copy_entry_fp(oldentry, &newentry, &error)) {
 			zend_string_release(newentry.filename);
+			if (newentry.symlink) {
+				zend_string_release(newentry.symlink);
+			}
+			if (newentry.tmp) {
+				efree(newentry.tmp);
+			}
 			php_stream_close(newentry.fp);
 			zend_throw_exception_ex(phar_ce_PharException, 0, "%s", error);
 			efree(error);
@@ -4406,7 +4462,7 @@ PHP_METHOD(PharFileInfo, __construct)
 
 	if (phar_open_from_filename(ZSTR_VAL(arch), ZSTR_LEN(arch), NULL, REPORT_ERRORS, &phar_data, &error) == FAILURE) {
 		zend_string_release_ex(arch, false);
-		efree(entry);
+		zend_string_release_ex(entry, false);
 		if (error) {
 			zend_throw_exception_ex(spl_ce_RuntimeException, 0,
 				"Cannot open phar file '%s': %s", fname, error);

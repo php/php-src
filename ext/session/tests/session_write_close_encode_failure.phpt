@@ -3,12 +3,15 @@ session_write_close() closes the save handler when encoding the session data fai
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php
+include('skipif.inc');
+if (PHP_OS_FAMILY === 'Solaris') {
+    die("skip Solaris flock() uses per-process fcntl() locks");
+}
+?>
 --INI--
 session.use_cookies=0
 session.cache_limiter=
-session.serialize_handler=php
-session.save_handler=files
 --FILE--
 <?php
 ob_start();

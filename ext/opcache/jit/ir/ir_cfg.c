@@ -800,14 +800,14 @@ slow_case:
 			ir_list_push(&worklist, idom);
 			while (1) {
 				k--;
+				if (UNEXPECTED(k == 0)) {
+					// IR_ASSERT(0 && "Wrong blocks order: BB is before all its predecessors");
+					goto slow_case;
+				}
 				p++;
 				idom = *p;
 				if (idom < b) {
 					break;
-				}
-				if (UNEXPECTED(k == 0)) {
-					// IR_ASSERT(0 && "Wrong blocks order: BB is before all its predecessors");
-					goto slow_case;
 				}
 				ir_list_push(&worklist, idom);
 			}
@@ -1106,6 +1106,34 @@ static IR_NEVER_INLINE uint32_t ir_collect_irreducible_loops(ir_ctx *ctx, uint32
 	return loops;
 }
 
+static IR_NEVER_INLINE void ir_check_loop_entry_in_preds(ir_ctx *ctx, uint32_t hdr, ir_worklist *work)
+{
+	ir_block *blocks = ctx->cfg_blocks;
+	uint32_t *edges = ctx->cfg_edges;
+
+	ir_worklist_clear(work);
+	ir_bitset_incl(work->visited, blocks[hdr].idom);
+	ir_worklist_push(work, hdr);
+	while (ir_worklist_len(work)) {
+		uint32_t b = ir_worklist_pop(work);
+		ir_block *bb = &blocks[b];
+
+		if (bb->flags & IR_BB_ENTRY) {
+			blocks[hdr].flags |= IR_BB_LOOP_WITH_ENTRY_IN_PREDS;
+			break;
+		}
+
+		uint32_t *p = &edges[bb->predecessors];
+		uint32_t count = bb->predecessors_count;
+
+		for (; count > 0; p++, count--) {
+			if (!ir_dominates(blocks, hdr, *p)) {
+				ir_worklist_push(work, *p);
+			}
+		}
+	}
+}
+
 int ir_find_loops(ir_ctx *ctx)
 {
 	uint32_t b, j, n;
@@ -1295,6 +1323,10 @@ next:
 		b = loops;
 		do {
 			bb = &blocks[b];
+			if (ctx->entries_count
+			 && (bb->predecessors_count > 2 || (bb->flags & IR_BB_IRREDUCIBLE_LOOP))) {
+				ir_check_loop_entry_in_preds(ctx, b, &work);
+			}
 			b = bb->next_loop;
 			IR_ASSERT(bb->flags & IR_BB_LOOP_HEADER);
 			bb->loop_depth = (bb->loop_header) ? blocks[bb->loop_header].loop_depth + 1 : 1;
@@ -1565,7 +1597,7 @@ static int ir_schedule_blocks_bottom_up(ir_ctx *ctx)
 {
 	uint32_t max_edges_count = ctx->cfg_edges_count / 2;
 	uint32_t edges_count = 0;
-	uint32_t b, i, loop_depth;
+	uint32_t b, i, n, tail, end, loop_depth;
 	float *bb_freq, freq;
 	ir_block *bb;
 	ir_edge_info *edges, *e;
@@ -1826,7 +1858,7 @@ restart:
 	qsort(edges, edges_count, sizeof(ir_edge_info), ir_edge_info_cmp);
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_BB_SCHEDULE) {
+	if (ctx->debug_flags & IR_DEBUG_BB_SCHEDULE) {
 		ir_dump_edges(ctx, edges_count, edges);
 	}
 #endif
@@ -1875,7 +1907,7 @@ restart:
 	}
 
 #if IR_DEBUG_BB_SCHEDULE_GRAPH
-	if (ctx->flags & IR_DEBUG_BB_SCHEDULE) {
+	if (ctx->debug_flags & IR_DEBUG_BB_SCHEDULE) {
 		ir_dump_cfg_freq_graph(ctx, bb_freq, edges_count, edges, chains);
 	}
 #endif
@@ -1883,7 +1915,7 @@ restart:
 	ir_mem_free(bb_freq);
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_BB_SCHEDULE) {
+	if (ctx->debug_flags & IR_DEBUG_BB_SCHEDULE) {
 		ir_dump_chains(ctx, chains);
 	}
 #endif
@@ -1910,19 +1942,21 @@ restart:
 		}
 
 #ifdef IR_DEBUG
-		if (ctx->flags & IR_DEBUG_BB_SCHEDULE) {
+		if (ctx->debug_flags & IR_DEBUG_BB_SCHEDULE) {
 			ir_dump_chains(ctx, chains);
 		}
 #endif
 	}
 
 	/* 5. Align loop headers */
-	for (b = 1; b <= ctx->cfg_blocks_count; b++) {
-		if (chains[b].head == b) {
-			bb = &ctx->cfg_blocks[b];
-			if (bb->loop_depth) {
-				if (ir_should_align_loop(ctx, chains, b, bb)) {
-					bb->flags |= IR_BB_ALIGN_LOOP;
+	if (ctx->flags2 & IR_CFG_HAS_LOOPS) {
+		for (b = 1; b <= ctx->cfg_blocks_count; b++) {
+			if (chains[b].head == b) {
+				bb = &ctx->cfg_blocks[b];
+				if (bb->loop_depth) {
+					if (ir_should_align_loop(ctx, chains, b, bb)) {
+						bb->flags |= IR_BB_ALIGN_LOOP;
+					}
 				}
 			}
 		}
@@ -1938,35 +1972,52 @@ restart:
 		uint32_t dst = ir_chain_head(chains, e->to);
 		if (src != dst) {
 			if (dst == 1) {
-				ir_join_chains(chains, dst, src);
-			} else {
-				ir_join_chains(chains, src, dst);
+				dst = src;
+				src = 1;
 			}
+			ir_join_chains(chains, src, dst);
 		}
 	}
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_BB_SCHEDULE) {
+	if (ctx->debug_flags & IR_DEBUG_BB_SCHEDULE) {
 		ir_dump_chains(ctx, chains);
 	}
 #endif
 
 	/* 7. Form a final BB order */
-	count = 0;
-	for (b = 1; b <= ctx->cfg_blocks_count; b++) {
-		if (chains[b].head == b) {
-			uint32_t tail = chains[b].tail;
-			uint32_t i = b;
-			while (1) {
-				count++;
-				ctx->cfg_schedule[count] = i;
-				if (i == tail) break;
-				i = chains[i].next;
+	n = 0;
+	IR_ASSERT(chains[1].head == 1);
+	tail = chains[1].tail;
+	i = 1;
+	while (1) {
+		n++;
+		ctx->cfg_schedule[n] = i;
+		if (i == tail) break;
+		i = chains[i].next;
+	}
+	end = schedule_end - ctx->cfg_schedule;
+	if (n != end) {
+		ir_chain *chain;
+
+		count = ctx->cfg_blocks_count;
+		for (b = 2, chain = &chains[2]; b <= count; chain++, b++) {
+			if (chain->head == b) {
+				tail = chain->tail;
+				i = b;
+				while (1) {
+					n++;
+					ctx->cfg_schedule[n] = i;
+					if (i == tail) break;
+					i = chains[i].next;
+				}
+				if (n == end) {
+					break;
+				}
 			}
 		}
+		IR_ASSERT(n == end);
 	}
-
-	IR_ASSERT(ctx->cfg_schedule + count == schedule_end);
 	ctx->cfg_schedule[ctx->cfg_blocks_count + 1] = 0;
 
 	ir_mem_free(edges);

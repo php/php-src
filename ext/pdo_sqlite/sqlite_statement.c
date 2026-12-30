@@ -42,16 +42,41 @@ static int pdo_sqlite_stmt_dtor(pdo_stmt_t *stmt)
 	return 1;
 }
 
+static int pdo_sqlite_stmt_step(pdo_sqlite_stmt *S)
+{
+	int return_code;
+	bool bailout = false;
+
+	S->stepping = 1;
+	zend_try {
+		return_code = sqlite3_step(S->stmt);
+	} zend_catch {
+		bailout = true;
+	} zend_end_try();
+	S->stepping = 0;
+
+	if (bailout) {
+		zend_bailout();
+	}
+
+	return return_code;
+}
+
 static int pdo_sqlite_stmt_execute(pdo_stmt_t *stmt)
 {
 	pdo_sqlite_stmt *S = (pdo_sqlite_stmt*)stmt->driver_data;
+
+	if (S->stepping) {
+		zend_throw_error(NULL, "Cannot execute a PDOStatement while it is executing");
+		return 0;
+	}
 
 	if (stmt->executed && !S->done) {
 		sqlite3_reset(S->stmt);
 	}
 
 	S->done = 0;
-	switch (sqlite3_step(S->stmt)) {
+	switch (pdo_sqlite_stmt_step(S)) {
 		case SQLITE_ROW:
 			S->pre_fetched = 1;
 			php_pdo_stmt_set_column_count(stmt, sqlite3_data_count(S->stmt));
@@ -65,14 +90,40 @@ static int pdo_sqlite_stmt_execute(pdo_stmt_t *stmt)
 			return 1;
 
 		case SQLITE_ERROR:
-			sqlite3_reset(S->stmt);
-			ZEND_FALLTHROUGH;
 		case SQLITE_MISUSE:
 		case SQLITE_BUSY:
 		default:
+			sqlite3_reset(S->stmt);
 			pdo_sqlite_error_stmt(stmt);
 			return 0;
 	}
+}
+
+static void pdo_sqlite_release_string(void *value)
+{
+	zend_string_release(ZEND_CONTAINER_OF((char *) value, zend_string, val[0]));
+}
+
+static bool pdo_sqlite_bind_string(pdo_stmt_t *stmt, int index, zend_string *value, bool blob)
+{
+	pdo_sqlite_stmt *S = (pdo_sqlite_stmt *) stmt->driver_data;
+	int rc = SQLITE_TOOBIG;
+	if (EXPECTED(ZSTR_LEN(value) <= INT_MAX)) {
+		int length = (int) ZSTR_LEN(value);
+		zend_string_addref(value);
+		rc = blob
+			? sqlite3_bind_blob(S->stmt, index, ZSTR_VAL(value), length, pdo_sqlite_release_string)
+			: sqlite3_bind_text(S->stmt, index, ZSTR_VAL(value), length, pdo_sqlite_release_string);
+	}
+	if (rc != SQLITE_OK) {
+		if (rc == SQLITE_TOOBIG && sqlite3_bind_null(S->stmt, index) == SQLITE_OK) {
+			pdo_sqlite_error_stmt_code(stmt, SQLITE_TOOBIG);
+		} else {
+			pdo_sqlite_error_stmt(stmt);
+		}
+		return false;
+	}
+	return true;
 }
 
 static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *param,
@@ -83,6 +134,11 @@ static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_d
 
 	switch (event_type) {
 		case PDO_PARAM_EVT_EXEC_PRE:
+			if (S->stepping) {
+				zend_throw_error(NULL, "Cannot execute a PDOStatement while it is executing");
+				return 0;
+			}
+
 			if (stmt->executed && !S->done) {
 				sqlite3_reset(S->stmt);
 				S->done = 1;
@@ -118,7 +174,7 @@ static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_d
 							}
 						} else {
 							convert_to_long(parameter);
-#if ZEND_LONG_MAX > 2147483647
+#ifdef ZEND_ENABLE_ZVAL_LONG64
 							if (SQLITE_OK == sqlite3_bind_int64(S->stmt, param->paramno + 1, Z_LVAL_P(parameter))) {
 								return 1;
 							}
@@ -139,7 +195,7 @@ static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_d
 						}
 						if (Z_TYPE_P(parameter) == IS_RESOURCE) {
 							php_stream *stm = NULL;
-							php_stream_from_zval_no_verify(stm, parameter);
+							php_stream_from_res_no_verify(stm, Z_RES_P(parameter));
 							if (stm) {
 								zend_string *mem = php_stream_copy_to_mem(stm, PHP_STREAM_COPY_ALL, 0);
 								zval_ptr_dtor(parameter);
@@ -160,13 +216,7 @@ static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_d
 							}
 						}
 
-						if (SQLITE_OK == sqlite3_bind_blob(S->stmt, param->paramno + 1,
-								Z_STRVAL_P(parameter),
-								Z_STRLEN_P(parameter),
-								SQLITE_STATIC)) {
-							return 1;
-						}
-						return 0;
+						return pdo_sqlite_bind_string(stmt, param->paramno + 1, Z_STR_P(parameter), true);
 
 					case PDO_PARAM_STR:
 					default:
@@ -183,12 +233,7 @@ static int pdo_sqlite_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_d
 							if (!try_convert_to_string(parameter)) {
 								return 0;
 							}
-							if (SQLITE_OK == sqlite3_bind_text(S->stmt, param->paramno + 1,
-									Z_STRVAL_P(parameter),
-									Z_STRLEN_P(parameter),
-									SQLITE_STATIC)) {
-								return 1;
-							}
+							return pdo_sqlite_bind_string(stmt, param->paramno + 1, Z_STR_P(parameter), false);
 						}
 						pdo_sqlite_error_stmt(stmt);
 						return 0;
@@ -210,6 +255,10 @@ static int pdo_sqlite_stmt_fetch(pdo_stmt_t *stmt,
 	if (!S->stmt) {
 		return 0;
 	}
+	if (S->stepping) {
+		zend_throw_error(NULL, "Cannot fetch from a PDOStatement while it is executing");
+		return 0;
+	}
 	if (S->pre_fetched) {
 		S->pre_fetched = 0;
 		return 1;
@@ -217,7 +266,7 @@ static int pdo_sqlite_stmt_fetch(pdo_stmt_t *stmt,
 	if (S->done) {
 		return 0;
 	}
-	i = sqlite3_step(S->stmt);
+	i = pdo_sqlite_stmt_step(S);
 	switch (i) {
 		case SQLITE_ROW:
 			return 1;
@@ -274,20 +323,16 @@ static int pdo_sqlite_stmt_get_col(
 
 		case SQLITE_INTEGER: {
 			int64_t i = sqlite3_column_int64(S->stmt, colno);
-#if SIZEOF_ZEND_LONG < 8
-			if (i > ZEND_LONG_MAX || i < ZEND_LONG_MIN) {
+			if (!ZEND_IN_RANGE_OF(i, zend_long)) {
 				const char *text = (const char *) sqlite3_column_text(S->stmt, colno);
 				if (UNEXPECTED(!text)) {
 					pdo_sqlite_error_stmt(stmt);
 					return 0;
 				}
-				ZVAL_STRINGL(result,
-					text,
-					sqlite3_column_bytes(S->stmt, colno));
-				return 1;
+				ZVAL_STRINGL(result, text, sqlite3_column_bytes(S->stmt, colno));
+			} else {
+				ZVAL_LONG(result, i);
 			}
-#endif
-			ZVAL_LONG(result, i);
 			return 1;
 		}
 
@@ -375,6 +420,12 @@ static int pdo_sqlite_stmt_col_meta(pdo_stmt_t *stmt, zend_long colno, zval *ret
 static int pdo_sqlite_stmt_cursor_closer(pdo_stmt_t *stmt)
 {
 	pdo_sqlite_stmt *S = (pdo_sqlite_stmt*)stmt->driver_data;
+
+	if (S->stepping) {
+		zend_throw_error(NULL, "Cannot close the cursor of a PDOStatement while it is executing");
+		return 0;
+	}
+
 	sqlite3_reset(S->stmt);
 	return 1;
 }

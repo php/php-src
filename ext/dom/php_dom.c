@@ -170,6 +170,11 @@ bool dom_node_is_read_only(const xmlNode *node) {
 	}
 }
 
+PHP_DOM_EXPORT ZEND_COLD void php_dom_throw_read_only_node_error(php_libxml_ref_obj *document)
+{
+	php_dom_throw_error_with_message(NO_MODIFICATION_ALLOWED_ERR, "Cannot modify a node while an XPath evaluation or XSLT transformation that uses it is in progress", dom_get_strict_error(document));
+}
+
 bool dom_node_children_valid(const xmlNode *node) {
 	switch (node->type) {
 		case XML_DOCUMENT_TYPE_NODE:
@@ -432,6 +437,15 @@ zval *dom_write_property(zend_object *object, zend_string *name, zval *value, vo
 			return &EG(error_zval);
 		}
 
+		if (UNEXPECTED(obj->document == NULL || obj->document->read_only_depth > 0)
+		 && (instanceof_function(object->ce, dom_node_class_entry) || instanceof_function(object->ce, dom_modern_node_class_entry))) {
+			const xmlNode *nodep = dom_object_get_node(obj);
+			if (nodep != NULL && nodep->type != XML_DOCUMENT_NODE && nodep->type != XML_HTML_DOCUMENT_NODE
+			 && dom_throw_if_node_read_only(obj->document, nodep)) {
+				return value;
+			}
+		}
+
 		ZEND_ASSERT(prop && ZEND_TYPE_IS_SET(prop->type));
 		zval tmp;
 		ZVAL_COPY(&tmp, value);
@@ -482,7 +496,7 @@ static void dom_unset_property(zend_object *object, zend_string *member, void **
 	dom_object *obj = php_dom_obj_from_obj(object);
 
 	if (obj->prop_handler != NULL && zend_hash_exists(obj->prop_handler, member)) {
-		zend_throw_error(NULL, "Cannot unset %s::$%s", ZSTR_VAL(object->ce->name), ZSTR_VAL(member));
+		zend_throw_error(NULL, "Cannot unset %pS::$%pS", object->ce->name, member);
 		return;
 	}
 
@@ -660,9 +674,11 @@ static zend_object *dom_objects_store_clone_obj(zend_object *zobject) /* {{{ */
 			xmlNodePtr cloned_node = dom_clone_node(php_dom_ns_mapper_from_private(private_data), node, node->doc, true);
 			if (cloned_node != NULL) {
 				dom_update_refcount_after_clone(intern, node, clone, cloned_node);
-			}
-			if (private_data != NULL) {
-				clone->document->private_data = php_dom_libxml_private_data_header(private_data);
+				if (private_data != NULL) {
+					clone->document->private_data = php_dom_libxml_private_data_header(private_data);
+				}
+			} else if (private_data != NULL && (node->type == XML_DOCUMENT_NODE || node->type == XML_HTML_DOCUMENT_NODE)) {
+				php_dom_private_data_destroy(private_data);
 			}
 		}
 	}
@@ -1259,7 +1275,7 @@ PHP_MINIT_FUNCTION(dom)
 	DOM_REGISTER_PROP_HANDLER(&dom_modern_notation_prop_handlers, "publicId", dom_notation_public_id_read, NULL);
 	DOM_REGISTER_PROP_HANDLER(&dom_modern_notation_prop_handlers, "systemId", dom_notation_system_id_read, NULL);
 	zend_hash_merge(&dom_modern_notation_prop_handlers, &dom_modern_node_prop_handlers, NULL, false);
-	zend_hash_add_new_ptr(&classes, dom_modern_notation_class_entry->name, &dom_modern_node_prop_handlers);
+	zend_hash_add_new_ptr(&classes, dom_modern_notation_class_entry->name, &dom_modern_notation_prop_handlers);
 
 	dom_entity_class_entry = register_class_DOMEntity(dom_node_class_entry);
 	dom_entity_class_entry->create_object = dom_objects_new;
@@ -2307,7 +2323,7 @@ static bool dom_nodemap_or_nodelist_process_offset_as_named(zval *offset, zend_l
 static zval *dom_nodelist_read_dimension(zend_object *object, zval *offset, int type, zval *rv)
 {
 	if (UNEXPECTED(!offset)) {
-		zend_throw_error(NULL, "Cannot access %s without offset", ZSTR_VAL(object->ce->name));
+		zend_throw_error(NULL, "Cannot access %pS without offset", object->ce->name);
 		return NULL;
 	}
 
@@ -2348,6 +2364,15 @@ void dom_remove_all_children(xmlNodePtr nodep)
 		nodep->children = NULL;
 		nodep->last = NULL;
 	}
+}
+
+xmlAttrPtr dom_set_attribute_value(xmlNodePtr element, xmlNsPtr ns, const xmlChar *name, const xmlChar *value)
+{
+	xmlAttrPtr existing = xmlHasNsProp(element, name, ns == NULL ? NULL : ns->href);
+	if (existing != NULL && existing->type != XML_ATTRIBUTE_DECL) {
+		node_list_unlink(existing->children);
+	}
+	return xmlSetNsProp(element, ns, name, value);
 }
 
 void php_dom_get_content_into_zval(const xmlNode *nodep, zval *return_value, bool null_on_failure)
@@ -2399,7 +2424,7 @@ void php_dom_get_content_into_zval(const xmlNode *nodep, zval *return_value, boo
 static zval *dom_nodemap_read_dimension(zend_object *object, zval *offset, int type, zval *rv)
 {
 	if (UNEXPECTED(!offset)) {
-		zend_throw_error(NULL, "Cannot access %s without offset", ZSTR_VAL(object->ce->name));
+		zend_throw_error(NULL, "Cannot access %pS without offset", object->ce->name);
 		return NULL;
 	}
 
@@ -2413,7 +2438,7 @@ static zval *dom_nodemap_read_dimension(zend_object *object, zval *offset, int t
 	}
 
 	/* see PHP_METHOD(DOMNamedNodeMap, item) */
-	if (UNEXPECTED(lval < 0 || ZEND_LONG_INT_OVFL(lval))) {
+	if (UNEXPECTED(lval < 0 || !ZEND_IN_RANGE_OF(lval, int))) {
 		zend_value_error("must be between 0 and %d", INT_MAX);
 		return NULL;
 	}
@@ -2443,7 +2468,7 @@ static int dom_nodemap_has_dimension(zend_object *object, zval *member, int chec
 static zval *dom_modern_nodemap_read_dimension(zend_object *object, zval *offset, int type, zval *rv)
 {
 	if (UNEXPECTED(!offset)) {
-		zend_throw_error(NULL, "Cannot append to %s", ZSTR_VAL(object->ce->name));
+		zend_throw_error(NULL, "Cannot append to %pS", object->ce->name);
 		return NULL;
 	}
 

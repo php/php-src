@@ -1,5 +1,5 @@
 --TEST--
-stream_get_meta_data() on a udp socket
+stream_get_meta_data() on a TCP socket
 --FILE--
 <?php
 

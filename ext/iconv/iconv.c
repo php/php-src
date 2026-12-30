@@ -23,6 +23,7 @@
 #include "main/php_output.h"
 #include "SAPI.h"
 #include "php_ini.h"
+#include "zend_attributes.h"
 
 #include <stdlib.h>
 #include <errno.h>
@@ -2091,6 +2092,9 @@ PHP_FUNCTION(iconv_mime_encode)
 
 		if ((pzval = zend_hash_str_find_deref(Z_ARRVAL_P(pref), "line-length", sizeof("line-length") - 1)) != NULL) {
 			line_len = zval_get_long(pzval);
+			if (line_len < 0) {
+				line_len = 0;
+			}
 		}
 
 		if ((pzval = zend_hash_str_find_deref(Z_ARRVAL_P(pref), "line-break-chars", sizeof("line-break-chars") - 1)) != NULL) {

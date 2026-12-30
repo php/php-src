@@ -94,6 +94,12 @@ zend_class_entry *php_session_update_timestamp_iface_entry;
 		return FAILURE; \
 	}
 
+#define SESSION_CHECK_UPLOAD_PROGRESS_STATE \
+	if (PS(rfc1867_enabled) && stage == ZEND_INI_STAGE_RUNTIME) { \
+		zend_throw_error(NULL, "Session ini settings cannot be changed at runtime when session.upload_progress.enabled is On");	\
+		return FAILURE;													\
+	}
+
 #define SESSION_FORBIDDEN_CHARS "=,;.[ \t\r\n\013\014"
 #define SESSION_FORBIDDEN_CHARS_FOR_ERROR_MSG "=,;.[ \\t\\r\\n\\013\\014"
 
@@ -125,9 +131,10 @@ static inline void php_rinit_session_globals(void)
 	PS(mod_user_uses_object_methods_as_handlers) = false;
 	PS(define_sid) = true;
 	PS(session_vars) = NULL;
-	PS(module_number) = my_module_number;
 	PS(in_rfc1867_update) = false;
 	ZVAL_UNDEF(&PS(http_session_vars));
+	PS(session_started_filename) = NULL;
+	PS(session_started_lineno) = 0;
 }
 
 static inline void php_session_headers_already_sent_error(int severity, const char *message) {
@@ -388,14 +395,14 @@ static zend_result php_session_valid_key_len(const char *key, size_t key_len)
 }
 
 /* Validate the full zend_string, including embedded NUL bytes. */
-zend_result php_session_valid_key_ex(const zend_string *key)
+PHPAPI zend_result php_session_valid_key_ex(const zend_string *key)
 {
 	return php_session_valid_key_len(ZSTR_VAL(key), ZSTR_LEN(key));
 }
 
 /* C-string compatibility wrapper. Callers that have a zend_string should use
  * php_session_valid_key_ex() instead. */
-PHPAPI zend_result php_session_valid_key(const char *key)
+ZEND_ATTRIBUTE_DEPRECATED PHPAPI zend_result php_session_valid_key(const char *key)
 {
 	return php_session_valid_key_len(key, strlen(key));
 }
@@ -409,18 +416,6 @@ static zend_long php_session_gc(bool immediate)
 	if ((PS(mod_data) || PS(mod_user_implemented))) {
 		/* Use probability-based GC if not forced and probability is configured */
 		if (!collect && PS(gc_probability) > 0) {
-			/* Seed lazily on first GC draw per process. */
-			if (UNEXPECTED(!PS(random_seeded))) {
-				php_random_uint128_t seed;
-				if (php_random_bytes_silent(&seed, sizeof(seed)) == FAILURE) {
-					seed = php_random_uint128_constant(
-						php_random_generate_fallback_seed(),
-						php_random_generate_fallback_seed()
-					);
-				}
-				php_random_pcgoneseq128xslrr64_seed128(PS(random).state, seed);
-				PS(random_seeded) = true;
-			}
 			collect = php_random_range(PS(random), 0, PS(gc_divisor) - 1) < PS(gc_probability);
 		}
 
@@ -434,12 +429,19 @@ static zend_long php_session_gc(bool immediate)
 static zend_result php_session_initialize(void)
 {
 	zend_string *val = NULL;
+	bool is_new_id = false;
 
 	PS(session_status) = php_session_active;
 
 	if (!PS(mod)) {
 		PS(session_status) = php_session_disabled;
 		php_error_docref(NULL, E_WARNING, "No storage module chosen - failed to initialize session");
+		return FAILURE;
+	}
+
+	if (!PS(serializer)) {
+		PS(session_status) = php_session_disabled;
+		php_error_docref(NULL, E_WARNING, "No session serializer chosen - failed to initialize session");
 		return FAILURE;
 	}
 
@@ -468,6 +470,7 @@ static zend_result php_session_initialize(void)
 			}
 			return FAILURE;
 		}
+		is_new_id = true;
 		if (PS(use_cookies)) {
 			PS(send_cookie) = true;
 		}
@@ -484,6 +487,7 @@ static zend_result php_session_initialize(void)
 			}
 			return FAILURE;
 		}
+		is_new_id = true;
 		if (PS(use_cookies)) {
 			PS(send_cookie) = true;
 		}
@@ -513,7 +517,8 @@ static zend_result php_session_initialize(void)
 		PS(session_vars) = NULL;
 	}
 	if (val) {
-		if (PS(lazy_write)) {
+		/* A new ID has no stored record yet, so lazy_write must not skip the write */
+		if (PS(lazy_write) && !is_new_id) {
 			PS(session_vars) = zend_string_copy(val);
 		}
 		php_session_decode(val);
@@ -607,6 +612,7 @@ static PHP_INI_MH(OnUpdateSaveHandler)
 	const ps_module *new_module;
 	int err_type = E_ERROR;
 
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -641,6 +647,7 @@ static PHP_INI_MH(OnUpdateSerializer)
 {
 	const ps_serializer *new_serializer;
 
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -669,6 +676,7 @@ static PHP_INI_MH(OnUpdateSerializer)
 
 static PHP_INI_MH(OnUpdateSaveDir)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -704,6 +712,7 @@ static PHP_INI_MH(OnUpdateSaveDir)
 
 static PHP_INI_MH(OnUpdateName)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -734,6 +743,7 @@ static PHP_INI_MH(OnUpdateName)
 
 static PHP_INI_MH(OnUpdateCookieLifetime)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -763,6 +773,7 @@ static PHP_INI_MH(OnUpdateCookieLifetime)
 
 static PHP_INI_MH(OnUpdateSessionLong)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -771,6 +782,7 @@ static PHP_INI_MH(OnUpdateSessionLong)
 
 static PHP_INI_MH(OnUpdateSessionStr)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -816,6 +828,7 @@ static PHP_INI_MH(OnUpdateSessionCookieDomain)
 
 static PHP_INI_MH(OnUpdateSessionSameSite)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -830,6 +843,7 @@ static PHP_INI_MH(OnUpdateSessionSameSite)
 
 static PHP_INI_MH(OnUpdateSessionBool)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -841,6 +855,7 @@ static PHP_INI_MH(OnUpdateSidLength)
 	zend_long val;
 	char *endptr = NULL;
 
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -865,6 +880,7 @@ static PHP_INI_MH(OnUpdateSidBits)
 	zend_long val;
 	char *endptr = NULL;
 
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -886,6 +902,7 @@ static PHP_INI_MH(OnUpdateSidBits)
 
 static PHP_INI_MH(OnUpdateSessionGcProbability)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -904,6 +921,7 @@ static PHP_INI_MH(OnUpdateSessionGcProbability)
 
 static PHP_INI_MH(OnUpdateSessionDivisor)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -944,6 +962,7 @@ static PHP_INI_MH(OnUpdateRfc1867Freq)
 
 static PHP_INI_MH(OnUpdateUseOnlyCookies)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -959,6 +978,7 @@ static PHP_INI_MH(OnUpdateUseOnlyCookies)
 
 static PHP_INI_MH(OnUpdateUseTransSid)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -974,6 +994,7 @@ static PHP_INI_MH(OnUpdateUseTransSid)
 
 static PHP_INI_MH(OnUpdateRefererCheck)
 {
+	SESSION_CHECK_UPLOAD_PROGRESS_STATE;
 	SESSION_CHECK_ACTIVE_STATE;
 	SESSION_CHECK_OUTPUT_STATE;
 
@@ -1020,7 +1041,7 @@ PHP_INI_BEGIN()
 
 	/* Upload progress */
 	STD_PHP_INI_BOOLEAN("session.upload_progress.enabled",
-	                                                "1",     ZEND_INI_PERDIR, OnUpdateBool,        rfc1867_enabled, php_ps_globals, ps_globals)
+	                                                "0",     ZEND_INI_PERDIR, OnUpdateBool,        rfc1867_enabled, php_ps_globals, ps_globals)
 	STD_PHP_INI_BOOLEAN("session.upload_progress.cleanup",
 	                                                "1",     ZEND_INI_PERDIR, OnUpdateBool,        rfc1867_cleanup, php_ps_globals, ps_globals)
 	STD_PHP_INI_ENTRY("session.upload_progress.prefix",
@@ -1087,16 +1108,18 @@ PS_SERIALIZER_DECODE_FUNC(php_serialize)
 	result = php_var_unserialize(
 		&session_vars, (const unsigned char **)&val, (const unsigned char *)endptr, &var_hash);
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
+	if (result) {
+		const zval *data = &session_vars;
+		ZVAL_DEREF(data);
+		result = Z_TYPE_P(data) == IS_ARRAY;
+	}
 	if (!result) {
 		zval_ptr_dtor(&session_vars);
-		ZVAL_NULL(&session_vars);
+		array_init(&session_vars);
 	}
 
 	if (!Z_ISUNDEF(PS(http_session_vars))) {
 		zval_ptr_dtor(&PS(http_session_vars));
-	}
-	if (Z_TYPE(session_vars) == IS_NULL) {
-		array_init(&session_vars);
 	}
 	ZVAL_NEW_REF(&PS(http_session_vars), &session_vars);
 	Z_ADDREF_P(&PS(http_session_vars));
@@ -1693,7 +1716,7 @@ static void proposed_session_id_to_session_id(const zval *proposed_session_id) {
 
 PHPAPI zend_result php_session_reset_id(void)
 {
-	int module_number = PS(module_number);
+	int module_number = my_module_number;
 	zval *sid, *data, *potential_session_id;
 	bool apply_trans_sid;
 
@@ -1809,7 +1832,7 @@ PHPAPI zend_result php_session_start(void)
 	 * variables will be available.
 	 * URL/POST session ID may be used when use_only_cookies=Off.
 	 * session.use_strict_mode=On prevents session adoption.
-	 * Session based file upload progress uses non-cookie ID.
+	 * Session based file upload progress respects use_only_cookies.
 	 */
 
 	if (!PS(id)) {
@@ -2994,6 +3017,7 @@ static PHP_GINIT_FUNCTION(ps)
 	ps_globals->serializer = NULL;
 	ps_globals->mod_data = NULL;
 	ps_globals->in_rfc1867_update = false;
+	ps_globals->rfc1867_enabled = false;
 	ps_globals->session_status = php_session_none;
 	ps_globals->default_mod = NULL;
 	ps_globals->mod_user_implemented = false;
@@ -3019,7 +3043,15 @@ static PHP_GINIT_FUNCTION(ps)
 		.algo = &php_random_algo_pcgoneseq128xslrr64,
 		.state = &ps_globals->random_state,
 	};
-	ps_globals->random_seeded = false;
+
+	php_random_uint128_t seed;
+	if (php_random_bytes_silent(&seed, sizeof(seed)) == FAILURE) {
+		seed = php_random_uint128_constant(
+			php_random_generate_fallback_seed(),
+			php_random_generate_fallback_seed()
+		);
+	}
+	php_random_pcgoneseq128xslrr64_seed128(ps_globals->random.state, seed);
 }
 
 /* Interfaces extending the given one are not flattened into ce->interfaces before they are
@@ -3054,9 +3086,7 @@ static PHP_MINIT_FUNCTION(session)
 	zend_register_auto_global(zend_string_init_interned(ZEND_STRL("_SESSION"), true), false, NULL);
 
 	my_module_number = module_number;
-	PS(module_number) = module_number;
 
-	PS(session_status) = php_session_none;
 	REGISTER_INI_ENTRIES();
 
 #ifdef HAVE_LIBMM
@@ -3306,7 +3336,7 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 			if (data->name && data->value && value_len) {
 				size_t name_len = strlen(data->name);
 
-				if (zend_string_equals_cstr(PS(session_name), data->name, name_len)) {
+				if (!PS(use_only_cookies) && zend_string_equals_cstr(PS(session_name), data->name, name_len)) {
 					zval_ptr_dtor(&progress->sid);
 					ZVAL_STRINGL(&progress->sid, (*data->value), value_len);
 				} else if (zend_string_equals_cstr(PS(rfc1867_name), data->name, name_len)) {
@@ -3417,16 +3447,14 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 		case MULTIPART_EVENT_END: {
 			const multipart_event_end *data = event_data;
 
-			if (Z_TYPE(progress->sid) && progress->key.s) {
+			if (Z_TYPE(progress->sid) && progress->key.s && !Z_ISUNDEF(progress->data)) {
 				if (PS(rfc1867_cleanup)) {
 					php_session_rfc1867_cleanup(progress);
 				} else {
-					if (!Z_ISUNDEF(progress->data)) {
-						SEPARATE_ARRAY(&progress->data);
-						add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
-						Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
-						php_session_rfc1867_update(progress, true);
-					}
+					SEPARATE_ARRAY(&progress->data);
+					add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
+					Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
+					php_session_rfc1867_update(progress, true);
 				}
 				php_rshutdown_session_globals();
 			}
@@ -3454,6 +3482,13 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 	return retval;
 }
 
+static PHP_CINIT_FUNCTION(session)
+{
+	/* Give each child a distinct, widely separated GC sequence without requesting new entropy. */
+	uint64_t advance = (uint64_t) getpid() << 32;
+	php_random_pcgoneseq128xslrr64_advance(PS(random).state, advance);
+}
+
 zend_module_entry session_module_entry = {
 	STANDARD_MODULE_HEADER,
 	"session",
@@ -3462,11 +3497,12 @@ zend_module_entry session_module_entry = {
 	PHP_RINIT(session), PHP_RSHUTDOWN(session),
 	PHP_MINFO(session),
 	PHP_SESSION_VERSION,
-	PHP_MODULE_GLOBALS(ps),
+	PHP_MODULE_GLOBALS_EX(ps),
 	PHP_GINIT(ps),
 	NULL,
 	NULL,
-	STANDARD_MODULE_PROPERTIES_EX
+	STANDARD_MODULE_PROPERTIES_EX,
+	.child_init_func = PHP_CINIT(session)
 };
 
 #ifdef COMPILE_DL_SESSION

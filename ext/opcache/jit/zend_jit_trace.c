@@ -555,12 +555,8 @@ static zend_ssa *zend_jit_trace_build_ssa(const zend_op_array *op_array, zend_sc
 
 	jit_extension =
 		(zend_jit_op_array_trace_extension*)ZEND_FUNC_INFO(op_array);
-	jit_extension->func_info.num = 0;
-	jit_extension->func_info.flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
-		| ZEND_FUNC_JIT_ON_PROF_REQUEST
-		| ZEND_FUNC_JIT_ON_HOT_COUNTERS
-		| ZEND_FUNC_JIT_ON_HOT_TRACE;
-	memset(&jit_extension->func_info.ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
+	zend_jit_record_dirty_func_info(&jit_extension->func_info);
+	zend_jit_reset_func_info(&jit_extension->func_info);
 	ssa = &jit_extension->func_info.ssa;
 
 	if (JIT_G(opt_level) >= ZEND_JIT_LEVEL_OPT_FUNC) {
@@ -629,7 +625,6 @@ static zend_always_inline int zend_jit_trace_op_len(const zend_op *opline)
 		case ZEND_ASSIGN_OBJ_REF:
 		case ZEND_ASSIGN_STATIC_PROP_REF:
 		case ZEND_FRAMELESS_ICALL_3:
-		case ZEND_DECLARE_ATTRIBUTED_CONST:
 			return 2; /* OP_DATA */
 		case ZEND_RECV_INIT:
 			len = 1;
@@ -1981,6 +1976,7 @@ static zend_ssa *zend_jit_trace_build_tssa(zend_jit_trace_rec *trace_buffer, uin
 				case ZEND_IS_NOT_EQUAL:
 				case ZEND_IS_SMALLER:
 				case ZEND_IS_SMALLER_OR_EQUAL:
+				case ZEND_SPACESHIP:
 				case ZEND_CASE:
 				case ZEND_IS_IDENTICAL:
 				case ZEND_IS_NOT_IDENTICAL:
@@ -2403,6 +2399,7 @@ propagate_arg:
 				/* Add statically inferred restrictions */
 				if (ssa_ops[idx].op1_def >= 0) {
 					if (opline->opcode == ZEND_SEND_VAR_EX
+					 && opline->op2_type != IS_CONST
 					 && frame
 					 && frame->call
 					 && frame->call->func
@@ -2980,9 +2977,12 @@ static zend_jit_reg_var* zend_jit_trace_allocate_registers(zend_jit_trace_rec *t
 			if (support_opline
 			 && opline->opcode == ZEND_ASSIGN
 			 && opline->op1_type == IS_CV
-			 && ssa_op->op1_def >= 0
-			 && ssa->vars[ssa_op->op1_def].alias != NO_ALIAS) {
-				/* avoid register allocation in case of possibility of indirect modification*/
+			 && ((ssa_op->op1_def >= 0
+			   && ssa->vars[ssa_op->op1_def].alias != NO_ALIAS)
+			  || (p->op1_type != IS_UNKNOWN
+			   && (p->op1_type & IS_TRACE_REFERENCE)))) {
+				/* avoid register allocation in case of possibility of indirect modification
+				 * or assignment through a (possibly typed) reference */
 				support_opline = false;
 			}
 
@@ -3365,7 +3365,10 @@ static zend_jit_reg_var* zend_jit_trace_allocate_registers(zend_jit_trace_rec *t
 		} else if (p->stop >= ZEND_JIT_TRACE_STOP_LINK) {
 			for (i = 0; i < op_array->last_var + op_array->T; i++) {
 				int var = STACK_VAR(stack, i);
+				/* A side trace must define the variable, otherwise it may set ZREG_STORE on
+				 * variables inherited from the parent trace that are only stored when linking. */
 				if (var >= 0 && RA_HAS_REG(var)
+				 && ssa->vars[var].definition >= 0
 				 && !(RA_REG_FLAGS(var) & (ZREG_LOAD|ZREG_STORE|ZREG_LAST_USE))) {
 					RA_REG_FLAGS(var) |= ZREG_STORE;
 				}
@@ -3540,10 +3543,10 @@ static bool zend_jit_trace_stack_has_unstored_refs(zend_jit_trace_stack *stack, 
 
 	for (i = 0; i < stack_size; i++) {
 		if (STACK_REF(stack, i) && !(STACK_FLAGS(stack, i) & (ZREG_LOAD|ZREG_STORE))) {
-			return 1;
+			return true;
 		}
 	}
-	return 0;
+	return false;
 }
 
 static int zend_jit_trace_exit_needs_deoptimization(uint32_t trace_num, uint32_t exit_num)
@@ -4176,6 +4179,9 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 
 	JIT_G(current_trace) = trace_buffer;
 
+	/* A process killed while compiling may have left process-local data in shared func_infos */
+	zend_jit_reset_dirty_func_infos();
+
 	checkpoint = zend_arena_checkpoint(CG(arena));
 
 	zend_try {
@@ -4541,7 +4547,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							ssa->var_info[ssa_op->result_def].type &= ~MAY_BE_GUARD;
 						} else if (opline->result_type != IS_UNUSED
 						 && (res_info & (MAY_BE_ANY|MAY_BE_GUARD)) == (MAY_BE_DOUBLE|MAY_BE_GUARD)
-						 && !(res_info & MAY_BE_STRING)) {
+						 && !(op1_info & MAY_BE_STRING)) {
 							ssa->var_info[ssa_op->result_def].type &= ~MAY_BE_GUARD;
 						}
 						goto done;
@@ -5452,6 +5458,17 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							goto jit_failure;
 						}
 						goto done;
+					case ZEND_SPACESHIP:
+						op1_info = OP1_INFO();
+						op2_info = OP2_INFO();
+						CHECK_OP1_TRACE_TYPE();
+						CHECK_OP2_TRACE_TYPE();
+						if (!zend_jit_spaceship(&ctx, opline,
+								op1_info, OP1_REG_ADDR(), op2_info, OP2_REG_ADDR(),
+								RES_REG_ADDR(), zend_may_throw(opline, ssa_op, op_array, ssa))) {
+							goto jit_failure;
+						}
+						goto done;
 					case ZEND_IS_EQUAL:
 					case ZEND_IS_NOT_EQUAL:
 					case ZEND_IS_SMALLER:
@@ -5761,6 +5778,46 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 							goto jit_failure;
 						}
 						goto done;
+					case ZEND_COALESCE:
+						if (!(opline->op1_type & (IS_TMP_VAR|IS_CV))
+						 /* COALESCE may have two identical successors due to DCE edge case.
+						  * In that case we cannot tell the branch directions apart. */
+						 || OP_JMP_ADDR(opline, opline->op2) == opline + 1) {
+							break;
+						}
+						op1_info = OP1_INFO();
+						CHECK_OP1_TRACE_TYPE();
+						if ((p+1)->op == ZEND_JIT_TRACE_VM || (p+1)->op == ZEND_JIT_TRACE_END) {
+							bool taken;
+							uint32_t refined_type_mask;
+
+							if ((p+1)->opline == OP_JMP_ADDR(opline, opline->op2)) {
+								taken = true;
+								refined_type_mask = op1_info & (MAY_BE_UNDEF|MAY_BE_NULL);
+							} else if ((p+1)->opline == opline + 1) {
+								taken = false;
+								refined_type_mask = op1_info & ((MAY_BE_ANY|MAY_BE_REF) - MAY_BE_NULL);
+							} else {
+								ZEND_UNREACHABLE();
+							}
+							if (!refined_type_mask) {
+								/* unconditional branch */
+								exit_addr = NULL;
+							} else {
+								/* Execute the other direction in VM or side trace. */
+								uint32_t exit_point = zend_jit_trace_get_exit_point(opline, 0);
+								exit_addr = zend_jit_trace_get_exit_addr(exit_point);
+								if (!exit_addr) {
+									goto jit_failure;
+								}
+							}
+							if (!zend_jit_coalesce(&ctx, opline, op1_info, OP1_ADDR(), RES_ADDR(), taken, exit_addr)) {
+								goto jit_failure;
+							}
+							goto done;
+						} else {
+							ZEND_UNREACHABLE();
+						}
 					case ZEND_JMP_FRAMELESS:
 						op1_info = OP1_INFO();
 						ZEND_ASSERT((p+1)->op == ZEND_JIT_TRACE_VM);
@@ -6059,7 +6116,9 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 					case ZEND_FETCH_OBJ_FUNC_ARG:
 						if (!JIT_G(current_frame)
 						 || !JIT_G(current_frame)->call
-						 || TRACE_FRAME_IS_LAST_SEND_BY_REF(JIT_G(current_frame)->call)) {
+						 || TRACE_FRAME_IS_LAST_SEND_BY_REF(JIT_G(current_frame)->call)
+						 || ((p+1)->op == ZEND_JIT_TRACE_END
+						  && (p+1)->stop == ZEND_JIT_TRACE_STOP_PROP_HOOK_CALL)) {
 							break;
 						}
 						if (!JIT_G(current_frame)->call->func
@@ -6172,7 +6231,8 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						 && (opline->op2_type == IS_CONST
 						  || (opline->op2_type == IS_UNUSED
 						   && ((opline->op2.num & ZEND_FETCH_CLASS_MASK) == ZEND_FETCH_CLASS_SELF
-						    || (opline->op2.num & ZEND_FETCH_CLASS_MASK) == ZEND_FETCH_CLASS_PARENT))))) {
+						    || (opline->op2.num & ZEND_FETCH_CLASS_MASK) == ZEND_FETCH_CLASS_PARENT
+						    || (opline->op2.num & ZEND_FETCH_CLASS_MASK) == ZEND_FETCH_CLASS_STATIC))))) {
 							break;
 						}
 						if (!zend_jit_fetch_static_prop(&ctx, opline, op_array)) {
@@ -6338,7 +6398,7 @@ static zend_vm_opcode_handler_t zend_jit_trace(zend_jit_trace_rec *trace_buffer,
 						if ((op1_info & (MAY_BE_ANY|MAY_BE_REF|MAY_BE_UNDEF)) != MAY_BE_ARRAY) {
 							break;
 						}
-						if (!zend_jit_fe_reset(&ctx, opline, op1_info)) {
+						if (!zend_jit_fe_reset(&ctx, opline, op1_info, p + 1)) {
 							goto jit_failure;
 						}
 						goto done;
@@ -7140,6 +7200,10 @@ done:
 						while (call_info) {
 							if (call_info->caller_init_opline == init_opline
 									&& !call_info->is_prototype) {
+								/* callee_info is only valid as long as the callee can't be re-linked */
+								if (zend_jit_may_be_modified(p->func, op_array)) {
+									break;
+								}
 								if (op_array->fn_flags & ZEND_ACC_TRAIT_CLONE) {
 									if (init_opline->opcode == ZEND_INIT_STATIC_METHOD_CALL
 									 && init_opline->op1_type != IS_CONST) {
@@ -7430,18 +7494,7 @@ jit_cleanup:;
 	}  zend_end_try();
 
 	/* Clean up used op_arrays */
-	while (num_op_arrays > 0) {
-		op_array = op_arrays[--num_op_arrays];
-		jit_extension =
-			(zend_jit_op_array_trace_extension*)ZEND_FUNC_INFO(op_array);
-
-	    jit_extension->func_info.num = 0;
-		jit_extension->func_info.flags &= ZEND_FUNC_JIT_ON_FIRST_EXEC
-			| ZEND_FUNC_JIT_ON_PROF_REQUEST
-			| ZEND_FUNC_JIT_ON_HOT_COUNTERS
-			| ZEND_FUNC_JIT_ON_HOT_TRACE;
-		memset(&jit_extension->func_info.ssa, 0, sizeof(zend_func_info) - offsetof(zend_func_info, ssa));
-	}
+	zend_jit_reset_dirty_func_infos();
 
 	zend_arena_release(&CG(arena), checkpoint);
 
@@ -7639,11 +7692,12 @@ static zend_jit_trace_stop zend_jit_compile_root_trace(zend_jit_trace_rec *trace
 
 				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
 				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
-
-				((zend_op*)opline)->handler = handler;
-
+				/* Bookkeeping first: reachable code needs its slot, and the JITED flag to be invalidated */
 				ZEND_JIT_TRACE_NUM++;
 				ZEND_OP_TRACE_INFO(opline, offset)->trace_flags |= ZEND_JIT_TRACE_JITED;
+				atomic_thread_fence(memory_order_release);
+
+				((zend_op*)opline)->handler = handler;
 
 				ret = ZEND_JIT_TRACE_STOP_COMPILED;
 			} else if (t->exit_count >= ZEND_JIT_TRACE_MAX_EXITS ||
@@ -7757,16 +7811,18 @@ static void zend_jit_stop_counter_handlers(void)
 	/* mprotect has an extreme overhead, avoid calls to it for every function. */
 	SHM_UNPROTECT();
 	if (!ZCSG(jit_counters_stopped)) {
-		ZCSG(jit_counters_stopped) = true;
 		for (uint32_t i = 0; i < ZCSG(hash).max_num_entries; i++) {
 			zend_accel_hash_entry *cache_entry;
-			for (cache_entry = ZCSG(hash).hash_table[i]; cache_entry; cache_entry = cache_entry->next) {
+			for (cache_entry = zend_accel_hash_load_entry(&ZCSG(hash).hash_table[i]); cache_entry; cache_entry = cache_entry->next) {
 				zend_persistent_script *script;
-				if (cache_entry->indirect) continue;
-				script = (zend_persistent_script *)cache_entry->data;
+				script = zend_accel_hash_direct_data(cache_entry);
+				if (!script) continue;
 				zend_jit_stop_persistent_script(script);
 			}
 		}
+		/* Set last, so the next call redoes a loop that a killed process left half done */
+		atomic_thread_fence(memory_order_release);
+		ZCSG(jit_counters_stopped) = true;
 	}
 	SHM_PROTECT();
 	zend_shared_alloc_unlock();
@@ -8198,6 +8254,8 @@ repeat:
 
 	/* Lock-free check if the root trace was already JIT-ed or blacklist-ed in another process */
 	if (ZEND_OP_TRACE_INFO(opline, offset)->trace_flags & (ZEND_JIT_TRACE_JITED|ZEND_JIT_TRACE_BLACKLISTED)) {
+		/* A process killed before installing the trace left the counting handler, which we re-enter */
+		++(*ZEND_OP_TRACE_INFO(opline, offset)->counter);
 		return 0;
 	}
 
@@ -8480,6 +8538,14 @@ static zend_jit_trace_stop zend_jit_compile_side_trace(zend_jit_trace_rec *trace
 					t->constants = constants;
 				}
 
+				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
+				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
+
+				zend_jit_traces[zend_jit_traces[parent_num].root].child_count++;
+				/* Reserve the slot before the code that refers to it becomes reachable */
+				ZEND_JIT_TRACE_NUM++;
+				atomic_thread_fence(memory_order_release);
+
 				zend_jit_link_side_trace(
 					zend_jit_traces[parent_num].code_start,
 					zend_jit_traces[parent_num].code_size,
@@ -8487,11 +8553,6 @@ static zend_jit_trace_stop zend_jit_compile_side_trace(zend_jit_trace_rec *trace
 					exit_num,
 					handler);
 
-				t->exit_counters = ZEND_JIT_EXIT_COUNTERS;
-				ZEND_JIT_EXIT_COUNTERS += t->exit_count;
-
-				zend_jit_traces[zend_jit_traces[parent_num].root].child_count++;
-				ZEND_JIT_TRACE_NUM++;
 				zend_jit_traces[parent_num].exit_info[exit_num].flags |= ZEND_JIT_EXIT_JITED;
 
 				ret = ZEND_JIT_TRACE_STOP_COMPILED;
@@ -8714,7 +8775,11 @@ abort:
 
 int ZEND_FASTCALL zend_jit_trace_exit(uint32_t exit_num, zend_jit_registers_buf *regs)
 {
+#ifdef ZREG_TRACE_NUM
+	uint32_t trace_num = (uint32_t) regs->gpr[ZREG_TRACE_NUM];
+#else
 	uint32_t trace_num = EG(jit_trace_num);
+#endif
 	zend_execute_data *execute_data = EG(current_execute_data);
 	const zend_op *orig_opline = EX(opline);
 	const zend_op *opline;
@@ -8861,7 +8926,7 @@ int ZEND_FASTCALL zend_jit_trace_exit(uint32_t exit_num, zend_jit_registers_buf 
 		return 1;
 	/* Lock-free check if the side trace was already JIT-ed or blacklist-ed in another process */
 	} else if (t->exit_info[exit_num].flags & (ZEND_JIT_EXIT_JITED|ZEND_JIT_EXIT_BLACKLISTED)) {
-		return 0;
+		return EX(opline) == zend_jit_traces[t->root].opline;
 	}
 
 	ZEND_ASSERT(EX(func)->type == ZEND_USER_FUNCTION);

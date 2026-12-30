@@ -15,8 +15,7 @@
 
 #include "php.h"
 #include "php_globals.h"
-#include "ext/standard/file.h"
-#include "ext/standard/flock_compat.h"
+#include "main/flock_compat.h"
 #ifdef HAVE_SYS_FILE_H
 #include <sys/file.h>
 #endif
@@ -247,13 +246,13 @@ typedef struct _php_userstream_data php_userstream_data_t;
 
 	}}} **/
 
-static zend_object* user_stream_create_object(struct php_user_stream_wrapper *uwrap, php_stream_context *context)
+static zend_object* user_stream_create_object(zend_class_entry *ce, php_stream_context *context)
 {
-	ZEND_ASSERT((uwrap->ce->ce_flags & ZEND_ACC_UNINSTANTIABLE) == 0);
+	ZEND_ASSERT((ce->ce_flags & ZEND_ACC_UNINSTANTIABLE) == 0);
 
 	zval object;
 	/* create an instance of our class */
-	if (object_init_ex(&object, uwrap->ce) == FAILURE) {
+	if (object_init_ex(&object, ce) == FAILURE) {
 		return NULL;
 	}
 
@@ -269,9 +268,9 @@ static zend_object* user_stream_create_object(struct php_user_stream_wrapper *uw
 		return NULL;
 	}
 
-	if (uwrap->ce->constructor) {
+	if (ce->constructor) {
 		zend_call_known_instance_method_with_0_params(
-			uwrap->ce->constructor, Z_OBJ(object), NULL);
+			ce->constructor, Z_OBJ(object), NULL);
 	}
 
 	return Z_OBJ(object);
@@ -288,12 +287,12 @@ static php_stream *user_wrapper_opener(php_stream_wrapper *wrapper, const char *
 	bool old_in_user_include;
 
 	/* Try to catch bad usage without preventing flexibility */
-	if (FG(user_stream_current_filename) != NULL && strcmp(filename, FG(user_stream_current_filename)) == 0) {
+	if (PG(user_stream_current_filename) != NULL && strcmp(filename, PG(user_stream_current_filename)) == 0) {
 		php_stream_wrapper_log_warn(wrapper, context, options,
 				RecursionDetected, "infinite recursion prevented");
 		return NULL;
 	}
-	FG(user_stream_current_filename) = filename;
+	PG(user_stream_current_filename) = filename;
 
 	/* if the user stream was registered as local and we are in include context,
 		we add allow_url_include restrictions to allow_url_fopen ones */
@@ -311,7 +310,7 @@ static php_stream *user_wrapper_opener(php_stream_wrapper *wrapper, const char *
 	/* zend_call_method_if_exists() may unregister the stream wrapper. Hold on to it. */
 	GC_ADDREF(us->wrapper->resource);
 
-	us->object = user_stream_create_object(uwrap, context);
+	us->object = user_stream_create_object(uwrap->ce, context);
 	if (!us->object) {
 		goto end;
 	}
@@ -331,8 +330,8 @@ static php_stream *user_wrapper_opener(php_stream_wrapper *wrapper, const char *
 	zval_ptr_dtor(&args[0]);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_log_warn(wrapper, context, options,NotImplemented,
-				"\"%s::" USERSTREAM_OPEN "\" is not implemented", ZSTR_VAL(us->wrapper->ce->name));
+		php_stream_wrapper_log_warn(wrapper, context, options, NotImplemented,
+				"\"%pS::" USERSTREAM_OPEN "\" is not implemented", us->wrapper->ce->name);
 		zval_ptr_dtor(&args[3]);
 		goto end;
 	}
@@ -356,14 +355,14 @@ static php_stream *user_wrapper_opener(php_stream_wrapper *wrapper, const char *
 	} else {
 		php_stream_wrapper_log_warn(wrapper, context, options,
 				UserspaceCallFailed,
-				"\"%s::" USERSTREAM_OPEN "\" call failed", ZSTR_VAL(us->wrapper->ce->name));
+				"\"%pS::" USERSTREAM_OPEN "\" call failed", us->wrapper->ce->name);
 	}
 
 	zval_ptr_dtor(&zretval);
 	zval_ptr_dtor(&args[3]);
 
 end:
-	FG(user_stream_current_filename) = NULL;
+	PG(user_stream_current_filename) = NULL;
 	PG(in_user_include) = old_in_user_include;
 	if (stream == NULL) {
 		if (us->object) {
@@ -393,19 +392,19 @@ static php_stream *user_wrapper_opendir(php_stream_wrapper *wrapper, const char 
 	php_stream *stream = NULL;
 
 	/* Try to catch bad usage without preventing flexibility */
-	if (FG(user_stream_current_filename) != NULL && strcmp(filename, FG(user_stream_current_filename)) == 0) {
+	if (PG(user_stream_current_filename) != NULL && strcmp(filename, PG(user_stream_current_filename)) == 0) {
 		php_stream_wrapper_log_warn(wrapper, context, options,
 				RecursionDetected, "infinite recursion prevented");
 		return NULL;
 	}
-	FG(user_stream_current_filename) = filename;
+	PG(user_stream_current_filename) = filename;
 
 	us = emalloc(sizeof(*us));
 	us->wrapper = uwrap;
 	/* zend_call_method_if_exists() may unregister the stream wrapper. Hold on to it. */
 	GC_ADDREF(us->wrapper->resource);
 
-	us->object = user_stream_create_object(uwrap, context);
+	us->object = user_stream_create_object(uwrap->ce, context);
 	if (!us->object) {
 		goto end;
 	}
@@ -421,8 +420,8 @@ static php_stream *user_wrapper_opendir(php_stream_wrapper *wrapper, const char 
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_wrapper_log_warn(wrapper, context, options, NotImplemented,
-				"\"%s::" USERSTREAM_DIR_OPEN "\" is not implemented",
-				ZSTR_VAL(us->wrapper->ce->name));
+				"\"%pS::" USERSTREAM_DIR_OPEN "\" is not implemented",
+				us->wrapper->ce->name);
 		goto end;
 	}
 	/* Exception occurred in call */
@@ -439,12 +438,12 @@ static php_stream *user_wrapper_opendir(php_stream_wrapper *wrapper, const char 
 	} else {
 		php_stream_wrapper_log_warn(wrapper, context, options,
 				UserspaceCallFailed,
-				"\"%s::" USERSTREAM_DIR_OPEN "\" call failed", ZSTR_VAL(us->wrapper->ce->name));
+				"\"%pS::" USERSTREAM_DIR_OPEN "\" call failed", us->wrapper->ce->name);
 	}
 	zval_ptr_dtor(&zretval);
 
 end:
-	FG(user_stream_current_filename) = NULL;
+	PG(user_stream_current_filename) = NULL;
 	if (stream == NULL) {
 		if (us->object) {
 			OBJ_RELEASE(us->object);
@@ -491,13 +490,13 @@ PHP_FUNCTION(stream_wrapper_register)
 	if (zend_hash_exists(php_stream_get_url_stream_wrappers_hash(), protocol)) {
 		php_stream_wrapper_warn(&uwrap->wrapper, NULL, REPORT_ERRORS,
 				WrapperRegistrationFailed,
-				"Protocol %s:// is already defined.", ZSTR_VAL(protocol));
+				"Protocol %pS:// is already defined.", protocol);
 	} else {
 		/* Hash doesn't exist so it must have been an invalid protocol scheme */
 		php_stream_wrapper_warn(&uwrap->wrapper, NULL, REPORT_ERRORS,
 				WrapperRegistrationFailed,
-				"Invalid protocol scheme specified. Unable to register wrapper class %s to %s://",
-				ZSTR_VAL(uwrap->ce->name), ZSTR_VAL(protocol));
+				"Invalid protocol scheme specified. Unable to register wrapper class %pS to %pS://",
+				uwrap->ce->name, protocol);
 	}
 
 	zend_list_delete(rsrc);
@@ -519,7 +518,7 @@ PHP_FUNCTION(stream_wrapper_unregister)
 		/* We failed */
 		php_stream_wrapper_warn(wrapper, NULL, REPORT_ERRORS,
 				WrapperUnregistrationFailed,
-				"Unable to unregister protocol %s://", ZSTR_VAL(protocol));
+				"Unable to unregister protocol %pS://", protocol);
 		RETURN_FALSE;
 	}
 
@@ -549,7 +548,7 @@ PHP_FUNCTION(stream_wrapper_restore)
 	if ((wrapper = zend_hash_find_ptr(global_wrapper_hash, protocol)) == NULL) {
 		php_stream_wrapper_warn_name(user_stream_wops.label, NULL, REPORT_ERRORS,
 				WrapperNotFound,
-				"%s:// never existed, nothing to restore", ZSTR_VAL(protocol));
+				"%pS:// never existed, nothing to restore", protocol);
 		RETURN_FALSE;
 	}
 
@@ -557,7 +556,7 @@ PHP_FUNCTION(stream_wrapper_restore)
 	if (wrapper_hash == global_wrapper_hash || zend_hash_find_ptr(wrapper_hash, protocol) == wrapper) {
 		php_stream_wrapper_notice(wrapper, NULL, REPORT_ERRORS,
 				WrapperRestorationFailed,
-				"%s:// was never changed, nothing to restore", ZSTR_VAL(protocol));
+				"%pS:// was never changed, nothing to restore", protocol);
 		RETURN_TRUE;
 	}
 
@@ -567,7 +566,7 @@ PHP_FUNCTION(stream_wrapper_restore)
 	if (php_register_url_stream_wrapper_volatile(protocol, wrapper) == FAILURE) {
 		php_stream_wrapper_warn(wrapper, NULL, REPORT_ERRORS,
 			WrapperRestorationFailed,
-			"Unable to restore original %s:// wrapper", ZSTR_VAL(protocol));
+			"Unable to restore original %pS:// wrapper", protocol);
 		RETURN_FALSE;
 	}
 
@@ -596,7 +595,7 @@ static ssize_t php_userstreamop_write(php_stream *stream, const char *buf, size_
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_WRITE " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_WRITE " is not implemented!", us->wrapper->ce->name);
 	}
 
 	stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
@@ -617,9 +616,9 @@ static ssize_t php_userstreamop_write(php_stream *stream, const char *buf, size_
 	/* don't allow strange buffer overruns due to bogus return */
 	if (didwrite > 0 && didwrite > count) {
 		php_stream_warn_nt(stream, UserspaceInvalidReturn,
-				"%s::" USERSTREAM_WRITE " wrote " ZEND_LONG_FMT " bytes more data than requested ("
+				"%pS::" USERSTREAM_WRITE " wrote " ZEND_LONG_FMT " bytes more data than requested ("
 						ZEND_LONG_FMT " written, " ZEND_LONG_FMT " max)",
-				ZSTR_VAL(us->wrapper->ce->name),
+				us->wrapper->ce->name,
 				(zend_long)(didwrite - count), (zend_long)didwrite, (zend_long)count);
 		didwrite = count;
 	}
@@ -650,7 +649,7 @@ static ssize_t php_userstreamop_read(php_stream *stream, char *buf, size_t count
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_READ " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_READ " is not implemented!", us->wrapper->ce->name);
 		goto err;
 	}
 
@@ -667,10 +666,10 @@ static ssize_t php_userstreamop_read(php_stream *stream, char *buf, size_t count
 	if (didread > 0) {
 		if (didread > count) {
 			php_stream_warn_nt(stream, UserspaceInvalidReturn,
-					"%s::" USERSTREAM_READ " - read " ZEND_LONG_FMT
+					"%pS::" USERSTREAM_READ " - read " ZEND_LONG_FMT
 							" bytes more data than requested (" ZEND_LONG_FMT " read, "
 							ZEND_LONG_FMT " max) - excess data will be lost",
-					ZSTR_VAL(us->wrapper->ce->name), (zend_long)(didread - count),
+					us->wrapper->ce->name, (zend_long)(didread - count),
 					(zend_long)didread, (zend_long)count);
 			didread = count;
 		}
@@ -688,8 +687,8 @@ static ssize_t php_userstreamop_read(php_stream *stream, char *buf, size_t count
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_EOF " is not implemented! Assuming EOF",
-				ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_EOF " is not implemented! Assuming EOF",
+				us->wrapper->ce->name);
 		stream->eof = 1;
 		goto err;
 	}
@@ -742,9 +741,15 @@ static int php_userstreamop_flush(php_stream *stream)
 
 	assert(us != NULL);
 
+	uint32_t orig_no_fclose = stream->flags & PHP_STREAM_FLAG_NO_FCLOSE;
+	stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
+
 	zend_string *func_name = ZSTR_INIT_LITERAL(USERSTREAM_FLUSH, false);
 	zend_result call_result = zend_call_method_if_exists(us->object, func_name, &retval, 0, NULL);
 	zend_string_release_ex(func_name, false);
+
+	stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
+	stream->flags |= orig_no_fclose;
 
 	int ret = call_result == SUCCESS && Z_TYPE(retval) != IS_UNDEF && zend_is_true(&retval) ? 0 : -1;
 
@@ -804,7 +809,7 @@ static int php_userstreamop_seek(php_stream *stream, zend_off_t offset, int when
 		ret = 0;
 	} else if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_TELL " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_TELL " is not implemented!", us->wrapper->ce->name);
 		ret = -1;
 	} else {
 		ret = -1;
@@ -869,7 +874,7 @@ static int php_userstreamop_stat(php_stream *stream, php_stream_statbuf *ssb)
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_STAT " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_STAT " is not implemented!", us->wrapper->ce->name);
 		return -1;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -897,8 +902,8 @@ static int user_stream_set_check_liveliness(php_stream *stream, const php_userst
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_EOF " is not implemented! Assuming EOF",
-				ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_EOF " is not implemented! Assuming EOF",
+				us->wrapper->ce->name);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -908,8 +913,8 @@ static int user_stream_set_check_liveliness(php_stream *stream, const php_userst
 		return Z_TYPE(retval) == IS_TRUE ? PHP_STREAM_OPTION_RETURN_ERR : PHP_STREAM_OPTION_RETURN_OK;
 	} else {
 		php_stream_warn(stream, UserspaceInvalidReturn,
-				"%s::" USERSTREAM_EOF " value must be of type bool, %s given",
-				ZSTR_VAL(us->wrapper->ce->name), zend_zval_value_name(&retval));
+				"%pS::" USERSTREAM_EOF " value must be of type bool, %s given",
+				us->wrapper->ce->name, zend_zval_value_name(&retval));
 		zval_ptr_dtor(&retval);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
@@ -951,7 +956,7 @@ static int user_stream_set_locking(php_stream *stream, const php_userstream_data
 			return PHP_STREAM_OPTION_RETURN_OK;
 		}
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_LOCK " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_LOCK " is not implemented!", us->wrapper->ce->name);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -964,8 +969,8 @@ static int user_stream_set_locking(php_stream *stream, const php_userstream_data
 	// TODO: ext/standard/tests/file/userstreams_004.phpt returns null implicitly for function
 	// Should this warn or not? And should this be considered an error?
 	//php_stream_warn(stream, UserspaceInvalidReturn,
-	//		"%s::" USERSTREAM_LOCK " value must be of type bool, %s given",
-	//		ZSTR_VAL(us->wrapper->ce->name), zend_zval_value_name(&retval));
+	//		"%pS::" USERSTREAM_LOCK " value must be of type bool, %s given",
+	//		us->wrapper->ce->name, zend_zval_value_name(&retval));
 	zval_ptr_dtor(&retval);
 	return PHP_STREAM_OPTION_RETURN_NOTIMPL;
 }
@@ -1000,7 +1005,7 @@ static int user_stream_set_truncation(php_stream *stream, const php_userstream_d
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_TRUNCATE " is not implemented!", ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_TRUNCATE " is not implemented!", us->wrapper->ce->name);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -1010,8 +1015,8 @@ static int user_stream_set_truncation(php_stream *stream, const php_userstream_d
 		return Z_TYPE(retval) == IS_TRUE ? PHP_STREAM_OPTION_RETURN_OK : PHP_STREAM_OPTION_RETURN_ERR;
 	} else {
 		php_stream_warn(stream, UserspaceInvalidReturn,
-				"%s::" USERSTREAM_TRUNCATE " value must be of type bool, %s given",
-				ZSTR_VAL(us->wrapper->ce->name), zend_zval_value_name(&retval));
+				"%pS::" USERSTREAM_TRUNCATE " value must be of type bool, %s given",
+				us->wrapper->ce->name, zend_zval_value_name(&retval));
 		zval_ptr_dtor(&retval);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
@@ -1044,8 +1049,8 @@ static int user_stream_set_option(php_stream *stream, const php_userstream_data_
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-				"%s::" USERSTREAM_SET_OPTION " is not implemented!",
-				ZSTR_VAL(us->wrapper->ce->name));
+				"%pS::" USERSTREAM_SET_OPTION " is not implemented!",
+				us->wrapper->ce->name);
 		return PHP_STREAM_OPTION_RETURN_ERR;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -1091,12 +1096,13 @@ static int php_userstreamop_set_option(php_stream *stream, int option, int value
 static int user_wrapper_unlink(php_stream_wrapper *wrapper, const char *url, int options, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[1];
 	int ret = 0;
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		return ret;
 	}
@@ -1112,8 +1118,8 @@ static int user_wrapper_unlink(php_stream_wrapper *wrapper, const char *url, int
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-				"%s::" USERSTREAM_UNLINK " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+				"%pS::" USERSTREAM_UNLINK " is not implemented!", ce->name);
 	} else if (Z_TYPE(zretval) == IS_FALSE || Z_TYPE(zretval) == IS_TRUE) {
 		ret = Z_TYPE(zretval) == IS_TRUE;
 	}
@@ -1128,12 +1134,13 @@ static int user_wrapper_rename(php_stream_wrapper *wrapper, const char *url_from
 							   int options, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[2];
 	int ret = 0;
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		return ret;
 	}
@@ -1150,8 +1157,8 @@ static int user_wrapper_rename(php_stream_wrapper *wrapper, const char *url_from
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-				"%s::" USERSTREAM_RENAME " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+				"%pS::" USERSTREAM_RENAME " is not implemented!", ce->name);
 	} else if (Z_TYPE(zretval) == IS_FALSE || Z_TYPE(zretval) == IS_TRUE) {
 		ret = Z_TYPE(zretval) == IS_TRUE;
 	}
@@ -1166,12 +1173,13 @@ static int user_wrapper_mkdir(php_stream_wrapper *wrapper, const char *url, int 
 							  int options, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[3];
 	int ret = 0;
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		return ret;
 	}
@@ -1188,8 +1196,8 @@ static int user_wrapper_mkdir(php_stream_wrapper *wrapper, const char *url, int 
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-				"%s::" USERSTREAM_MKDIR " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+				"%pS::" USERSTREAM_MKDIR " is not implemented!", ce->name);
 	} else if (Z_TYPE(zretval) == IS_FALSE || Z_TYPE(zretval) == IS_TRUE) {
 		ret = Z_TYPE(zretval) == IS_TRUE;
 	}
@@ -1204,12 +1212,13 @@ static int user_wrapper_rmdir(php_stream_wrapper *wrapper, const char *url,
 							  int options, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[2];
 	int ret = 0;
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		return ret;
 	}
@@ -1225,8 +1234,8 @@ static int user_wrapper_rmdir(php_stream_wrapper *wrapper, const char *url,
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-				"%s::" USERSTREAM_RMDIR " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+				"%pS::" USERSTREAM_RMDIR " is not implemented!", ce->name);
 	} else if (Z_TYPE(zretval) == IS_FALSE || Z_TYPE(zretval) == IS_TRUE) {
 		ret = Z_TYPE(zretval) == IS_TRUE;
 	}
@@ -1241,6 +1250,7 @@ static int user_wrapper_metadata(php_stream_wrapper *wrapper, const char *url, i
 								 void *value, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[3];
 	int ret = 0;
@@ -1271,7 +1281,7 @@ static int user_wrapper_metadata(php_stream_wrapper *wrapper, const char *url, i
 	}
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		zval_ptr_dtor(&args[2]);
 		return ret;
@@ -1289,8 +1299,8 @@ static int user_wrapper_metadata(php_stream_wrapper *wrapper, const char *url, i
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-				"%s::" USERSTREAM_METADATA " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+				"%pS::" USERSTREAM_METADATA " is not implemented!", ce->name);
 	} else if (Z_TYPE(zretval) == IS_FALSE || Z_TYPE(zretval) == IS_TRUE) {
 		ret = Z_TYPE(zretval) == IS_TRUE;
 	}
@@ -1306,12 +1316,13 @@ static int user_wrapper_stat_url(php_stream_wrapper *wrapper, const char *url, i
 								 php_stream_statbuf *ssb, php_stream_context *context)
 {
 	struct php_user_stream_wrapper *uwrap = (struct php_user_stream_wrapper*)wrapper->abstract;
+	zend_class_entry *ce = uwrap->ce;
 	zval zretval;
 	zval args[2];
 	int ret = -1;
 
 	/* create an instance of our class */
-	zend_object *object = user_stream_create_object(uwrap, context);
+	zend_object *object = user_stream_create_object(ce, context);
 	if (object == NULL) {
 		return -1;
 	}
@@ -1327,8 +1338,8 @@ static int user_wrapper_stat_url(php_stream_wrapper *wrapper, const char *url, i
 	OBJ_RELEASE(object);
 
 	if (UNEXPECTED(call_result == FAILURE)) {
-		php_stream_wrapper_warn(wrapper, context, REPORT_ERRORS, NotImplemented,
-			"%s::" USERSTREAM_STATURL " is not implemented!", ZSTR_VAL(uwrap->ce->name));
+		php_stream_wrapper_warn_name(user_stream_wops.label, context, REPORT_ERRORS, NotImplemented,
+			"%pS::" USERSTREAM_STATURL " is not implemented!", ce->name);
 		return -1;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(zretval))) {
@@ -1364,8 +1375,8 @@ static ssize_t php_userstreamop_readdir(php_stream *stream, char *buf, size_t co
 
 	if (UNEXPECTED(call_result == FAILURE)) {
 		php_stream_warn(stream, NotImplemented,
-			"%s::" USERSTREAM_DIR_READ " is not implemented!",
-			ZSTR_VAL(us->wrapper->ce->name));
+			"%pS::" USERSTREAM_DIR_READ " is not implemented!",
+			us->wrapper->ce->name);
 		return -1;
 	}
 	if (UNEXPECTED(Z_ISUNDEF(retval))) {
@@ -1430,7 +1441,7 @@ static int php_userstreamop_cast(php_stream *stream, int castas, void **retptr)
 	php_stream * intstream = NULL;
 	int ret = FAILURE;
 	/* If we are checking if the stream can cast, no return pointer is provided, so do not emit errors */
-	bool report_errors = retptr;
+	bool report_errors = retptr != NULL;
 
 	switch(castas) {
 	case PHP_STREAM_AS_FD_FOR_SELECT:
@@ -1453,8 +1464,8 @@ static int php_userstreamop_cast(php_stream *stream, int castas, void **retptr)
 	if (UNEXPECTED(call_result == FAILURE)) {
 		if (report_errors) {
 			php_stream_warn(stream, NotImplemented,
-					"%s::" USERSTREAM_CAST " is not implemented!",
-					ZSTR_VAL(us->wrapper->ce->name));
+					"%pS::" USERSTREAM_CAST " is not implemented!",
+					us->wrapper->ce->name);
 		}
 		goto out;
 	}
@@ -1468,16 +1479,16 @@ static int php_userstreamop_cast(php_stream *stream, int castas, void **retptr)
 		if (!intstream) {
 			if (report_errors) {
 				php_stream_warn(stream, UserspaceInvalidReturn,
-						"%s::" USERSTREAM_CAST " must return a stream resource",
-						ZSTR_VAL(us->wrapper->ce->name));
+						"%pS::" USERSTREAM_CAST " must return a stream resource",
+						us->wrapper->ce->name);
 			}
 			break;
 		}
 		if (intstream == stream) {
 			if (report_errors) {
 				php_stream_warn(stream, UserspaceInvalidReturn,
-						"%s::" USERSTREAM_CAST " must not return itself",
-						ZSTR_VAL(us->wrapper->ce->name));
+						"%pS::" USERSTREAM_CAST " must not return itself",
+						us->wrapper->ce->name);
 			}
 			intstream = NULL;
 			break;

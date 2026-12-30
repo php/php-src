@@ -107,11 +107,20 @@ int _pdo_pgsql_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, int errcode, const char *
 }
 /* }}} */
 
+static bool pdo_pgsql_gc_active(void)
+{
+	zend_gc_status status;
+
+	zend_gc_get_status(&status);
+	return status.active;
+}
+
 static void _pdo_pgsql_notice(void *context, const char *message) /* {{{ */
 {
 	pdo_dbh_t * dbh = (pdo_dbh_t *)context;
-	zend_fcall_info_cache *fc = ((pdo_pgsql_db_handle *)dbh->driver_data)->notice_callback;
-	if (fc) {
+	pdo_pgsql_db_handle *H = (pdo_pgsql_db_handle *)dbh->driver_data;
+	zend_fcall_info_cache *fc = H->notice_callback;
+	if (fc && !dbh->is_closed && !(H->in_stmt_dtor && pdo_pgsql_gc_active())) {
 		zval zarg;
 		ZVAL_STRING(&zarg, message);
 		zend_call_known_fcc(fc, NULL, 1, &zarg, NULL);
@@ -274,7 +283,7 @@ static void pgsql_handle_closer(pdo_dbh_t *dbh) /* {{{ */
 #ifdef HAVE_PG_SET_CHUNKED_ROWS_SIZE
 static bool pdo_pgsql_check_chunk_size(zend_long size)
 {
-	if (size < 0 || ZEND_LONG_EXCEEDS_INT(size)) {
+	if (size < 0 || !ZEND_IN_RANGE_OF(size, int)) {
 		zend_value_error("Pdo\\Pgsql::ATTR_CHUNK_SIZE must be between 0 and %d", INT_MAX);
 		return false;
 	}
@@ -451,7 +460,7 @@ static zend_string* pgsql_handle_quoter(pdo_dbh_t *dbh, const zend_string *unquo
 			PQfreemem(escaped);
 			break;
 		default:
-			quoted = safe_emalloc(2, ZSTR_LEN(unquoted), 3);
+			quoted = safe_emalloc(ZSTR_LEN(unquoted) * 2, sizeof(char), 3);
 			quoted[0] = '\'';
 			quotedlen = PQescapeStringConn(H->server, quoted + 1, ZSTR_VAL(unquoted), ZSTR_LEN(unquoted), &err);
 			if (err) {
@@ -747,9 +756,6 @@ void pgsqlCopyFromArray_internal(INTERNAL_FUNCTION_PARAMETERS)
 	/* Obtain db Handle */
 	H = (pdo_pgsql_db_handle *)dbh->driver_data;
 
-	while ((pgsql_result = PQgetResult(H->server))) {
-		PQclear(pgsql_result);
-	}
 	pgsql_result = PQexec(H->server, query);
 
 	efree(query);
@@ -877,9 +883,6 @@ void pgsqlCopyFromFile_internal(INTERNAL_FUNCTION_PARAMETERS)
 
 	H = (pdo_pgsql_db_handle *)dbh->driver_data;
 
-	while ((pgsql_result = PQgetResult(H->server))) {
-		PQclear(pgsql_result);
-	}
 	pgsql_result = PQexec(H->server, query);
 
 	efree(query);
@@ -973,10 +976,6 @@ void pgsqlCopyToFile_internal(INTERNAL_FUNCTION_PARAMETERS)
 		RETURN_FALSE;
 	}
 
-	while ((pgsql_result = PQgetResult(H->server))) {
-		PQclear(pgsql_result);
-	}
-
 	/* using pre-9.0 syntax as PDO_pgsql is 7.4+ compatible */
 	if (pg_fields) {
 		spprintf(&query, 0, "COPY %s (%s) TO STDIN WITH DELIMITER E'%c' NULL AS E'%s'", table_name, pg_fields, (pg_delim_len ? *pg_delim : '\t'), (pg_null_as_len ? pg_null_as : "\\\\N"));
@@ -1063,10 +1062,6 @@ void pgsqlCopyToArray_internal(INTERNAL_FUNCTION_PARAMETERS)
 	PDO_DBH_CLEAR_ERR();
 
 	H = (pdo_pgsql_db_handle *)dbh->driver_data;
-
-	while ((pgsql_result = PQgetResult(H->server))) {
-		PQclear(pgsql_result);
-	}
 
 	/* using pre-9.0 syntax as PDO_pgsql is 7.4+ compatible */
 	if (pg_fields) {
@@ -1402,6 +1397,8 @@ static void pdo_pgsql_request_shutdown(pdo_dbh_t *dbh)
 	PGresult *res;
 	pdo_pgsql_db_handle *H = (pdo_pgsql_db_handle *)dbh->driver_data;
 
+	H->in_stmt_dtor = 0;
+
 	if(H->server) {
 		zend_string *name;
 
@@ -1426,6 +1423,8 @@ static void pdo_pgsql_request_shutdown(pdo_dbh_t *dbh)
 		}
 		PQclear(res);
 	}
+
+	pdo_pgsql_cleanup_notice_callback(H);
 }
 
 static bool pdo_pgsql_set_attr(pdo_dbh_t *dbh, zend_long attr, zval *val)
@@ -1472,6 +1471,15 @@ static bool pdo_pgsql_set_attr(pdo_dbh_t *dbh, zend_long attr, zval *val)
 	}
 }
 
+static void pdo_pgsql_get_gc(pdo_dbh_t *dbh, zend_get_gc_buffer *gc_buffer)
+{
+	pdo_pgsql_db_handle *H = dbh->driver_data;
+
+	if (!dbh->is_persistent && H && H->notice_callback) {
+		zend_get_gc_buffer_add_fcc(gc_buffer, H->notice_callback);
+	}
+}
+
 static const struct pdo_dbh_methods pgsql_methods = {
 	pgsql_handle_closer,
 	pgsql_handle_preparer,
@@ -1488,7 +1496,7 @@ static const struct pdo_dbh_methods pgsql_methods = {
 	pdo_pgsql_get_driver_methods,  /* get_driver_methods */
 	pdo_pgsql_request_shutdown,
 	pgsql_handle_in_transaction,
-	NULL, /* get_gc */
+	pdo_pgsql_get_gc,
 	pdo_pgsql_scanner
 };
 
@@ -1534,11 +1542,11 @@ static int pdo_pgsql_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* {{{
 
 	/* support both full connection string & connection string + login and/or password */
 	if (tmp_user) {
-		smart_str_append_printf(&conn_str, " user='%s'", ZSTR_VAL(tmp_user));
+		smart_str_append_printf(&conn_str, " user='%pS'", tmp_user);
 	}
 
 	if (tmp_pass) {
-		smart_str_append_printf(&conn_str, " password='%s'", ZSTR_VAL(tmp_pass));
+		smart_str_append_printf(&conn_str, " password='%pS'", tmp_pass);
 	}
 	smart_str_0(&conn_str);
 

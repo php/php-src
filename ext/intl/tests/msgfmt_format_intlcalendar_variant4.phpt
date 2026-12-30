@@ -4,12 +4,6 @@ MessageFormat accepts IntlCalendar args
 intl
 --INI--
 date.timezone=Europe/Lisbon
---SKIPIF--
-<?php
-if (str_contains(PHP_OS, 'FreeBSD')) {
-    die('xfail Fails on FreeBSD for unknown reason');
-}
-?>
 --FILE--
 <?php
 

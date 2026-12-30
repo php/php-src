@@ -23,6 +23,7 @@ typedef struct _php_converter_object {
 	UConverter *src, *dest;
 	zend_fcall_info_cache to_cache, from_cache;
 	intl_error error;
+	uint32_t convert_depth;
 	zend_object obj;
 } php_converter_object;
 

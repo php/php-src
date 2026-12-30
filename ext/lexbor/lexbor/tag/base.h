@@ -16,7 +16,7 @@ extern "C" {
 
 
 #define LXB_TAG_VERSION_MAJOR 1
-#define LXB_TAG_VERSION_MINOR 5
+#define LXB_TAG_VERSION_MINOR 6
 #define LXB_TAG_VERSION_PATCH 0
 
 #define LXB_TAG_VERSION_STRING                                                 \

@@ -87,6 +87,10 @@ typedef struct {
 }
 lexbor_diyfp_t;
 
+#ifdef LEXBOR_HAVE_UNSIGNED_INT128
+__extension__ typedef unsigned __int128 lxb_uint128_t;
+#endif
+
 
 LXB_API lexbor_diyfp_t
 lexbor_cached_power_dec(int exp, int *dec_exp);
@@ -99,7 +103,7 @@ lexbor_cached_power_bin(int exp, int *dec_exp);
  * Inline functions
  */
 #ifdef LEXBOR_HAVE_BUILTIN_CLZLL
-#define nxt_leading_zeros64(x)  (((x) == 0) ? 64 : __builtin_clzll(x))
+#define lexbor_diyfp_leading_zeros64(x)  (((x) == 0) ? 64 : __builtin_clzll(x))
 
 #else
 

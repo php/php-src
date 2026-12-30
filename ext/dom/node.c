@@ -1104,6 +1104,10 @@ static void dom_node_insert_before(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 
 	DOM_GET_OBJ(child, node, xmlNodePtr, childobj);
 
+	if (dom_throw_if_node_read_only(intern->document, parentp) || dom_throw_if_node_read_only(childobj->document, child)) {
+		RETURN_FALSE;
+	}
+
 	if (modern) {
 		dom_node_insert_before_modern(return_value, ref, intern, parentp, child);
 	} else {
@@ -1226,6 +1230,10 @@ static void dom_node_replace_child(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 	DOM_GET_OBJ(newchild, newnode, xmlNodePtr, newchildobj);
 	DOM_GET_OBJ(oldchild, oldnode, xmlNodePtr, oldchildobj);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep) || dom_throw_if_node_read_only(newchildobj->document, newchild)) {
+		RETURN_FALSE;
+	}
+
 	bool stricterror = dom_get_strict_error(intern->document);
 
 	if (newchild->doc != nodep->doc && newchild->doc != NULL) {
@@ -1289,8 +1297,12 @@ static void dom_node_replace_child(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 			dom_reconcile_ns(nodep->doc, newchild);
 		}
 
-		if (replacedoctype) {
-			nodep->doc->intSubset = (xmlDtd *) newchild;
+		if (newchild->type == XML_DTD_NODE) {
+			if (replacedoctype || (nodep == (xmlNodePtr) nodep->doc && nodep->doc->intSubset == NULL)) {
+				nodep->doc->intSubset = (xmlDtd *) newchild;
+			}
+		} else if (replacedoctype) {
+			nodep->doc->intSubset = NULL;
 		}
 	}
 	php_libxml_invalidate_node_list_cache(intern->document);
@@ -1324,6 +1336,10 @@ static void dom_node_remove_child(INTERNAL_FUNCTION_PARAMETERS, zend_class_entry
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 
 	DOM_GET_OBJ(child, node, xmlNodePtr, childobj);
+
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_FALSE;
+	}
 
 	bool stricterror = dom_get_strict_error(intern->document);
 
@@ -1456,6 +1472,10 @@ PHP_METHOD(DOMNode, appendChild)
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 	DOM_GET_OBJ(child, node, xmlNodePtr, childobj);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep) || dom_throw_if_node_read_only(childobj->document, child)) {
+		RETURN_FALSE;
+	}
+
 	dom_node_append_child_legacy(return_value, intern, childobj, nodep, child);
 }
 
@@ -1471,6 +1491,10 @@ PHP_METHOD(Dom_Node, appendChild)
 
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 	DOM_GET_OBJ(child, node, xmlNodePtr, childobj);
+
+	if (dom_throw_if_node_read_only(intern->document, nodep) || dom_throw_if_node_read_only(childobj->document, child)) {
+		RETURN_THROWS();
+	}
 
 	/* Parent check from pre-insertion validation done here:
 	 * If parent is not a Document, DocumentFragment, or Element node, then throw a "HierarchyRequestError" DOMException. */
@@ -1533,6 +1557,10 @@ PHP_METHOD(DOMNode, cloneNode)
 		if (clone_document && private_data != NULL) {
 			php_dom_private_data_destroy(private_data);
 		}
+		if (instanceof_function(intern->std.ce, dom_modern_node_class_entry)) {
+			php_dom_throw_error(INVALID_STATE_ERR, /* strict */ true);
+			RETURN_THROWS();
+		}
 		RETURN_FALSE;
 	}
 
@@ -1578,6 +1606,10 @@ PHP_METHOD(DOMNode, normalize)
 	ZEND_PARSE_PARAMETERS_NONE();
 
 	DOM_GET_OBJ(nodep, id, xmlNodePtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		return;
+	}
 
 	if (php_dom_follow_spec_intern(intern)) {
 		php_dom_normalize_modern(nodep);
@@ -1878,6 +1910,10 @@ PHP_METHOD(Dom_Node, isEqualNode)
 /* https://dom.spec.whatwg.org/#locate-a-namespace-prefix */
 static const xmlChar *dom_locate_a_namespace_prefix(xmlNodePtr elem, const char *uri)
 {
+	if (elem == NULL || elem->type != XML_ELEMENT_NODE) {
+		return NULL;
+	}
+
 	do {
 		/* 1. If element’s namespace is namespace and its namespace prefix is non-null, then return its namespace prefix. */
 		if (elem->ns != NULL && elem->ns->prefix != NULL && xmlStrEqual(elem->ns->href, BAD_CAST uri)) {
@@ -2340,7 +2376,11 @@ static void dom_canonicalization(INTERNAL_FUNCTION_PARAMETERS, int mode) /* {{{ 
 
 		bytes = xmlOutputBufferClose(buf);
 		if (mode == 1 && (ret >= 0)) {
-			RETURN_LONG(bytes);
+			if (bytes < 0) {
+				RETVAL_FALSE;
+			} else {
+				RETVAL_LONG(bytes);
+			}
 		}
 	}
 
@@ -2691,14 +2731,14 @@ PHP_METHOD(Dom_Node, compareDocumentPosition)
 
 PHP_METHOD(Dom_Node, __construct)
 {
-	zend_throw_error(NULL, "Cannot directly construct %s, use document methods instead", ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+	zend_throw_error(NULL, "Cannot directly construct %pS, use document methods instead", Z_OBJCE_P(ZEND_THIS)->name);
 }
 
 PHP_METHOD(DOMNode, __sleep)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	zend_throw_exception_ex(NULL, 0, "Serialization of '%s' is not allowed, unless serialization methods are implemented in a subclass", ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+	zend_throw_exception_ex(NULL, 0, "Serialization of '%pS' is not allowed, unless serialization methods are implemented in a subclass", Z_OBJCE_P(ZEND_THIS)->name);
 	RETURN_THROWS();
 }
 
@@ -2706,7 +2746,7 @@ PHP_METHOD(DOMNode, __wakeup)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	zend_throw_exception_ex(NULL, 0, "Unserialization of '%s' is not allowed, unless unserialization methods are implemented in a subclass", ZSTR_VAL(Z_OBJCE_P(ZEND_THIS)->name));
+	zend_throw_exception_ex(NULL, 0, "Unserialization of '%pS' is not allowed, unless unserialization methods are implemented in a subclass", Z_OBJCE_P(ZEND_THIS)->name);
 	RETURN_THROWS();
 }
 

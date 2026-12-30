@@ -287,12 +287,15 @@ typedef struct _zend_accel_shared_globals {
 	/* uninitialized HashTable Support */
 	uint32_t uninitialized_bucket[-HT_MIN_MASK];
 
+	/* JIT */
+	void *jit_dirty_func_infos;
+
 	/* Tracing JIT */
 	void *jit_traces;
 	const void **jit_exit_groups;
 
 	/* Interned Strings Support (must be the last element) */
-	ZEND_SET_ALIGNED(ZEND_STRING_TABLE_POS_ALIGNMENT, zend_string_table interned_strings);
+	alignas(ZEND_STRING_TABLE_POS_ALIGNMENT) zend_string_table interned_strings;
 } zend_accel_shared_globals;
 
 #ifdef ZEND_WIN32
@@ -308,13 +311,13 @@ extern zend_accel_shared_globals *accel_shared_globals;
 #define ZCSG(element)   (accel_shared_globals->element)
 
 #ifdef ZTS
-# define ZCG(v)	ZEND_TSRMG_FAST(accel_globals_offset, zend_accel_globals *, v)
 extern int accel_globals_id;
-extern size_t accel_globals_offset;
+extern TSRM_TLS TSRM_TLS_MODEL_ATTR zend_accel_globals accel_globals;
 #else
-# define ZCG(v) (accel_globals.v)
 extern zend_accel_globals accel_globals;
 #endif
+
+#define ZCG(v) (accel_globals.v)
 
 extern const char *zps_api_failure_reason;
 
@@ -353,6 +356,7 @@ const zend_op_array *zend_accel_pfa_cache_get(
 zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 		zend_string *declaring_filename,
 		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array,
 		const zend_function *called_function,
 		zend_string *pfa_func_name, bool cacheable_in_shm);
 

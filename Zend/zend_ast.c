@@ -1033,7 +1033,8 @@ static zend_result ZEND_FASTCALL zend_ast_evaluate_inner(
 			break;
 		case ZEND_AST_DIM:
 			if (ast->child[1] == NULL) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Cannot use [] for reading");
+				zend_throw_error(NULL, "Cannot use [] for reading");
+				return FAILURE;
 			}
 
 			if (UNEXPECTED(zend_ast_evaluate_ex(&op1, ast->child[0], scope, &short_circuited, ctx) != SUCCESS)) {
@@ -1173,6 +1174,7 @@ static zend_result ZEND_FASTCALL zend_ast_evaluate_inner(
 							zend_throw_error(NULL,
 								"Named parameter $%pS overwrites previous argument",
 								name);
+							zval_ptr_dtor(&arg);
 							zend_array_destroy(args);
 							zval_ptr_dtor(result);
 							return FAILURE;
@@ -1323,7 +1325,11 @@ static zend_result ZEND_FASTCALL zend_ast_evaluate_inner(
 							}
 						}
 
-						ZEND_MAP_PTR_SET(fcc_ast->fptr, fptr);
+						/* The AST may be shared between scopes (e.g. via traits), so only cache scope-independent results. */
+						if ((ast->child[0]->attr >> ZEND_CONST_EXPR_NEW_FETCH_TYPE_SHIFT) == ZEND_FETCH_CLASS_DEFAULT
+						 && (fptr->common.fn_flags & ZEND_ACC_PUBLIC)) {
+							ZEND_MAP_PTR_SET(fcc_ast->fptr, fptr);
+						}
 					}
 
 					break;
@@ -1359,7 +1365,7 @@ static zend_result ZEND_FASTCALL zend_ast_evaluate_inner(
 			zend_partial_create(result, scope, &frame->This, fptr,
 					ZEND_CALL_NUM_ARGS(frame), ZEND_CALL_ARG(frame, 1),
 					extra_named_params, named_positions,
-					fcc_ast->filename, &ast->lineno,
+					fcc_ast->filename, &fcc_ast->lineno, /* declaring_op_array */ NULL,
 					(void**)cache_slot, fcc_ast->name, flags, /* const_args */ 0);
 
 			if (named_positions) {
@@ -1661,6 +1667,24 @@ tail_call:
 		if (fcc_ast->name) {
 			zend_string_release_ex(fcc_ast->name, 0);
 		}
+		if (EG(active)) {
+			/* Invalidate related PFAs as their cache key will be invalid.
+			 * Ignore when executor is not active as the cache can not be used
+			 * at this point. */
+			zval *zv = zend_hash_index_find(&EG(partial_function_application_cache), (zend_ulong)(uintptr_t)&ast->lineno);
+			if (zv) {
+				if (Z_TYPE_P(zv) == IS_STRING) {
+					zend_hash_del(&EG(partial_function_application_cache), Z_STR_P(zv));
+				} else {
+					ZEND_ASSERT(Z_TYPE_P(zv) == IS_ARRAY);
+					ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(zv), zval *val) {
+						ZEND_ASSERT(Z_TYPE_P(val) == IS_STRING);
+						zend_hash_del(&EG(partial_function_application_cache), Z_STR_P(val));
+					} ZEND_HASH_FOREACH_END();
+				}
+				zend_hash_index_del(&EG(partial_function_application_cache), (zend_ulong)(uintptr_t)&ast->lineno);
+			}
+		}
 		ast = fcc_ast->args;
 		goto tail_call;
 	}
@@ -1864,14 +1888,14 @@ static ZEND_COLD bool zend_ast_valid_var_name(const char *s, size_t len)
 		return false;
 	}
 	c = (unsigned char)s[0];
-	if (c != '_' && c < 127 &&
+	if (c != '_' && c < 128 &&
 	    (c < 'A' || c > 'Z') &&
 	    (c < 'a' || c > 'z')) {
 		return false;
 	}
 	for (i = 1; i < len; i++) {
 		c = (unsigned char)s[i];
-		if (c != '_' && c < 127 &&
+		if (c != '_' && c < 128 &&
 		    (c < '0' || c > '9') &&
 		    (c < 'A' || c > 'Z') &&
 		    (c < 'a' || c > 'z')) {
@@ -1879,6 +1903,24 @@ static ZEND_COLD bool zend_ast_valid_var_name(const char *s, size_t len)
 		}
 	}
 	return true;
+}
+
+static ZEND_COLD void zend_ast_export_class_const_name(smart_str *str, zend_ast *ast, int indent)
+{
+	if (ast->kind == ZEND_AST_ZVAL) {
+		const zval *zv = zend_ast_get_zval(ast);
+
+		/* A bare "class" would turn the dynamic fetch into a class name fetch. */
+		if (Z_TYPE_P(zv) == IS_STRING
+				&& zend_ast_valid_var_name(Z_STRVAL_P(zv), Z_STRLEN_P(zv))
+				&& !zend_string_equals_ci(Z_STR_P(zv), ZSTR_KNOWN(ZEND_STR_CLASS))) {
+			smart_str_append(str, Z_STR_P(zv));
+			return;
+		}
+	}
+	smart_str_appendc(str, '{');
+	zend_ast_export_ex(str, ast, 0, indent);
+	smart_str_appendc(str, '}');
 }
 
 static ZEND_COLD void zend_ast_export_var(smart_str *str, zend_ast *ast, int indent)
@@ -1954,7 +1996,7 @@ static ZEND_COLD void zend_ast_export_name_list_ex(smart_str *str, const zend_as
 		if (i != 0) {
 			smart_str_appends(str, separator);
 		}
-		zend_ast_export_name(str, list->child[i], 0, indent);
+		zend_ast_export_ns_name(str, list->child[i], 0, indent);
 		i++;
 	}
 }
@@ -2084,7 +2126,7 @@ static ZEND_COLD void zend_ast_export_zval(smart_str *str, const zval *zv, int p
 			break;
 		case IS_DOUBLE:
 			smart_str_append_double(
-				str, Z_DVAL_P(zv), (int) EG(precision), /* zero_fraction */ true);
+				str, Z_DVAL_P(zv), /* precision */ -1, /* zero_fraction */ true);
 			break;
 		case IS_STRING:
 			zend_ast_export_quoted_str(str, Z_STR_P(zv));
@@ -2125,7 +2167,7 @@ static ZEND_COLD void zend_ast_export_class_no_header(smart_str *str, const zend
 		zend_ast_export_ns_name(str, decl->child[0], 0, indent);
 	}
 	if (decl->child[1]) {
-		smart_str_appends(str, " implements ");
+		smart_str_appends(str, (decl->flags & ZEND_ACC_INTERFACE) ? " extends " : " implements ");
 		zend_ast_export_ex(str, decl->child[1], 0, indent);
 	}
 	smart_str_appends(str, " {\n");
@@ -2226,11 +2268,21 @@ static ZEND_COLD void zend_ast_export_hook_list(smart_str *str, const zend_ast_l
 
 	for (uint32_t i = 0; i < hook_list->children; i++) {
 		const zend_ast_decl *hook = (const zend_ast_decl *)hook_list->child[i];
-		zend_ast_export_visibility(str, hook->flags, ZEND_MODIFIER_TARGET_PROPERTY);
+		if (hook->child[4]) {
+			zend_ast_export_attributes(str, hook->child[4], indent, 1);
+		}
 		if (hook->flags & ZEND_ACC_FINAL) {
 			smart_str_appends(str, "final ");
 		}
+		if (hook->flags & ZEND_ACC_RETURN_REFERENCE) {
+			smart_str_appendc(str, '&');
+		}
 		smart_str_append(str, hook->name);
+		if (hook->child[0]) {
+			smart_str_appendc(str, '(');
+			zend_ast_export_ex(str, hook->child[0], 0, indent);
+			smart_str_appendc(str, ')');
+		}
 		zend_ast *body = hook->child[2];
 		if (body == NULL) {
 			smart_str_appendc(str, ';');
@@ -2478,6 +2530,12 @@ simple_list:
 			if (ast->attr & ZEND_ACC_STATIC) {
 				smart_str_appends(str, "static ");
 			}
+			if (ast->attr & ZEND_ACC_ABSTRACT) {
+				smart_str_appends(str, "abstract ");
+			}
+			if (ast->attr & ZEND_ACC_FINAL) {
+				smart_str_appends(str, "final ");
+			}
 			if (ast->attr & ZEND_ACC_READONLY) {
 				smart_str_appends(str, "readonly ");
 			}
@@ -2517,6 +2575,9 @@ simple_list:
 			}
 
 			zend_ast_export_visibility(str, ast->attr, ZEND_MODIFIER_TARGET_CONSTANT);
+			if (ast->attr & ZEND_ACC_FINAL) {
+				smart_str_appends(str, "final ");
+			}
 			smart_str_appends(str, "const ");
 			if (ast->child[2]) {
 				zend_ast_export_type(str, ast->child[2], indent);
@@ -2710,7 +2771,7 @@ simple_list:
 		case ZEND_AST_CLASS_CONST:
 			zend_ast_export_ns_name_or_expression(str, ast->child[0], 0, indent);
 			smart_str_appends(str, "::");
-			zend_ast_export_name(str, ast->child[1], 0, indent);
+			zend_ast_export_class_const_name(str, ast->child[1], indent);
 			break;
 		case ZEND_AST_CLASS_NAME:
 			if (ast->child[0] == NULL) {
@@ -2794,6 +2855,9 @@ simple_list:
 				const zend_ast_decl *decl = (const zend_ast_decl *) ast->child[0];
 				if (decl->child[3]) {
 					zend_ast_export_attributes(str, decl->child[3], indent, false);
+				}
+				if (decl->flags & ZEND_ACC_READONLY_CLASS) {
+					smart_str_appends(str, "readonly ");
 				}
 				smart_str_appends(str, "class");
 				if (!zend_ast_is_list(ast->child[1])
@@ -2952,7 +3016,7 @@ simple_list:
 			break;
 		case ZEND_AST_TRAIT_METHOD_REFERENCE:
 			if (ast->child[0]) {
-				zend_ast_export_name(str, ast->child[0], 0, indent);
+				zend_ast_export_ns_name(str, ast->child[0], 0, indent);
 				smart_str_appends(str, "::");
 			}
 			zend_ast_export_name(str, ast->child[1], 0, indent);
@@ -3087,6 +3151,9 @@ simple_list:
 			zend_ast_export_visibility(str, ast->attr, ZEND_MODIFIER_TARGET_CPP);
 			if (ast->attr & ZEND_ACC_FINAL) {
 				smart_str_appends(str, "final ");
+			}
+			if (ast->attr & ZEND_ACC_READONLY) {
+				smart_str_appends(str, "readonly ");
 			}
 			if (ast->child[0]) {
 				zend_ast_export_type(str, ast->child[0], indent);

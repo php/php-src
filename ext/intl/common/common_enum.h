@@ -18,7 +18,6 @@
 
 #include <unicode/umachine.h>
 
-#include <unicode/strenum.h>
 #include <math.h>
 #include <php.h>
 #include "../intl_error.h"
@@ -66,6 +65,7 @@ void zoi_with_current_invalidate_current(zend_object_iterator *iter);
 HashTable *zoi_with_current_get_gc(zend_object_iterator *iter, zval **table, int *n);
 
 #ifdef __cplusplus
+#include <unicode/strenum.h>
 using icu::StringEnumeration;
 void IntlIterator_from_StringEnumeration(StringEnumeration *se, zval *object);
 #endif

@@ -81,7 +81,6 @@ static void odbc_insert_new_result(odbc_connection *connection, zval *result)
 
 	res->index = connection->results.nNextFreeElement;
 	zend_hash_index_add_new(&connection->results, res->index, result);
-	Z_ADDREF_P(result);
 }
 
 #define odbc_link_from_obj(obj) ZEND_CONTAINER_OF(obj, odbc_link, std)
@@ -684,7 +683,7 @@ void odbc_bindcols(odbc_result *result)
 	SQLLEN      	displaysize;
 	SQLUSMALLINT	colfieldid;
 
-	result->values = (odbc_result_value *) safe_emalloc(sizeof(odbc_result_value), result->numcols, 0);
+	result->values = (odbc_result_value *) safe_emalloc(result->numcols, sizeof(odbc_result_value), 0);
 
 	result->longreadlen = ODBCG(defaultlrl);
 	result->binmode = ODBCG(defaultbinmode);
@@ -954,7 +953,7 @@ PHP_FUNCTION(odbc_prepare)
 	result->fetched = 0;
 	odbc_insert_new_result(conn, return_value);
 
-	result->param_info = (odbc_param_info *) safe_emalloc(sizeof(odbc_param_info), result->numparams, 0);
+	result->param_info = (odbc_param_info *) safe_emalloc(result->numparams, sizeof(odbc_param_info), 0);
 	for (i=0;i<result->numparams;i++) {
 		rc = SQLDescribeParam(result->stmt, (SQLUSMALLINT)(i+1), &result->param_info[i].sqltype, &result->param_info[i].precision,
 													&result->param_info[i].scale, &result->param_info[i].nullable);
@@ -1017,7 +1016,7 @@ PHP_FUNCTION(odbc_execute)
 			RETURN_FALSE;
 		}
 
-		params = (odbc_params_t *)safe_emalloc(sizeof(odbc_params_t), result->numparams, 0);
+		params = (odbc_params_t *)safe_emalloc(result->numparams, sizeof(odbc_params_t), 0);
 		for(i = 0; i < result->numparams; i++) {
 			params[i].fp = -1;
 			params[i].zstr = NULL;
@@ -1926,7 +1925,7 @@ bool odbc_sqlconnect(zval *zv, char *db, char *uid, char *pwd, int cur_opt, bool
 	object_init_ex(zv, odbc_connection_ce);
 	link = Z_ODBC_LINK_P(zv);
 	link->connection = pecalloc(1, sizeof(odbc_connection), persistent);
-	zend_hash_init(&link->connection->results, 0, NULL, ZVAL_PTR_DTOR, true);
+	zend_hash_init(&link->connection->results, 0, NULL, NULL, true);
 	link->persistent = persistent;
 	link->hash = zend_string_init(hash, hash_len, persistent);
 	if (persistent) {

@@ -6,7 +6,7 @@ intl
 memory_limit=8M
 --FILE--
 <?php
-$text = str_repeat("A", 2 * 1024 * 1024);
+$text = str_repeat("A", 2 * 1024 * 1024) . "\u{e9}";
 Normalizer::normalize($text, Normalizer::FORM_D);
 echo "not reached\n";
 ?>

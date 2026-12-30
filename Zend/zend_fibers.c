@@ -563,39 +563,6 @@ static void zend_fiber_cleanup(zend_fiber_context *context)
 	fiber->caller = NULL;
 }
 
-static void zend_fiber_addref_callable(zend_fiber *fiber)
-{
-	// Keep a reference to closures or callable objects while the fiber is running.
-	Z_TRY_ADDREF(fiber->fci.function_name);
-
-	/* For [A::class, 'm'] or "A::m" inside a method of A, fci.object is the caller's $this. */
-	if (fiber->fci.object != NULL) {
-		GC_ADDREF(fiber->fci.object);
-	}
-}
-
-static void zend_fiber_get_gc_callable(zend_fiber *fiber, zend_get_gc_buffer *buf)
-{
-	zend_get_gc_buffer_add_zval(buf, &fiber->fci.function_name);
-
-	if (fiber->fci.object != NULL) {
-		zend_get_gc_buffer_add_obj(buf, fiber->fci.object);
-	}
-}
-
-static void zend_fiber_release_callable(zend_fiber *fiber)
-{
-	zval_ptr_dtor(&fiber->fci.function_name);
-	ZVAL_UNDEF(&fiber->fci.function_name);
-	fiber->fci_cache = empty_fcall_info_cache;
-
-	if (fiber->fci.object != NULL) {
-		zend_object *object = fiber->fci.object;
-		fiber->fci.object = NULL;
-		OBJ_RELEASE(object);
-	}
-}
-
 static ZEND_STACK_ALIGNED void zend_fiber_execute(zend_fiber_transfer *transfer)
 {
 	ZEND_ASSERT(Z_TYPE(transfer->value) == IS_NULL && "Initial transfer value to fiber context must be NULL");
@@ -633,12 +600,7 @@ static ZEND_STACK_ALIGNED void zend_fiber_execute(zend_fiber_transfer *transfer)
 		EG(stack_limit) = zend_fiber_stack_limit(fiber->context.stack);
 #endif
 
-		fiber->fci.retval = &fiber->result;
-
-		zend_call_function(&fiber->fci, &fiber->fci_cache);
-
-		/* Cleanup callback and unset field to prevent GC / duplicate dtor issues. */
-		zend_fiber_release_callable(fiber);
+		zend_call_known_fcc(&fiber->fci_cache, &fiber->result, fiber->param_count, fiber->params, fiber->named_params);
 
 		if (EG(exception)) {
 			if (!(fiber->flags & ZEND_FIBER_FLAG_DESTROYED) || !zend_is_graceful_exit(EG(exception))) {
@@ -800,9 +762,8 @@ static void zend_fiber_object_destroy(zend_object *object)
 		return;
 	}
 
-	zend_object *exception = EG(exception);
-	const zend_op *opline_before_exception = EG(opline_before_exception);
-	EG(exception) = NULL;
+	zend_suppressed_exception suppressed_exception;
+	zend_suppress_exception(&suppressed_exception);
 
 	zval graceful_exit;
 	ZVAL_OBJ(&graceful_exit, zend_create_graceful_exit());
@@ -811,26 +772,19 @@ static void zend_fiber_object_destroy(zend_object *object)
 
 	zend_fiber_transfer transfer = zend_fiber_resume_internal(fiber, &graceful_exit, true);
 
-	EG(opline_before_exception) = opline_before_exception;
-
 	zval_ptr_dtor(&graceful_exit);
 
 	if (transfer.flags & ZEND_FIBER_TRANSFER_FLAG_ERROR) {
 		EG(exception) = Z_OBJ(transfer.value);
 
-		if (!exception && EG(current_execute_data) && EG(current_execute_data)->func
-				&& ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
-			zend_rethrow_exception(EG(current_execute_data));
-		}
-
-		zend_exception_set_previous(EG(exception), exception);
+		zend_restore_exception(&suppressed_exception);
 
 		if (!EG(current_execute_data)) {
 			zend_exception_error(EG(exception), E_ERROR);
 		}
 	} else {
 		zval_ptr_dtor(&transfer.value);
-		EG(exception) = exception;
+		zend_restore_exception(&suppressed_exception);
 	}
 }
 
@@ -838,7 +792,9 @@ static void zend_fiber_object_free(zend_object *object)
 {
 	zend_fiber *fiber = (zend_fiber *) object;
 
-	zend_fiber_release_callable(fiber);
+	if (ZEND_FCC_INITIALIZED(fiber->fci_cache)) {
+		zend_fcc_dtor(&fiber->fci_cache);
+	}
 	zval_ptr_dtor(&fiber->result);
 
 	zend_object_std_dtor(&fiber->std);
@@ -849,7 +805,7 @@ static HashTable *zend_fiber_object_gc(zend_object *object, zval **table, int *n
 	zend_fiber *fiber = (zend_fiber *) object;
 	zend_get_gc_buffer *buf = zend_get_gc_buffer_create();
 
-	zend_fiber_get_gc_callable(fiber, buf);
+	zend_get_gc_buffer_add_fcc(buf, &fiber->fci_cache);
 	zend_get_gc_buffer_add_zval(buf, &fiber->result);
 
 	if (fiber->context.status != ZEND_FIBER_STATUS_SUSPENDED || fiber->caller != NULL) {
@@ -904,20 +860,19 @@ ZEND_METHOD(Fiber, __construct)
 	zend_fcall_info_cache fcc;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_FUNC(fci, fcc)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
 
 	zend_fiber *fiber = (zend_fiber *) Z_OBJ_P(ZEND_THIS);
 
-	if (UNEXPECTED(fiber->context.status != ZEND_FIBER_STATUS_INIT || Z_TYPE(fiber->fci.function_name) != IS_UNDEF)) {
+	if (UNEXPECTED(fiber->context.status != ZEND_FIBER_STATUS_INIT || ZEND_FCC_INITIALIZED(fiber->fci_cache))) {
 		zend_throw_error(zend_ce_fiber_error, "Cannot call constructor twice");
+		/* Release potential trampoline as ZPP will not have freed it. */
+		zend_release_fcall_info_cache(&fcc);
 		RETURN_THROWS();
 	}
 
-	fiber->fci = fci;
-	fiber->fci_cache = fcc;
-
-	zend_fiber_addref_callable(fiber);
+	zend_fcc_dup(&fiber->fci_cache, &fcc);
 }
 
 ZEND_METHOD(Fiber, start)
@@ -925,7 +880,7 @@ ZEND_METHOD(Fiber, start)
 	zend_fiber *fiber = (zend_fiber *) Z_OBJ_P(ZEND_THIS);
 
 	ZEND_PARSE_PARAMETERS_START(0, -1)
-		Z_PARAM_VARIADIC_WITH_NAMED(fiber->fci.params, fiber->fci.param_count, fiber->fci.named_params);
+		Z_PARAM_VARIADIC_WITH_NAMED(fiber->params, fiber->param_count, fiber->named_params);
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (UNEXPECTED(zend_fiber_switch_blocked())) {

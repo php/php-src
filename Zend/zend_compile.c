@@ -132,6 +132,19 @@ static void zend_check_stack_limit(void)
 }
 #endif /* ZEND_CHECK_STACK_LIMIT */
 
+/* Transitional helper for callers that do not propagate compile errors yet */
+ZEND_NORETURN static zend_never_inline ZEND_COLD void zend_compile_error_bailout(void)
+{
+	if (EG(exception) && zend_is_unwind_exit(EG(exception))) {
+		zend_clear_exception();
+	}
+	if (CG(in_compilation)) {
+		shutdown_compiler();
+		zend_init_compiler_data_structures();
+	}
+	zend_bailout();
+}
+
 static void init_op(zend_op *op)
 {
 	MAKE_NOP(op);
@@ -301,11 +314,11 @@ static zend_always_inline bool zend_is_confusable_type(const zend_string *name, 
 	for (; info->name; ++info) {
 		if (zend_string_equals_cstr(name, info->name, info->name_len)) {
 			*correct_name = info->correct_name;
-			return 1;
+			return true;
 		}
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -558,10 +571,7 @@ static uint32_t lookup_cv(zend_string *name) /* {{{ */{
 zend_string *zval_make_interned_string(zval *zv)
 {
 	ZEND_ASSERT(Z_TYPE_P(zv) == IS_STRING);
-	Z_STR_P(zv) = zend_new_interned_string(Z_STR_P(zv));
-	if (ZSTR_IS_INTERNED(Z_STR_P(zv))) {
-		Z_TYPE_FLAGS_P(zv) = 0;
-	}
+	ZVAL_STR(zv, zend_new_interned_string(Z_STR_P(zv)));
 	return Z_STR_P(zv);
 }
 
@@ -1243,7 +1253,7 @@ static uint32_t zend_add_try_element(uint32_t try_op) /* {{{ */
 	zend_try_catch_element *elem;
 
 	op_array->try_catch_array = safe_erealloc(
-		op_array->try_catch_array, sizeof(zend_try_catch_element), op_array->last_try_catch, 0);
+		op_array->try_catch_array, op_array->last_try_catch, sizeof(zend_try_catch_element), 0);
 
 	elem = &op_array->try_catch_array[try_catch_offset];
 	elem->try_op = try_op;
@@ -1668,11 +1678,11 @@ static bool can_ct_eval_const(const zend_constant *c) {
 	}
 	if (Z_TYPE(c->value) < IS_ARRAY
 			&& !(CG(compiler_options) & ZEND_COMPILE_NO_CONSTANT_SUBSTITUTION)) {
-		return 1;
+		return true;
 	} else if (Z_TYPE(c->value) == IS_ARRAY
 			&& !(CG(compiler_options) & ZEND_COMPILE_NO_CONSTANT_SUBSTITUTION)
 			&& array_is_const(Z_ARR(c->value))) {
-		return 1;
+		return true;
 	}
 	return false;
 }
@@ -1836,21 +1846,21 @@ static bool zend_try_compile_const_expr_resolve_class_name(zval *zv, zend_ast *c
 static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend_class_entry *scope)
 {
 	if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_DEPRECATED) {
-		return 0;
+		return false;
 	} else if (c->ce->ce_flags & ZEND_ACC_TRAIT) {
 		/* This condition is only met on directly accessing trait constants,
 		 * because the ce is replaced to the class entry of the composing class
 		 * on binding. */
-		return 0;
+		return false;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PUBLIC) {
-		return 1;
+		return true;
 	} else if (ZEND_CLASS_CONST_FLAGS(c) & ZEND_ACC_PRIVATE) {
 		return c->ce == scope;
 	} else {
 		zend_class_entry *ce = c->ce;
 		while (1) {
 			if (ce == scope) {
-				return 1;
+				return true;
 			}
 			if (!ce->parent) {
 				break;
@@ -1865,7 +1875,7 @@ static bool zend_verify_ct_const_access(const zend_class_constant *c, const zend
 			}
 		}
 		/* Reverse case cannot be true during compilation */
-		return 0;
+		return false;
 	}
 }
 
@@ -1882,10 +1892,10 @@ static bool zend_try_ct_eval_class_const(zval *zv, zend_string *class_name, zend
 		if (ce) {
 			cc = zend_hash_find_ptr(&ce->constants_table, name);
 		} else {
-			return 0;
+			return false;
 		}
 	} else {
-		return 0;
+		return false;
 	}
 
 	if (CG(compiler_options) & ZEND_COMPILE_NO_PERSISTENT_CONSTANT_SUBSTITUTION) {
@@ -1901,10 +1911,10 @@ static bool zend_try_ct_eval_class_const(zval *zv, zend_string *class_name, zend
 	/* Substitute case-sensitive (or lowercase) persistent class constants */
 	if (Z_TYPE_P(c) < IS_ARRAY) {
 		ZVAL_COPY_OR_DUP(zv, c);
-		return 1;
+		return true;
 	} else if (Z_TYPE_P(c) == IS_ARRAY && array_is_const(Z_ARR_P(c))) {
 		ZVAL_COPY_OR_DUP(zv, c);
-		return 1;
+		return true;
 	}
 
 	return false;
@@ -2160,7 +2170,7 @@ zend_ast *zend_negate_num_string(zend_ast *ast) /* {{{ */
 		}
 	} else if (Z_TYPE_P(zv) == IS_STRING) {
 		size_t orig_len = Z_STRLEN_P(zv);
-		Z_STR_P(zv) = zend_string_extend(Z_STR_P(zv), orig_len + 1, 0);
+		ZVAL_NEW_STR(zv, zend_string_extend(Z_STR_P(zv), orig_len + 1, 0));
 		memmove(Z_STRVAL_P(zv) + 1, Z_STRVAL_P(zv), orig_len + 1);
 		Z_STRVAL_P(zv)[0] = '-';
 	} else {
@@ -2385,9 +2395,9 @@ ZEND_API bool zend_is_smart_branch(const zend_op *opline) /* {{{ */
 		case ZEND_DEFINED:
 		case ZEND_IN_ARRAY:
 		case ZEND_ARRAY_KEY_EXISTS:
-			return 1;
+			return true;
 		default:
-			return 0;
+			return false;
 	}
 }
 /* }}} */
@@ -4195,9 +4205,9 @@ static zend_string *zend_compile_partial_name(const zend_op_array *declaring_op_
 		}
 	}
 
-	zend_string *name = zend_strpprintf_unchecked(
+	zend_string *name = zend_strpprintf(
 		0,
-		"{closure:pfa:%S%S%S%s:%" PRIu32 "}",
+		"{closure:pfa:%pS%pS%pS%s:%" PRIu32 "}",
 		class,
 		separator,
 		function,
@@ -4350,7 +4360,23 @@ static bool zend_compile_function_name(znode *name_node, zend_ast *name_ast) /* 
 }
 /* }}} */
 
-static void zend_compile_dynamic_call(znode *result, znode *name_node, zend_ast *args_ast, uint32_t lineno, uint32_t type) /* {{{ */
+static bool zend_func_forbids_dynamic_calls(zend_string *name) /* {{{ */
+{
+	const char *str = ZSTR_VAL(name);
+	size_t len = ZSTR_LEN(name);
+	if (len > 0 && str[0] == '\\') {
+		str++;
+		len--;
+	}
+
+	/* Only internal functions have ZEND_ACC2_FORBID_DYN_CALLS, so an undefined
+	 * function at compile time can be assumed not to forbid dynamic calls. */
+	const zend_function *fbc = zend_hash_str_find_ptr_lc(CG(function_table), str, len);
+	return fbc && (fbc->common.fn_flags2 & ZEND_ACC2_FORBID_DYN_CALLS);
+}
+/* }}} */
+
+static void zend_compile_dynamic_call(znode *result, znode *name_node, zend_ast *args_ast, uint32_t lineno, uint32_t type, bool name_is_expr) /* {{{ */
 {
 	if (name_node->op_type == IS_CONST && Z_TYPE(name_node->u.constant) == IS_STRING) {
 		const char *colon;
@@ -4368,6 +4394,8 @@ static void zend_compile_dynamic_call(znode *result, znode *name_node, zend_ast 
 			/* 2 slots, for class and method */
 			opline->result.num = zend_alloc_cache_slots(2);
 			zval_ptr_dtor(&name_node->u.constant);
+		} else if (name_is_expr && zend_func_forbids_dynamic_calls(str)) {
+			zend_emit_op(NULL, ZEND_INIT_DYNAMIC_CALL, NULL, name_node);
 		} else {
 			zend_op *opline = get_next_op();
 
@@ -5208,7 +5236,7 @@ static zend_result zend_compile_func_sprintf(znode *result, zend_ast_list *args)
 	znode *elements = NULL;
 
 	if (placeholder_count > 0) {
-		elements = safe_emalloc(sizeof(*elements), placeholder_count, 0);
+		elements = safe_emalloc(placeholder_count, sizeof(*elements), 0);
 	}
 
 	/* Compile the value expressions first for error handling that is consistent
@@ -5382,12 +5410,12 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 		return FAILURE;
 	}
 
-	/* Bail out if we do not have exactly two parameters. */
+	/* Skip the optimization if we do not have exactly two parameters. */
 	if (args->children != 2) {
 		return FAILURE;
 	}
 
-	/* Bail out if callback is not a first class callable */
+	/* Skip the optimization if callback is not a first class callable. */
 	zend_ast *callback = args->child[0];
 	if (callback->kind != ZEND_AST_CALL && callback->kind != ZEND_AST_STATIC_CALL) {
 		return FAILURE;
@@ -5418,6 +5446,25 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 		}
 	}
 
+	/* Skip the optimization if the input array is known at compile time to not
+	 * be an array, before compiling any callee expressions or emitting opcodes. */
+	zend_eval_const_expr(&args->child[1]);
+	if (args->child[1]->kind == ZEND_AST_ZVAL
+	 && Z_TYPE_P(zend_ast_get_zval(args->child[1])) != IS_ARRAY) {
+		return FAILURE;
+	}
+
+	znode value;
+	value.op_type = IS_TMP_VAR;
+	value.u.op.var = get_temporary_variable();
+
+	zend_ast *call_args = zend_partial_apply(callback,
+			zend_ast_create_znode(&value));
+	if (!call_args) {
+		CG(active_op_array)->T--;
+		return FAILURE;
+	}
+
 	/* Evaluate class name */
 	znode class_node;
 	if (callback->kind == ZEND_AST_STATIC_CALL
@@ -5443,9 +5490,19 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 
 	/* Evaluate function name */
 	znode func_node;
-	{
+	zend_ast *func_name_ast = callback->child[callback->kind == ZEND_AST_CALL ? 0 : 1];
+	if (callback->kind == ZEND_AST_CALL
+	 && func_name_ast->kind == ZEND_AST_ZVAL
+	 && Z_TYPE_P(zend_ast_get_zval(func_name_ast)) == IS_STRING) {
+		/* A literal function name has no side effects and must not be memoized:
+		 * compiling it as an expression would yield the unresolved string, which
+		 * ignores the current namespace, "use function" imports and the runtime
+		 * fallback to the global function. Compile the call in the loop body with
+		 * the original name instead, like a regular call. */
+		func_node.op_type = IS_UNUSED;
+	} else {
 		znode result;
-		zend_compile_expr(&result, callback->child[callback->kind == ZEND_AST_CALL ? 0 : 1]);
+		zend_compile_expr(&result, func_name_ast);
 		if (result.op_type == IS_CONST || result.op_type == IS_TMP_VAR) {
 			func_node = result;
 		} else {
@@ -5453,34 +5510,21 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 		}
 	}
 
-	znode value;
-	value.op_type = IS_TMP_VAR;
-	value.u.op.var = get_temporary_variable();
-
-	zend_ast *call_args = zend_partial_apply(callback,
-			zend_ast_create_znode(&value));
-	if (!call_args) {
-		goto fail;
-	}
-
 	zend_op *opline;
 
 	znode array;
 	zend_compile_expr(&array, args->child[1]);
-	/* array is an argument to both ZEND_TYPE_ASSERT and to ZEND_FE_RESET_R. */
-	if (array.op_type == IS_CONST) {
-		if (Z_TYPE(array.u.constant) != IS_ARRAY) {
-			zval_ptr_dtor_nogc(&array.u.constant);
-			goto fail;
-		}
-		Z_TRY_ADDREF(array.u.constant);
-	}
 
 	/* Verify that the input array actually is an array. */
 	znode name;
 	name.op_type = IS_CONST;
 	ZVAL_STR_COPY(&name.u.constant, lcname);
 	opline = zend_emit_op(NULL, ZEND_TYPE_ASSERT, &name, &array);
+	/* array is an argument to both ZEND_TYPE_ASSERT and to ZEND_FE_RESET_R.
+	 * Addref after emitting the opline so string literals are interned first. */
+	if (opline->op2_type == IS_CONST) {
+		Z_TRY_ADDREF_P(CT_CONSTANT(opline->op2));
+	}
 	opline->lineno = lineno;
 	opline->extended_value = (2 << 16) | IS_ARRAY;
 	const zval *fbc_zv = zend_hash_find(CG(function_table), lcname);
@@ -5503,7 +5547,9 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 	/* loop body */
 	znode call_result;
 	zend_ast *func_ast;
-	if (func_node.op_type == IS_CONST) {
+	if (func_node.op_type == IS_UNUSED) {
+		func_ast = func_name_ast;
+	} else if (func_node.op_type == IS_CONST) {
 		func_ast = zend_ast_create_znode(&func_node);
 	} else {
 		znode copy_node;
@@ -5530,7 +5576,9 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 			break;
 		}
 	}
-	zend_ast_destroy(func_ast);
+	if (func_ast != func_name_ast) {
+		zend_ast_destroy(func_ast);
+	}
 	opline = zend_emit_op(NULL, ZEND_ADD_ARRAY_ELEMENT, &call_result, &key);
 	SET_NODE(opline->result, result);
 	/* end loop body */
@@ -5545,7 +5593,7 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 
 	zend_end_loop(opnum_fetch, &reset_node);
 	zend_emit_op(NULL, ZEND_FE_FREE, &reset_node, NULL);
-	if (func_node.op_type != IS_CONST) {
+	if (func_node.op_type != IS_UNUSED && func_node.op_type != IS_CONST) {
 		zend_emit_op(NULL, ZEND_FREE, &func_node, NULL);
 	}
 	if (class_node.op_type != IS_UNUSED && class_node.op_type != IS_CONST) {
@@ -5553,17 +5601,6 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 	}
 
 	return SUCCESS;
-
-fail:
-	CG(active_op_array)->T--;
-	if (func_node.op_type == IS_CONST) {
-		zval_ptr_dtor_nogc(&func_node.u.constant);
-	}
-	if (class_node.op_type == IS_CONST) {
-		zval_ptr_dtor_nogc(&class_node.u.constant);
-	}
-
-	return FAILURE;
 }
 
 static zend_result zend_try_compile_special_func_ex(znode *result, zend_string *lcname, zend_ast_list *args, uint32_t type, uint32_t lineno) /* {{{ */
@@ -5745,7 +5782,7 @@ static void zend_compile_call(znode *result, const zend_ast *ast, uint32_t type)
 
 	if (name_ast->kind != ZEND_AST_ZVAL || Z_TYPE_P(zend_ast_get_zval(name_ast)) != IS_STRING) {
 		zend_compile_expr(&name_node, name_ast);
-		zend_compile_dynamic_call(result, &name_node, args_ast, ast->lineno, type);
+		zend_compile_dynamic_call(result, &name_node, args_ast, ast->lineno, type, /* name_is_expr */ true);
 		return;
 	}
 
@@ -5781,7 +5818,7 @@ static void zend_compile_call(znode *result, const zend_ast *ast, uint32_t type)
 		 || !fbc_is_finalized(fbc)
 		 || zend_compile_ignore_function(fbc, CG(active_op_array)->filename)) {
 			zend_string_release_ex(lcname, 0);
-			zend_compile_dynamic_call(result, &name_node, args_ast, ast->lineno, type);
+			zend_compile_dynamic_call(result, &name_node, args_ast, ast->lineno, type, /* name_is_expr */ false);
 			return;
 		}
 
@@ -6119,7 +6156,7 @@ static void zend_compile_static_var(zend_ast *ast) /* {{{ */
 	}
 
 	if (zend_hash_exists(CG(active_op_array)->static_variables, var_name)) {
-		zend_error_noreturn_unchecked(E_COMPILE_ERROR, "Duplicate declaration of static variable $%S", var_name);
+		zend_error_noreturn(E_COMPILE_ERROR, "Duplicate declaration of static variable $%pS", var_name);
 	}
 
 	zend_eval_const_expr(&ast->child[1]);
@@ -6237,7 +6274,7 @@ static bool zend_handle_loops_and_finally_ex(zend_long depth, znode *return_valu
 			/* Stack separator */
 			break;
 		} else if (depth <= 1) {
-			return 1;
+			return true;
 		} else if (loop_var->opcode == ZEND_NOP) {
 			/* Loop doesn't have freeable variable */
 			depth--;
@@ -6274,13 +6311,13 @@ static bool zend_has_finally_ex(zend_long depth) /* {{{ */
 	base = zend_stack_base(&CG(loop_var_stack));
 	for (; loop_var >= base; loop_var--) {
 		if (loop_var->opcode == ZEND_FAST_CALL) {
-			return 1;
+			return true;
 		} else if (loop_var->opcode == ZEND_DISCARD_EXCEPTION) {
 		} else if (loop_var->opcode == ZEND_RETURN) {
 			/* Stack separator */
-			return 0;
+			return false;
 		} else if (depth <= 1) {
-			return 0;
+			return false;
 		} else {
 			depth--;
 	    }
@@ -6816,7 +6853,7 @@ static void zend_compile_if(zend_ast *ast) /* {{{ */
 	uint32_t *jmp_opnums = NULL;
 
 	if (list->children > 1) {
-		jmp_opnums = safe_emalloc(sizeof(uint32_t), list->children - 1, 0);
+		jmp_opnums = safe_emalloc(list->children - 1, sizeof(uint32_t), 0);
 	}
 
 	for (i = 0; i < list->children; ++i) {
@@ -6956,7 +6993,7 @@ static void zend_compile_switch(zend_ast *ast) /* {{{ */
 		opnum_switch = opline - CG(active_op_array)->opcodes;
 	}
 
-	jmpnz_opnums = safe_emalloc(sizeof(uint32_t), cases->children, 0);
+	jmpnz_opnums = safe_emalloc(cases->children, sizeof(uint32_t), 0);
 	for (i = 0; i < cases->children; ++i) {
 		zend_ast *case_ast = cases->child[i];
 		zend_ast *cond_ast = case_ast->child[0];
@@ -7100,14 +7137,34 @@ static bool can_match_use_jumptable(const zend_ast_list *arms) {
 	return true;
 }
 
+static bool zend_is_pipe_optimizable_func_name(zend_string *name)
+{
+	/* Assert compilation adds a message operand, but this is incompatible with the
+	 * pipe optimization that uses a temporary znode for the reference elimination.
+	 * Therefore, disable the optimization for assert. */
+	if (zend_string_equals_literal_ci(name, "assert")) {
+		return false;
+	}
+
+	/* Functions that forbid dynamic calls must not be rewritten into direct calls. */
+	return !zend_func_forbids_dynamic_calls(name);
+}
+
 static bool zend_is_pipe_optimizable_callable_name(zend_ast *ast)
 {
 	if (ast->kind == ZEND_AST_ZVAL && Z_TYPE_P(zend_ast_get_zval(ast)) == IS_STRING) {
-		/* Assert compilation adds a message operand, but this is incompatible with the
-		 * pipe optimization that uses a temporary znode for the reference elimination.
-		 * Therefore, disable the optimization for assert.
-		 * Note that "assert" as a name is always treated as fully qualified. */
-		return !zend_string_equals_literal_ci(zend_ast_get_str(ast), "assert");
+		zend_string *orig_name = zend_ast_get_str(ast);
+		bool is_fully_qualified;
+		zend_string *resolved_name = zend_resolve_function_name(
+			orig_name, ast->attr, &is_fully_qualified);
+
+		bool optimizable = zend_is_pipe_optimizable_func_name(resolved_name);
+		if (optimizable && !is_fully_qualified && FC(current_namespace)) {
+			optimizable = zend_is_pipe_optimizable_func_name(orig_name);
+		}
+
+		zend_string_release_ex(resolved_name, false);
+		return optimizable;
 	}
 
 	return true;
@@ -7262,7 +7319,7 @@ static void zend_compile_match(znode *result, zend_ast *ast)
 	case_node.u.op.var = get_temporary_variable();
 
 	uint32_t num_conds = count_match_conds(arms);
-	uint8_t can_use_jumptable = can_match_use_jumptable(arms);
+	bool can_use_jumptable = can_match_use_jumptable(arms);
 	bool uses_jumptable = can_use_jumptable && num_conds >= 2;
 	HashTable *jumptable = NULL;
 	uint32_t *jmpnz_opnums = NULL;
@@ -7294,7 +7351,7 @@ static void zend_compile_match(znode *result, zend_ast *ast)
 		}
 		opnum_match = opline - CG(active_op_array)->opcodes;
 	} else {
-		jmpnz_opnums = safe_emalloc(sizeof(uint32_t), num_conds, 0);
+		jmpnz_opnums = safe_emalloc(num_conds, sizeof(uint32_t), 0);
 		uint32_t cond_count = 0;
 		for (uint32_t i = 0; i < arms->children; ++i) {
 			zend_ast *arm_ast = arms->child[i];
@@ -7331,7 +7388,7 @@ static void zend_compile_match(znode *result, zend_ast *ast)
 
 	bool is_first_case = true;
 	uint32_t cond_count = 0;
-	uint32_t *jmp_end_opnums = safe_emalloc(sizeof(uint32_t), arms->children, 0);
+	uint32_t *jmp_end_opnums = safe_emalloc(arms->children, sizeof(uint32_t), 0);
 
 	// The generated default arm is emitted first to avoid live range issues where the tmpvar
 	// for the arm result is freed even though it has not been initialized yet.
@@ -7441,7 +7498,7 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 	uint32_t i, j;
 	zend_op *opline;
 	uint32_t try_catch_offset;
-	uint32_t *jmp_opnums = safe_emalloc(sizeof(uint32_t), catches->children, 0);
+	uint32_t *jmp_opnums = safe_emalloc(catches->children, sizeof(uint32_t), 0);
 	uint32_t orig_fast_call_var = CG(context).fast_call_var;
 	uint32_t orig_try_catch_offset = CG(context).try_catch_offset;
 
@@ -7493,7 +7550,7 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 		zend_string *var_name = var_ast ? zval_make_interned_string(zend_ast_get_zval(var_ast)) : NULL;
 		bool is_last_catch = (i + 1 == catches->children);
 
-		uint32_t *jmp_multicatch = safe_emalloc(sizeof(uint32_t), classes->children - 1, 0);
+		uint32_t *jmp_multicatch = safe_emalloc(classes->children - 1, sizeof(uint32_t), 0);
 		uint32_t opnum_catch = (uint32_t)-1;
 
 		CG(zend_lineno) = catch_ast->lineno;
@@ -7609,6 +7666,14 @@ static void zend_compile_try(const zend_ast *ast) /* {{{ */
 }
 /* }}} */
 
+static bool zend_encoding_declaration_can_be_ignored_without_warning(const zend_string *encoding_name)
+{
+	return zend_string_equals_literal_ci(encoding_name, "UTF-8")
+		|| zend_string_equals_literal_ci(encoding_name, "UTF8")
+		|| zend_string_equals_literal_ci(encoding_name, "ASCII")
+		|| zend_string_equals_literal_ci(encoding_name, "US-ASCII");
+}
+
 /* Encoding declarations must already be handled during parsing */
 bool zend_handle_encoding_declaration(zend_ast *ast) /* {{{ */
 {
@@ -7651,8 +7716,14 @@ bool zend_handle_encoding_declaration(zend_ast *ast) /* {{{ */
 
 				zend_string_release_ex(encoding_name, 0);
 			} else {
-				zend_error(E_COMPILE_WARNING, "declare(encoding=...) ignored because "
-					"Zend multibyte feature is turned off by settings");
+				zend_string *encoding_name = zval_get_string(zend_ast_get_zval(value_ast));
+
+				if (!zend_encoding_declaration_can_be_ignored_without_warning(encoding_name)) {
+					zend_error(E_COMPILE_WARNING, "declare(encoding=...) ignored because "
+						"Zend multibyte feature is turned off by settings");
+				}
+
+				zend_string_release_ex(encoding_name, 0);
 			}
 		}
 	}
@@ -7708,8 +7779,13 @@ static void zend_compile_declare(const zend_ast *ast) /* {{{ */
 		} else if (zend_string_equals_literal_ci(name, "encoding")) {
 
 			if (FAILURE == zend_is_first_statement(ast, /* allow_nop */ false)) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Encoding declaration pragma must be "
+				zend_error_noreturn(E_COMPILE_ERROR, "Encoding declaration must be "
 					"the very first statement in the script");
+			}
+
+			if (ast->child[1] != NULL) {
+				zend_error_noreturn(E_COMPILE_ERROR, "Encoding declaration must not "
+					"use block mode");
 			}
 		} else if (zend_string_equals_literal_ci(name, "strict_types")) {
 			zval value_zv;
@@ -7782,25 +7858,28 @@ ZEND_API void zend_set_function_arg_flags(zend_function *func) /* {{{ */
 }
 /* }}} */
 
-static zend_type zend_compile_single_typename(zend_ast *ast)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_single_typename(zend_type *type, zend_ast *ast)
 {
 	ZEND_ASSERT(!(ast->attr & ZEND_TYPE_NULLABLE));
 	if (ast->kind == ZEND_AST_TYPE) {
 		if (ast->attr == IS_STATIC && !CG(active_class_entry) && zend_is_scope_known()) {
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"Cannot use \"static\" when no class scope is active");
+			return FAILURE;
 		}
 
-		return (zend_type) ZEND_TYPE_INIT_CODE(ast->attr, 0, 0);
+		*type = (zend_type) ZEND_TYPE_INIT_CODE(ast->attr, 0, 0);
+		return SUCCESS;
 	} else {
 		zend_string *type_name = zend_ast_get_str(ast);
 		uint8_t type_code = zend_lookup_builtin_type_by_name(type_name);
 
 		if (type_code != 0) {
 			if ((ast->attr & ZEND_NAME_NOT_FQ) != ZEND_NAME_NOT_FQ) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type declaration '%pS' must be unqualified",
 					zend_string_tolower(type_name));
+				return FAILURE;
 			}
 
 			ZEND_ASSERT(type_code != IS_STATIC && type_code != IS_ARRAY && type_code != IS_CALLABLE
@@ -7809,12 +7888,13 @@ static zend_type zend_compile_single_typename(zend_ast *ast)
 			/* Transform iterable into a type union alias */
 			if (type_code == IS_ITERABLE) {
 				/* Set iterable bit for BC compat during Reflection and string representation of type */
-				zend_type iterable = (zend_type) ZEND_TYPE_INIT_CLASS_MASK(ZSTR_KNOWN(ZEND_STR_TRAVERSABLE),
+				*type = (zend_type) ZEND_TYPE_INIT_CLASS_MASK(ZSTR_KNOWN(ZEND_STR_TRAVERSABLE),
                 	(MAY_BE_ARRAY|_ZEND_TYPE_ITERABLE_BIT));
-				return iterable;
+				return SUCCESS;
 			}
 
-			return (zend_type) ZEND_TYPE_INIT_CODE(type_code, 0, 0);
+			*type = (zend_type) ZEND_TYPE_INIT_CODE(type_code, 0, 0);
+			return SUCCESS;
 		} else {
 			const char *correct_name;
 			uint32_t fetch_type = zend_get_class_fetch_type_ast(ast);
@@ -7869,12 +7949,13 @@ static zend_type zend_compile_single_typename(zend_ast *ast)
 
 			class_name = zend_new_interned_string(class_name);
 			zend_alloc_ce_cache(class_name);
-			return (zend_type) ZEND_TYPE_INIT_CLASS(class_name, /* allow null */ false, 0);
+			*type = (zend_type) ZEND_TYPE_INIT_CLASS(class_name, /* allow null */ false, 0);
+			return SUCCESS;
 		}
 	}
 }
 
-static void zend_are_intersection_types_redundant(const zend_type left_type, const zend_type right_type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_are_intersection_types_redundant(const zend_type left_type, const zend_type right_type)
 {
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(left_type));
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(right_type));
@@ -7915,16 +7996,20 @@ static void zend_are_intersection_types_redundant(const zend_type left_type, con
 			larger_type_str = zend_type_to_string(right_type);
 		}
 		if (smaller_type_list->num_types == larger_type_list->num_types) {
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant with type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant with type %pS",
 				smaller_type_str, larger_type_str);
+			return FAILURE;
 		} else {
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
 				larger_type_str, smaller_type_str);
+			return FAILURE;
 		}
 	}
+
+	return SUCCESS;
 }
 
-static void zend_is_intersection_type_redundant_by_single_type(const zend_type intersection_type, const zend_type single_type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_is_intersection_type_redundant_by_single_type(const zend_type intersection_type, const zend_type single_type)
 {
 	ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(intersection_type));
 	ZEND_ASSERT(!ZEND_TYPE_IS_INTERSECTION(single_type));
@@ -7934,32 +8019,40 @@ static void zend_is_intersection_type_redundant_by_single_type(const zend_type i
 		if (zend_string_equals_ci(ZEND_TYPE_NAME(*single_intersection_type), ZEND_TYPE_NAME(single_type))) {
 			zend_string *single_type_str = zend_type_to_string(single_type);
 			zend_string *complete_type = zend_type_to_string(intersection_type);
-			zend_error_noreturn(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
+			zend_error_unwind(E_COMPILE_ERROR, "Type %pS is redundant as it is more restrictive than type %pS",
 					complete_type, single_type_str);
+			return FAILURE;
 		}
 	} ZEND_TYPE_FOREACH_END();
+
+	return SUCCESS;
 }
 
 /* Used by both intersection and union types prior to transforming the type list to a full zend_type */
-static void zend_is_type_list_redundant_by_single_type(const zend_type_list *type_list, const zend_type type)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_is_type_list_redundant_by_single_type(const zend_type_list *type_list, const zend_type type)
 {
 	ZEND_ASSERT(!ZEND_TYPE_IS_INTERSECTION(type));
 	for (size_t i = 0; i < type_list->num_types - 1; i++) {
 		if (ZEND_TYPE_IS_INTERSECTION(type_list->types[i])) {
-			zend_is_intersection_type_redundant_by_single_type(type_list->types[i], type);
+			if (zend_is_intersection_type_redundant_by_single_type(type_list->types[i], type) == FAILURE) {
+				return FAILURE;
+			}
 			continue;
 		}
 		if (zend_string_equals_ci(ZEND_TYPE_NAME(type_list->types[i]), ZEND_TYPE_NAME(type))) {
 			zend_string *single_type_str = zend_type_to_string(type);
-			zend_error_noreturn(E_COMPILE_ERROR, "Duplicate type %pS is redundant", single_type_str);
+			zend_error_unwind(E_COMPILE_ERROR, "Duplicate type %pS is redundant", single_type_str);
+			return FAILURE;
 		}
 	}
+
+	return SUCCESS;
 }
 
-static zend_type zend_compile_typename(zend_ast *ast);
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename(zend_type *type_ptr, zend_ast *ast);
 
-static zend_type zend_compile_typename_ex(
-		zend_ast *ast, bool force_allow_null, bool *forced_allow_null) /* {{{ */
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename_ex(
+		zend_type *type_ptr, zend_ast *ast, bool force_allow_null, bool *forced_allow_null) /* {{{ */
 {
 	bool is_marked_nullable = ast->attr & ZEND_TYPE_NULLABLE;
 	zend_ast_attr orig_ast_attr = ast->attr;
@@ -7998,7 +8091,9 @@ static zend_type zend_compile_typename_ex(
 				/* Mark type as list type */
 				ZEND_TYPE_SET_LIST(type, type_list);
 
-				single_type = zend_compile_typename(type_ast);
+				if (zend_compile_typename(&single_type, type_ast) == FAILURE) {
+					return FAILURE;
+				}
 				ZEND_ASSERT(ZEND_TYPE_IS_INTERSECTION(single_type));
 
 				type_list->types[type_list->num_types++] = single_type;
@@ -8006,20 +8101,27 @@ static zend_type zend_compile_typename_ex(
 				/* Check for trivially redundant class types */
 				for (size_t i = 0; i < type_list->num_types - 1; i++) {
 					if (ZEND_TYPE_IS_INTERSECTION(type_list->types[i])) {
-						zend_are_intersection_types_redundant(single_type, type_list->types[i]);
+						if (zend_are_intersection_types_redundant(single_type, type_list->types[i]) == FAILURE) {
+							return FAILURE;
+						}
 						continue;
 					}
 					/* Type from type list is a simple type */
-					zend_is_intersection_type_redundant_by_single_type(single_type, type_list->types[i]);
+					if (zend_is_intersection_type_redundant_by_single_type(single_type, type_list->types[i]) == FAILURE) {
+						return FAILURE;
+					}
 				}
 				continue;
 			}
 
-			single_type = zend_compile_single_typename(type_ast);
+			if (zend_compile_single_typename(&single_type, type_ast) == FAILURE) {
+				return FAILURE;
+			}
 			uint32_t single_type_mask = ZEND_TYPE_PURE_MASK(single_type);
 
 			if (single_type_mask == MAY_BE_ANY) {
-				zend_error_noreturn(E_COMPILE_ERROR, "Type mixed can only be used as a standalone type");
+				zend_error_unwind(E_COMPILE_ERROR, "Type mixed can only be used as a standalone type");
+				return FAILURE;
 			}
 			if (ZEND_TYPE_IS_COMPLEX(single_type) && !ZEND_TYPE_IS_ITERABLE_FALLBACK(single_type)) {
 				has_only_iterable_class = false;
@@ -8029,14 +8131,16 @@ static zend_type zend_compile_typename_ex(
 			if (type_mask_overlap) {
 				zend_type overlap_type = ZEND_TYPE_INIT_MASK(type_mask_overlap);
 				zend_string *overlap_type_str = zend_type_to_string(overlap_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Duplicate type %pS is redundant", overlap_type_str);
+				return FAILURE;
 			}
 
 			if ( ((type_mask & MAY_BE_TRUE) && (single_type_mask == MAY_BE_FALSE))
 					|| ((type_mask & MAY_BE_FALSE) && (single_type_mask == MAY_BE_TRUE)) ) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type contains both true and false, bool must be used instead");
+				return FAILURE;
 			}
 			ZEND_TYPE_FULL_MASK(type) |= ZEND_TYPE_PURE_MASK(single_type);
 			/* Clear MAY_BE_* type flags */
@@ -8060,7 +8164,9 @@ static zend_type zend_compile_typename_ex(
 					type_list->types[type_list->num_types++] = single_type;
 
 					/* Check for trivially redundant class types */
-					zend_is_type_list_redundant_by_single_type(type_list, single_type);
+					if (zend_is_type_list_redundant_by_single_type(type_list, single_type) == FAILURE) {
+						return FAILURE;
+					}
 				}
 			}
 		}
@@ -8081,9 +8187,10 @@ static zend_type zend_compile_typename_ex(
 		if ((type_mask & MAY_BE_OBJECT) &&
 				((!has_only_iterable_class && ZEND_TYPE_IS_COMPLEX(type)) || (type_mask & MAY_BE_STATIC))) {
 			zend_string *type_str = zend_type_to_string(type);
-			zend_error_noreturn(E_COMPILE_ERROR,
+			zend_error_unwind(E_COMPILE_ERROR,
 				"Type %pS contains both object and a class type, which is redundant",
 				type_str);
+			return FAILURE;
 		}
 	} else if (ast->kind == ZEND_AST_TYPE_INTERSECTION) {
 		const zend_ast_list *list = zend_ast_get_list(ast);
@@ -8098,35 +8205,43 @@ static zend_type zend_compile_typename_ex(
 
 		for (uint32_t i = 0; i < list->children; i++) {
 			zend_ast *type_ast = list->child[i];
-			zend_type single_type = zend_compile_single_typename(type_ast);
+			zend_type single_type;
+			if (zend_compile_single_typename(&single_type, type_ast) == FAILURE) {
+				return FAILURE;
+			}
 
 			/* An intersection of union types cannot exist so invalidate it
 			 * Currently only can happen with iterable getting canonicalized to Traversable|array */
 			if (ZEND_TYPE_IS_ITERABLE_FALLBACK(single_type)) {
 				zend_string *standard_type_str = zend_type_to_string(single_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", standard_type_str);
+				return FAILURE;
 			}
 			/* An intersection of standard types cannot exist so invalidate it */
 			if (ZEND_TYPE_IS_ONLY_MASK(single_type)) {
 				zend_string *standard_type_str = zend_type_to_string(single_type);
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", standard_type_str);
+				return FAILURE;
 			}
 			/* Check for "self" and "parent" too */
 			if (
 				zend_string_equals_ci(ZEND_TYPE_NAME(single_type), ZSTR_KNOWN(ZEND_STR_SELF))
 				|| zend_string_equals_ci(ZEND_TYPE_NAME(single_type), ZSTR_KNOWN(ZEND_STR_PARENT))
 			) {
-				zend_error_noreturn(E_COMPILE_ERROR,
+				zend_error_unwind(E_COMPILE_ERROR,
 					"Type %pS cannot be part of an intersection type", ZEND_TYPE_NAME(single_type));
+				return FAILURE;
 			}
 
 			/* Add type to the type list */
 			type_list->types[type_list->num_types++] = single_type;
 
 			/* Check for trivially redundant class types */
-			zend_is_type_list_redundant_by_single_type(type_list, single_type);
+			if (zend_is_type_list_redundant_by_single_type(type_list, single_type) == FAILURE) {
+				return FAILURE;
+			}
 		}
 
 		ZEND_ASSERT(list->children == type_list->num_types);
@@ -8152,17 +8267,21 @@ static zend_type zend_compile_typename_ex(
 			ZEND_TYPE_FULL_MASK(type) |= _ZEND_TYPE_ARENA_BIT;
 		}
 	} else {
-		type = zend_compile_single_typename(ast);
+		if (zend_compile_single_typename(&type, ast) == FAILURE) {
+			return FAILURE;
+		}
 	}
 
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 
 	if (type_mask == MAY_BE_ANY && is_marked_nullable) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Type mixed cannot be marked as nullable since mixed already includes null");
+		zend_error_unwind(E_COMPILE_ERROR, "Type mixed cannot be marked as nullable since mixed already includes null");
+		return FAILURE;
 	}
 
 	if ((type_mask & MAY_BE_NULL) && is_marked_nullable) {
-		zend_error_noreturn(E_COMPILE_ERROR, "null cannot be marked as nullable");
+		zend_error_unwind(E_COMPILE_ERROR, "null cannot be marked as nullable");
+		return FAILURE;
 	}
 
 	if (force_allow_null && !is_marked_nullable && !(type_mask & MAY_BE_NULL)) {
@@ -8175,22 +8294,25 @@ static zend_type zend_compile_typename_ex(
 	}
 
 	if ((type_mask & MAY_BE_VOID) && (ZEND_TYPE_IS_COMPLEX(type) || type_mask != MAY_BE_VOID)) {
-		zend_error_noreturn(E_COMPILE_ERROR, "Void can only be used as a standalone type");
+		zend_error_unwind(E_COMPILE_ERROR, "Void can only be used as a standalone type");
+		return FAILURE;
 	}
 
 	if ((type_mask & MAY_BE_NEVER) && (ZEND_TYPE_IS_COMPLEX(type) || type_mask != MAY_BE_NEVER)) {
-		zend_error_noreturn(E_COMPILE_ERROR, "never can only be used as a standalone type");
+		zend_error_unwind(E_COMPILE_ERROR, "never can only be used as a standalone type");
+		return FAILURE;
 	}
 
 	ast->attr = orig_ast_attr;
-	return type;
+	*type_ptr = type;
+	return SUCCESS;
 }
 /* }}} */
 
-static zend_type zend_compile_typename(zend_ast *ast)
+ZEND_ATTRIBUTE_NODISCARD static zend_result zend_compile_typename(zend_type *type_ptr, zend_ast *ast)
 {
 	bool forced_allow_null;
-	return zend_compile_typename_ex(ast, false, &forced_allow_null);
+	return zend_compile_typename_ex(type_ptr, ast, false, &forced_allow_null);
 }
 
 /* May convert value from int to float. */
@@ -8296,23 +8418,12 @@ static void zend_compile_attributes(
 
 	if (*attributes != NULL) {
 		/* Allow delaying target validation for forward compatibility. */
-		const zend_attribute *delayed_target_validation = NULL;
-		if (target == ZEND_ATTRIBUTE_TARGET_PARAMETER) {
-			ZEND_ASSERT(offset >= 1);
-			/* zend_get_parameter_attribute_str will add 1 too */
-			delayed_target_validation = zend_get_parameter_attribute_str(
-				*attributes,
-				"delayedtargetvalidation",
-				strlen("delayedtargetvalidation"),
-				offset - 1
-			);
-		} else {
-			delayed_target_validation = zend_get_attribute_str(
-				*attributes,
-				"delayedtargetvalidation",
-				strlen("delayedtargetvalidation")
-			);
-		}
+		const zend_attribute *delayed_target_validation = zend_get_attribute_str_ex(
+			*attributes,
+			"delayedtargetvalidation",
+			strlen("delayedtargetvalidation"),
+			offset
+		);
 		/* Validate attributes in a secondary loop (needed to detect repeated attributes). */
 		ZEND_HASH_PACKED_FOREACH_PTR(*attributes, attr) {
 			if (attr->offset != offset || NULL == (config = zend_internal_attribute_get(attr->lcname))) {
@@ -8440,10 +8551,12 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 
 	if (return_type_ast || fallback_return_type) {
 		/* Use op_array->arg_info[-1] for return type */
-		arg_infos = safe_emalloc(sizeof(zend_arg_info), list->children + 1, 0);
+		arg_infos = safe_emalloc(list->children + 1, sizeof(zend_arg_info), 0);
 		arg_infos->name = NULL;
 		if (return_type_ast) {
-			arg_infos->type = zend_compile_typename(return_type_ast);
+			if (zend_compile_typename(&arg_infos->type, return_type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 			ZEND_TYPE_FULL_MASK(arg_infos->type) |= _ZEND_ARG_INFO_FLAGS(
 				(op_array->fn_flags & ZEND_ACC_RETURN_REFERENCE) != 0, /* is_variadic */ 0, /* is_tentative */ 0);
 		} else {
@@ -8463,7 +8576,7 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 		if (list->children == 0) {
 			return;
 		}
-		arg_infos = safe_emalloc(sizeof(zend_arg_info), list->children, 0);
+		arg_infos = safe_emalloc(list->children, sizeof(zend_arg_info), 0);
 	}
 
 	/* Find last required parameter number for deprecation message. */
@@ -8563,7 +8676,9 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 			bool force_nullable = default_type == IS_NULL && !is_promoted;
 
 			op_array->fn_flags |= ZEND_ACC_HAS_TYPE_HINTS;
-			arg_info->type = zend_compile_typename_ex(type_ast, force_nullable, &forced_allow_nullable);
+			if (zend_compile_typename_ex(&arg_info->type, type_ast, force_nullable, &forced_allow_nullable) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 			if (forced_allow_nullable) {
 				zend_string *func_name = get_function_or_method_name((zend_function *) op_array);
 				zend_error(E_DEPRECATED,
@@ -8660,8 +8775,8 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 
 			/* Recompile the type, as it has different memory management requirements. */
 			zend_type type = ZEND_TYPE_INIT_NONE(0);
-			if (type_ast) {
-				type = zend_compile_typename(type_ast);
+			if (type_ast && zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
 			}
 
 			/* Don't give the property an explicit default value. For typed properties this means
@@ -8847,6 +8962,10 @@ static void find_implicit_binds_recursively(closure_info *info, zend_ast *ast) {
 			zend_hash_copy(&info->uses, &inner_info.uses, NULL);
 		}
 		zend_hash_destroy(&inner_info.uses);
+	} else if (ast->kind == ZEND_AST_CALLABLE_CONVERT) {
+		/* The arguments of a partial application are not child nodes. */
+		const zend_ast_fcc *fcc_ast = (const zend_ast_fcc *) ast;
+		find_implicit_binds_recursively(info, fcc_ast->args);
 	} else if (!zend_ast_is_special(ast)) {
 		uint32_t i, children = zend_ast_get_num_children(ast);
 		for (i = 0; i < children; i++) {
@@ -8916,8 +9035,8 @@ static void zend_compile_closure_uses(zend_ast *ast) /* {{{ */
 			int i;
 			for (i = 0; i < op_array->last_var; i++) {
 				if (zend_string_equals(op_array->vars[i], var_name)) {
-					zend_error_noreturn_unchecked(E_COMPILE_ERROR,
-						"Cannot use lexical variable $%S as a parameter name", var_name);
+					zend_error_noreturn(E_COMPILE_ERROR,
+						"Cannot use lexical variable $%pS as a parameter name", var_name);
 				}
 			}
 		}
@@ -9089,9 +9208,9 @@ static zend_string *zend_begin_func_decl(znode *result, zend_op_array *op_array,
 			}
 		}
 
-		unqualified_name = zend_strpprintf_unchecked(
+		unqualified_name = zend_strpprintf(
 			0,
-			"{closure:%S%S%S%s:%" PRIu32 "}",
+			"{closure:%pS%pS%pS%s:%" PRIu32 "}",
 			class,
 			separator,
 			function,
@@ -9343,8 +9462,9 @@ static zend_op_array *zend_compile_func_decl_ex(
 		 && declaring_op_array->last) {
 			zend_op *declare_lambda_op = &declaring_op_array->opcodes[declaring_op_array->last - 1];
 			if (declare_lambda_op->opcode == ZEND_DECLARE_LAMBDA_FUNCTION) {
+				/* Cache slot pair of called scope and closure. */
 				declare_lambda_op->extended_value = declaring_op_array->cache_size;
-				declaring_op_array->cache_size += sizeof(void *);
+				declaring_op_array->cache_size += 2 * sizeof(void *);
 			}
 		}
 	}
@@ -9642,7 +9762,9 @@ static void zend_compile_prop_decl(zend_ast *ast, zend_ast *type_ast, uint32_t f
 		}
 
 		if (type_ast) {
-			type = zend_compile_typename(type_ast);
+			if (zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 
 			if (ZEND_TYPE_FULL_MASK(type) & (MAY_BE_VOID|MAY_BE_NEVER|MAY_BE_CALLABLE)) {
 				zend_string *str = zend_type_to_string(type);
@@ -9763,7 +9885,9 @@ static void zend_compile_class_const_decl(zend_ast *ast, uint32_t flags, zend_as
 		zend_type type = ZEND_TYPE_INIT_NONE(0);
 
 		if (type_ast) {
-			type = zend_compile_typename(type_ast);
+			if (zend_compile_typename(&type, type_ast) == FAILURE) {
+				zend_compile_error_bailout();
+			}
 
 			uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 
@@ -9975,7 +10099,10 @@ static zend_string *zend_generate_anon_class_name(const zend_ast_decl *decl)
 static void zend_compile_enum_backing_type(zend_class_entry *ce, zend_ast *enum_backing_type_ast)
 {
 	ZEND_ASSERT(ce->ce_flags & ZEND_ACC_ENUM);
-	zend_type type = zend_compile_typename(enum_backing_type_ast);
+	zend_type type;
+	if (zend_compile_typename(&type, enum_backing_type_ast) == FAILURE) {
+		zend_compile_error_bailout();
+	}
 	uint32_t type_mask = ZEND_TYPE_PURE_MASK(type);
 	if (ZEND_TYPE_IS_COMPLEX(type) || (type_mask != MAY_BE_LONG && type_mask != MAY_BE_STRING)) {
 		zend_string *type_string = zend_type_to_string(type);
@@ -10175,7 +10302,7 @@ link_unbound:
 		zend_make_var_result(result, opline);
 		if (!zend_hash_add_ptr(CG(class_table), lcname, ce)) {
 			/* We checked above that the class name is not used. This really shouldn't happen. */
-			zend_error_noreturn(E_ERROR,
+			zend_error_noreturn(E_CORE_ERROR,
 				"Runtime definition key collision for %pS. This is a bug", name);
 		}
 	} else {
@@ -10497,12 +10624,15 @@ static void zend_compile_const_decl(zend_ast *ast) /* {{{ */
 			}
 		}
 
+		/* Register before the literal takes the name: interning it there may
+		 * release it, when opcache has put the same string in shared memory
+		 * since the call above. */
+		zend_register_seen_symbol(name, ZEND_SYMBOL_CONST);
+
 		name_node.op_type = IS_CONST;
 		ZVAL_STR(&name_node.u.constant, name);
 
 		last_op = zend_emit_op(NULL, ZEND_DECLARE_CONST, &name_node, &value_node);
-
-		zend_register_seen_symbol(name, ZEND_SYMBOL_CONST);
 	}
 	if (attributes_ast == NULL) {
 		return;
@@ -10517,16 +10647,16 @@ static void zend_compile_const_decl(zend_ast *ast) /* {{{ */
 		);
 	}
 
-	HashTable *attributes = NULL;
-	zend_compile_attributes(&attributes, list->child[1], 0, ZEND_ATTRIBUTE_TARGET_CONST, 0);
+	/* Constants can only be declared at the top level, so the attributes of
+	 * all constants of a file are stored in the attributes table of the main op_array. */
+	HashTable **attributes = &CG(active_op_array)->attributes;
+	ZEND_ASSERT(!CG(active_op_array)->function_name);
+	uint32_t offset = *attributes ? zend_hash_num_elements(*attributes) : 0;
+	zend_compile_attributes(attributes, list->child[1], offset, ZEND_ATTRIBUTE_TARGET_CONST, 0);
 
 	ZEND_ASSERT(last_op != NULL);
 	last_op->opcode = ZEND_DECLARE_ATTRIBUTED_CONST;
-	znode attribs_node;
-	attribs_node.op_type = IS_CONST;
-	ZVAL_PTR(&attribs_node.u.constant, attributes);
-	zend_emit_op_data(&attribs_node);
-	CG(active_op_array)->fn_flags |= ZEND_ACC_PTR_OPS;
+	last_op->extended_value = offset;
 }
 /* }}}*/
 
@@ -10689,7 +10819,7 @@ static bool zend_try_ct_eval_magic_const(zval *zv, const zend_ast *ast) /* {{{ *
 		case T_CLASS_C:
 			if (ce) {
 				if ((ce->ce_flags & ZEND_ACC_TRAIT) != 0) {
-					return 0;
+					return false;
 				} else {
 					ZVAL_STR_COPY(zv, ce->name);
 				}
@@ -10751,67 +10881,67 @@ ZEND_API bool zend_binary_op_produces_error(uint32_t opcode, const zval *op1, co
                || opcode == ZEND_POW || opcode == ZEND_MOD || opcode == ZEND_SL || opcode == ZEND_SR
                || opcode == ZEND_BW_OR || opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR)) {
 		/* Only the numeric operations throw errors. */
-		return 0;
+		return false;
 	}
 
 	if (Z_TYPE_P(op1) == IS_ARRAY || Z_TYPE_P(op2) == IS_ARRAY) {
 		if (opcode == ZEND_ADD && Z_TYPE_P(op1) == IS_ARRAY && Z_TYPE_P(op2) == IS_ARRAY) {
 			/* Adding two arrays is allowed. */
-			return 0;
+			return false;
 		}
 
 		/* Numeric operators throw when one of the operands is an array. */
-		return 1;
+		return true;
 	}
 
 	/* While basic arithmetic operators always produce numeric string errors,
 	 * bitwise operators don't produce errors if both operands are strings */
 	if ((opcode == ZEND_BW_OR || opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR)
 		&& Z_TYPE_P(op1) == IS_STRING && Z_TYPE_P(op2) == IS_STRING) {
-		return 0;
+		return false;
 	}
 
 	if (Z_TYPE_P(op1) == IS_STRING
 		&& !is_numeric_string(Z_STRVAL_P(op1), Z_STRLEN_P(op1), NULL, NULL, 0)) {
-		return 1;
+		return true;
 	}
 
 	if (Z_TYPE_P(op2) == IS_STRING
 		&& !is_numeric_string(Z_STRVAL_P(op2), Z_STRLEN_P(op2), NULL, NULL, 0)) {
-		return 1;
+		return true;
 	}
 
 	/* Operation which cast float/float-strings to integers might produce incompatible float to int errors */
 	if (opcode == ZEND_SL || opcode == ZEND_SR || opcode == ZEND_BW_OR
 			|| opcode == ZEND_BW_AND || opcode == ZEND_BW_XOR) {
 		if (!zend_is_op_long_compatible(op1) || !zend_is_op_long_compatible(op2)) {
-			return 1;
+			return true;
 		}
 	}
 
 	if (opcode == ZEND_DIV && zval_get_double(op2) == 0.0) {
 		/* Division by zero throws an error. */
-		return 1;
+		return true;
 	}
 
 	/* Mod is an operation that will cast float/float-strings to integers which might
 	   produce float to int incompatible errors, and also cannot be divided by 0 */
 	if (opcode == ZEND_MOD) {
 		if (!zend_is_op_long_compatible(op1) || !zend_is_op_long_compatible(op2) || zval_get_long(op2) == 0) {
-			return 1;
+			return true;
 		}
 	}
 
 	if ((opcode == ZEND_POW) && zval_get_double(op1) == 0 && zval_get_double(op2) < 0) {
 		/* 0 ** (<0) throws a division by zero error. */
-		return 1;
+		return true;
 	}
 	if ((opcode == ZEND_SL || opcode == ZEND_SR) && zval_get_long(op2) < 0) {
 		/* Shift by negative number throws an error. */
-		return 1;
+		return true;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -10832,7 +10962,7 @@ ZEND_API bool zend_unary_op_produces_error(uint32_t opcode, const zval *op)
 	if (opcode == ZEND_BW_NOT) {
 		/* BW_NOT on string does not convert the string into an integer. */
 		if (Z_TYPE_P(op) == IS_STRING) {
-			return 0;
+			return false;
 		}
 		return Z_TYPE_P(op) <= IS_TRUE || !zend_is_op_long_compatible(op);
 	}
@@ -10842,7 +10972,7 @@ ZEND_API bool zend_unary_op_produces_error(uint32_t opcode, const zval *op)
 		return Z_TYPE_P(op) == IS_DOUBLE;
 	}
 
-	return 0;
+	return false;
 }
 
 static inline bool zend_try_ct_eval_unary_op(zval *result, uint32_t opcode, zval *op) /* {{{ */
@@ -10943,7 +11073,7 @@ static bool zend_try_ct_eval_array(zval *result, zend_ast *ast) /* {{{ */
 						zend_hash_update(Z_ARRVAL_P(result), key, val);
 					} else if (!zend_hash_next_index_insert(Z_ARRVAL_P(result), val)) {
 						zval_ptr_dtor(result);
-						return 0;
+						return false;
 					}
 					Z_TRY_ADDREF_P(val);
 				} ZEND_HASH_FOREACH_END();
@@ -10991,7 +11121,7 @@ static bool zend_try_ct_eval_array(zval *result, zend_ast *ast) /* {{{ */
 fail:
 			zval_ptr_dtor_nogc(value);
 			zval_ptr_dtor(result);
-			return 0;
+			return false;
 		}
 	}
 

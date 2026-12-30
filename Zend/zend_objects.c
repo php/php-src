@@ -119,9 +119,6 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 			return;
 		}
 
-		zend_object *old_exception;
-		const zend_op *old_opline_before_exception = NULL;
-
 		if (destructor->common.fn_flags & (ZEND_ACC_PRIVATE|ZEND_ACC_PROTECTED)) {
 			if (EG(current_execute_data)) {
 				zend_class_entry *scope = zend_get_executed_scope();
@@ -129,10 +126,10 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 				ZEND_ASSERT(!(destructor->common.fn_flags & ZEND_ACC_PUBLIC));
 				if (!zend_check_method_accessible(destructor, scope)) {
 					zend_throw_error(NULL,
-						"Call to %s %pS::__destruct() from %s%s",
+						"Call to %s %pS::__destruct() from %s%pS",
 						zend_visibility_string(destructor->common.fn_flags), object->ce->name,
 						scope ? "scope " : "global scope",
-						scope ? ZSTR_VAL(scope->name) : ""
+						scope ? scope->name : ZSTR_EMPTY_ALLOC()
 					);
 					return;
 				}
@@ -146,41 +143,20 @@ ZEND_API void zend_objects_destroy_object(zend_object *object)
 
 		GC_ADDREF(object);
 
+		if (EG(exception) == object) {
+			zend_error_noreturn(E_CORE_ERROR, "Attempt to destruct pending exception");
+		}
+
 		/* Make sure that destructors are protected from previously thrown exceptions.
 		 * For example, if an exception was thrown in a function and when the function's
 		 * local variable destruction results in a destructor being called.
 		 */
-		old_exception = NULL;
-		if (EG(exception)) {
-			if (EG(exception) == object) {
-				zend_error_noreturn(E_CORE_ERROR, "Attempt to destruct pending exception");
-			} else {
-				if (EG(current_execute_data)) {
-					if (EG(current_execute_data)->func
-					 && ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
-						zend_rethrow_exception(EG(current_execute_data));
-					}
-					EG(current_execute_data)->opline = EG(opline_before_exception);
-					old_opline_before_exception = EG(opline_before_exception);
-				}
-				old_exception = EG(exception);
-				EG(exception) = NULL;
-			}
-		}
+		zend_suppressed_exception suppressed_exception;
+		zend_suppress_exception(&suppressed_exception);
 
 		zend_call_known_instance_method_with_0_params(destructor, object, NULL);
 
-		if (old_exception) {
-			if (EG(current_execute_data)) {
-				EG(current_execute_data)->opline = EG(exception_op);
-				EG(opline_before_exception) = old_opline_before_exception;
-			}
-			if (EG(exception)) {
-				zend_exception_set_previous(EG(exception), old_exception);
-			} else {
-				EG(exception) = old_exception;
-			}
-		}
+		zend_restore_exception(&suppressed_exception);
 		OBJ_RELEASE(object);
 	}
 }

@@ -816,11 +816,11 @@ ZEND_API bool ZEND_FASTCALL _try_convert_to_string(zval *op) /* {{{ */
 	ZEND_ASSERT(Z_TYPE_P(op) != IS_STRING);
 	str = zval_try_get_string_func(op);
 	if (UNEXPECTED(!str)) {
-		return 0;
+		return false;
 	}
 	zval_ptr_dtor(op);
 	ZVAL_STR(op, str);
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -2547,13 +2547,13 @@ static int hash_zval_identical_function(const zval *z1, const zval *z2) /* {{{ *
 ZEND_API bool ZEND_FASTCALL zend_is_identical(const zval *op1, const zval *op2) /* {{{ */
 {
 	if (Z_TYPE_P(op1) != Z_TYPE_P(op2)) {
-		return 0;
+		return false;
 	}
 	switch (Z_TYPE_P(op1)) {
 		case IS_NULL:
 		case IS_FALSE:
 		case IS_TRUE:
-			return 1;
+			return true;
 		case IS_LONG:
 			return (Z_LVAL_P(op1) == Z_LVAL_P(op2));
 		case IS_RESOURCE:
@@ -2568,7 +2568,7 @@ ZEND_API bool ZEND_FASTCALL zend_is_identical(const zval *op1, const zval *op2) 
 		case IS_OBJECT:
 			return (Z_OBJ_P(op1) == Z_OBJ_P(op2));
 		default:
-			return 0;
+			return false;
 	}
 }
 /* }}} */
@@ -2624,11 +2624,11 @@ ZEND_API bool ZEND_FASTCALL zend_class_implements_interface(const zend_class_ent
 		ZEND_ASSERT(class_ce->ce_flags & ZEND_ACC_RESOLVED_INTERFACES);
 		for (i = 0; i < class_ce->num_interfaces; i++) {
 			if (class_ce->interfaces[i] == interface_ce) {
-				return 1;
+				return true;
 			}
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -2642,19 +2642,19 @@ ZEND_API bool ZEND_FASTCALL instanceof_function_slow(const zend_class_entry *ins
 			ZEND_ASSERT(instance_ce->ce_flags & ZEND_ACC_RESOLVED_INTERFACES);
 			for (i = 0; i < instance_ce->num_interfaces; i++) {
 				if (instance_ce->interfaces[i] == ce) {
-					return 1;
+					return true;
 				}
 			}
 		}
-		return 0;
+		return false;
 	} else {
 		while (1) {
 			instance_ce = instance_ce->parent;
 			if (instance_ce == ce) {
-				return 1;
+				return true;
 			}
 			if (instance_ce == NULL) {
-				return 0;
+				return false;
 			}
 		}
 	}
@@ -2705,12 +2705,11 @@ static bool ZEND_FASTCALL increment_string(zval *str) /* {{{ */
 	}
 
 	if (!Z_REFCOUNTED_P(str)) {
-		Z_STR_P(str) = zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0);
-		Z_TYPE_INFO_P(str) = IS_STRING_EX;
+		ZVAL_NEW_STR(str, zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0));
 	} else if (Z_REFCOUNT_P(str) > 1) {
 		/* Only release string after allocation succeeded. */
 		zend_string *orig_str = Z_STR_P(str);
-		Z_STR_P(str) = zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0);
+		ZVAL_NEW_STR(str, zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0));
 		GC_DELREF(orig_str);
 	} else {
 		zend_string_forget_hash_val(Z_STR_P(str));
@@ -3449,8 +3448,8 @@ ZEND_API bool ZEND_FASTCALL zendi_smart_streq(const zend_string *s1, const zend_
 	zend_long lval1 = 0, lval2 = 0;
 	double dval1 = 0.0, dval2 = 0.0;
 
-	if ((ret1 = is_numeric_string_ex(s1->val, s1->len, &lval1, &dval1, false, &oflow1, NULL)) &&
-		(ret2 = is_numeric_string_ex(s2->val, s2->len, &lval2, &dval2, false, &oflow2, NULL))) {
+	if ((ret1 = is_numeric_string_ex(ZSTR_VAL(s1), ZSTR_LEN(s1), &lval1, &dval1, false, &oflow1, NULL)) &&
+		(ret2 = is_numeric_string_ex(ZSTR_VAL(s2), ZSTR_LEN(s2), &lval2, &dval2, false, &oflow2, NULL))) {
 #if ZEND_ULONG_MAX == 0xFFFFFFFF
 		if (oflow1 != 0 && oflow1 == oflow2 && dval1 - dval2 == 0. &&
 			((oflow1 == 1 && dval1 > 9007199254740991. /*0x1FFFFFFFFFFFFF*/)
@@ -3466,12 +3465,12 @@ ZEND_API bool ZEND_FASTCALL zendi_smart_streq(const zend_string *s1, const zend_
 			if (ret1 != IS_DOUBLE) {
 				if (oflow2) {
 					/* 2nd operand is integer > LONG_MAX (oflow2==1) or < LONG_MIN (-1) */
-					return 0;
+					return false;
 				}
 				dval1 = (double) lval1;
 			} else if (ret2 != IS_DOUBLE) {
 				if (oflow1) {
-					return 0;
+					return false;
 				}
 				dval2 = (double) lval2;
 			} else if (dval1 == dval2 && !zend_finite(dval1)) {
@@ -3497,8 +3496,8 @@ ZEND_API int ZEND_FASTCALL zendi_smart_strcmp(const zend_string *s1, const zend_
 	zend_long lval1 = 0, lval2 = 0;
 	double dval1 = 0.0, dval2 = 0.0;
 
-	if ((ret1 = is_numeric_string_ex(s1->val, s1->len, &lval1, &dval1, false, &oflow1, NULL)) &&
-		(ret2 = is_numeric_string_ex(s2->val, s2->len, &lval2, &dval2, false, &oflow2, NULL))) {
+	if ((ret1 = is_numeric_string_ex(ZSTR_VAL(s1), ZSTR_LEN(s1), &lval1, &dval1, false, &oflow1, NULL)) &&
+		(ret2 = is_numeric_string_ex(ZSTR_VAL(s2), ZSTR_LEN(s2), &lval2, &dval2, false, &oflow2, NULL))) {
 #if ZEND_ULONG_MAX == 0xFFFFFFFF
 		if (oflow1 != 0 && oflow1 == oflow2 && dval1 - dval2 == 0. &&
 			((oflow1 == 1 && dval1 > 9007199254740991. /*0x1FFFFFFFFFFFFF*/)
@@ -3535,7 +3534,7 @@ ZEND_API int ZEND_FASTCALL zendi_smart_strcmp(const zend_string *s1, const zend_
 	} else {
 		int strcmp_ret;
 string_cmp:
-		strcmp_ret = zend_binary_strcmp(s1->val, s1->len, s2->val, s2->len);
+		strcmp_ret = zend_binary_strcmp(ZSTR_VAL(s1), ZSTR_LEN(s1), ZSTR_VAL(s2), ZSTR_LEN(s2));
 		return ZEND_NORMALIZE_BOOL(strcmp_ret);
 	}
 }
@@ -3585,6 +3584,52 @@ ZEND_API int ZEND_FASTCALL zend_compare_objects(zval *o1, zval *o2) /* {{{ */
 }
 /* }}} */
 
+static const char zend_two_digits[201] =
+	"0001020304050607080910111213141516171819202122232425262728293031323334353637383940414243444546474849"
+	"5051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899";
+
+static zend_always_inline char *zend_print_quad(char *buf, uint32_t quad)
+{
+	const char *hi = &zend_two_digits[(quad / 100) * 2];
+	const char *lo = &zend_two_digits[(quad % 100) * 2];
+	buf -= 4;
+	buf[0] = hi[0];
+	buf[1] = hi[1];
+	buf[2] = lo[0];
+	buf[3] = lo[1];
+	return buf;
+}
+
+static zend_always_inline char *zend_print_ulong_digits(char *buf, zend_ulong num)
+{
+	uint32_t rem;
+
+	while (num >= 10000) {
+		buf = zend_print_quad(buf, (uint32_t) (num % 10000));
+		num /= 10000;
+	}
+	rem = (uint32_t) num;
+	if (rem >= 100) {
+		const char *lo = &zend_two_digits[(rem % 100) * 2];
+		rem /= 100;
+		*--buf = lo[1];
+		*--buf = lo[0];
+	}
+	if (rem >= 10) {
+		*--buf = zend_two_digits[rem * 2 + 1];
+		*--buf = zend_two_digits[rem * 2];
+	} else {
+		*--buf = (char) rem + '0';
+	}
+	return buf;
+}
+
+ZEND_API char *ZEND_FASTCALL zend_print_ulong_to_buf_slow(char *buf, zend_ulong num)
+{
+	*buf = '\0';
+	return zend_print_ulong_digits(buf, num);
+}
+
 ZEND_API zend_string* ZEND_FASTCALL zend_long_to_str(zend_long num) /* {{{ */
 {
 	if ((zend_ulong)num <= 9) {
@@ -3618,17 +3663,12 @@ static zend_always_inline char *zend_print_u64_to_buf(char *buf, uint64_t num64)
 	return zend_print_ulong_to_buf(buf, num64);
 #else
 	*buf = '\0';
-	while (num64 > ZEND_ULONG_MAX) {
-		*--buf = (char) (num64 % 10) + '0';
-		num64 /= 10;
-	}
 
-	zend_ulong num = (zend_ulong) num64;
-	do {
-		*--buf = (char) (num % 10) + '0';
-		num /= 10;
-	} while (num > 0);
-	return buf;
+	while (num64 > ZEND_ULONG_MAX) {
+		buf = zend_print_quad(buf, (uint32_t) (num64 % 10000));
+		num64 /= 10000;
+	}
+	return zend_print_ulong_digits(buf, (zend_ulong) num64);
 #endif
 }
 

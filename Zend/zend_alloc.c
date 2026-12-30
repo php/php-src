@@ -406,6 +406,8 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_panic(const char *message)
 }
 
 ZEND_NORETURN static ZEND_COLD void zend_out_of_memory(void);
+static void zend_mm_chunk_free(zend_mm_heap *heap, void *addr, size_t size);
+static zend_always_inline zend_mm_chunk *zend_mm_get_next_cached_chunk(const zend_mm_heap *heap, const zend_mm_chunk *chunk);
 
 static ZEND_COLD void zend_mm_delayed_verror(const char *format, va_list args)
 {
@@ -480,10 +482,18 @@ ZEND_COLD void zend_mm_oom_info_dtor(zend_oom_info *info)
 	}
 }
 
-#ifdef ZEND_MM_LIMIT
-ZEND_NORETURN static ZEND_COLD void zend_mm_hard_limit_error(zend_mm_heap *heap,
-		size_t add_size ZEND_FILE_LINE_DC)
+ZEND_NORETURN ZEND_API ZEND_COLD void zend_mm_unrecoverable_error(const char *format, ...)
 {
+	va_list args;
+	va_start(args, format);
+
+	char buf[1024];
+	if (vsnprintf(buf, sizeof(buf), format, args) < 0) {
+		abort();
+	}
+
+	va_end(args);
+
 	zend_string *script_filename = NULL;
 	uint32_t script_lineno = 0;
 
@@ -500,30 +510,40 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_hard_limit_error(zend_mm_heap *heap,
 		script_lineno = 0;
 	}
 
-	fprintf(stderr,
+	fprintf(stderr, "%s in %s on line %" PRIu32 "\n", buf, ZSTR_VAL(script_filename), script_lineno);
+	fflush(stderr);
+
+	if (zend_on_hard_exit) {
+		zend_on_hard_exit();
+	}
+
+	_exit(137);
+}
+
+#ifdef ZEND_MM_LIMIT
+ZEND_NORETURN static ZEND_COLD void zend_mm_hard_limit_error(zend_mm_heap *heap,
+		size_t add_size ZEND_FILE_LINE_DC)
+{
+	zend_mm_unrecoverable_error(
 # if ZEND_DEBUG
-			"Hard memory limit of %zu bytes exhausted at %s:%d (tried to allocate %zu bytes) in %s on line %d\n",
+			"Hard memory limit of %zu bytes exhausted at %s:%d (tried to allocate %zu bytes)",
 # else
-			"Hard memory limit of %zu bytes exhausted (tried to allocate %zu bytes) in %s on line %d\n",
+			"Hard memory limit of %zu bytes exhausted (tried to allocate %zu bytes)",
 # endif
 			heap->hard_limit
 			ZEND_FILE_LINE_RELAY_CC,
-			add_size,
-			ZSTR_VAL(script_filename),
-			script_lineno);
-
-	/* See http://support.microsoft.com/kb/190351 */
-# ifdef ZEND_WIN32
-	fflush(stderr);
-# endif
-
-	_exit(137);
+			add_size);
 }
 #endif /* ZEND_MM_LIMIT */
 
 /* Returns FAILURE if allocation should fail (in case the heap is fallible).
  * When the soft limit is to be exceeded, a delayed OOM error is queued.
  * When the hard limit is to be exceeded, the function does not return.
+ *
+ * If gc=true and the soft limit is exceeded, zend_mm_gc() is executed to try to
+ * collect free pages. If it did and did_gc is given, the function returns
+ * FAILURE after setting *did_gc to true. This lets the caller perform a new
+ * attempt before failing.
  */
 static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, size_t add_size, bool gc, bool *did_gc ZEND_FILE_LINE_DC)
 {
@@ -533,7 +553,17 @@ static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, si
 		if (gc && zend_mm_gc(heap)) {
 			if (did_gc) {
 				*did_gc = true;
+				return FAILURE;
 			}
+		}
+		/* Cached chunks are free memory but are counted in real_size */
+		while (gc && heap->cached_chunks &&
+		       (heap->limit < heap->real_size || add_size > heap->limit - heap->real_size)) {
+			zend_mm_chunk *p = heap->cached_chunks;
+			heap->cached_chunks = zend_mm_get_next_cached_chunk(heap, p);
+			zend_mm_chunk_free(heap, p, ZEND_MM_CHUNK_SIZE);
+			heap->cached_chunks_count--;
+			heap->real_size -= ZEND_MM_CHUNK_SIZE;
 		}
 		ZEND_ASSERT(heap->hard_limit >= heap->limit && heap->hard_limit >= heap->real_size);
 		if (!heap->fallible && add_size > heap->hard_limit - heap->real_size) {
@@ -876,7 +906,7 @@ static zend_always_inline void zend_mm_hugepage(void* ptr, size_t size)
 	struct memcntl_mha m = {.mha_cmd = MHA_MAPSIZE_VA, .mha_pagesize = ZEND_MM_CHUNK_SIZE, .mha_flags = 0};
 	(void)memcntl(ptr, size, MC_HAT_ADVISE, (char *)&m, 0, 0);
 #elif !defined(VM_FLAGS_SUPERPAGE_SIZE_2MB) && !defined(MAP_ALIGNED_SUPER)
-	zend_error_noreturn(E_ERROR, "huge_pages: thp unsupported on this platform");
+	zend_error_noreturn(E_CORE_ERROR, "huge_pages: thp unsupported on this platform");
 #endif
 }
 
@@ -1241,9 +1271,10 @@ get_chunk:
 			} else {
 				bool did_gc = false;
 				if (UNEXPECTED(zend_mm_check_limit(heap, ZEND_MM_CHUNK_SIZE, /* gc */ true, &did_gc ZEND_FILE_LINE_RELAY_CC) == FAILURE)) {
+					if (did_gc) {
+						goto get_chunk;
+					}
 					return NULL;
-				} else if (did_gc) {
-					goto get_chunk;
 				}
 
 				chunk = (zend_mm_chunk*)zend_mm_chunk_alloc(heap, ZEND_MM_CHUNK_SIZE, ZEND_MM_CHUNK_SIZE);
@@ -1825,6 +1856,10 @@ static zend_never_inline void *zend_mm_realloc_huge(zend_mm_heap *heap, void *pt
 #if ZEND_DEBUG
 	real_size = size;
 	size = ZEND_MM_ALIGNED_SIZE(size) + ZEND_MM_ALIGNED_SIZE(sizeof(zend_mm_debug_info));
+	if (UNEXPECTED(size < real_size)) {
+		zend_mm_delayed_error_or_panic(heap->fallible, "Possible integer overflow in memory allocation (%zu + %zu)", ZEND_MM_ALIGNED_SIZE(real_size), ZEND_MM_ALIGNED_SIZE(sizeof(zend_mm_debug_info)));
+		return NULL;
+	}
 #endif
 	if (size > ZEND_MM_MAX_LARGE_SIZE) {
 #if ZEND_DEBUG
@@ -1835,10 +1870,15 @@ static zend_never_inline void *zend_mm_realloc_huge(zend_mm_heap *heap, void *pt
 		 * We allocate them with 2MB size granularity, to avoid many
 		 * reallocations when they are extended by small pieces
 		 */
-		new_size = ZEND_MM_ALIGNED_SIZE_EX(size, MAX(REAL_PAGE_SIZE, ZEND_MM_CHUNK_SIZE));
+		size_t alignment = MAX(REAL_PAGE_SIZE, ZEND_MM_CHUNK_SIZE);
 #else
-		new_size = ZEND_MM_ALIGNED_SIZE_EX(size, REAL_PAGE_SIZE);
+		size_t alignment = REAL_PAGE_SIZE;
 #endif
+		new_size = ZEND_MM_ALIGNED_SIZE_EX(size, alignment);
+		if (UNEXPECTED(new_size < size)) {
+			zend_mm_delayed_error_or_panic(heap->fallible, "Possible integer overflow in memory allocation (%zu + %zu)", size, alignment);
+			return NULL;
+		}
 		if (new_size == old_size) {
 #if ZEND_DEBUG
 			zend_mm_change_huge_block_size(heap, ptr, new_size, real_size ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
@@ -1920,6 +1960,10 @@ static zend_always_inline void *zend_mm_realloc_heap(zend_mm_heap *heap, void *p
 		size_t real_size = size;
 
 		size = ZEND_MM_ALIGNED_SIZE(size) + ZEND_MM_ALIGNED_SIZE(sizeof(zend_mm_debug_info));
+		if (UNEXPECTED(size < real_size)) {
+			zend_mm_delayed_error_or_panic(heap->fallible, "Possible integer overflow in memory allocation (%zu + %zu)", ZEND_MM_ALIGNED_SIZE(real_size), ZEND_MM_ALIGNED_SIZE(sizeof(zend_mm_debug_info)));
+			return NULL;
+		}
 #endif
 
 		ZEND_MM_CHECK(chunk->heap == heap, "zend_mm_heap corrupted");
@@ -2909,10 +2953,10 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 			zend_ulong h = ((uintptr_t) ptr) >> ZEND_MM_ALIGNMENT_LOG2;
 			zval *size_zv = zend_hash_index_find(AG(mm_heap)->tracked_allocs, h);
 			if  (size_zv) {
-				return 1;
+				return true;
 			}
 		}
-		return 0;
+		return false;
 	}
 #endif
 
@@ -2922,7 +2966,7 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 		do {
 			if (ptr >= (void*)chunk
 			 && ptr < (void*)((char*)chunk + ZEND_MM_CHUNK_SIZE)) {
-				return 1;
+				return true;
 			}
 			chunk = chunk->next;
 		} while (chunk != AG(mm_heap)->main_chunk);
@@ -2932,12 +2976,12 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 	while (block) {
 		if (ptr >= block->ptr
 				&& ptr < (void*)((char*)block->ptr + block->size)) {
-			return 1;
+			return true;
 		}
 		block = block->next;
 	}
 
-	return 0;
+	return false;
 }
 
 #if !ZEND_DEBUG && defined(HAVE_BUILTIN_CONSTANT_P)
@@ -3841,7 +3885,7 @@ ZEND_API bool zend_mm_is_custom_heap(zend_mm_heap *new_heap)
 #if ZEND_MM_CUSTOM
 	return AG(mm_heap)->use_custom_heap;
 #else
-	return 0;
+	return false;
 #endif
 }
 
@@ -4056,11 +4100,6 @@ ZEND_API void ZEND_FASTCALL zend_handle_delayed_oom(void)
 
 	/* Bailout discards EG(current_execute_data). Would be better to avoid the bailout here. */
 	EG(current_execute_data) = execute_data;
-
-	/* This function may be called from the VM interrupt handler: opline is not
-	 * executed yet. Set opline_before_exception to NULL so
-	 * ZEND_HANDLE_EXCEPTION does not use it. */
-	EG(opline_before_exception) = NULL;
 
 	zend_mm_oom_info_dtor(info);
 	info->state = ZEND_OOM_STATE_HANDLED;

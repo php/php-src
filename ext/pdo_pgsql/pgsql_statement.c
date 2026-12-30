@@ -204,9 +204,13 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 	pdo_pgsql_stmt *S = (pdo_pgsql_stmt*)stmt->driver_data;
 	bool server_obj_usable = php_pdo_stmt_valid_db_obj_handle(stmt);
 
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 1;
+	}
+
 	pgsql_stmt_finish(S, FIN_DISCARD|(server_obj_usable ? FIN_CLOSE|FIN_ABORT : 0));
 
-	if (server_obj_usable && S->H->running_stmt == S) {
+	if ((server_obj_usable || stmt->database_object_handle == NULL) && S->H->running_stmt == S) {
 		S->H->running_stmt = NULL;
 	}
 
@@ -249,6 +253,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		}
 		efree(S->cursor_name);
 		S->cursor_name = NULL;
+	}
+
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 0;
 	}
 
 	if(S->cols) {
@@ -480,6 +488,11 @@ static int pgsql_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *
 	if (stmt->supports_placeholders == PDO_PLACEHOLDER_NAMED && param->is_param) {
 		switch (event_type) {
 			case PDO_PARAM_EVT_FREE:
+				if (S->param_values && param->paramno >= 0
+						&& param->paramno < zend_hash_num_elements(stmt->bound_param_map)) {
+					S->param_values[param->paramno] = NULL;
+					S->param_lengths[param->paramno] = 0;
+				}
 				if (param->driver_data) {
 					efree(param->driver_data);
 				}
@@ -558,7 +571,7 @@ static int pgsql_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *
 					if (PDO_PARAM_TYPE(param->param_type) == PDO_PARAM_LOB &&
 							Z_TYPE_P(parameter) == IS_RESOURCE) {
 						php_stream *stm;
-						php_stream_from_zval_no_verify(stm, parameter);
+						php_stream_from_res_no_verify(stm, Z_RES_P(parameter));
 						if (stm) {
 							if (php_stream_is(stm, &pdo_pgsql_lob_stream_ops)) {
 								struct pdo_pgsql_lob_self *self = (struct pdo_pgsql_lob_self*)stm->abstract;

@@ -98,6 +98,55 @@ ZEND_API zend_class_entry *zend_get_exception_base(const zend_object *object) /*
 }
 /* }}} */
 
+ZEND_API void zend_suppress_exception(zend_suppressed_exception *buf)
+{
+	buf->exception = EG(exception);
+	buf->opline_before_exception = EG(opline_before_exception);
+	buf->opline = NULL;
+
+	if (!EG(exception)) {
+		return;
+	}
+
+	zend_execute_data *ex = EG(current_execute_data);
+	if (ex && ex->func && ZEND_USER_CODE(ex->func->common.type)) {
+		buf->opline = ex->opline;
+		if (ex->opline->opcode == ZEND_HANDLE_EXCEPTION) {
+			ex->opline = EG(opline_before_exception);
+		}
+	}
+
+	EG(exception) = NULL;
+}
+
+ZEND_API void zend_restore_exception(zend_suppressed_exception *old)
+{
+	zend_object *exception = EG(exception);
+
+	if (!old->exception) {
+		if (exception && EG(current_execute_data) && EG(current_execute_data)->func
+				&& ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+			/* New exception may have been thrown in another fiber, out of reach of zend_call_function()'s rethrow */
+			zend_rethrow_exception(EG(current_execute_data));
+		}
+		return;
+	}
+
+	if (old->opline) {
+		EG(current_execute_data)->opline = old->opline;
+	}
+	EG(opline_before_exception) = old->opline_before_exception;
+
+	if (!exception) {
+		EG(exception) = old->exception;
+	} else if (zend_is_unwind_exit(old->exception)) {
+		EG(exception) = old->exception;
+		OBJ_RELEASE(exception);
+	} else {
+		zend_exception_set_previous(exception, old->exception);
+	}
+}
+
 void zend_exception_set_previous(zend_object *exception, zend_object *add_previous) /* {{{ */
 {
 	zval *previous, *ancestor, *ex;
@@ -268,7 +317,7 @@ static zend_object *zend_default_exception_new(zend_class_entry *class_type) /* 
 
 	if (EG(current_execute_data)) {
 		zend_fetch_debug_backtrace(&trace,
-			0,
+			false,
 			EG(exception_ignore_args) ? DEBUG_BACKTRACE_IGNORE_ARGS : 0, 0);
 	} else {
 		ZVAL_EMPTY_ARRAY(&trace);
@@ -350,9 +399,10 @@ ZEND_METHOD(Exception, __construct)
 /* }}} */
 
 /* {{{ Exception unserialize checks */
-#define CHECK_EXC_TYPE(id, type) \
+#define CHECK_EXC_TYPE(id, type_mask) \
 	pvalue = zend_read_property_ex(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_KNOWN(id), 1, &value); \
-	if (Z_TYPE_P(pvalue) != IS_NULL && Z_TYPE_P(pvalue) != type) { \
+	ZVAL_DEREF(pvalue); \
+	if (Z_TYPE_P(pvalue) != IS_NULL && !((type_mask) & (1u << Z_TYPE_P(pvalue)))) { \
 		zend_unset_property(i_get_exception_base(Z_OBJ_P(object)), Z_OBJ_P(object), ZSTR_VAL(ZSTR_KNOWN(id)), ZSTR_LEN(ZSTR_KNOWN(id))); \
 	}
 
@@ -362,8 +412,8 @@ ZEND_METHOD(Exception, __wakeup)
 
 	zval value, *pvalue;
 	zval *object = ZEND_THIS;
-	CHECK_EXC_TYPE(ZEND_STR_MESSAGE, IS_STRING);
-	CHECK_EXC_TYPE(ZEND_STR_CODE,    IS_LONG);
+	CHECK_EXC_TYPE(ZEND_STR_MESSAGE, MAY_BE_STRING);
+	CHECK_EXC_TYPE(ZEND_STR_CODE,    MAY_BE_LONG | MAY_BE_STRING);
 	/* The type of all other properties is enforced through typed properties. */
 }
 /* }}} */
@@ -655,7 +705,7 @@ ZEND_API zend_string *zend_trace_current_function_args_string(void) {
 
 	/* get a backtrace to snarf function args */
 	zval backtrace;
-	zend_fetch_debug_backtrace(&backtrace, /* skip_last */ 0, /* options */ 0, /* limit */ 1);
+	zend_fetch_debug_backtrace(&backtrace, /* skip_last */ false, /* options */ 0, /* limit */ 1);
 	/* can fail esp if low memory condition */
 	if (Z_TYPE(backtrace) == IS_ARRAY) {
 		zval *first_frame = zend_hash_index_find(Z_ARRVAL(backtrace), 0);
@@ -1115,4 +1165,9 @@ ZEND_API bool zend_is_unwind_exit(const zend_object *ex)
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex)
 {
 	return ex->ce == &zend_ce_graceful_exit;
+}
+
+ZEND_API bool zend_is_uncatchable(const zend_object *ex)
+{
+	return zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex);
 }

@@ -195,14 +195,19 @@ static int pdo_firebird_stmt_execute(pdo_stmt_t *stmt) /* {{{ */
 
 		/* allocate storage for the output data */
 		if (S->out_sqlda.sqld) {
-			unsigned int i;
-			for (i = 0; i < S->out_sqlda.sqld; i++) {
+			for (ISC_SHORT i = 0; i < S->out_sqlda.sqld; i++) {
 				XSQLVAR *var = &S->out_sqlda.sqlvar[i];
+				/* CHAR is read as VARCHAR (see GH-8576). This must happen before the
+				 * buffers are filled: EXECUTE PROCEDURE fills them in isc_dsql_execute2(),
+				 * before the columns are described (GH-26414). */
+				if ((var->sqltype & ~1) == SQL_TEXT) {
+					var->sqltype = SQL_VARYING | (var->sqltype & 1);
+				}
 				if (var->sqlind) {
 					efree(var->sqlind);
 				}
-				var->sqlind = (void*)ecalloc(1, var->sqllen + 2 * sizeof(short));
-				var->sqldata = &((char*)var->sqlind)[sizeof(short)];
+				var->sqlind = (void*)ecalloc(var->sqllen + 2, sizeof(ISC_SHORT));
+				var->sqldata = &((char*)var->sqlind)[sizeof(ISC_SHORT)];
 			}
 		}
 
@@ -307,9 +312,6 @@ static int pdo_firebird_stmt_describe(pdo_stmt_t *stmt, int colno) /* {{{ */
 	int colname_len;
 	char *cp;
 
-	if ((var->sqltype & ~1) == SQL_TEXT) {
-		var->sqltype = SQL_VARYING | (var->sqltype & 1);
-	}
 	colname_len = (S->H->fetch_table_names && var->relname_length)
 					? (var->aliasname_length + var->relname_length + 1)
 					: (var->aliasname_length);
@@ -434,14 +436,17 @@ static int php_firebird_fetch_blob(pdo_stmt_t *stmt, int colno, zval *result, IS
 			stat = isc_get_segment(H->isc_status, &blobh, &seg_len, chunk_size, ZSTR_VAL(str) + cur_len);
 		}
 
-		ZSTR_VAL(str)[len] = '\0';
-		ZVAL_STR(result, str);
-
 		if (H->isc_status[0] == 1 && (stat != 0 && stat != isc_segstr_eof && stat != isc_segment)) {
 			const char *msg = "Error reading from BLOB";
+			zend_string_efree(str);
 			php_firebird_error_stmt_with_info(stmt, "HY000", strlen("HY000"), msg, strlen(msg));
 			goto fetch_blob_end;
 		}
+
+		/* the server may send fewer bytes than the total length it announced */
+		ZSTR_LEN(str) = cur_len;
+		ZSTR_VAL(str)[cur_len] = '\0';
+		ZVAL_STR(result, str);
 	} else {
 		ZVAL_EMPTY_STRING(result);
 	}
@@ -507,8 +512,9 @@ static int pdo_firebird_stmt_get_col(
 				str = zend_strpprintf(0, "%" LL_MASK "d.%0*" LL_MASK "d",
 					n / f, -var->sqlscale, n % f);
 			} else if (n <= -f) {
+				/* -(n % f), not -n % f: -n overflows for the smallest ISC_INT64 */
 				str = zend_strpprintf(0, "%" LL_MASK "d.%0*" LL_MASK "d",
-					n / f, -var->sqlscale, -n % f);
+					n / f, -var->sqlscale, -(n % f));
 			 } else {
 				str = zend_strpprintf(0, "-0.%0*" LL_MASK "d", -var->sqlscale, -n % f);
 			}
@@ -706,7 +712,7 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			if (Z_TYPE_P(parameter) == IS_RESOURCE) {
 				php_stream *stm = NULL;
 
-				php_stream_from_zval_no_verify(stm, parameter);
+				php_stream_from_res_no_verify(stm, Z_RES_P(parameter));
 				if (stm) {
 					zend_string *mem =  php_stream_copy_to_mem(stm, PHP_STREAM_COPY_ALL, 0);
 					zval_ptr_dtor(parameter);
@@ -802,6 +808,19 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 			switch (Z_TYPE_P(parameter)) {
 				int force_null;
 
+				case IS_TRUE:
+				case IS_FALSE: {
+					/* PDO::PARAM_BOOL keeps PHP booleans; send them to a column that is not
+					 * BOOLEAN as the SMALLINT 1 or 0, as PDO::PARAM_INT would */
+					static const ISC_SHORT fb_true = 1, fb_false = 0;
+
+					/* keep the allow-NULL flag */
+					var->sqltype = SQL_SHORT | (var->sqltype & 1);
+					var->sqldata = (void*)(Z_TYPE_P(parameter) == IS_TRUE ? &fb_true : &fb_false);
+					var->sqllen = sizeof(ISC_SHORT);
+					var->sqlscale = 0;
+					break;
+				}
 				case IS_LONG:
 					/* keep the allow-NULL flag */
 					var->sqltype = (sizeof(zend_long) == 8 ? SQL_INT64 : SQL_LONG) | (var->sqltype & 1);
@@ -837,6 +856,12 @@ static int pdo_firebird_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param
 							force_null = (Z_STRLEN_P(parameter) == 0);
 					}
 					if (!force_null) {
+						/* sqllen is a short: a longer string would be cut to its length modulo 64 KB */
+						if (Z_STRLEN_P(parameter) > SHRT_MAX) {
+							const char *msg = "String parameter is too long";
+							php_firebird_error_stmt_with_info(stmt, "22001", strlen("22001"), msg, strlen(msg));
+							return 0;
+						}
 						/* keep the allow-NULL flag */
 						var->sqltype = SQL_TEXT | (var->sqltype & 1);
 						var->sqldata = Z_STRVAL_P(parameter);

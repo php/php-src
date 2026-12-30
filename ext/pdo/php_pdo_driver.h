@@ -25,13 +25,6 @@ typedef struct _pdo_row_t		 pdo_row_t;
 typedef	struct _pdo_scanner_t	 pdo_scanner_t;
 struct pdo_bound_param_data;
 
-#ifndef TRUE
-# define TRUE 1
-#endif
-#ifndef FALSE
-# define FALSE 0
-#endif
-
 #define PDO_DRIVER_API	20240423
 
 /* Doctrine hardcodes these constants, avoid changing their values. */
@@ -597,7 +590,7 @@ struct _pdo_stmt_t {
 	enum pdo_fetch_type default_fetch_type;
 
 	union {
-		int column;
+		zend_long column;
 		struct {
 			HashTable *ctor_args;
 			zend_class_entry *ce;

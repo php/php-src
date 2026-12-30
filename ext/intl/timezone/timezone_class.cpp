@@ -211,8 +211,6 @@ static zend_object *TimeZone_clone_obj(zend_object *object)
 	zend_object     *ret_val = TimeZone_ce_ptr->create_object(object->ce);
 	TimeZone_object  *to_new = php_intl_timezone_fetch_object(ret_val);
 
-	zend_objects_clone_members(&to_new->zo, &to_orig->zo);
-
 	if (to_orig->utimezone != NULL) {
 		TimeZone *newTimeZone = to_orig->utimezone->clone();
 		to_new->should_delete = true;
@@ -224,6 +222,9 @@ static zend_object *TimeZone_clone_obj(zend_object *object)
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized IntlTimeZone");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&to_new->zo, &to_orig->zo);
 
 	return ret_val;
 }

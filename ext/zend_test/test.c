@@ -21,6 +21,7 @@
 #include "php.h"
 #include "php_ini.h"
 #include "ext/standard/info.h"
+#include "ext/standard/php_var.h"
 #include "php_test.h"
 #include "observer.h"
 #include "fiber.h"
@@ -104,6 +105,16 @@ static ZEND_FUNCTION(zend_trigger_bailout)
 	zend_error(E_ERROR, "Bailout");
 }
 
+static ZEND_FUNCTION(zend_return_non_interned_string)
+{
+	zend_string *str;
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "S", &str) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	RETURN_STRINGL(ZSTR_VAL(str), ZSTR_LEN(str));
+}
+
 static ZEND_FUNCTION(zend_test_array_return)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
@@ -130,6 +141,18 @@ static void pass1(zend_script *script, void *context)
 static void pass2(zend_script *script, void *context)
 {
 	php_printf("pass2\n");
+}
+
+static ZEND_FUNCTION(zend_test_forward_reference)
+{
+	zval *value;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_ZVAL(value)
+	ZEND_PARSE_PARAMETERS_END();
+
+	ZVAL_COPY(return_value, value);
+	zend_return_unwrap_ref(execute_data, return_value);
 }
 
 static ZEND_FUNCTION(zend_test_deprecated)
@@ -198,6 +221,38 @@ static ZEND_FUNCTION(zend_leak_bytes)
 	}
 
 	emalloc(leakbytes);
+}
+
+static ZEND_FUNCTION(zend_test_serialization_bailout)
+{
+	bool unserialize, locked;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_BOOL(unserialize)
+		Z_PARAM_BOOL(locked)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (unserialize) {
+		BG(unserialize).data = BG(unserialize).parked = php_var_unserialize_init();
+	} else {
+		(void) php_var_serialize_init();
+	}
+	if (locked) {
+		BG(serialize_lock)++;
+	}
+	zend_bailout();
+}
+
+static ZEND_FUNCTION(zend_test_serialization_state)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	array_init(return_value);
+	add_assoc_long(return_value, "lock", BG(serialize_lock));
+	add_assoc_long(return_value, "serialize_level", BG(serialize).level);
+	add_assoc_bool(return_value, "serialize_data", BG(serialize).data != NULL);
+	add_assoc_bool(return_value, "unserialize_data", BG(unserialize).data != NULL);
+	add_assoc_bool(return_value, "unserialize_parked", BG(unserialize).parked != NULL);
 }
 
 /* Reallocate a block of old_size bytes to new_size bytes and return its block
@@ -1083,7 +1138,7 @@ static ZEND_FUNCTION(zend_call_method)
 	} else if (Z_TYPE_P(class_or_object) == IS_STRING) {
 		ce = zend_lookup_class(Z_STR_P(class_or_object));
 		if (!ce) {
-			zend_error_noreturn(E_ERROR, "Unknown class '%s'", Z_STRVAL_P(class_or_object));
+			zend_error_noreturn(E_ERROR, "Unknown class '%pS'", Z_STR_P(class_or_object));
 		}
 	} else {
 		zend_argument_type_error(1, "must be of type object|string, %s given", zend_zval_value_name(class_or_object));
@@ -1110,6 +1165,27 @@ static ZEND_FUNCTION(zend_object_init_with_constructor)
 	zval obj;
 	/* We don't use return_value directly to check for memory leaks of the API on failure */
 	zend_result status = object_init_with_constructor(&obj, ce, num_args, args, named_args);
+	if (status == FAILURE) {
+		RETURN_THROWS();
+	}
+	ZEND_ASSERT(!EG(exception));
+	ZVAL_COPY_VALUE(return_value, &obj);
+}
+
+/* Instantiate a class and run the constructor via object_init_with_constructor */
+static ZEND_FUNCTION(zend_object_init_with_constructor_array)
+{
+	zend_class_entry *ce = NULL;
+	HashTable *args;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_CLASS(ce)
+		Z_PARAM_ARRAY_HT(args)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zval obj;
+	/* We don't use return_value directly to check for memory leaks of the API on failure */
+	zend_result status = object_init_with_constructor(&obj, ce, 0, NULL, args);
 	if (status == FAILURE) {
 		RETURN_THROWS();
 	}
@@ -1159,8 +1235,8 @@ static ZEND_FUNCTION(zend_test_call_with_consumed_args)
 		Z_PARAM_LONG(consumed_args)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (UNEXPECTED(consumed_args < 0 || consumed_args > UINT32_MAX)) {
-		zend_argument_value_error(3, "must be between 0 and 4294967295");
+	if (!ZEND_IN_RANGE_OF(consumed_args, uint32_t)) {
+		zend_argument_value_error(3, "must be between 0 and %u", UINT32_MAX);
 		RETURN_THROWS();
 	}
 
@@ -1231,7 +1307,7 @@ static ZEND_FUNCTION(zend_test_zend_ini_parse_quantity)
 	RETVAL_LONG(zend_ini_parse_quantity(str, &errstr));
 
 	if (errstr) {
-		zend_error(E_WARNING, "%s", ZSTR_VAL(errstr));
+		zend_error(E_WARNING, "%pS", errstr);
 		zend_string_release(errstr);
 	}
 }
@@ -1248,7 +1324,7 @@ static ZEND_FUNCTION(zend_test_zend_ini_parse_uquantity)
 	RETVAL_LONG((zend_long)zend_ini_parse_uquantity(str, &errstr));
 
 	if (errstr) {
-		zend_error(E_WARNING, "%s", ZSTR_VAL(errstr));
+		zend_error(E_WARNING, "%pS", errstr);
 		zend_string_release(errstr);
 	}
 }
@@ -1391,7 +1467,7 @@ static ZEND_FUNCTION(zend_test_crash)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (message) {
-		php_printf("%s", ZSTR_VAL(message));
+		php_printf("%pS", message);
 	}
 
 	char *invalid = (char *) 1;
@@ -1410,7 +1486,7 @@ static ZEND_FUNCTION(zend_test_uri_parser)
 
 	const php_uri_parser *parser = php_uri_get_parser(parser_name);
 	if (parser == NULL) {
-		zend_argument_value_error(1, "Unknown parser");
+		zend_argument_value_error(2, "Unknown parser");
 		RETURN_THROWS();
 	}
 
@@ -1603,6 +1679,13 @@ static PHP_INI_MH(OnUpdateZendTestObserveOplineInZendMM)
 	return OnUpdateBool(entry, new_value, mh_arg1, mh_arg2, mh_arg3, stage);
 }
 
+static ZEND_FUNCTION(zend_test_child_init_count)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	RETURN_LONG(ZT_G(child_init_count));
+}
+
 static ZEND_FUNCTION(zend_test_fill_packed_array)
 {
 	HashTable *parameter;
@@ -1634,6 +1717,17 @@ static ZEND_FUNCTION(get_open_basedir)
 	} else {
 		RETURN_NULL();
 	}
+}
+
+static PHP_INI_MH(OnUpdateZendTestWarnOnStartup)
+{
+	zend_result result = OnUpdateBool(entry, new_value, mh_arg1, mh_arg2, mh_arg3, stage);
+	if (result == SUCCESS) {
+		if (*(bool *)ZEND_INI_GET_ADDR()) {
+			zend_error(E_WARNING, "Test startup warning from zend_test");
+		}
+	}
+	return result;
 }
 
 static ZEND_FUNCTION(zend_test_is_pcre_bundled)
@@ -2212,10 +2306,24 @@ static ZEND_METHOD(_ZendTestMagicCallForward, __call)
 	zval_ptr_dtor(&rv);
 }
 
+static void (*zend_test_prev_interrupt_function)(zend_execute_data *execute_data);
+
+/* The VM clears EG(vm_interrupt) before calling this, so setting it again
+ * leaves an interrupt pending at all times. The VM must still make progress. */
+static void zend_test_rearm_interrupt_function(zend_execute_data *execute_data)
+{
+	atomic_store(&EG(vm_interrupt), true);
+
+	if (zend_test_prev_interrupt_function) {
+		zend_test_prev_interrupt_function(execute_data);
+	}
+}
+
 PHP_INI_BEGIN()
 	PHP_INI_ENTRY("zend_test.register_system_entropy", "0", PHP_INI_SYSTEM, NULL)
 	STD_PHP_INI_BOOLEAN("zend_test.replace_zend_execute_ex", "0", PHP_INI_SYSTEM, OnUpdateBool, replace_zend_execute_ex, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.register_passes", "0", PHP_INI_SYSTEM, OnUpdateBool, register_passes, zend_zend_test_globals, zend_test_globals)
+	STD_PHP_INI_BOOLEAN("zend_test.rearm_vm_interrupt", "0", PHP_INI_SYSTEM, OnUpdateBool, rearm_vm_interrupt, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.print_stderr_mshutdown", "0", PHP_INI_SYSTEM, OnUpdateBool, print_stderr_mshutdown, zend_zend_test_globals, zend_test_globals)
 #ifdef HAVE_COPY_FILE_RANGE
 	STD_PHP_INI_ENTRY("zend_test.limit_copy_file_range", "-1", PHP_INI_ALL, OnUpdateLong, limit_copy_file_range, zend_zend_test_globals, zend_test_globals)
@@ -2224,6 +2332,7 @@ PHP_INI_BEGIN()
 	STD_PHP_INI_ENTRY("zend_test.str_test", "", PHP_INI_ALL, OnUpdateStr, str_test, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_ENTRY("zend_test.not_empty_str_test", "val", PHP_INI_ALL, OnUpdateStrNotEmpty, not_empty_str_test, zend_zend_test_globals, zend_test_globals)
 	STD_PHP_INI_BOOLEAN("zend_test.observe_opline_in_zendmm", "0", PHP_INI_ALL, OnUpdateZendTestObserveOplineInZendMM, observe_opline_in_zendmm, zend_zend_test_globals, zend_test_globals)
+	STD_PHP_INI_BOOLEAN("zend_test.warn_on_startup", "0", PHP_INI_SYSTEM, OnUpdateZendTestWarnOnStartup, warn_on_startup, zend_zend_test_globals, zend_test_globals)
 PHP_INI_END()
 
 void (*old_zend_execute_ex)(zend_execute_data *execute_data);
@@ -2251,7 +2360,7 @@ static ZEND_METHOD(_ZendTestClass, takesUnionType)
 	);
 	if (!type_matches) {
 		zend_string *ty = zend_type_to_string(execute_data->func->internal_function.arg_info->type);
-		zend_argument_type_error(1, "must be of type %s, %s given", ty->val, obj->ce->name->val);
+		zend_argument_type_error(1, "must be of type %pS, %pS given", ty, obj->ce->name);
 		zend_string_release(ty);
 		RETURN_THROWS();
 	}
@@ -2312,7 +2421,7 @@ static ZEND_NAMED_FUNCTION(zend_test_internal_dnf_arguments)
 	);
 	if (!type_matches) {
 		zend_string *ty = zend_type_to_string(arginfo_zend_test_internal_dnf_arguments[1].type);
-		zend_argument_type_error(1, "must be of type %s, %s given", ty->val, obj->ce->name->val);
+		zend_argument_type_error(1, "must be of type %pS, %pS given", ty, obj->ce->name);
 		zend_string_release(ty);
 		RETURN_THROWS();
 	}
@@ -2438,6 +2547,11 @@ PHP_MINIT_FUNCTION(zend_test)
 		zend_optimizer_register_pass(pass2);
 	}
 
+	if (ZT_G(rearm_vm_interrupt)) {
+		zend_test_prev_interrupt_function = zend_interrupt_function;
+		zend_interrupt_function = zend_test_rearm_interrupt_function;
+	}
+
 	zend_test_observer_init(INIT_FUNC_ARGS_PASSTHRU);
 	zend_test_mm_custom_handlers_minit(INIT_FUNC_ARGS_PASSTHRU);
 	zend_test_fiber_init();
@@ -2457,6 +2571,11 @@ PHP_MSHUTDOWN_FUNCTION(zend_test)
 
 	zend_test_observer_shutdown(SHUTDOWN_FUNC_ARGS_PASSTHRU);
 
+	if (zend_interrupt_function == zend_test_rearm_interrupt_function) {
+		zend_interrupt_function = zend_test_prev_interrupt_function;
+		zend_test_prev_interrupt_function = NULL;
+	}
+
 	if (ZT_G(print_stderr_mshutdown)) {
 		fprintf(stderr, "[zend_test] MSHUTDOWN\n");
 	}
@@ -2469,7 +2588,13 @@ PHP_RINIT_FUNCTION(zend_test)
 	ALLOC_HASHTABLE(ZT_G(global_weakmap));
 	zend_hash_init(ZT_G(global_weakmap), 8, NULL, ZVAL_PTR_DTOR, 0);
 	ZT_G(observer_nesting_depth) = 0;
+	ZT_G(observer_throw_on_vm_interrupt) = false;
 	zend_test_mm_custom_handlers_rinit();
+
+	if (ZT_G(rearm_vm_interrupt)) {
+		atomic_store(&EG(vm_interrupt), true);
+	}
+
 	return SUCCESS;
 }
 
@@ -2513,6 +2638,11 @@ PHP_MINFO_FUNCTION(zend_test)
 	DISPLAY_INI_ENTRIES();
 }
 
+static PHP_CINIT_FUNCTION(zend_test)
+{
+	ZT_G(child_init_count)++;
+}
+
 zend_module_entry zend_test_module_entry = {
 	STANDARD_MODULE_HEADER,
 	"zend_test",
@@ -2523,11 +2653,12 @@ zend_module_entry zend_test_module_entry = {
 	PHP_RSHUTDOWN(zend_test),
 	PHP_MINFO(zend_test),
 	PHP_ZEND_TEST_VERSION,
-	PHP_MODULE_GLOBALS(zend_test),
+	PHP_MODULE_GLOBALS_EX(zend_test),
 	PHP_GINIT(zend_test),
 	PHP_GSHUTDOWN(zend_test),
 	NULL,
-	STANDARD_MODULE_PROPERTIES_EX
+	STANDARD_MODULE_PROPERTIES_EX,
+	.child_init_func = PHP_CINIT(zend_test)
 };
 
 #ifdef COMPILE_DL_ZEND_TEST
@@ -2717,4 +2848,61 @@ static PHP_FUNCTION(zend_test_gh19792)
 	RETVAL_STRING("this is a non-interned string");
 	zend_error(E_WARNING, "a warning");
 	zend_throw_error(NULL, "an exception");
+}
+
+static PHP_FUNCTION(zend_test_set_request_value)
+{
+	zend_long new_value;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(new_value)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_long old_value = ZT_G(request_value);
+	ZT_G(request_value) = new_value;
+
+	RETURN_LONG(old_value);
+}
+
+static PHP_FUNCTION(zend_test_error_unwind)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(error_type)
+		Z_PARAM_STR(error_msg)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		RETURN_THROWS();
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+}
+
+static PHP_FUNCTION(zend_test_error_unwind_frameless)
+{
+	zif_zend_test_error_unwind(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+ZEND_FRAMELESS_FUNCTION(zend_test_error_unwind_frameless, 2)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+	zval error_msg_tmp;
+
+	Z_FLF_PARAM_LONG(1, error_type);
+	Z_FLF_PARAM_STR(2, error_msg, error_msg_tmp);
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		goto flf_clean;
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+
+flf_clean:
+	Z_FLF_PARAM_FREE_STR(2, error_msg_tmp);
 }

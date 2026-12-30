@@ -73,9 +73,6 @@ static const php_stream_filter_factory strfilter_rot13_factory = {
 /* }}} */
 
 /* {{{ string.toupper / string.tolower stream filter implementation */
-static const char lowercase[] = "abcdefghijklmnopqrstuvwxyz";
-static const char uppercase[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
 static php_stream_filter_status_t strfilter_toupper_filter(
 	php_stream *stream,
 	php_stream_filter *thisfilter,
@@ -91,7 +88,7 @@ static php_stream_filter_status_t strfilter_toupper_filter(
 	while (buckets_in->head) {
 		bucket = php_stream_bucket_make_writeable(buckets_in->head);
 
-		php_strtr(bucket->buf, bucket->buflen, lowercase, uppercase, 26);
+		zend_str_toupper(bucket->buf, bucket->buflen);
 		consumed += bucket->buflen;
 
 		php_stream_bucket_append(buckets_out, bucket);
@@ -119,7 +116,7 @@ static php_stream_filter_status_t strfilter_tolower_filter(
 	while (buckets_in->head) {
 		bucket = php_stream_bucket_make_writeable(buckets_in->head);
 
-		php_strtr(bucket->buf, bucket->buflen, uppercase, lowercase, 26);
+		zend_str_tolower(bucket->buf, bucket->buflen);
 		consumed += bucket->buflen;
 
 		php_stream_bucket_append(buckets_out, bucket);
@@ -689,6 +686,7 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 	unsigned int lb_cnt;
 	unsigned int trail_ws;
 	int opts;
+	bool flush;
 	static const char qp_digits[] = "0123456789ABCDEF";
 
 	line_ccnt = inst->line_ccnt;
@@ -696,12 +694,10 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 	lb_ptr = inst->lb_ptr;
 	lb_cnt = inst->lb_cnt;
 
-	if (in_pp == NULL || in_left_p == NULL) {
-		return PHP_CONV_ERR_SUCCESS;
-	}
+	flush = (in_pp == NULL || in_left_p == NULL);
 
-	ps = (unsigned char *)(*in_pp);
-	icnt = *in_left_p;
+	ps = flush ? NULL : (unsigned char *)(*in_pp);
+	icnt = flush ? 0 : *in_left_p;
 	pd = (unsigned char *)(*out_pp);
 	ocnt = *out_left_p;
 	trail_ws = 0;
@@ -735,7 +731,7 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 			}
 		}
 
-		if (lb_ptr >= lb_cnt && icnt == 0) {
+		if (icnt == 0 && (lb_ptr >= lb_cnt || !flush)) {
 			break;
 		}
 
@@ -773,7 +769,7 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 					ps2 = ps;
 					trail_ws = 1;
 
-					for (j = icnt - 1; j > 0; j--, ps2++) {
+					for (j = icnt; j > 1; j--, ps2++) {
 						if (*ps2 == inst->lbchars[lb_cnt2]) {
 							lb_cnt2++;
 							if (lb_cnt2 >= inst->lbchars_len) {
@@ -852,8 +848,12 @@ static php_conv_err_t php_conv_qprint_encode_convert(php_conv_qprint_encode *ins
 		}
 	}
 
-	*in_pp = (const char *)ps;
-	*in_left_p = icnt;
+	if (!flush) {
+		*in_pp = (const char *)ps;
+		*in_left_p = icnt;
+	} else if (err == PHP_CONV_ERR_SUCCESS) {
+		lb_ptr = lb_cnt = 0;
+	}
 	*out_pp = (char *)pd;
 	*out_left_p = ocnt;
 	inst->line_ccnt = line_ccnt;
@@ -1683,12 +1683,6 @@ static const php_stream_filter_factory strfilter_convert_factory = {
 /* }}} */
 
 /* {{{ consumed filter implementation */
-typedef struct _php_consumed_filter_data {
-	size_t consumed;
-	zend_off_t offset;
-	bool persistent;
-} php_consumed_filter_data;
-
 static php_stream_filter_status_t consumed_filter_filter(
 	php_stream *stream,
 	php_stream_filter *thisfilter,
@@ -1698,13 +1692,9 @@ static php_stream_filter_status_t consumed_filter_filter(
 	int flags
 	)
 {
-	php_consumed_filter_data *data = (php_consumed_filter_data *)Z_PTR(thisfilter->abstract);
 	php_stream_bucket *bucket;
 	size_t consumed = 0;
 
-	if (data->offset == ~0) {
-		data->offset = php_stream_tell(stream);
-	}
 	while ((bucket = buckets_in->head) != NULL) {
 		php_stream_bucket_unlink(bucket);
 		consumed += bucket->buflen;
@@ -1713,10 +1703,6 @@ static php_stream_filter_status_t consumed_filter_filter(
 	if (bytes_consumed) {
 		*bytes_consumed = consumed;
 	}
-	if (flags & PSFS_FLAG_FLUSH_CLOSE) {
-		php_stream_seek(stream, data->offset + data->consumed, SEEK_SET);
-	}
-	data->consumed += consumed;
 
 	return PSFS_PASS_ON;
 }
@@ -1728,47 +1714,23 @@ static zend_result consumed_filter_seek(
 	int whence
 	)
 {
-	php_consumed_filter_data *data = (php_consumed_filter_data *)Z_PTR(thisfilter->abstract);
-	
-	/* Reset consumed state */
-	data->consumed = 0;
-	data->offset = ~0;
-	
 	return SUCCESS;
-}
-
-static void consumed_filter_dtor(php_stream_filter *thisfilter)
-{
-	if (thisfilter && Z_PTR(thisfilter->abstract)) {
-		php_consumed_filter_data *data = (php_consumed_filter_data*)Z_PTR(thisfilter->abstract);
-		pefree(data, data->persistent);
-	}
 }
 
 static const php_stream_filter_ops consumed_filter_ops = {
 	consumed_filter_filter,
 	consumed_filter_seek,
-	consumed_filter_dtor,
+	NULL,
 	"consumed"
 };
 
 static php_stream_filter *consumed_filter_create(const char *filtername, zval *filterparams, bool persistent)
 {
-	const php_stream_filter_ops *fops = NULL;
-	php_consumed_filter_data *data;
-
 	if (strcasecmp(filtername, "consumed")) {
 		return NULL;
 	}
 
-	/* Create this filter */
-	data = pecalloc(1, sizeof(php_consumed_filter_data), persistent);
-	data->persistent = persistent;
-	data->consumed = 0;
-	data->offset = ~0;
-	fops = &consumed_filter_ops;
-
-	return php_stream_filter_alloc(fops, data, persistent, PSFS_SEEKABLE_START, PSFS_SEEKABLE_ALWAYS);
+	return php_stream_filter_alloc(&consumed_filter_ops, NULL, persistent, PSFS_SEEKABLE_START, PSFS_SEEKABLE_ALWAYS);
 }
 
 static const php_stream_filter_factory consumed_filter_factory = {

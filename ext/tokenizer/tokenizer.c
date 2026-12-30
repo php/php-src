@@ -101,7 +101,7 @@ PHP_METHOD(PhpToken, tokenize)
 
 	/* Check construction preconditions in advance, so these are not repeated for each token. */
 	if (token_class->ce_flags & ZEND_ACC_EXPLICIT_ABSTRACT_CLASS) {
-		zend_throw_error(NULL, "Cannot instantiate abstract class %s", ZSTR_VAL(token_class->name));
+		zend_throw_error(NULL, "Cannot instantiate abstract class %pS", token_class->name);
 		RETURN_THROWS();
 	}
 	if (zend_update_class_constants(token_class) == FAILURE) {
@@ -381,7 +381,7 @@ static bool tokenize(zval *return_value, zend_string *source, zend_class_entry *
 				if (zendcursor < zendlimit) {
 					if (!add_token(
 						return_value_ht, T_INLINE_HTML, zendcursor, zendlimit - zendcursor,
-						token_line, token_class, &interned_strings)) {
+						token_line + CG(increment_lineno), token_class, &interned_strings)) {
 						success = false;
 						break;
 					}
@@ -476,7 +476,7 @@ static void on_event(
 		case ON_STOP:
 			if (LANG_SCNG(yy_cursor) != LANG_SCNG(yy_limit)) {
 				add_token(ctx->tokens, T_INLINE_HTML, LANG_SCNG(yy_cursor),
-					LANG_SCNG(yy_limit) - LANG_SCNG(yy_cursor), CG(zend_lineno),
+					LANG_SCNG(yy_limit) - LANG_SCNG(yy_cursor), CG(zend_lineno) + CG(increment_lineno),
 					ctx->token_class, NULL);
 			}
 			break;
@@ -538,7 +538,9 @@ static bool tokenize_common(
 	} else {
 		int success = tokenize(return_value, source, token_class);
 		/* Normal token_get_all() should not throw. */
-		zend_clear_exception();
+		if (EG(exception) && instanceof_function(EG(exception)->ce, zend_ce_parse_error)) {
+			zend_clear_exception();
+		}
 		return success;
 	}
 }

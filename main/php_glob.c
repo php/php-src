@@ -88,6 +88,10 @@
 #define _PW_BUF_LEN 4096
 #endif
 
+#ifndef PATH_MAX
+#define PATH_MAX 4096
+#endif
+
 #include "php.h"
 #include <sys/stat.h>
 

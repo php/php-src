@@ -106,10 +106,22 @@ PHP_RSHUTDOWN_FUNCTION(user_filters)
 	return SUCCESS;
 }
 
+static void userfilter_release_brigade(php_stream_bucket_brigade *brigade)
+{
+	php_stream_bucket *bucket;
+
+	while ((bucket = brigade->head)) {
+		php_stream_bucket_unlink(bucket);
+		php_stream_bucket_delref(bucket);
+	}
+}
+
 static void userfilter_dtor(php_stream_filter *thisfilter)
 {
 	zval *obj = &thisfilter->abstract;
 	zval retval;
+
+	userfilter_release_brigade(&thisfilter->buffer);
 
 	if (Z_ISUNDEF_P(obj)) {
 		/* If there's no object associated then there's nothing to dispose of */
@@ -126,15 +138,15 @@ static void userfilter_dtor(php_stream_filter *thisfilter)
 	zval_ptr_dtor(obj);
 }
 
-static zend_result userfilter_assign_stream(php_stream *stream, zval *obj,
+static zend_result userfilter_assign_stream(php_stream *stream, zend_object *obj,
 		zend_string **stream_name_p, uint32_t orig_no_fclose)
 {
 	/* Give the userfilter class a hook back to the stream */
 	const zend_class_entry *old_scope = EG(fake_scope);
-	EG(fake_scope) = Z_OBJCE_P(obj);
+	EG(fake_scope) = obj->ce;
 
 	zend_string *stream_name = ZSTR_INIT_LITERAL("stream", false);
-	bool stream_property_exists = Z_OBJ_HT_P(obj)->has_property(Z_OBJ_P(obj), stream_name, ZEND_PROPERTY_EXISTS, NULL);
+	bool stream_property_exists = obj->handlers->has_property(obj, stream_name, ZEND_PROPERTY_EXISTS, NULL);
 	if (stream_property_exists) {
 		zval stream_zval;
 		if (EXPECTED(stream->res && stream->res->type >= 0)) {
@@ -142,7 +154,7 @@ static zend_result userfilter_assign_stream(php_stream *stream, zval *obj,
 		} else {
 			ZVAL_NULL(&stream_zval);
 		}
-		zend_update_property_ex(Z_OBJCE_P(obj), Z_OBJ_P(obj), stream_name, &stream_zval);
+		zend_update_property_ex(obj->ce, obj, stream_name, &stream_zval);
 		/* If property update threw an exception, skip filter execution */
 		if (EG(exception)) {
 			EG(fake_scope) = old_scope;
@@ -161,20 +173,15 @@ static zend_result userfilter_assign_stream(php_stream *stream, zval *obj,
 }
 
 static php_stream_filter_status_t userfilter_filter(
-			php_stream *stream,
-			php_stream_filter *thisfilter,
-			php_stream_bucket_brigade *buckets_in,
-			php_stream_bucket_brigade *buckets_out,
-			size_t *bytes_consumed,
-			int flags
-			)
-{
+	php_stream *stream,
+	php_stream_filter *thisfilter,
+	php_stream_bucket_brigade *buckets_in,
+	php_stream_bucket_brigade *buckets_out,
+	size_t *bytes_consumed,
+	int flags
+) {
 	int ret = PSFS_ERR_FATAL;
-	zval *obj = &thisfilter->abstract;
-	zval func_name;
-	zval retval;
-	zval args[4];
-	int call_result;
+	zend_object *obj = Z_OBJ(thisfilter->abstract);
 
 	/* the userfilter object probably doesn't exist anymore */
 	if (CG(unclean_shutdown)) {
@@ -189,12 +196,24 @@ static php_stream_filter_status_t userfilter_filter(
 	if (userfilter_assign_stream(stream, obj, &stream_name, orig_no_fclose) == FAILURE) {
 		if (buckets_in->head) {
 			php_error_docref(NULL, E_WARNING, "Unprocessed filter buckets remaining on input brigade");
+			userfilter_release_brigade(buckets_in);
 		}
 		return PSFS_ERR_FATAL;
 	}
 
-	ZVAL_STRINGL(&func_name, "filter", sizeof("filter")-1);
+	/* Re-present input kept back by a previous PSFS_FEED_ME */
+	if (thisfilter->buffer.head) {
+		php_stream_bucket *bucket = thisfilter->buffer.tail;
+		while (bucket) {
+			php_stream_bucket *prev = bucket->prev;
+			php_stream_bucket_unlink(bucket);
+			php_stream_bucket_prepend(buckets_in, bucket);
+			bucket = prev;
+		}
+	}
 
+	zval retval;
+	zval args[4];
 	/* Setup calling arguments */
 	ZVAL_RES(&args[0], zend_register_resource(buckets_in, le_bucket_brigade));
 	ZVAL_RES(&args[1], zend_register_resource(buckets_out, le_bucket_brigade));
@@ -208,27 +227,49 @@ static php_stream_filter_status_t userfilter_filter(
 
 	ZVAL_BOOL(&args[3], flags & PSFS_FLAG_FLUSH_CLOSE);
 
-	call_result = call_user_function(NULL,
-			obj,
-			&func_name,
-			&retval,
-			4, args);
+	char *error = NULL;
+	zend_string *func_name = ZSTR_INIT_LITERAL("filter", false);
+	zend_result call_result = zend_call_method_if_exists_ex(obj, func_name, &retval, 4, args, NULL, &error);
+	zend_string_release_ex(func_name, false);
 
-	zval_ptr_dtor(&func_name);
+	/* No need to release args[3] as it is a boolean, delay freeing or args[2] to fetch by-ref value. */
+	zval_ptr_dtor(&args[1]);
+	zval_ptr_dtor(&args[0]);
 
-	if (call_result == SUCCESS && Z_TYPE(retval) != IS_UNDEF) {
+	/* Method does not exist or exception thrown */
+	if (UNEXPECTED(Z_ISUNDEF(retval))) {
+		if (call_result == FAILURE) {
+			zend_throw_error(NULL, "Invalid callback %pS::filter, %s", obj->ce->name, error);
+			efree(error);
+		}
+	} else {
+		// TODO: TypeError if value is not int?
 		convert_to_long(&retval);
 		ret = (int)Z_LVAL(retval);
-	} else if (call_result == FAILURE) {
-		php_error_docref(NULL, E_WARNING, "Failed to call filter function");
 	}
 
 	if (bytes_consumed) {
 		*bytes_consumed = zval_get_long(&args[2]);
 	}
+	zval_ptr_dtor(&args[2]);
 
 	if (buckets_in->head) {
-		php_error_docref(NULL, E_WARNING, "Unprocessed filter buckets remaining on input brigade");
+		if (ret == PSFS_FEED_ME && !(flags & PSFS_FLAG_FLUSH_CLOSE)) {
+			/* Keep the input for the next call and make sure the buckets own their data */
+			php_stream_bucket *bucket;
+			while ((bucket = buckets_in->head)) {
+				bucket = php_stream_bucket_make_writeable(bucket);
+				php_stream_bucket_append(&thisfilter->buffer, bucket);
+			}
+		} else {
+			php_error_docref(NULL, E_WARNING, "Unprocessed filter buckets remaining on input brigade");
+			userfilter_release_brigade(buckets_in);
+		}
+	}
+
+	/* Filter could've broken contract and added buckets anyway. */
+	if (ret != PSFS_PASS_ON && buckets_out->head) {
+		userfilter_release_brigade(buckets_out);
 	}
 
 	/* filter resources are cleaned up by the stream destructor,
@@ -238,14 +279,9 @@ static php_stream_filter_status_t userfilter_filter(
 	 * no type hint or be typed as mixed, so we can safely assign null.
 	 */
 	if (stream_name != NULL) {
-		zend_update_property_null(Z_OBJCE_P(obj), Z_OBJ_P(obj), ZSTR_VAL(stream_name), ZSTR_LEN(stream_name));
+		zend_update_property_null(obj->ce, obj, ZSTR_VAL(stream_name), ZSTR_LEN(stream_name));
 		zend_string_release(stream_name);
 	}
-
-	zval_ptr_dtor(&args[3]);
-	zval_ptr_dtor(&args[2]);
-	zval_ptr_dtor(&args[1]);
-	zval_ptr_dtor(&args[0]);
 
 	stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
 	stream->flags |= orig_no_fclose;
@@ -281,7 +317,7 @@ static zend_result userfilter_seek(
 	stream->flags |= PHP_STREAM_FLAG_NO_FCLOSE;
 
 	zend_string *stream_name = NULL;
-	if (userfilter_assign_stream(stream, obj, &stream_name, orig_no_fclose) == FAILURE) {
+	if (userfilter_assign_stream(stream, Z_OBJ_P(obj), &stream_name, orig_no_fclose) == FAILURE) {
 		return FAILURE;
 	}
 
@@ -351,7 +387,7 @@ static php_stream_filter *user_filter_factory_create(const char *filtername,
            TODO: Allow failed userfilter creations to continue
                  scanning through the list */
 		if ((period = strrchr(filtername, '.'))) {
-			char *wildcard = safe_emalloc(len, 1, 3);
+			char *wildcard = safe_emalloc(len, sizeof(char), 3);
 
 			/* Search for wildcard matches instead */
 			memcpy(wildcard, filtername, len + 1); /* copy \0 */

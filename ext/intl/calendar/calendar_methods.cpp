@@ -50,7 +50,7 @@ using icu::Locale;
 	}
 
 #define ZEND_VALUE_ERROR_OUT_OF_BOUND_VALUE(argument, zpp_arg_position) \
-	if (UNEXPECTED(argument < INT32_MIN || argument > INT32_MAX)) { \
+	if (!ZEND_IN_RANGE_OF(argument, int32_t)) { \
 		zend_argument_value_error(hasThis() ? ((zpp_arg_position)-1) : zpp_arg_position, \
 			"must be between %d and %d", INT32_MIN, INT32_MAX); \
 		RETURN_THROWS(); \
@@ -198,8 +198,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_get_available_locales)
 	const Locale *availLocales = Calendar::getAvailableLocales(count);
 	array_init_size(return_value, count);
 	for (int i = 0; i < count; i++) {
-		Locale locale = availLocales[i];
-		add_next_index_string(return_value, locale.getName());
+		add_next_index_string(return_value, availLocales[i].getName());
 	}
 }
 
@@ -232,6 +231,25 @@ U_CFUNC PHP_FUNCTION(intlcal_get)
 		INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+U_CFUNC PHP_FUNCTION(intlcal_get_temporal_month_code)
+{
+	CALENDAR_METHOD_INIT_VARS;
+
+	if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O",
+			&object, Calendar_ce_ptr) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	CALENDAR_METHOD_FETCH_OBJECT;
+
+	const char *month_code = co->ucal->getTemporalMonthCode(CALENDAR_ERROR_CODE(co));
+	INTL_METHOD_CHECK_STATUS(co, "error calling ICU Calendar::getTemporalMonthCode");
+
+	RETURN_STRING(month_code);
+}
+#endif
+
 U_CFUNC PHP_FUNCTION(intlcal_get_time)
 {
 	CALENDAR_METHOD_INIT_VARS;
@@ -260,6 +278,12 @@ U_CFUNC PHP_FUNCTION(intlcal_set_time)
 	}
 
 	CALENDAR_METHOD_FETCH_OBJECT;
+
+	if (UNEXPECTED(!zend_finite(time_arg))) {
+		intl_errors_set(CALENDAR_ERROR_P(co), U_ILLEGAL_ARGUMENT_ERROR,
+			"Timestamp must be finite");
+		RETURN_FALSE;
+	}
 
 	co->ucal->setTime((UDate)time_arg, CALENDAR_ERROR_CODE(co));
 	INTL_METHOD_CHECK_STATUS(co, "Call to underlying method failed");
@@ -1076,7 +1100,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(intlcal_from_date_time)
 			"error creating ICU Calendar object");
 		goto error;
 	}
-	cal->setTime(((UDate)Z_LVAL(zv_timestamp)) * 1000., status);
+	cal->setTime(((UDate)Z_LVAL(zv_timestamp)) * 1000. + datetime->time->us / 1000, status);
     if (U_FAILURE(status)) {
 		/* time zone was adopted by cal; should not be deleted here */
 		delete cal;

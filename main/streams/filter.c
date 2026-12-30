@@ -14,13 +14,12 @@
 
 #include "php.h"
 #include "php_network.h"
-#include "ext/standard/file.h"  /* For FG(stream_filters) */
 #include <stddef.h>
 #include <fcntl.h>
 
 #include "php_streams_int.h"
 
-/* Global filter hash, copied to FG(stream_filters) on registration of volatile filter */
+/* Global filter hash, copied to PG(stream_filters) on registration of volatile filter */
 static HashTable stream_filters_hash;
 
 /* Should only be used during core initialization */
@@ -32,7 +31,7 @@ PHPAPI HashTable *php_get_stream_filters_hash_global(void)
 /* Normal hash selection/retrieval call */
 PHPAPI HashTable *php_get_stream_filters_hash(void)
 {
-	return (FG(stream_filters) ? FG(stream_filters) : &stream_filters_hash);
+	return (PG(stream_filters) ? PG(stream_filters) : &stream_filters_hash);
 }
 
 /* API for registering GLOBAL filters */
@@ -53,13 +52,13 @@ PHPAPI zend_result php_stream_filter_unregister_factory(const char *filterpatter
 /* API for registering VOLATILE wrappers */
 PHPAPI zend_result php_stream_filter_register_factory_volatile(zend_string *filterpattern, const php_stream_filter_factory *factory)
 {
-	if (!FG(stream_filters)) {
-		ALLOC_HASHTABLE(FG(stream_filters));
-		zend_hash_init(FG(stream_filters), zend_hash_num_elements(&stream_filters_hash) + 1, NULL, NULL, 0);
-		zend_hash_copy(FG(stream_filters), &stream_filters_hash, NULL);
+	if (!PG(stream_filters)) {
+		ALLOC_HASHTABLE(PG(stream_filters));
+		zend_hash_init(PG(stream_filters), zend_hash_num_elements(&stream_filters_hash) + 1, NULL, NULL, 0);
+		zend_hash_copy(PG(stream_filters), &stream_filters_hash, NULL);
 	}
 
-	return zend_hash_add_ptr(FG(stream_filters), filterpattern, (void*)factory) ? SUCCESS : FAILURE;
+	return zend_hash_add_ptr(PG(stream_filters), filterpattern, (void*)factory) ? SUCCESS : FAILURE;
 }
 
 /* Buckets */
@@ -216,7 +215,7 @@ PHPAPI void php_stream_bucket_unlink(php_stream_bucket *bucket)
  * charsets (for example) but still be able to provide them all as filters */
 PHPAPI php_stream_filter *php_stream_filter_create(const char *filtername, zval *filterparams, bool persistent)
 {
-	HashTable *filter_hash = (FG(stream_filters) ? FG(stream_filters) : &stream_filters_hash);
+	HashTable *filter_hash = (PG(stream_filters) ? PG(stream_filters) : &stream_filters_hash);
 	const php_stream_filter_factory *factory = NULL;
 	php_stream_filter *filter = NULL;
 	size_t n;
@@ -230,7 +229,7 @@ PHPAPI php_stream_filter *php_stream_filter_create(const char *filtername, zval 
 		/* try a wildcard */
 		char *wildname;
 
-		wildname = safe_emalloc(1, n, 3);
+		wildname = safe_emalloc(n, sizeof(char), 3);
 		memcpy(wildname, filtername, n+1);
 		char *new_period = wildname + (period - filtername);
 		while (new_period && !filter) {
@@ -373,7 +372,11 @@ PHPAPI zend_result php_stream_filter_append_ex(php_stream_filter_chain *chain, p
 
 		bucket = php_stream_bucket_new(stream, (char*) stream->readbuf + stream->readpos, stream->writepos - stream->readpos, 0, 0);
 		php_stream_bucket_append(brig_inp, bucket);
+		uint32_t orig_no_remove = stream->flags & PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE;
+		stream->flags |= PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE;
 		status = filter->fops->filter(stream, filter, brig_inp, brig_outp, &consumed, PSFS_FLAG_NORMAL);
+		stream->flags &= ~PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE;
+		stream->flags |= orig_no_remove;
 
 		if (stream->readpos + consumed > (uint32_t)stream->writepos) {
 			/* No behaving filter should cause this. */
@@ -467,6 +470,10 @@ PHPAPI zend_result php_stream_filter_flush(php_stream_filter *filter, bool finis
 
 	chain = filter->chain;
 	stream = chain->stream;
+	uint32_t no_remove_flag = chain == &stream->readfilters ?
+			PHP_STREAM_FLAG_NO_READ_FILTER_REMOVE : PHP_STREAM_FLAG_NO_WRITE_FILTER_REMOVE;
+	uint32_t orig_no_remove = stream->flags & no_remove_flag;
+	stream->flags |= no_remove_flag;
 
 	for(current = filter; current; current = current->next) {
 		php_stream_filter_status_t status;
@@ -474,9 +481,13 @@ PHPAPI zend_result php_stream_filter_flush(php_stream_filter *filter, bool finis
 		status = current->fops->filter(stream, current, inp, outp, NULL, flags);
 		if (status == PSFS_FEED_ME) {
 			/* We've flushed the data far enough */
+			stream->flags &= ~no_remove_flag;
+			stream->flags |= orig_no_remove;
 			return SUCCESS;
 		}
 		if (status == PSFS_ERR_FATAL) {
+			stream->flags &= ~no_remove_flag;
+			stream->flags |= orig_no_remove;
 			return FAILURE;
 		}
 		/* Otherwise we have data available to PASS_ON
@@ -489,6 +500,8 @@ PHPAPI zend_result php_stream_filter_flush(php_stream_filter *filter, bool finis
 
 		flags = PSFS_FLAG_NORMAL;
 	}
+	stream->flags &= ~no_remove_flag;
+	stream->flags |= orig_no_remove;
 
 	/* Last filter returned data via PSFS_PASS_ON
 		Do something with it */
@@ -512,7 +525,8 @@ PHPAPI zend_result php_stream_filter_flush(php_stream_filter *filter, bool finis
 		}
 		if (flushed_size > (stream->readbuflen - stream->writepos)) {
 			/* Grow the buffer */
-			stream->readbuf = perealloc(stream->readbuf, stream->writepos + flushed_size + stream->chunk_size, stream->is_persistent);
+			stream->readbuflen = stream->writepos + flushed_size + stream->chunk_size;
+			stream->readbuf = perealloc(stream->readbuf, stream->readbuflen, stream->is_persistent);
 		}
 		while ((bucket = inp->head)) {
 			memcpy(stream->readbuf + stream->writepos, bucket->buf, bucket->buflen);
