@@ -117,6 +117,7 @@ static inline void php_rinit_session_globals(void) /* {{{ */
 	PS(id) = NULL;
 	PS(session_status) = php_session_none;
 	PS(in_save_handler) = 0;
+	PS(in_encode) = false;
 	PS(set_handler) = 0;
 	PS(mod_data) = NULL;
 	PS(mod_user_is_open) = 0;
@@ -182,6 +183,11 @@ PHPAPI zend_result php_session_destroy(void) /* {{{ */
 
 	if (PS(session_status) != php_session_active) {
 		php_error_docref(NULL, E_WARNING, "Trying to destroy uninitialized session");
+		return FAILURE;
+	}
+
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session cannot be destroyed while session data is being encoded");
 		return FAILURE;
 	}
 
@@ -262,13 +268,27 @@ static void php_session_track_init(void) /* {{{ */
 
 static zend_string *php_session_encode(void) /* {{{ */
 {
+	zend_string *result = NULL;
+
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session data cannot be encoded recursively");
+		return NULL;
+	}
+
 	IF_SESSION_VARS() {
-        ZEND_ASSERT(PS(serializer));
-		return PS(serializer)->encode();
+		ZEND_ASSERT(PS(serializer));
+		PS(in_encode) = true;
+		zend_try {
+			result = PS(serializer)->encode();
+		} zend_catch {
+			PS(in_encode) = false;
+			zend_bailout();
+		} zend_end_try();
+		PS(in_encode) = false;
 	} else {
 		php_error_docref(NULL, E_WARNING, "Cannot encode non-existent session");
 	}
-	return NULL;
+	return result;
 }
 /* }}} */
 
@@ -545,28 +565,32 @@ static void php_session_save_current_state(int write) /* {{{ */
 	if (write) {
 		IF_SESSION_VARS() {
 			zend_string *handler_class_name = PS(mod_user_class_name);
-			const char *handler_function_name;
+			const char *handler_function_name = "write";
 
 			if (PS(mod_data) || PS(mod_user_implemented)) {
 				zend_string *val;
 
 				val = php_session_encode();
-				if (val) {
-					if (PS(lazy_write) && PS(session_vars)
-						&& PS(mod)->s_update_timestamp
-						&& PS(mod)->s_update_timestamp != php_session_update_timestamp
-						&& zend_string_equals(val, PS(session_vars))
-					) {
-						ret = PS(mod)->s_update_timestamp(&PS(mod_data), PS(id), val, PS(gc_maxlifetime));
-						handler_function_name = handler_class_name != NULL ? "updateTimestamp" : "update_timestamp";
+				if (PS(session_status) == php_session_active
+					&& (PS(mod_data) || PS(mod_user_implemented))
+				) {
+					if (val) {
+						if (PS(lazy_write) && PS(session_vars)
+							&& PS(mod)->s_update_timestamp
+							&& PS(mod)->s_update_timestamp != php_session_update_timestamp
+							&& zend_string_equals(val, PS(session_vars))
+						) {
+							ret = PS(mod)->s_update_timestamp(&PS(mod_data), PS(id), val, PS(gc_maxlifetime));
+							handler_function_name = handler_class_name != NULL ? "updateTimestamp" : "update_timestamp";
+						} else {
+							ret = PS(mod)->s_write(&PS(mod_data), PS(id), val, PS(gc_maxlifetime));
+						}
 					} else {
-						ret = PS(mod)->s_write(&PS(mod_data), PS(id), val, PS(gc_maxlifetime));
-						handler_function_name = "write";
+						ret = PS(mod)->s_write(&PS(mod_data), PS(id), ZSTR_EMPTY_ALLOC(), PS(gc_maxlifetime));
 					}
+				}
+				if (val) {
 					zend_string_release_ex(val, 0);
-				} else {
-					ret = PS(mod)->s_write(&PS(mod_data), PS(id), ZSTR_EMPTY_ALLOC(), PS(gc_maxlifetime));
-					handler_function_name = "write";
 				}
 			}
 
@@ -1802,6 +1826,11 @@ PHPAPI zend_result php_session_start(void) /* {{{ */
 
 PHPAPI zend_result php_session_flush(int write) /* {{{ */
 {
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session cannot be closed while session data is being encoded");
+		return FAILURE;
+	}
+
 	if (PS(session_status) == php_session_active) {
 		php_session_save_current_state(write);
 		PS(session_status) = php_session_none;
@@ -1818,6 +1847,11 @@ PHPAPI php_session_status php_get_session_status(void)
 
 static zend_result php_session_abort(void) /* {{{ */
 {
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session cannot be aborted while session data is being encoded");
+		return FAILURE;
+	}
+
 	if (PS(session_status) == php_session_active) {
 		if (PS(mod_data) || PS(mod_user_implemented)) {
 			PS(mod)->s_close(&PS(mod_data));
@@ -1831,6 +1865,11 @@ static zend_result php_session_abort(void) /* {{{ */
 
 static zend_result php_session_reset(void) /* {{{ */
 {
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session cannot be reset while session data is being encoded");
+		return FAILURE;
+	}
+
 	if (PS(session_status) == php_session_active
 		&& php_session_initialize() == SUCCESS) {
 		return SUCCESS;
@@ -2441,6 +2480,11 @@ PHP_FUNCTION(session_regenerate_id)
 		RETURN_FALSE;
 	}
 
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session ID cannot be regenerated while session data is being encoded");
+		RETURN_FALSE;
+	}
+
 	if (SG(headers_sent)) {
 		php_error_docref(NULL, E_WARNING, "Session ID cannot be regenerated after headers have already been sent");
 		RETURN_FALSE;
@@ -2704,6 +2748,11 @@ PHP_FUNCTION(session_decode)
 		RETURN_FALSE;
 	}
 
+	if (PS(in_encode)) {
+		php_error_docref(NULL, E_WARNING, "Session data cannot be decoded while it is being encoded");
+		RETURN_FALSE;
+	}
+
 	if (php_session_decode(str) == FAILURE) {
 		RETURN_FALSE;
 	}
@@ -2876,8 +2925,7 @@ PHP_FUNCTION(session_write_close)
 	if (PS(session_status) != php_session_active) {
 		RETURN_FALSE;
 	}
-	php_session_flush(1);
-	RETURN_TRUE;
+	RETURN_BOOL(php_session_flush(1) == SUCCESS);
 }
 /* }}} */
 
@@ -2891,8 +2939,7 @@ PHP_FUNCTION(session_abort)
 	if (PS(session_status) != php_session_active) {
 		RETURN_FALSE;
 	}
-	php_session_abort();
-	RETURN_TRUE;
+	RETURN_BOOL(php_session_abort() == SUCCESS);
 }
 /* }}} */
 
@@ -2906,8 +2953,7 @@ PHP_FUNCTION(session_reset)
 	if (PS(session_status) != php_session_active) {
 		RETURN_FALSE;
 	}
-	php_session_reset();
-	RETURN_TRUE;
+	RETURN_BOOL(php_session_reset() == SUCCESS);
 }
 /* }}} */
 
@@ -3049,6 +3095,7 @@ static PHP_GINIT_FUNCTION(ps) /* {{{ */
 	ps_globals->serializer = NULL;
 	ps_globals->mod_data = NULL;
 	ps_globals->in_rfc1867_update = false;
+	ps_globals->in_encode = false;
 	ps_globals->rfc1867_enabled = false;
 	ps_globals->session_status = php_session_none;
 	ps_globals->default_mod = NULL;
