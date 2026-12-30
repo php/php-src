@@ -190,6 +190,11 @@ PHP_FUNCTION(closedir)
 		RETURN_THROWS();
 	}
 
+	if (dirp->flags & PHP_STREAM_FLAG_NO_CLOSEDIR) {
+		php_error_docref(NULL, E_WARNING, "Cannot close the directory from within its own stream wrapper handler");
+		return;
+	}
+
 	res = dirp->res;
 	zend_list_close(dirp->res);
 
@@ -300,7 +305,11 @@ PHP_FUNCTION(rewinddir)
 		RETURN_THROWS();
 	}
 
+	/* Keep the directory alive even if the wrapper's handler drops the last reference to it */
+	zend_resource *res = dirp->res;
+	GC_ADDREF(res);
 	php_stream_rewinddir(dirp);
+	zend_list_delete(res);
 }
 /* }}} */
 
@@ -318,7 +327,13 @@ PHP_FUNCTION(readdir)
 		RETURN_THROWS();
 	}
 
-	if (php_stream_readdir(dirp, &entry)) {
+	/* Keep the directory alive even if the wrapper's handler drops the last reference to it */
+	zend_resource *res = dirp->res;
+	GC_ADDREF(res);
+	bool found = php_stream_readdir(dirp, &entry) != NULL;
+	zend_list_delete(res);
+
+	if (found) {
 		RETURN_STRINGL(entry.d_name, strlen(entry.d_name));
 	}
 	RETURN_FALSE;
