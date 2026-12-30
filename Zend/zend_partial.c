@@ -513,6 +513,24 @@ static zend_ast *zp_param_attributes_to_ast(zend_function *function,
 	return attributes_ast;
 }
 
+static bool zp_is_resolvable_in_scope(const zend_function *function)
+{
+	if (!function->common.scope || (function->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+		return false;
+	}
+
+	const zend_function *found = zend_hash_find_ptr_lc(&function->common.scope->function_table, function->common.function_name);
+
+	if (!found || found->type != function->type) {
+		return false;
+	}
+	if (found == function || found->op_array.opcodes == function->op_array.opcodes) {
+		return true;
+	}
+	return found->internal_function.handler == function->internal_function.handler;
+}
+
+
 /* Generate the AST for calling the actual function */
 static zend_ast *zp_compile_forwarding_call(
 	zval *this_ptr, zend_function *function,
@@ -645,6 +663,17 @@ static zend_ast *zp_compile_forwarding_call(
 		zend_ast *fn_ast = zend_ast_create(ZEND_AST_VAR,
 					zend_ast_create_zval_from_str(zend_string_copy(var_names->inner_closure)));
 		call_ast = zend_ast_create(ZEND_AST_CALL, fn_ast, args_ast);
+	} else if (zp_is_resolvable_in_scope(function)) {
+		/* Emit a self::method() call to ensure that it resolves to the right method for PFAs created from relative
+		 * calls such as parent::method(). A PFA's scope is the method's scope, so self::method() targets the right
+		 * method directly. Magic methods and Closure::__invoke() are excluded by zp_is_resolvable_in_scope(), and do
+		 * not need this. */
+		zend_ast *class_name_ast = zend_ast_create_zval_from_str(ZSTR_KNOWN(ZEND_STR_SELF));
+		class_name_ast->attr = ZEND_NAME_NOT_FQ;
+		zend_ast *method_name_ast = zend_ast_create_zval_from_str(
+				zend_string_copy(function->common.function_name));
+		call_ast = zend_ast_create(ZEND_AST_STATIC_CALL, class_name_ast,
+				method_name_ast, args_ast);
 	} else if (Z_TYPE_P(this_ptr) == IS_OBJECT) {
 		zend_ast *this_ast = zend_ast_create(ZEND_AST_VAR,
 					zend_ast_create_zval_from_str(ZSTR_KNOWN(ZEND_STR_THIS)));
@@ -653,8 +682,7 @@ static zend_ast *zp_compile_forwarding_call(
 		call_ast = zend_ast_create(ZEND_AST_METHOD_CALL, this_ast,
 				method_name_ast, args_ast);
 	} else if (called_scope) {
-		zend_ast *class_name_ast = zend_ast_create_zval_from_str(ZSTR_KNOWN(ZEND_STR_STATIC));
-		class_name_ast->attr = ZEND_NAME_NOT_FQ;
+		zend_ast *class_name_ast = zend_ast_create_zval_from_str(zend_string_copy(called_scope->name));
 		zend_ast *method_name_ast = zend_ast_create_zval_from_str(
 				zend_string_copy(function->common.function_name));
 		call_ast = zend_ast_create(ZEND_AST_STATIC_CALL, class_name_ast,
@@ -1011,7 +1039,7 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 		const char *tmp = getenv("DUMP_PFA_AST");
 		if (tmp && ZEND_ATOL(tmp)) {
 			zend_string *str = zend_ast_export("", closure_ast, "");
-			fprintf(stderr, "PFA AST: %pS\n", str);
+			fprintf(stderr, "PFA AST: %s\n", ZSTR_VAL(str));
 			zend_string_release(str);
 		}
 	}
