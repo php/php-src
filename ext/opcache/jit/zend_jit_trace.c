@@ -5844,7 +5844,10 @@ static const void *zend_jit_trace(zend_jit_trace_rec *trace_buffer, uint32_t par
 							ssa_op->op1_use >= 0 &&
 							ssa->var_info[ssa_op->op1_use].avoid_refcounting;
 						if (op1_info & MAY_BE_PACKED_GUARD) {
-							ssa->var_info[ssa_op->op1_use].type &= ~MAY_BE_PACKED_GUARD;
+							/* The guard is emitted only on the IS_LONG key path */
+							if ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG) {
+								ssa->var_info[ssa_op->op1_use].type &= ~MAY_BE_PACKED_GUARD;
+							}
 						} else if ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG
 								&& (op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY
 								&& MAY_BE_PACKED(op1_info)
@@ -5988,7 +5991,10 @@ static const void *zend_jit_trace(zend_jit_trace_rec *trace_buffer, uint32_t par
 							ssa_op->op1_use >= 0 &&
 							ssa->var_info[ssa_op->op1_use].avoid_refcounting;
 						if (op1_info & MAY_BE_PACKED_GUARD) {
-							ssa->var_info[ssa_op->op1_use].type &= ~MAY_BE_PACKED_GUARD;
+							/* The guard is emitted only on the IS_LONG key path */
+							if ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG) {
+								ssa->var_info[ssa_op->op1_use].type &= ~MAY_BE_PACKED_GUARD;
+							}
 						} else if ((op2_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_LONG
 								&& (op1_info & (MAY_BE_ANY|MAY_BE_UNDEF)) == MAY_BE_ARRAY
 								&& MAY_BE_PACKED(op1_info)
