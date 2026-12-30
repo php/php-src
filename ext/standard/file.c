@@ -1591,8 +1591,8 @@ safe_to_copy:
 		ret = php_stream_copy_to_stream_ex(srcstream, deststream, PHP_STREAM_COPY_ALL, NULL);
 	}
 	php_stream_close(srcstream);
-	if (deststream) {
-		php_stream_close(deststream);
+	if (deststream && php_stream_close(deststream) != 0) {
+		ret = FAILURE;
 	}
 	return ret;
 }
