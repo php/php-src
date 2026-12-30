@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- GD:
+  . Fixed imagepng(), imagewebp(), imageavif() and imagejpeg() truncating the
+    target file when the quality or speed argument is invalid.
+    (Ilia Alshanetsky)
+
 - MBString:
   . Fixed use-after-free when the callback of mb_ereg_replace_callback()
     compiles the same pattern with other options. (Anthony14FR)
