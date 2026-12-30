@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Streams:
+  . Fixed bug GH-26202 (Stream notification callback can fclose() the stream
+    while it is being read). (Jakub Zelenka)
 
 14 Jan 2027, PHP 8.5.15
 
