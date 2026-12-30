@@ -60,14 +60,13 @@ PHP 8.7 UPGRADE NOTES
     application terminate one attribute and append further ones.
 
 - SPL:
-  . ArrayObject::getIterator(), SplFileInfo::openFile(),
-    SplFileInfo::getFileInfo(), SplFileInfo::getPathInfo(), and
-    FilesystemIterator, RecursiveDirectoryIterator and GlobIterator in
-    CURRENT_AS_FILEINFO mode now throw an Error when the class they create is
-    abstract, whether it was set through the ArrayObject constructor,
-    unserialize(), setIteratorClass(), setFileClass(), setInfoClass() or the
-    method's class argument. Previously an instance of the abstract class was
-    created.
+  . ArrayObject::__construct(), ArrayObject::setIteratorClass(),
+    SplFileInfo::setFileClass(), SplFileInfo::setInfoClass(),
+    SplFileInfo::getFileInfo() and SplFileInfo::getPathInfo() now throw a
+    ValueError when the given class is abstract, and unserializing an
+    ArrayObject whose iterator class is abstract now throws an
+    UnexpectedValueException. Previously an instance of the abstract class was
+    created when it was needed.
 
 - Standard:
   . ini_get_all() now matches extension names case-insensitively using ASCII

@@ -1008,6 +1008,11 @@ PHP_METHOD(ArrayObject, __construct)
 		Z_PARAM_CLASS(ce_get_iterator)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (UNEXPECTED(ce_get_iterator->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+		zend_argument_value_error(3, "must be a concrete class");
+		RETURN_THROWS();
+	}
+
 	intern = Z_SPLARRAY_P(object);
 
 	if (ZEND_NUM_ARGS() > 2) {
@@ -1030,6 +1035,11 @@ PHP_METHOD(ArrayObject, setIteratorClass)
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_CLASS(ce_get_iterator)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(ce_get_iterator->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+		zend_argument_value_error(1, "must be a concrete class");
+		RETURN_THROWS();
+	}
 
 	intern->ce_get_iterator = ce_get_iterator;
 }
@@ -1100,20 +1110,14 @@ PHP_METHOD(ArrayObject, getIterator)
 {
 	zval *object = ZEND_THIS;
 	spl_array_object *intern = Z_SPLARRAY_P(object);
-	zend_class_entry *ce = intern->ce_get_iterator;
 
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	if (UNEXPECTED(ce->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
-		zend_cannot_instantiate_class(ce);
+	if (UNEXPECTED(zend_update_class_constants(intern->ce_get_iterator) != SUCCESS)) {
 		RETURN_THROWS();
 	}
 
-	if (UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
-		RETURN_THROWS();
-	}
-
-	RETURN_OBJ(spl_array_object_new_ex(ce, Z_OBJ_P(object), 0));
+	RETURN_OBJ(spl_array_object_new_ex(intern->ce_get_iterator, Z_OBJ_P(object), 0));
 }
 /* }}} */
 
@@ -1511,6 +1515,13 @@ PHP_METHOD(ArrayObject, __unserialize)
 		if (!instanceof_function(ce, spl_ce_ArrayIterator)) {
 			zend_throw_exception_ex(spl_ce_UnexpectedValueException, 0,
 				"Cannot deserialize ArrayObject with iterator class '%pS'; this class is not derived from ArrayIterator",
+				Z_STR_P(iterator_class_zv));
+			RETURN_THROWS();
+		}
+
+		if (UNEXPECTED(ce->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+			zend_throw_exception_ex(spl_ce_UnexpectedValueException, 0,
+				"Cannot deserialize ArrayObject with iterator class '%pS'; this class is not a concrete class",
 				Z_STR_P(iterator_class_zv));
 			RETURN_THROWS();
 		}
