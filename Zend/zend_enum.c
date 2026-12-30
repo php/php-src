@@ -513,7 +513,7 @@ ZEND_API zend_class_entry *zend_register_internal_enum(
 	ce->enum_backing_type = type;
 	if (type != IS_UNDEF) {
 		HashTable *backed_enum_table = pemalloc(sizeof(HashTable), 1);
-		zend_hash_init(backed_enum_table, 0, NULL, ZVAL_PTR_DTOR, 1);
+		zend_hash_init(backed_enum_table, 0, NULL, ZVAL_INTERNAL_PTR_DTOR, 1);
 		zend_class_set_backed_enum_table(ce, backed_enum_table);
 	}
 
@@ -551,22 +551,20 @@ static zend_ast_ref *create_enum_case_ast(
 	ast->child[0] = (zend_ast *) p; p += sizeof(zend_ast_zval);
 	ast->child[0]->kind = ZEND_AST_ZVAL;
 	ast->child[0]->attr = 0;
-	ZEND_ASSERT(ZSTR_IS_INTERNED(class_name));
-	ZVAL_STR(zend_ast_get_zval(ast->child[0]), class_name);
+	ZVAL_STR_COPY(zend_ast_get_zval(ast->child[0]), class_name);
 	Z_LINENO_P(zend_ast_get_zval(ast->child[0])) = 0;
 
 	ast->child[1] = (zend_ast *) p; p += sizeof(zend_ast_zval);
 	ast->child[1]->kind = ZEND_AST_ZVAL;
 	ast->child[1]->attr = 0;
-	ZEND_ASSERT(ZSTR_IS_INTERNED(case_name));
-	ZVAL_STR(zend_ast_get_zval(ast->child[1]), case_name);
+	ZVAL_STR_COPY(zend_ast_get_zval(ast->child[1]), case_name);
 	Z_LINENO_P(zend_ast_get_zval(ast->child[1])) = 0;
 
 	if (value) {
 		ast->child[2] = (zend_ast *) p; p += sizeof(zend_ast_zval);
 		ast->child[2]->kind = ZEND_AST_ZVAL;
 		ast->child[2]->attr = 0;
-		ZEND_ASSERT(!Z_REFCOUNTED_P(value));
+		/* Takes over the reference to value. */
 		ZVAL_COPY_VALUE(zend_ast_get_zval(ast->child[2]), value);
 		Z_LINENO_P(zend_ast_get_zval(ast->child[2])) = 0;
 	} else {
@@ -587,7 +585,7 @@ ZEND_API void zend_enum_add_case(zend_class_entry *ce, zend_string *case_name, z
 		HashTable *backed_enum_table = CE_BACKED_ENUM_TABLE(ce);
 
 		zval case_name_zv;
-		ZVAL_STR(&case_name_zv, case_name);
+		ZVAL_STR_COPY(&case_name_zv, case_name);
 		if (Z_TYPE_P(value) == IS_LONG) {
 			zend_hash_index_add_new(backed_enum_table, Z_LVAL_P(value), &case_name_zv);
 		} else {

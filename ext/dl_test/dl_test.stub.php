@@ -30,3 +30,8 @@ class DlTestSubClass extends DlTestSuperClass {
 /** @alias DlTestClassAlias */
 class DlTestAliasedClass {
 }
+
+enum DlTestBackedEnum: string {
+    case Foo = "foo";
+    case Bar = "bar";
+}
