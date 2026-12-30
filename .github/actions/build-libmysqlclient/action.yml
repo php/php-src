@@ -3,7 +3,7 @@ inputs:
   configurationParameters:
     default: ''
     required: false
-  libmysql:
+  version:
     required: true
 runs:
   using: composite
@@ -11,11 +11,13 @@ runs:
     - shell: bash
       run: |
         set -x
-        LIBMYSQL=${{ inputs.libmysql }}
-        MYSQL_BASE=${LIBMYSQL%%-linux-*}
-        MYSQL_DIR=$HOME/$MYSQL_BASE
+        MYSQL_VERSION=${{ inputs.version }}
+        LIBMYSQL=$(curl -fsSL "https://dev.mysql.com/downloads/mysql/$MYSQL_VERSION.html?os=2" |
+          grep -Eo "mysql-${MYSQL_VERSION/./\\.}(\.[0-9]+)*-linux-glibc2\.28-x86_64\.tar\.xz" |
+          head -n1)
+        MYSQL_DIR=$HOME/mysql-$MYSQL_VERSION
         mkdir -p $MYSQL_DIR
-        URL=https://downloads.mysql.com/archives/get/p/23/file/$LIBMYSQL
+        URL=https://cdn.mysql.com/Downloads/MySQL-$MYSQL_VERSION/$LIBMYSQL
         wget -nv $URL
         tar -xf $LIBMYSQL --strip-components=1 -C $MYSQL_DIR
         PDO_MYSQL=${MYSQL_DIR}
