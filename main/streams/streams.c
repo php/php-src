@@ -1805,6 +1805,16 @@ PHPAPI zend_result _php_stream_copy_to_stream_ex(php_stream *src, php_stream *de
 		maxlen = 0;
 	}
 
+#if SIZEOF_ZEND_LONG >= 8
+	/* The mmap loop below depends on the stream position: it maps chunks
+	 * starting at php_stream_tell(src) and advances the position with
+	 * php_stream_seek(). On 32-bit builds zend_off_t cannot represent
+	 * offsets of 2 GiB and above: php_stream_seek() clamps such offsets,
+	 * and a position that has already wrapped (e.g. after plain reads
+	 * traversed more than 2 GiB) cannot be trusted at all. Either case
+	 * makes this loop re-read or skip data. Keep the fast path on 64-bit
+	 * builds; on 32-bit builds use the plain read/write loop below, which
+	 * does not depend on the stream position. */
 	if (php_stream_mmap_possible(src)) {
 		char *p;
 
@@ -1865,6 +1875,7 @@ PHPAPI zend_result _php_stream_copy_to_stream_ex(php_stream *src, php_stream *de
 			}
 		} while (p);
 	}
+#endif /* SIZEOF_ZEND_LONG >= 8 */
 
 	while(1) {
 		size_t readchunk = sizeof(buf);
