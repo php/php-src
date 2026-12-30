@@ -1598,6 +1598,11 @@ static void php_openssl_enable_client_sni(php_stream *stream, php_openssl_netstr
 
 	sni_server_name = sslsock->url_name;
 
+	/* An IPv6 address taken from the URL is not a valid server name (RFC 6066). */
+	if (sni_server_name && strchr(sni_server_name, ':')) {
+		sni_server_name = NULL;
+	}
+
 	GET_VER_OPT_STRING("peer_name", sni_server_name);
 
 	if (sni_server_name) {
