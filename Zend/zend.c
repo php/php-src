@@ -1763,20 +1763,9 @@ ZEND_API ZEND_COLD void zend_error_unwind(int type, const char *format, ...)
 	zend_string *message = zend_vstrpprintf(0, format, args);
 	va_end(args);
 
-	zval ex;
+	zend_object *ex = zend_create_fatal_error(type, message);
 
-	object_init_ex(&ex, zend_ce_fatal_error);
-
-	zval tmp;
-
-	ZVAL_STR(&tmp, message);
-	zend_update_property_ex(zend_ce_fatal_error, Z_OBJ(ex), ZSTR_KNOWN(ZEND_STR_MESSAGE), &tmp);
-	zend_string_release(message);
-
-	ZVAL_LONG(&tmp, type & E_ALL);
-	zend_update_property_ex(zend_ce_fatal_error, Z_OBJ(ex), ZSTR_KNOWN(ZEND_STR_SEVERITY), &tmp);
-
-	zend_throw_exception_internal(Z_OBJ(ex));
+	zend_throw_exception_internal(ex);
 
 	zend_objects_store_mark_destructed(&EG(objects_store));
 	gc_protect(1);

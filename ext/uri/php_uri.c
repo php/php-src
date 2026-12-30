@@ -468,7 +468,7 @@ PHP_METHOD(Uri_WhatWg_InvalidUrlException, __construct)
 		Z_PARAM_OBJECT_OF_CLASS_OR_NULL(previous, zend_ce_throwable)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (zend_update_exception_properties(INTERNAL_FUNCTION_PARAM_PASSTHRU, message, code, previous) == FAILURE) {
+	if (zend_update_exception_properties(Z_OBJ_P(ZEND_THIS), message, code, previous) == FAILURE) {
 		RETURN_THROWS();
 	}
 

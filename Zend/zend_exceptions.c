@@ -352,13 +352,13 @@ ZEND_COLD ZEND_METHOD(Exception, __clone)
 }
 /* }}} */
 
-ZEND_API zend_result zend_update_exception_properties(INTERNAL_FUNCTION_PARAMETERS, zend_string *message, zend_long code, zval *previous)
+ZEND_API zend_result zend_update_exception_properties(zend_object *object, zend_string *message, zend_long code, zval *previous)
 {
-	zval tmp, *object = ZEND_THIS;
+	zval tmp;
 
 	if (message) {
 		ZVAL_STR_COPY(&tmp, message);
-		zend_update_property_num_checked(NULL, Z_OBJ_P(object), ZEND_EXCEPTION_MESSAGE_OFF, ZSTR_KNOWN(ZEND_STR_MESSAGE), &tmp);
+		zend_update_property_num_checked(NULL, object, ZEND_EXCEPTION_MESSAGE_OFF, ZSTR_KNOWN(ZEND_STR_MESSAGE), &tmp);
 		if (UNEXPECTED(EG(exception))) {
 			return FAILURE;
 		}
@@ -366,7 +366,7 @@ ZEND_API zend_result zend_update_exception_properties(INTERNAL_FUNCTION_PARAMETE
 
 	if (code) {
 		ZVAL_LONG(&tmp, code);
-		zend_update_property_num_checked(NULL, Z_OBJ_P(object), ZEND_EXCEPTION_CODE_OFF, ZSTR_KNOWN(ZEND_STR_CODE), &tmp);
+		zend_update_property_num_checked(NULL, object, ZEND_EXCEPTION_CODE_OFF, ZSTR_KNOWN(ZEND_STR_CODE), &tmp);
 		if (UNEXPECTED(EG(exception))) {
 			return FAILURE;
 		}
@@ -374,7 +374,7 @@ ZEND_API zend_result zend_update_exception_properties(INTERNAL_FUNCTION_PARAMETE
 
 	if (previous) {
 		Z_ADDREF_P(previous);
-		zend_update_property_num_checked(zend_ce_exception, Z_OBJ_P(object), ZEND_EXCEPTION_PREVIOUS_OFF, ZSTR_KNOWN(ZEND_STR_PREVIOUS), previous);
+		zend_update_property_num_checked(zend_ce_exception, object, ZEND_EXCEPTION_PREVIOUS_OFF, ZSTR_KNOWN(ZEND_STR_PREVIOUS), previous);
 		if (UNEXPECTED(EG(exception))) {
 			return FAILURE;
 		}
@@ -394,7 +394,7 @@ ZEND_METHOD(Exception, __construct)
 		RETURN_THROWS();
 	}
 
-	if (zend_update_exception_properties(INTERNAL_FUNCTION_PARAM_PASSTHRU, message, code, previous) == FAILURE) {
+	if (zend_update_exception_properties(Z_OBJ_P(ZEND_THIS), message, code, previous) == FAILURE) {
 		RETURN_THROWS();
 	}
 }
@@ -434,7 +434,7 @@ ZEND_METHOD(ErrorException, __construct)
 
 	object = ZEND_THIS;
 
-	if (zend_update_exception_properties(INTERNAL_FUNCTION_PARAM_PASSTHRU, message, code, previous) == FAILURE) {
+	if (zend_update_exception_properties(Z_OBJ_P(object), message, code, previous) == FAILURE) {
 		RETURN_THROWS();
 	}
 
@@ -1175,6 +1175,20 @@ ZEND_API ZEND_COLD zend_object *zend_create_unwind_exit(void)
 ZEND_API ZEND_COLD zend_object *zend_create_graceful_exit(void)
 {
 	return zend_objects_new(&zend_ce_graceful_exit);
+}
+
+ZEND_API ZEND_COLD zend_object *zend_create_fatal_error(int type, zend_string *message)
+{
+	zval ex;
+	object_init_ex(&ex, zend_ce_fatal_error);
+
+	zend_update_exception_properties(Z_OBJ(ex), message, 0, NULL);
+
+	zval tmp;
+	ZVAL_LONG(&tmp, type & E_ALL);
+	zend_update_property_ex(zend_ce_fatal_error, Z_OBJ(ex), ZSTR_KNOWN(ZEND_STR_SEVERITY), &tmp);
+
+	return Z_OBJ(ex);
 }
 
 ZEND_API ZEND_COLD void zend_throw_unwind_exit(void)
