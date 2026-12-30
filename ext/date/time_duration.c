@@ -139,11 +139,12 @@ ZEND_ATTRIBUTE_NODISCARD static zend_result create_duration(zval *target, zend_u
 		return FAILURE;
 	}
 
-	if (DATEG(duration_cache)) {
-		zend_object_release(DATEG(duration_cache));
-	}
+	zend_object *old_cache = DATEG(duration_cache);
 	GC_ADDREF(&obj->std);
 	DATEG(duration_cache) = &obj->std;
+	if (old_cache) {
+		zend_object_release(old_cache);
+	}
 
 	return SUCCESS;
 }
