@@ -6,10 +6,6 @@ include 'skipif.inc';
 if (substr(PHP_OS, 0, 3) == 'WIN') {
     die ("skip not for Windows");
 }
-$extDir = ini_get('extension_dir');
-if (!file_exists($extDir . '/opcache.so')) {
-    die ('skip opcache shared object not found in extension_dir');
-}
 ?>
 --FILE--
 <?php

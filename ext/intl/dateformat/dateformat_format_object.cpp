@@ -23,14 +23,15 @@
 
 #include "../intl_convertcpp.h"
 
-extern "C" {
 #include "../php_intl.h"
 #include "../locale/locale.h"
 #define USE_CALENDAR_POINTER 1
 #include "../calendar/calendar_class.h"
-#include <ext/date/php_date.h>
 #include "../common/common_date.h"
-}
+
+BEGIN_EXTERN_C()
+#include <ext/date/php_date.h>
+END_EXTERN_C()
 
 using icu::Locale;
 using icu::DateFormat;
@@ -77,6 +78,8 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 	std::unique_ptr<Calendar>       cal;
 	DateFormat::EStyle	dateStyle = DateFormat::kDefault,
 						timeStyle = DateFormat::kDefault;
+
+	intl_error_reset(NULL);
 
 	ZEND_PARSE_PARAMETERS_START(1, 3)
 		Z_PARAM_OBJ(object)
@@ -149,6 +152,12 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		timeStyle = (DateFormat::EStyle)(timeStyle & ~DateFormat::kRelative);
 	}
 
+	Locale locale = Locale::createFromName(locale_str);
+	if (locale.isBogus()) {
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR, "invalid locale");
+		RETURN_FALSE;
+	}
+
 	const zend_class_entry *instance_ce = object->ce;
 	if (instanceof_function(instance_ce, Calendar_ce_ptr)) {
 		Calendar *obj_cal = calendar_fetch_native_calendar(object);
@@ -171,13 +180,13 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 			RETURN_FALSE;
 		}
 		timeZone = std::unique_ptr<TimeZone>(tz);
-		cal = std::unique_ptr<Calendar>(new GregorianCalendar(Locale::createFromName(locale_str), status));
+		cal = std::unique_ptr<Calendar>(new GregorianCalendar(locale, status));
 		if (U_FAILURE(status)) {
 			intl_error_set(NULL, status, "could not create GregorianCalendar");
 			RETURN_FALSE;
 		}
 	} else {
-		intl_error_set(NULL, status, "the passed object must be an instance "
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR, "the passed object must be an instance "
 			"of either IntlCalendar or DateTimeInterface");
 		RETURN_FALSE;
 	}
@@ -186,7 +195,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		StringPiece sp(Z_STRVAL_P(format));
 		df = std::unique_ptr<DateFormat>(new SimpleDateFormat(
 			UnicodeString::fromUTF8(sp),
-			Locale::createFromName(locale_str),
+			locale,
 			status));
 
 		if (U_FAILURE(status)) {
@@ -195,7 +204,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		}
 	} else {
 		df = std::unique_ptr<DateFormat>(DateFormat::createDateTimeInstance(dateStyle, timeStyle,
-				Locale::createFromName(locale_str)));
+				locale));
 
 		if (df == NULL) { /* according to ICU sources, this should never happen */
 			intl_error_set(NULL, status, "could not create DateFormat");

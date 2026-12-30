@@ -44,7 +44,7 @@ static void zend_extension_op_array_dtor_handler(zend_extension *extension, zend
 	}
 }
 
-void init_op_array(zend_op_array *op_array, zend_function_type type, int initial_ops_size)
+void init_op_array(zend_op_array *op_array, zend_function_type type, uint32_t initial_ops_size)
 {
 	op_array->type = type;
 	op_array->arg_flags[0] = 0;
@@ -54,7 +54,7 @@ void init_op_array(zend_op_array *op_array, zend_function_type type, int initial
 	op_array->refcount = (uint32_t *) emalloc(sizeof(uint32_t));
 	*op_array->refcount = 1;
 	op_array->last = 0;
-	op_array->opcodes = emalloc(initial_ops_size * sizeof(zend_op));
+	op_array->opcodes = safe_emalloc(initial_ops_size, sizeof(zend_op), 0);
 
 	op_array->last_var = 0;
 	op_array->vars = NULL;
@@ -595,18 +595,6 @@ ZEND_API void destroy_op_array(zend_op_array *op_array)
 		efree(op_array->vars);
 	}
 
-	/* ZEND_ACC_PTR_OPS and ZEND_ACC_OVERRIDE use the same value */
-	if ((op_array->fn_flags & ZEND_ACC_PTR_OPS) && !op_array->function_name) {
-		zend_op *op = op_array->opcodes;
-		zend_op *end = op + op_array->last;
-		while (op < end) {
-			if (op->opcode == ZEND_DECLARE_ATTRIBUTED_CONST) {
-				HashTable *attributes = Z_PTR_P(RT_CONSTANT(op+1, (op+1)->op1));
-				zend_hash_release(attributes);
-			}
-			op++;
-		}
-	}
 	if (op_array->literals) {
 		zval *literal = op_array->literals;
 		zval *end = literal + op_array->last_literal;

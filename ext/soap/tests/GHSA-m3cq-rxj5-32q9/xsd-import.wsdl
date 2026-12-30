@@ -1,0 +1,8 @@
+<?xml version="1.0"?>
+<definitions xmlns="http://schemas.xmlsoap.org/wsdl/" xmlns:xsd="http://www.w3.org/2001/XMLSchema">
+ <types>
+  <xsd:schema targetNamespace="urn:main">
+   <xsd:import namespace="urn:cycle" schemaLocation="cycle.xsd"/>
+  </xsd:schema>
+ </types>
+</definitions>

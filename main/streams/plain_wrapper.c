@@ -17,7 +17,7 @@
 #include "php_network.h"
 #include "php_open_temporary_file.h"
 #include "ext/standard/file.h"
-#include "ext/standard/flock_compat.h"
+#include "main/flock_compat.h"
 #include "ext/standard/php_filestat.h"
 #include <stddef.h>
 #include <fcntl.h>
@@ -71,7 +71,7 @@ extern int php_get_gid_by_name(const char *name, gid_t *gid);
 #endif
 
 /* parse standard "fopen" modes into open() flags */
-PHPAPI int php_stream_parse_fopen_modes(const char *mode, int *open_flags)
+PHPAPI zend_result php_stream_parse_fopen_modes(const char *mode, int *open_flags)
 {
 	int flags;
 
@@ -236,7 +236,7 @@ PHPAPI php_stream *_php_stream_fopen_temporary_file(const char *dir, const char 
 	zend_string *opened_path = NULL;
 	int fd;
 
-	fd = php_open_temporary_fd(dir, pfx, &opened_path);
+	fd = php_open_temporary_fd_ex(dir, pfx, &opened_path, PHP_TMP_FILE_TRACK);
 	if (fd != -1)	{
 		php_stream *stream;
 
@@ -570,6 +570,7 @@ static int php_stdiop_close(php_stream *stream, int close_handle)
 #else
 			unlink(ZSTR_VAL(data->temp_name));
 #endif
+			php_untrack_temporary_file(data->temp_name);
 			/* temporary streams are never persistent */
 			zend_string_release_ex(data->temp_name, 0);
 			data->temp_name = NULL;
@@ -689,6 +690,7 @@ static int php_stdiop_cast(php_stream *stream, int castas, void **ret)
 			return SUCCESS;
 
 		case PHP_STREAM_AS_FD_FOR_SELECT:
+		case PHP_STREAM_AS_FD_FOR_POLL:
 			PHP_STDIOP_GET_FD(fd, data);
 			if (SOCK_ERR == fd) {
 				return FAILURE;
@@ -1219,6 +1221,9 @@ PHPAPI php_stream *_php_stream_fopen(const char *filename, const char *mode, zen
 			case PHP_STREAM_PERSISTENT_FAILURE:
 				efree(persistent_id);
 				return ret;
+			case PHP_STREAM_PERSISTENT_NOT_EXIST:
+				/* Fallthrough to open new stream */
+				break;
 		}
 	}
 #ifdef PHP_WIN32

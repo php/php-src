@@ -3,12 +3,8 @@ Test session_get_cookie_params() function : variation
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php include 'skipif.inc'; ?>
 --INI--
-session.cookie_lifetime=0
-session.cookie_path="/"
-session.cookie_domain=""
-session.cookie_secure=0
 session.cookie_partitioned=0
 session.cookie_httponly=0
 session.cookie_samesite=""

@@ -26,7 +26,6 @@
 #include "php_mysqli.h"
 #include "php_mysqli_structs.h"
 #include "mysqli_priv.h"
-#include "zend_attributes.h"
 #include "zend_exceptions.h"
 #include "ext/spl/spl_exceptions.h"
 #include "zend_interfaces.h"
@@ -112,7 +111,6 @@ void php_clear_stmt_bind(MY_STMT *stmt)
 	if (stmt->stmt) {
 		if (mysqli_stmt_close(stmt->stmt, true)) {
 			php_error_docref(NULL, E_WARNING, "Error occurred while closing statement");
-			return;
 		}
 	}
 
@@ -236,6 +234,12 @@ zval *mysqli_read_property(zend_object *object, zend_string *name, int type, voi
 	if (obj->prop_handler) {
 		mysqli_prop_handler *hnd = zend_hash_find_ptr(obj->prop_handler, name);
 		if (hnd) {
+			/* Only writable properties get here: mysqli_get_property_ptr_ptr() rejects the others. */
+			if (UNEXPECTED(type == BP_VAR_W || type == BP_VAR_RW || type == BP_VAR_UNSET)) {
+				zend_throw_error(NULL, "Indirect modification of %pS::$%pS is not allowed",
+					object->ce->name, name);
+				return &EG(error_zval);
+			}
 			if (hnd->read_func(obj, rv, type == BP_VAR_IS) == SUCCESS) {
 				return rv;
 			} else {
@@ -256,8 +260,8 @@ zval *mysqli_write_property(zend_object *object, zend_string *name, zval *value,
 		const mysqli_prop_handler *hnd = zend_hash_find_ptr(obj->prop_handler, name);
 		if (hnd) {
 			if (!hnd->write_func) {
-				zend_throw_error(NULL, "Cannot write read-only property %s::$%s",
-					ZSTR_VAL(object->ce->name), ZSTR_VAL(name));
+				zend_throw_error(NULL, "Cannot write read-only property %pS::$%pS",
+					object->ce->name, name);
 				return &EG(error_zval);
 			}
 
@@ -281,6 +285,35 @@ zval *mysqli_write_property(zend_object *object, zend_string *name, zval *value,
 	return zend_std_write_property(object, name, value, cache_slot);
 }
 /* }}} */
+
+/* The properties are virtual, so there is no storage for the engine to modify in place.
+ * Returning NULL makes the engine read and write the property through the handlers. */
+static zval *mysqli_get_property_ptr_ptr(zend_object *object, zend_string *name, int type, void **cache_slot)
+{
+	const mysqli_object *obj = php_mysqli_fetch_object(object);
+	if (obj->prop_handler) {
+		const mysqli_prop_handler *hnd = zend_hash_find_ptr(obj->prop_handler, name);
+		if (hnd) {
+			if (!hnd->write_func) {
+				zend_throw_error(NULL, "Cannot write read-only property %pS::$%pS",
+					object->ce->name, name);
+				return &EG(error_zval);
+			}
+			return NULL;
+		}
+	}
+	return zend_std_get_property_ptr_ptr(object, name, type, cache_slot);
+}
+
+static void mysqli_unset_property(zend_object *object, zend_string *name, void **cache_slot)
+{
+	const mysqli_object *obj = php_mysqli_fetch_object(object);
+	if (obj->prop_handler && zend_hash_exists(obj->prop_handler, name)) {
+		zend_throw_error(NULL, "Cannot unset %pS::$%pS", object->ce->name, name);
+		return;
+	}
+	zend_std_unset_property(object, name, cache_slot);
+}
 
 /* {{{ void mysqli_add_property(HashTable *h, char *pname, mysqli_read_t r_func, mysqli_write_t w_func) */
 void mysqli_add_property(HashTable *h, const char *pname, size_t pname_len, mysqli_read_t r_func, mysqli_write_t w_func) {
@@ -334,6 +367,11 @@ static int mysqli_object_has_property(zend_object *object, zend_string *name, in
 
 HashTable *mysqli_object_get_debug_info(zend_object *object, int *is_temp)
 {
+	/* As we have a custom implementation, we must manually check for overrides. */
+	if (object->ce->__debugInfo) {
+		return zend_std_get_debug_info(object, is_temp);
+	}
+
 	mysqli_object *obj = php_mysqli_fetch_object(object);
 	HashTable *retval, *props = obj->prop_handler;
 	zend_string *name;
@@ -393,34 +431,11 @@ PHP_MYSQLI_EXPORT(zend_object *) mysqli_objects_new(zend_class_entry *class_type
 }
 /* }}} */
 
-#include "ext/mysqlnd/mysqlnd_reverse_api.h"
-static MYSQLND *mysqli_convert_zv_to_mysqlnd(zval * zv)
-{
-	if (Z_TYPE_P(zv) == IS_OBJECT && instanceof_function(Z_OBJCE_P(zv), mysqli_link_class_entry)) {
-		MY_MYSQL *mysql;
-		MYSQLI_RESOURCE  *my_res;
-		mysqli_object *intern = Z_MYSQLI_P(zv);
-		if (!(my_res = (MYSQLI_RESOURCE *)intern->ptr)) {
-			/* We know that we have a mysqli object, so this failure should be emitted */
-			zend_throw_error(NULL, "%s object is already closed", ZSTR_VAL(intern->zo.ce->name));
-			return NULL;
-		}
-		mysql = (MY_MYSQL *)(my_res->ptr);
-		return mysql ? mysql->mysql : NULL;
-	}
-	return NULL;
-}
-
-static const MYSQLND_REVERSE_API mysqli_reverse_api = {
-	&mysqli_module_entry,
-	mysqli_convert_zv_to_mysqlnd
-};
-
 static PHP_INI_MH(OnUpdateDefaultPort)
 {
 	zend_long value = ZEND_ATOL(ZSTR_VAL(new_value));
 
-	if (value < 0 || value > USHRT_MAX) {
+	if (!ZEND_IN_RANGE_OF(value, unsigned short)) {
 		return FAILURE;
 	}
 
@@ -484,6 +499,8 @@ PHP_MINIT_FUNCTION(mysqli)
 	mysqli_object_handlers.clone_obj = NULL;
 	mysqli_object_handlers.read_property = mysqli_read_property;
 	mysqli_object_handlers.write_property = mysqli_write_property;
+	mysqli_object_handlers.get_property_ptr_ptr = mysqli_get_property_ptr_ptr;
+	mysqli_object_handlers.unset_property = mysqli_unset_property;
 	mysqli_object_handlers.has_property = mysqli_object_has_property;
 	mysqli_object_handlers.get_debug_info = mysqli_object_get_debug_info;
 	memcpy(&mysqli_object_driver_handlers, &mysqli_object_handlers, sizeof(zend_object_handlers));
@@ -537,8 +554,6 @@ PHP_MINIT_FUNCTION(mysqli)
 	zend_hash_add_ptr(&classes, mysqli_stmt_class_entry->name, &mysqli_stmt_properties);
 
 	register_mysqli_symbols(module_number);
-
-	mysqlnd_reverse_api_register_api(&mysqli_reverse_api);
 
 	return SUCCESS;
 }
@@ -674,6 +689,8 @@ PHP_METHOD(mysqli_stmt, __construct)
 			RETURN_FALSE;
 		}
 		mysqli_resource->status = MYSQLI_STATUS_VALID;
+	} else {
+		zend_error(E_DEPRECATED, "Instantiation of mysqli_stmt without providing the $query parameter is deprecated");
 	}
 }
 
@@ -745,72 +762,30 @@ void php_mysqli_fetch_into_hash_aux(zval *return_value, MYSQL_RES * result, zend
 
 /* TODO Split this up */
 /* {{{ php_mysqli_fetch_into_hash */
-void php_mysqli_fetch_into_hash(INTERNAL_FUNCTION_PARAMETERS, int override_flags, int into_object)
+void php_mysqli_fetch_into_hash(INTERNAL_FUNCTION_PARAMETERS, int override_flags)
 {
 	MYSQL_RES		*result;
 	zval			*mysql_result;
 	zend_long			fetchtype;
-	HashTable			*ctor_params = NULL;
-	zend_class_entry *ce = NULL;
 
-	if (into_object) {
-		if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O|Ch", &mysql_result, mysqli_result_class_entry, &ce, &ctor_params) == FAILURE) {
+	if (override_flags) {
+		ZEND_ASSERT(override_flags >= MYSQLI_ASSOC && override_flags <= MYSQLI_BOTH);
+		if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O", &mysql_result, mysqli_result_class_entry) == FAILURE) {
 			RETURN_THROWS();
 		}
-		if (ce == NULL) {
-			ce = zend_standard_class_def;
-		}
-		if (UNEXPECTED(ce->ce_flags & (ZEND_ACC_INTERFACE|ZEND_ACC_TRAIT|ZEND_ACC_IMPLICIT_ABSTRACT_CLASS|ZEND_ACC_EXPLICIT_ABSTRACT_CLASS))) {
-			zend_throw_error(NULL, "Class %s cannot be instantiated", ZSTR_VAL(ce->name));
-			RETURN_THROWS();
-		}
-		fetchtype = MYSQLI_ASSOC;
+		fetchtype = override_flags;
 	} else {
-		if (override_flags) {
-			if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O", &mysql_result, mysqli_result_class_entry) == FAILURE) {
-				RETURN_THROWS();
-			}
-			fetchtype = override_flags;
-		} else {
-			fetchtype = MYSQLI_BOTH;
-			if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O|l", &mysql_result, mysqli_result_class_entry, &fetchtype) == FAILURE) {
-				RETURN_THROWS();
-			}
+		fetchtype = MYSQLI_BOTH;
+		if (zend_parse_method_parameters(ZEND_NUM_ARGS(), getThis(), "O|l", &mysql_result, mysqli_result_class_entry, &fetchtype) == FAILURE) {
+			RETURN_THROWS();
+		}
+		if (fetchtype < MYSQLI_ASSOC || fetchtype > MYSQLI_BOTH) {
+			zend_argument_value_error(ERROR_ARG_POS(2), "must be one of MYSQLI_NUM, MYSQLI_ASSOC, or MYSQLI_BOTH");
+			RETURN_THROWS();
 		}
 	}
 	MYSQLI_FETCH_RESOURCE(result, MYSQL_RES *, mysql_result, MYSQLI_STATUS_VALID);
 
-	if (fetchtype < MYSQLI_ASSOC || fetchtype > MYSQLI_BOTH) {
-		zend_argument_value_error(ERROR_ARG_POS(2), "must be one of MYSQLI_NUM, MYSQLI_ASSOC, or MYSQLI_BOTH");
-		RETURN_THROWS();
-	}
-
 	php_mysqli_fetch_into_hash_aux(return_value, result, fetchtype);
-
-	if (into_object && Z_TYPE_P(return_value) == IS_ARRAY) {
-		zval dataset;
-
-		ZVAL_COPY_VALUE(&dataset, return_value);
-
-		object_init_ex(return_value, ce);
-		HashTable *prop_table = zend_symtable_to_proptable(Z_ARR(dataset));
-		zval_ptr_dtor(&dataset);
-		if (!ce->default_properties_count && !ce->__set) {
-			Z_OBJ_P(return_value)->properties = prop_table;
-		} else {
-			zend_merge_properties(return_value, prop_table);
-			zend_array_release(prop_table);
-		}
-
-		if (ce->constructor) {
-			zend_call_known_function(ce->constructor, Z_OBJ_P(return_value), Z_OBJCE_P(return_value),
-				/* retval */ NULL, /* argc */ 0, /* params */ NULL, ctor_params);
-		} else if (ctor_params && zend_hash_num_elements(ctor_params) > 0) {
-			zend_argument_value_error(ERROR_ARG_POS(3),
-				"must be empty when the specified class (%s) does not have a constructor",
-				ZSTR_VAL(ce->name)
-			);
-		}
-	}
 }
 /* }}} */

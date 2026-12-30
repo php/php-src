@@ -61,6 +61,8 @@ static void zend_delete_call_instructions(const zend_op_array *op_array, zend_op
 			case ZEND_DO_ICALL:
 			case ZEND_DO_UCALL:
 			case ZEND_DO_FCALL_BY_NAME:
+			case ZEND_CALLABLE_CONVERT:
+			case ZEND_CALLABLE_CONVERT_PARTIAL:
 				call++;
 				break;
 			case ZEND_SEND_VAL:
@@ -72,6 +74,34 @@ static void zend_delete_call_instructions(const zend_op_array *op_array, zend_op
 		}
 		opline--;
 	}
+}
+
+static bool zend_fetch_func_arg_container_to_r(const zend_op_array *op_array, zend_op *opline)
+{
+	zend_op *def = opline;
+
+	while (def > op_array->opcodes) {
+		def--;
+		if (def->result_type == IS_VAR && def->result.var == opline->op1.var) {
+			switch (def->opcode) {
+				case ZEND_DO_FCALL:
+				case ZEND_DO_ICALL:
+				case ZEND_DO_UCALL:
+				case ZEND_DO_FCALL_BY_NAME:
+					def->result_type = IS_TMP_VAR;
+					opline->op1_type = IS_TMP_VAR;
+					return true;
+				case ZEND_FETCH_R:
+				case ZEND_FETCH_DIM_R:
+				case ZEND_FETCH_OBJ_R:
+				case ZEND_FETCH_STATIC_PROP_R:
+					return true;
+				default:
+					return false;
+			}
+		}
+	}
+	return false;
 }
 
 static void zend_try_inline_call(zend_op_array *op_array, const zend_op *fcall, zend_op *opline, const zend_function *func)
@@ -245,12 +275,13 @@ void zend_optimize_func_calls(zend_op_array *op_array, zend_optimizer_ctx *ctx)
 			case ZEND_FETCH_OBJ_FUNC_ARG:
 			case ZEND_FETCH_DIM_FUNC_ARG:
 				if (call_stack[call - 1].func_arg_num != (uint32_t)-1
+						&& call_stack[call - 1].last_check_func_arg_opline != NULL
 						&& has_known_send_mode(&call_stack[call - 1], call_stack[call - 1].func_arg_num)) {
 					if (ARG_SHOULD_BE_SENT_BY_REF(call_stack[call - 1].func, call_stack[call - 1].func_arg_num)) {
 						/* There's no TMP specialization for FETCH_OBJ_W/FETCH_DIM_W. Avoid
 						 * converting it and error at runtime in the FUNC_ARG variant. */
 						if ((opline->opcode == ZEND_FETCH_OBJ_FUNC_ARG || opline->opcode == ZEND_FETCH_DIM_FUNC_ARG)
-						 && (opline->op1_type == IS_TMP_VAR || call_stack[call - 1].last_check_func_arg_opline == NULL)) {
+						 && opline->op1_type == IS_TMP_VAR) {
 							/* Don't remove the associated CHECK_FUNC_ARG opcode. */
 							call_stack[call - 1].last_check_func_arg_opline = NULL;
 							break;
@@ -266,6 +297,16 @@ void zend_optimize_func_calls(zend_op_array *op_array, zend_optimizer_ctx *ctx)
 							/* FETCH_DIM_FUNC_ARG supports UNUSED op2, while FETCH_DIM_R does not.
 							 * Performing the replacement would create an invalid opcode. */
 							call_stack[call - 1].try_inline = false;
+							/* Don't remove the associated CHECK_FUNC_ARG opcode. */
+							call_stack[call - 1].last_check_func_arg_opline = NULL;
+							break;
+						}
+
+						if ((opline->opcode == ZEND_FETCH_OBJ_FUNC_ARG || opline->opcode == ZEND_FETCH_DIM_FUNC_ARG)
+						 && opline->op1_type == IS_VAR
+						 && !zend_fetch_func_arg_container_to_r(op_array, opline)) {
+							call_stack[call - 1].try_inline = false;
+							call_stack[call - 1].last_check_func_arg_opline = NULL;
 							break;
 						}
 

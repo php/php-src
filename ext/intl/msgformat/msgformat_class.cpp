@@ -13,17 +13,19 @@
  */
 
 #include <unicode/unum.h>
+#include <unicode/timezone.h>
 
-extern "C" {
 #include "msgformat_class.h"
 #include "php_intl.h"
 #include "msgformat_data.h"
+
+BEGIN_EXTERN_C()
 #include "msgformat_arginfo.h"
-}
+END_EXTERN_C()
 
 #include <zend_exceptions.h>
 
-zend_class_entry *MessageFormatter_ce_ptr = NULL;
+zend_class_entry *MessageFormatter_ce_ptr = nullptr;
 static zend_object_handlers MessageFormatter_handlers;
 
 /*
@@ -31,7 +33,7 @@ static zend_object_handlers MessageFormatter_handlers;
  */
 
 /* {{{ MessageFormatter_objects_free */
-U_CFUNC void MessageFormatter_object_free( zend_object *object )
+static void MessageFormatter_object_free( zend_object *object )
 {
 	MessageFormatter_object* mfo = php_intl_messageformatter_fetch_object(object);
 
@@ -42,7 +44,7 @@ U_CFUNC void MessageFormatter_object_free( zend_object *object )
 /* }}} */
 
 /* {{{ MessageFormatter_object_create */
-U_CFUNC zend_object *MessageFormatter_object_create(zend_class_entry *ce)
+static zend_object *MessageFormatter_object_create(zend_class_entry *ce)
 {
 	MessageFormatter_object*     intern;
 
@@ -56,26 +58,40 @@ U_CFUNC zend_object *MessageFormatter_object_create(zend_class_entry *ce)
 /* }}} */
 
 /* {{{ MessageFormatter_object_clone */
-U_CFUNC zend_object *MessageFormatter_object_clone(zend_object *object)
+static zend_object *MessageFormatter_object_clone(zend_object *object)
 {
 	const MessageFormatter_object     *mfo = php_intl_messageformatter_fetch_object(object);
 	zend_object             *new_obj = MessageFormatter_ce_ptr->create_object(object->ce);
 	MessageFormatter_object *new_mfo = php_intl_messageformatter_fetch_object(new_obj);
 
-	/* clone standard parts */
-	zend_objects_clone_members(&new_mfo->zo, &mfo->zo);
+	if (mfo->mf_data.orig_format != nullptr) {
+		new_mfo->mf_data.orig_format = estrndup(mfo->mf_data.orig_format, mfo->mf_data.orig_format_len);
+		new_mfo->mf_data.orig_format_len = mfo->mf_data.orig_format_len;
+	}
+	new_mfo->mf_data.tz_set = mfo->mf_data.tz_set;
+	if (mfo->mf_data.tz != nullptr) {
+		new_mfo->mf_data.tz = mfo->mf_data.tz->clone();
+		if (UNEXPECTED(new_mfo->mf_data.tz == nullptr)) {
+			zend_throw_error(nullptr, "Failed to clone MessageFormatter");
+			return new_obj;
+		}
+	}
+	new_mfo->mf_data.tz_explicit = mfo->mf_data.tz_explicit;
 
 	/* clone formatter object */
-	if (MSG_FORMAT_OBJECT(mfo) != NULL) {
-		UErrorCode error = U_ZERO_ERROR;
-		MSG_FORMAT_OBJECT(new_mfo) = reinterpret_cast<UMessageFormat *>(umsg_clone(MSG_FORMAT_OBJECT(mfo), &error));
+	if (MSG_FORMAT_OBJECT(mfo) != nullptr) {
+		MSG_FORMAT_OBJECT(new_mfo) = static_cast<MessageFormat *>(MSG_FORMAT_OBJECT(mfo)->clone());
 
-		if (U_FAILURE(error)) {
-			zend_throw_error(NULL, "Failed to clone MessageFormatter");
+		if (MSG_FORMAT_OBJECT(new_mfo) == nullptr) {
+			zend_throw_error(nullptr, "Failed to clone MessageFormatter");
 		}
 	} else {
-		zend_throw_error(NULL, "Cannot clone uninitialized MessageFormatter");
+		zend_throw_error(nullptr, "Cannot clone uninitialized MessageFormatter");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_mfo->zo, &mfo->zo);
+
 	return new_obj;
 }
 /* }}} */

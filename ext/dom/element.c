@@ -50,6 +50,10 @@ PHP_METHOD(DOMElement, __construct)
 		RETURN_THROWS();
 	}
 
+	if (dom_throw_if_node_read_only(Z_DOMOBJ_P(ZEND_THIS)->document, dom_object_get_node(Z_DOMOBJ_P(ZEND_THIS)))) {
+		return;
+	}
+
 	name_valid = xmlValidateName(BAD_CAST name, 0);
 	if (name_valid != 0) {
 		php_dom_throw_error(INVALID_CHARACTER_ERR, true);
@@ -154,7 +158,8 @@ static xmlAttrPtr dom_element_reflected_attribute_write(dom_object *obj, zval *n
 
 	/* Typed property, so it is a string already */
 	ZEND_ASSERT(Z_TYPE_P(newval) == IS_STRING);
-	return xmlSetNsProp(nodep, NULL, (const xmlChar *) name, (const xmlChar *) Z_STRVAL_P(newval));
+	php_libxml_invalidate_node_list_cache(obj->document);
+	return dom_set_attribute_value(nodep, NULL, (const xmlChar *) name, (const xmlChar *) Z_STRVAL_P(newval));
 }
 
 /* {{{ className	string
@@ -428,6 +433,10 @@ PHP_METHOD(DOMElement, setAttribute)
 
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_FALSE;
+	}
+
 	if (php_dom_follow_spec_intern(intern)) {
 		xmlChar *name_processed = BAD_CAST name;
 		if (php_dom_ns_is_html_and_document_is_html(nodep)) {
@@ -542,7 +551,7 @@ out:
 	efree(worklist);
 }
 
-static bool dom_remove_attribute(xmlNodePtr thisp, xmlNodePtr attrp)
+static bool dom_remove_attribute(xmlNodePtr thisp, xmlNodePtr attrp, php_libxml_ref_obj *document)
 {
 	ZEND_ASSERT(thisp != NULL);
 	ZEND_ASSERT(attrp != NULL);
@@ -597,6 +606,7 @@ static bool dom_remove_attribute(xmlNodePtr thisp, xmlNodePtr attrp)
 			return false;
 		default: ZEND_UNREACHABLE();
 	}
+	php_libxml_invalidate_node_list_cache(document);
 	return true;
 }
 
@@ -617,12 +627,16 @@ PHP_METHOD(DOMElement, removeAttribute)
 
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_FALSE;
+	}
+
 	attrp = dom_get_attribute_or_nsdecl(intern, nodep, BAD_CAST name, name_len);
 	if (attrp == NULL) {
 		RETURN_FALSE;
 	}
 
-	RETURN_BOOL(dom_remove_attribute(nodep, attrp));
+	RETURN_BOOL(dom_remove_attribute(nodep, attrp, intern->document));
 }
 
 PHP_METHOD(Dom_Element, removeAttribute)
@@ -638,9 +652,13 @@ PHP_METHOD(Dom_Element, removeAttribute)
 
 	DOM_GET_OBJ(nodep, ZEND_THIS, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_THROWS();
+	}
+
 	attrp = dom_get_attribute_or_nsdecl(intern, nodep, BAD_CAST name, name_len);
 	if (attrp != NULL) {
-		dom_remove_attribute(nodep, attrp);
+		dom_remove_attribute(nodep, attrp, intern->document);
 	}
 }
 /* }}} end dom_element_remove_attribute */
@@ -697,6 +715,10 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 	DOM_GET_OBJ(nodep, id, xmlNodePtr, intern);
 	DOM_GET_OBJ(attrp, node, xmlAttrPtr, attrobj);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep) || dom_throw_if_node_read_only(attrobj->document, (xmlNodePtr) attrp)) {
+		RETURN_FALSE;
+	}
+
 	/* ZPP Guarantees that a DOMAttr class is given, as it is converted to a xmlAttr
 	 * to pass to libxml (see http://www.xmlsoft.org/html/libxml-tree.html#xmlAttr)
 	 * if it is not of type XML_ATTRIBUTE_NODE it indicates a bug somewhere */
@@ -741,6 +763,13 @@ static void dom_element_set_attribute_node_common(INTERNAL_FUNCTION_PARAMETERS, 
 
 	if (attrp->parent != NULL) {
 		xmlUnlinkNode((xmlNodePtr) attrp);
+	}
+
+	if (!use_ns && nsp != NULL) {
+		xmlAttrPtr dupattrp = xmlHasNsProp(nodep, attrp->name, nsp->href);
+		if (dupattrp != NULL && dupattrp->type != XML_ATTRIBUTE_DECL) {
+			dom_remove_attribute(nodep, (xmlNodePtr) dupattrp, intern->document);
+		}
 	}
 
 	if (attrp->doc == NULL && nodep->doc != NULL && intern->document != NULL) {
@@ -793,11 +822,16 @@ static void dom_element_remove_attribute_node(INTERNAL_FUNCTION_PARAMETERS, zend
 
 	ZEND_ASSERT(attrp->type == XML_ATTRIBUTE_NODE);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_FALSE;
+	}
+
 	if (attrp->parent != nodep) {
 		php_dom_throw_error(NOT_FOUND_ERR, dom_get_strict_error(intern->document));
 		RETURN_FALSE;
 	}
 
+	php_libxml_invalidate_node_list_cache(intern->document);
 	xmlUnlinkNode((xmlNodePtr) attrp);
 
 	DOM_RET_OBJ((xmlNodePtr) attrp, intern);
@@ -1029,7 +1063,7 @@ static void dom_set_attribute_ns_legacy(dom_object *intern, xmlNodePtr elemp, ch
 				errorcode = INVALID_CHARACTER_ERR;
 				stricterror = true;
 			} else {
-				attr = xmlHasProp(elemp, BAD_CAST localname);
+				attr = xmlHasNsProp(elemp, BAD_CAST localname, NULL);
 				if (attr != NULL && attr->type != XML_ATTRIBUTE_DECL) {
 					node_list_unlink(attr->children);
 				}
@@ -1057,7 +1091,7 @@ static void dom_set_attribute_ns_modern(dom_object *intern, xmlNodePtr elemp, ze
 	if (errorcode == 0) {
 		php_dom_libxml_ns_mapper *ns_mapper = php_dom_get_ns_mapper(intern);
 		xmlNsPtr ns = php_dom_libxml_ns_mapper_get_ns_raw_prefix_string(ns_mapper, prefix, xmlStrlen(prefix), uri);
-		xmlAttrPtr attr = xmlSetNsProp(elemp, ns, localname, BAD_CAST value);
+		xmlAttrPtr attr = dom_set_attribute_value(elemp, ns, localname, BAD_CAST value);
 		if (UNEXPECTED(attr == NULL)) {
 			php_dom_throw_error(INVALID_STATE_ERR, /* strict */ true);
 		} else {
@@ -1091,6 +1125,10 @@ PHP_METHOD(DOMElement, setAttributeNS)
 	}
 
 	DOM_GET_OBJ(elemp, id, xmlNodePtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, elemp)) {
+		return;
+	}
 
 	if (php_dom_follow_spec_intern(intern)) {
 		dom_set_attribute_ns_modern(intern, elemp, uri, name, value);
@@ -1182,6 +1220,10 @@ PHP_METHOD(DOMElement, removeAttributeNS)
 
 	DOM_GET_OBJ(nodep, id, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		return;
+	}
+
 	bool follow_spec = php_dom_follow_spec_intern(intern);
 	if (follow_spec && uri_len == 0) {
 		uri = NULL;
@@ -1194,6 +1236,7 @@ PHP_METHOD(DOMElement, removeAttributeNS)
 		if (nsptr != NULL) {
 			if (xmlStrEqual(BAD_CAST uri, nsptr->href)) {
 				dom_eliminate_ns(nodep, nsptr);
+				php_libxml_invalidate_node_list_cache(intern->document);
 			} else {
 				return;
 			}
@@ -1208,6 +1251,7 @@ PHP_METHOD(DOMElement, removeAttributeNS)
 		} else {
 			xmlUnlinkNode((xmlNodePtr) attrp);
 		}
+		php_libxml_invalidate_node_list_cache(intern->document);
 	}
 }
 /* }}} end dom_element_remove_attribute_ns */
@@ -1403,6 +1447,10 @@ PHP_METHOD(DOMElement, setIdAttribute)
 
 	DOM_GET_OBJ(nodep, id, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		return;
+	}
+
 	attrp = xmlHasNsProp(nodep, BAD_CAST name, NULL);
 	if (attrp == NULL || attrp->type == XML_ATTRIBUTE_DECL) {
 		php_dom_throw_error(NOT_FOUND_ERR, dom_get_strict_error(intern->document));
@@ -1415,7 +1463,7 @@ PHP_METHOD(DOMElement, setIdAttribute)
 /* {{{ URL: http://www.w3.org/TR/2003/WD-DOM-Level-3-Core-20030226/DOM3-Core.html#core-ID-ElSetIdAttrNS
 Since: DOM Level 3
 */
-PHP_METHOD(DOMElement, setIdAttributeNS)
+static void dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAMETERS, bool modern)
 {
 	zval *id;
 	xmlNodePtr elemp;
@@ -1426,11 +1474,19 @@ PHP_METHOD(DOMElement, setIdAttributeNS)
 	bool is_id;
 
 	id = ZEND_THIS;
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "ssb", &uri, &uri_len, &name, &name_len, &is_id) == FAILURE) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), modern ? "s!sb" : "ssb", &uri, &uri_len, &name, &name_len, &is_id) == FAILURE) {
 		RETURN_THROWS();
 	}
 
 	DOM_GET_OBJ(elemp, id, xmlNodePtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, elemp)) {
+		return;
+	}
+
+	if (modern && uri_len == 0) {
+		uri = NULL;
+	}
 
 	attrp = xmlHasNsProp(elemp, BAD_CAST name, BAD_CAST uri);
 	if (attrp == NULL || attrp->type == XML_ATTRIBUTE_DECL) {
@@ -1438,6 +1494,16 @@ PHP_METHOD(DOMElement, setIdAttributeNS)
 	} else {
 		php_set_attribute_id(attrp, is_id, intern->document);
 	}
+}
+
+PHP_METHOD(DOMElement, setIdAttributeNS)
+{
+	dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAM_PASSTHRU, false);
+}
+
+PHP_METHOD(Dom_Element, setIdAttributeNS)
+{
+	dom_element_set_id_attribute_ns(INTERNAL_FUNCTION_PARAM_PASSTHRU, true);
 }
 /* }}} end dom_element_set_id_attribute_ns */
 
@@ -1459,6 +1525,10 @@ static void dom_element_set_id_attribute_node(INTERNAL_FUNCTION_PARAMETERS, zend
 
 	DOM_GET_OBJ(nodep, id, xmlNodePtr, intern);
 	DOM_GET_OBJ(attrp, node, xmlAttrPtr, attrobj);
+
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		return;
+	}
 
 	if (attrp->parent != nodep) {
 		php_dom_throw_error(NOT_FOUND_ERR, dom_get_strict_error(intern->document));
@@ -1603,6 +1673,19 @@ PHP_METHOD(DOMElement, replaceChildren)
 #define INSERT_ADJACENT_RES_SYNTAX_FAILED INSERT_ADJACENT_RES_ADOPT_FAILED
 #define INSERT_ADJACENT_RES_PRE_INSERT_FAILED ((void*) -2)
 
+static bool dom_insert_adjacent_adopt(xmlNodePtr otherp, dom_object *this_intern, xmlNodePtr thisp, xmlNodePtr parent, xmlNodePtr insertion_point)
+{
+	if (otherp->doc == thisp->doc) {
+		/* php_dom_pre_insert() unlinks the node, but only after validating. */
+		php_libxml_invalidate_node_list_cache_from_doc(otherp->doc);
+		return true;
+	}
+	if (!php_dom_pre_insert_is_valid_before_adopt(this_intern->document, otherp, parent, insertion_point)) {
+		return false;
+	}
+	return php_dom_adopt_node(otherp, this_intern, thisp->doc);
+}
+
 static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlNodePtr thisp, dom_object *this_intern, xmlNodePtr otherp)
 {
 	switch (where) {
@@ -1610,7 +1693,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp)) {
@@ -1618,7 +1701,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		}
 		break;
 	case ZEND_ENUM_Dom_AdjacentPosition_AfterBegin:
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, thisp->children)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, thisp->children)) {
@@ -1626,7 +1709,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		}
 		break;
 	case ZEND_ENUM_Dom_AdjacentPosition_BeforeEnd:
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp, NULL)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp, NULL)) {
@@ -1637,7 +1720,7 @@ static xmlNodePtr dom_insert_adjacent(zend_enum_Dom_AdjacentPosition where, xmlN
 		if (thisp->parent == NULL) {
 			return NULL;
 		}
-		if (!php_dom_adopt_node(otherp, this_intern, thisp->doc)) {
+		if (!dom_insert_adjacent_adopt(otherp, this_intern, thisp, thisp->parent, thisp->next)) {
 			return INSERT_ADJACENT_RES_ADOPT_FAILED;
 		}
 		if (!php_dom_pre_insert(this_intern->document, otherp, thisp->parent, thisp->next))  {
@@ -1659,6 +1742,10 @@ static void dom_element_insert_adjacent_element(INTERNAL_FUNCTION_PARAMETERS, ze
 
 	DOM_GET_THIS_OBJ(thisp, id, xmlNodePtr, this_intern);
 	DOM_GET_OBJ(otherp, element_zval, xmlNodePtr, other_intern);
+
+	if (dom_throw_if_node_read_only(this_intern->document, thisp) || dom_throw_if_node_read_only(other_intern->document, otherp)) {
+		RETURN_NULL();
+	}
 
 	xmlNodePtr result = dom_insert_adjacent(where, thisp, this_intern, otherp);
 	if (result == NULL) {
@@ -1736,7 +1823,11 @@ static void dom_element_insert_adjacent_text(INTERNAL_FUNCTION_PARAMETERS, zend_
 
 	DOM_GET_THIS_OBJ(thisp, id, xmlNodePtr, this_intern);
 
-	if (UNEXPECTED(ZEND_SIZE_T_INT_OVFL(ZSTR_LEN(data)))) {
+	if (dom_throw_if_node_read_only(this_intern->document, thisp)) {
+		return;
+	}
+
+	if (!ZEND_IN_RANGE_OF(ZSTR_LEN(data), int)) {
 		zend_argument_value_error(2, "is too long");
 		RETURN_THROWS();
 	}
@@ -1803,6 +1894,10 @@ PHP_METHOD(Dom_Element, insertAdjacentHTML)
 	ZEND_PARSE_PARAMETERS_END();
 
 	DOM_GET_THIS_OBJ(thisp, id, xmlNodePtr, this_intern);
+
+	if (dom_throw_if_node_read_only(this_intern->document, thisp)) {
+		RETURN_THROWS();
+	}
 
 	/* 1. We don't do injection sinks. */
 
@@ -1894,6 +1989,10 @@ PHP_METHOD(DOMElement, toggleAttribute)
 
 	DOM_GET_THIS_OBJ(thisp, id, xmlNodePtr, intern);
 
+	if (dom_throw_if_node_read_only(intern->document, thisp)) {
+		RETURN_FALSE;
+	}
+
 	/* Step 1 */
 	if (xmlValidateName(BAD_CAST qname, 0) != 0) {
 		php_dom_throw_error(INVALID_CHARACTER_ERR, true);
@@ -1943,7 +2042,7 @@ PHP_METHOD(DOMElement, toggleAttribute)
 
 	/* Step 5 */
 	if (force_is_null || !force) {
-		retval = !dom_remove_attribute(thisp, attribute);
+		retval = !dom_remove_attribute(thisp, attribute, intern->document);
 		goto out;
 	}
 
@@ -2171,6 +2270,10 @@ PHP_METHOD(Dom_Element, rename)
 	dom_object *intern;
 	xmlNodePtr nodep;
 	DOM_GET_THIS_OBJ(nodep, id, xmlNodePtr, intern);
+
+	if (dom_throw_if_node_read_only(intern->document, nodep)) {
+		RETURN_THROWS();
+	}
 
 	xmlChar *localname = NULL, *prefix = NULL;
 	int errorcode = dom_validate_and_extract(namespace_uri, qualified_name, &localname, &prefix);

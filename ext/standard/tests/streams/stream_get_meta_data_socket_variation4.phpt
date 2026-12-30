@@ -1,5 +1,5 @@
 --TEST--
-Testing stream_get_meta_data() "eof" field on a udp socket
+Testing stream_get_meta_data() "eof" field on a TCP socket
 --FILE--
 <?php
 

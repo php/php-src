@@ -16,26 +16,41 @@
 
 #include <unicode/calendar.h>
 
-extern "C" {
 #include "../php_intl.h"
 #define USE_CALENDAR_POINTER 1
 #include "../calendar/calendar_class.h"
+#include "common_date.h"
+
+U_CDECL_BEGIN
 #include <ext/date/php_date.h>
-}
+U_CDECL_END
 
 using icu::TimeZone;
 using icu::UnicodeString;
 
 #include "zend_portability.h"
 
+/* {{{ timezone_format_offset_id */
+static int32_t timezone_format_offset_id(char *buf, size_t size, int offset)
+{
+	int		seconds = abs(offset);
+	int32_t	len = slprintf(buf, size, "GMT%c%02d:%02d",
+		offset < 0 ? '-' : '+', seconds / 3600, seconds / 60 % 60);
+	if (seconds % 60 != 0) {
+		len += slprintf(buf + len, size - len, ":%02d", seconds % 60);
+	}
+	return len;
+}
+/* }}} */
+
 /* {{{ timezone_convert_datetimezone
  *      The timezone in DateTime and DateTimeZone is not unified. */
-U_CFUNC TimeZone *timezone_convert_datetimezone(
+TimeZone *timezone_convert_datetimezone(
 	int type, void *object, bool is_datetime,
 	intl_error *outside_error)
 {
 	char		*id = NULL,
-				offset_id[] = "GMT+00:00";
+				offset_id[] = "GMT+00:00:00";
 	int32_t		id_len = 0;
 	char		*message;
 	TimeZone	*timeZone;
@@ -48,22 +63,18 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(
 			id_len = strlen(id);
 			break;
 		case TIMELIB_ZONETYPE_OFFSET: {
-			int offset_mins = is_datetime
-				? ((php_date_obj*)object)->time->z / 60
-				: (int)((php_timezone_obj*)object)->tzi.utc_offset / 60,
-				hours = offset_mins / 60,
-				minutes = offset_mins - hours * 60;
-			minutes *= minutes > 0 ? 1 : -1;
+			timelib_sll offset = is_datetime
+				? ((php_date_obj*)object)->time->z
+				: ((php_timezone_obj*)object)->tzi.utc_offset;
 
-			if (UNEXPECTED(offset_mins <= -24 * 60 || offset_mins >= 24 * 60)) {
+			if (UNEXPECTED(offset <= -24 * 3600 || offset >= 24 * 3600)) {
 				intl_errors_set(outside_error, U_ILLEGAL_ARGUMENT_ERROR,
 					"object has a time zone offset that is too large");
 				return NULL;
 			}
 
 			id = offset_id;
-			id_len = slprintf(id, sizeof(offset_id), "GMT%+03d:%02d",
-				hours, minutes);
+			id_len = timezone_format_offset_id(offset_id, sizeof(offset_id), (int)offset);
 			break;
 		}
 		case TIMELIB_ZONETYPE_ABBR:
@@ -76,6 +87,15 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(
 
 	UnicodeString s = UnicodeString(id, id_len, US_INV);
 	timeZone = TimeZone::createTimeZone(s);
+	if (type == TIMELIB_ZONETYPE_ABBR && *timeZone == TimeZone::getUnknown()) {
+		/* ICU does not know every abbreviation (Z, CEST). ext/date treats them as fixed offsets. */
+		timelib_sll offset = is_datetime
+			? ((php_date_obj*)object)->time->z + 3600 * ((php_date_obj*)object)->time->dst
+			: ((php_timezone_obj*)object)->tzi.z.utc_offset + 3600 * ((php_timezone_obj*)object)->tzi.z.dst;
+		id_len = timezone_format_offset_id(offset_id, sizeof(offset_id), (int)offset);
+		delete timeZone;
+		timeZone = TimeZone::createTimeZone(UnicodeString(offset_id, id_len, US_INV));
+	}
 	if (*timeZone == TimeZone::getUnknown()) {
 		spprintf(&message, 0, "time zone id '%s' "
 			"extracted from ext/date DateTimeZone not recognized", id);
@@ -88,7 +108,7 @@ U_CFUNC TimeZone *timezone_convert_datetimezone(
 }
 /* }}} */
 
-U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, TimeZone **tz,
+zend_result intl_datetime_decompose(zend_object *obj, double *millis, TimeZone **tz,
 		intl_error *err)
 {
 	char	*message;
@@ -125,6 +145,13 @@ U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, Ti
 			return FAILURE;
 		}
 
+		if (!datetime->time) {
+			spprintf(&message, 0, "the %s object is not properly "
+					"initialized", ZSTR_VAL(obj->ce->name));
+			intl_errors_set(err, U_ILLEGAL_ARGUMENT_ERROR, message);
+			efree(message);
+			return FAILURE;
+		}
 		*millis = U_MILLIS_PER_SECOND * (double)Z_LVAL(retval) + (datetime->time->us / 1000);
 	}
 
@@ -152,7 +179,7 @@ U_CFUNC zend_result intl_datetime_decompose(zend_object *obj, double *millis, Ti
 	return SUCCESS;
 }
 
-U_CFUNC double intl_zval_to_millis(zval *z, intl_error *err)
+double intl_zval_to_millis(zval *z, intl_error *err)
 {
 	double	rv = ZEND_NAN;
 	zend_long	lv;

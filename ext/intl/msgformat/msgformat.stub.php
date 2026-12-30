@@ -57,6 +57,10 @@ class MessageFormatter
      */
     public function getLocale(): string {}
 
+    public function getTimeZone(): IntlTimeZone|false {}
+
+    public function setTimeZone(IntlTimeZone|DateTimeZone|string|null $timezone): bool {}
+
     /**
      * @tentative-return-type
      * @alias msgfmt_get_error_code

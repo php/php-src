@@ -585,7 +585,7 @@ void php_firebird_set_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *state,
 end:
 	einfo->sqlcode = sqlcode;
 	if (!dbh->methods) {
-		pdo_throw_exception(0, einfo->errmsg, error_code);
+		pdo_throw_exception(0, einfo->errmsg ? einfo->errmsg : "", error_code);
 	}
 }
 /* }}} */
@@ -734,20 +734,20 @@ static zend_long firebird_handle_doer(pdo_dbh_t *dbh, const zend_string *sql) /*
 	static char const info_count[] = { isc_info_sql_records };
 	char result[64];
 	int ret = 0;
-	XSQLDA in_sqlda, out_sqlda;
+	XSQLDA in_sqlda;
 
 	/* TODO no placeholders in exec() for now */
-	in_sqlda.version = out_sqlda.version = PDO_FB_SQLDA_VERSION;
-	in_sqlda.sqld = out_sqlda.sqld = 0;
-	out_sqlda.sqln = 1;
+	in_sqlda.version = PDO_FB_SQLDA_VERSION;
+	in_sqlda.sqld = 0;
 
-	/* allocate and prepare statement */
-	if (!php_firebird_alloc_prepare_stmt(dbh, sql, &out_sqlda, &stmt, 0)) {
+	/* allocate and prepare statement; exec() discards any values the statement
+	 * returns, so it passes no output descriptor to Firebird */
+	if (!php_firebird_alloc_prepare_stmt(dbh, sql, NULL, &stmt, 0)) {
 		return -1;
 	}
 
 	/* execute the statement */
-	if (isc_dsql_execute2(H->isc_status, &H->tr, &stmt, PDO_FB_SQLDA_VERSION, &in_sqlda, &out_sqlda)) {
+	if (isc_dsql_execute2(H->isc_status, &H->tr, &stmt, PDO_FB_SQLDA_VERSION, &in_sqlda, NULL)) {
 		php_firebird_error(dbh);
 		ret = -1;
 		goto free_statement;
@@ -1355,7 +1355,6 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 		{ "password", NULL, 0 }
 	};
 	int i, ret = 0;
-	short buf_len = 256, dpb_len;
 
 	pdo_firebird_db_handle *H = dbh->driver_data = pecalloc(1,sizeof(*H),dbh->is_persistent);
 
@@ -1386,8 +1385,12 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 	do {
 		static char const dpb_flags[] = {
 			isc_dpb_user_name, isc_dpb_password, isc_dpb_lc_ctype, isc_dpb_sql_role_name };
+		static char const *const dpb_names[] = { "user", "password", "charset", "role" };
 		char const *dpb_values[] = { dbh->username, dbh->password, vars[1].optval, vars[2].optval };
 		char dpb_buffer[256] = { isc_dpb_version1 }, *dpb;
+		size_t buf_len = sizeof(dpb_buffer) - 1;
+		size_t dpb_value_len;
+		int dpb_len;
 
 		if (EG(exception)) {
 			break;
@@ -1397,12 +1400,24 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 
 		/* loop through all the provided arguments and set dpb fields accordingly */
 		for (i = 0; i < sizeof(dpb_flags); ++i) {
-			if (dpb_values[i] && buf_len > 0) {
-				dpb_len = slprintf(dpb, buf_len, "%c%c%s", dpb_flags[i], (unsigned char)strlen(dpb_values[i]),
+			if (dpb_values[i]) {
+				dpb_value_len = strlen(dpb_values[i]);
+				if (dpb_value_len + 2 >= buf_len) {
+					zend_throw_exception_ex(php_pdo_get_exception(), 0,
+						"Firebird database parameter \"%s\" is too long", dpb_names[i]);
+					break;
+				}
+				ZEND_ASSERT(dpb_value_len <= UCHAR_MAX);
+
+				dpb_len = slprintf(dpb, buf_len, "%c%c%s", dpb_flags[i], (unsigned char)dpb_value_len,
 					dpb_values[i]);
 				dpb += dpb_len;
 				buf_len -= dpb_len;
 			}
+		}
+
+		if (EG(exception)) {
+			break;
 		}
 
 		H->sql_dialect = PDO_FB_DIALECT;
@@ -1412,6 +1427,10 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 
 		/* fire it up baby! */
 		if (isc_attach_database(H->isc_status, 0, vars[0].optval, &H->db,(short)(dpb-dpb_buffer), dpb_buffer)) {
+			break;
+		}
+
+		if (dbh->auto_commit && !php_firebird_begin_transaction(dbh, true)) {
 			break;
 		}
 
@@ -1435,10 +1454,6 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 		fb_interpret(errmsg, sizeof(errmsg),&s);
 		zend_throw_exception_ex(php_pdo_get_exception(), H->isc_status[1], "SQLSTATE[%s] [%" PRIiPTR "] %s",
 				"HY000", H->isc_status[1], errmsg);
-	}
-
-	if (ret && dbh->auto_commit && !H->tr) {
-		ret = php_firebird_begin_transaction(dbh, /* auto commit mode */ true);
 	}
 
 	if (!ret) {

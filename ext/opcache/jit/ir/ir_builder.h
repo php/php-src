@@ -1,7 +1,7 @@
 /*
  * IR - Lightweight JIT Compilation Framework
  * (IR Construction API)
- * Copyright (C) 2022 Zend by Perforce.
+ * This file is part of the IR Project distributed under the MIT-style LICENSE.
  * Authors: Dmitry Stogov <dmitry@php.net>
  */
 
@@ -76,6 +76,9 @@ extern "C" {
 #define ir_ULE(_op1, _op2)                ir_CMP_OP(IR_ULE, (_op1), (_op2))
 #define ir_UGT(_op1, _op2)                ir_CMP_OP(IR_UGT, (_op1), (_op2))
 
+#define ir_ORDERED(_op1, _op2)            ir_CMP_OP(IR_ORDERED, (_op1), (_op2))
+#define ir_UNORDERED(_op1, _op2)          ir_CMP_OP(IR_UNORDERED, (_op1), (_op2))
+
 #define ir_ADD(_type, _op1, _op2)         ir_BINARY_OP(IR_ADD, (_type), (_op1), (_op2))
 #define ir_ADD_U8(_op1, _op2)             ir_BINARY_OP_U8(IR_ADD, (_op1), (_op2))
 #define ir_ADD_U16(_op1, _op2)            ir_BINARY_OP_U16(IR_ADD, (_op1), (_op2))
@@ -111,7 +114,7 @@ extern "C" {
 #define ir_MUL_U64(_op1, _op2)            ir_BINARY_OP_U64(IR_MUL, (_op1), (_op2))
 #define ir_MUL_A(_op1, _op2)              ir_BINARY_OP_A(IR_MUL, (_op1), (_op2))
 #define ir_MUL_C(_op1, _op2)              ir_BINARY_OP_C(IR_MUL, (_op1), (_op2))
-#define ir_NUL_I8(_op1, _op2)             ir_BINARY_OP_I8(IR_MUL, (_op1), (_op2))
+#define ir_MUL_I8(_op1, _op2)             ir_BINARY_OP_I8(IR_MUL, (_op1), (_op2))
 #define ir_MUL_I16(_op1, _op2)            ir_BINARY_OP_I16(IR_MUL, (_op1), (_op2))
 #define ir_MUL_I32(_op1, _op2)            ir_BINARY_OP_I32(IR_MUL, (_op1), (_op2))
 #define ir_MUL_I64(_op1, _op2)            ir_BINARY_OP_I64(IR_MUL, (_op1), (_op2))
@@ -389,6 +392,18 @@ extern "C" {
 #define ir_BSWAP_I32(_op1)                ir_UNARY_OP_I32(IR_BSWAP, (_op1))
 #define ir_BSWAP_I64(_op1)                ir_UNARY_OP_I64(IR_BSWAP, (_op1))
 
+#define ir_BITREVERSE(_type, _op1)        ir_UNARY_OP(IR_BITREVERSE, (_type), (_op1))
+#define ir_BITREVERSE_8(_op1)             ir_UNARY_OP_U8(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U16(_op1)           ir_UNARY_OP_U16(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U32(_op1)           ir_UNARY_OP_U32(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_U64(_op1)           ir_UNARY_OP_U64(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_A(_op1)             ir_UNARY_OP_A(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_C(_op1)             ir_UNARY_OP_C(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I8(_op1)            ir_UNARY_OP_I8(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I16(_op1)           ir_UNARY_OP_I16(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I32(_op1)           ir_UNARY_OP_I32(IR_BITREVERSE, (_op1))
+#define ir_BITREVERSE_I64(_op1)           ir_UNARY_OP_I64(IR_BITREVERSE, (_op1))
+
 #define ir_CTPOP(_type, _op1)             ir_UNARY_OP(IR_CTPOP, (_type), (_op1))
 #define ir_CTPOP_8(_op1)                  ir_UNARY_OP_U8(IR_CTPOP, (_op1))
 #define ir_CTPOP_U16(_op1)                ir_UNARY_OP_U16(IR_CTPOP, (_op1))
@@ -489,6 +504,12 @@ extern "C" {
 /* Helper to add address with a constant offset */
 #define ir_ADD_OFFSET(_addr, _offset)     _ir_ADD_OFFSET(_ir_CTX, (_addr), (_offset))
 
+#define ir_EXTRACT(_type, _op1, _op2)     ir_fold2(_ir_CTX, IR_OPT(IR_EXTRACT, (_type)), (_op1), (_op2))
+#define ir_REPLACE(_type, _op1, _op2, _v) ir_fold3(_ir_CTX, IR_OPT(IR_REPLACE, (_type)), (_op1), (_op2), (_v))
+#define ir_SPLAT(_type, _op1)             ir_UNARY_OP(IR_SPLAT, (_type), (_op1))
+#define ir_SHUFFLE(_type, _op1, _op2, _m) ir_fold3(_ir_CTX, IR_OPT(IR_SHUFFLE, (_type)), (_op1), (_op2), (_m))
+#define ir_REDUCE(_type, _op1, _op2)      ir_fold2(_ir_CTX, IR_OPT(IR_REDUCE, (_type)), (_op1), (_op2))
+
 /* Unfoldable variant of COPY */
 #define ir_HARD_COPY(_type, _op1)         ir_emit2(_ir_CTX, IR_OPT(IR_COPY, (_type)), (_op1), IR_COPY_HARD)
 #define ir_HARD_COPY_B(_op1)              ir_HARD_COPY(IR_BOOL, _op1)
@@ -578,7 +599,7 @@ extern "C" {
 #define ir_STORE(_addr, _val)             _ir_STORE(_ir_CTX, (_addr), (_val))
 #define ir_LOAD_v(_type, _addr)           _ir_LOAD_v(_ir_CTX, (_type), (_addr))
 #define ir_STORE_v(_addr, _val)           _ir_STORE_v(_ir_CTX, (_addr), (_val))
-#define ir_TLS(_index, _offset)           _ir_TLS(_ir_CTX, (_index), (_offset))
+#define ir_TLS_ADDR(_index, _offset)      _ir_TLS_ADDR(_ir_CTX, (_index), (_offset))
 #define ir_TRAP()                         do {_ir_CTX->control = ir_emit1(_ir_CTX, IR_TRAP, _ir_CTX->control);} while (0)
 
 #define ir_FRAME_ADDR()                   ir_fold0(_ir_CTX, IR_OPT(IR_FRAME_ADDR, IR_ADDR))
@@ -632,6 +653,10 @@ extern "C" {
 #define ir_MERGE_WITH(_src2)              do {ir_ref end = ir_END(); ir_MERGE_2(end, _src2);} while (0)
 #define ir_MERGE_WITH_EMPTY_TRUE(_if)     do {ir_ref end = ir_END(); ir_IF_TRUE(_if); ir_MERGE_2(end, ir_END());} while (0)
 #define ir_MERGE_WITH_EMPTY_FALSE(_if)    do {ir_ref end = ir_END(); ir_IF_FALSE(_if); ir_MERGE_2(end, ir_END());} while (0)
+
+/* for backward compatibility only */
+#define ir_TLS(_index, _offset)           ir_LOAD_A(ir_TLS_ADDR((_offset) == IR_NULL ? -1 : (_index), \
+                                              (_offset) == IR_NULL ? (_index) : (_offset)))
 
 ir_ref _ir_DIV(ir_ctx *ctx, ir_type type, ir_ref op1, ir_ref op2);
 ir_ref _ir_MOD(ir_ctx *ctx, ir_type type, ir_ref op1, ir_ref op2);
@@ -692,7 +717,7 @@ void   _ir_MERGE_LIST(ir_ctx *ctx, ir_ref list);
 ir_ref _ir_PHI_LIST(ir_ctx *ctx, ir_ref list);
 ir_ref _ir_LOOP_BEGIN(ir_ctx *ctx, ir_ref src1);
 ir_ref _ir_LOOP_END(ir_ctx *ctx);
-ir_ref _ir_TLS(ir_ctx *ctx, ir_ref index, ir_ref offset);
+ir_ref _ir_TLS_ADDR(ir_ctx *ctx, ir_ref index, ir_ref offset);
 void   _ir_UNREACHABLE(ir_ctx *ctx);
 ir_ref _ir_SWITCH(ir_ctx *ctx, ir_ref val);
 void   _ir_CASE_VAL(ir_ctx *ctx, ir_ref switch_ref, ir_ref val);

@@ -21,10 +21,9 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
-extern "C" {
 #include "php_intl.h"
-}
 #include "collator_class.h"
 
 /* {{{ Get collator's last error code. */

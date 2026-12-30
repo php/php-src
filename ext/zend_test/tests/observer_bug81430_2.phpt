@@ -3,21 +3,16 @@ Bug #81430 (Attribute instantiation leaves dangling execute_data pointer)
 --EXTENSIONS--
 zend_test
 --INI--
-memory_limit=20M
 zend_test.observer.enabled=1
 zend_test.observer.show_output=1
 zend_test.observer.observe_all=1
---SKIPIF--
-<?php
-if (getenv("USE_ZEND_ALLOC") === "0") die("skip requires zmm");
-?>
 --FILE--
 <?php
 
 #[\Attribute]
 class A {
     public function __construct() {
-        array_map("str_repeat", ["\xFF"], [100000000]); // cause a bailout
+        var_dump(zend_trigger_bailout());
     }
 }
 
@@ -40,14 +35,11 @@ call_user_func([$r->getAttributes(A::class)[0], 'newInstance']);
   <ReflectionAttribute::newInstance>
     <!-- init A::__construct() -->
     <A::__construct>
-      <!-- init array_map() -->
-      <array_map>
-        <!-- init str_repeat() -->
-        <str_repeat>
+      <!-- init zend_trigger_bailout() -->
+      <zend_trigger_bailout>
 
-Fatal error: Allowed memory size of %d bytes exhausted %s in %s on line %d
-        </str_repeat>
-      </array_map>
+Fatal error: Bailout in %s on line %d
+      </zend_trigger_bailout>
     </A::__construct>
   </ReflectionAttribute::newInstance>
 </file '%s'>

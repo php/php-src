@@ -21,10 +21,9 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
-extern "C" {
 #include "php_intl.h"
-}
 #include "collator_class.h"
 #include "collator_convert.h"
 
@@ -47,7 +46,11 @@ U_CFUNC PHP_FUNCTION( collator_get_attribute )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
-	value = ucol_getAttribute( co->ucoll, static_cast<UColAttribute>(attribute), COLLATOR_ERROR_CODE_P( co ) );
+	if (collator_check_initialized(co) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	value = co->ucoll->getAttribute( static_cast<UColAttribute>(attribute), COLLATOR_ERROR_CODE( co ) );
 	COLLATOR_CHECK_STATUS( co, "Error getting attribute value" );
 
 	RETURN_LONG( value );
@@ -71,8 +74,12 @@ U_CFUNC PHP_FUNCTION( collator_set_attribute )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
+	if (collator_check_initialized(co) == FAILURE) {
+		RETURN_THROWS();
+	}
+
 	/* Set new value for the given attribute. */
-	ucol_setAttribute( co->ucoll, static_cast<UColAttribute>(attribute), static_cast<UColAttributeValue>(value), COLLATOR_ERROR_CODE_P( co ) );
+	co->ucoll->setAttribute( static_cast<UColAttribute>(attribute), static_cast<UColAttributeValue>(value), COLLATOR_ERROR_CODE( co ) );
 	COLLATOR_CHECK_STATUS( co, "Error setting attribute value" );
 
 	RETURN_TRUE;
@@ -94,8 +101,13 @@ U_CFUNC PHP_FUNCTION( collator_get_strength )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
+	if (collator_check_initialized(co) == FAILURE) {
+		RETURN_THROWS();
+	}
+
 	/* Get current strength and return it. */
-	RETURN_LONG( ucol_getStrength( co->ucoll ) );
+	UErrorCode status = U_ZERO_ERROR;
+	RETURN_LONG( co->ucoll->getAttribute( UCOL_STRENGTH, status ) );
 }
 /* }}} */
 
@@ -116,8 +128,13 @@ U_CFUNC PHP_FUNCTION( collator_set_strength )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
+	if (collator_check_initialized(co) == FAILURE) {
+		RETURN_THROWS();
+	}
+
 	/* Set given strength. */
-	ucol_setStrength( co->ucoll, static_cast<UColAttributeValue>(strength) );
+	UErrorCode status = U_ZERO_ERROR;
+	co->ucoll->setAttribute( UCOL_STRENGTH, static_cast<UColAttributeValue>(strength), status );
 
 	RETURN_TRUE;
 }

@@ -29,7 +29,6 @@
 #include "php_ini.h"
 #include "ext/standard/info.h"
 #include "ext/standard/file.h" /* needed for context stuff */
-#include "Zend/zend_attributes.h"
 #include "Zend/zend_exceptions.h"
 #include "php_fileinfo.h"
 #include "fileinfo_arginfo.h"
@@ -298,7 +297,7 @@ PHP_FUNCTION(finfo_file)
 	struct magic_set *magic = Z_FINFO_P(self)->magic;
 
 	if (UNEXPECTED(ZSTR_LEN(path) == 0)) {
-		zend_argument_must_not_be_empty_error(2);
+		zend_argument_must_not_be_empty_error(hasThis() ? 1 : 2);
 		RETURN_THROWS();
 	}
 	php_stream_context *context = php_stream_context_from_zval(zcontext, false);
@@ -403,7 +402,7 @@ PHP_FUNCTION(mime_content_type)
 			break;
 
 		case IS_RESOURCE:
-			php_stream_from_zval(stream, path_or_stream);
+			php_stream_from_res(stream, Z_RES_P(path_or_stream));
 			break;
 
 		default:

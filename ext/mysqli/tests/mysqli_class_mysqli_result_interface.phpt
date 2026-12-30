@@ -67,7 +67,7 @@ require_once 'skipifconnectfailure.inc';
 
 
     printf("\nClass variables:\n");
-    $variables = array_keys(get_class_vars(get_class($mysqli_result)));
+    $variables = array_map(fn($p) => $p->name, (new ReflectionClass($mysqli_result))->getProperties());
     sort($variables);
     foreach ($variables as $var)
         printf("%s\n", $var);

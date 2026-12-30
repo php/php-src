@@ -222,7 +222,7 @@ extern const zend_op *zend_jit_interrupt_op;
 # define ZEND_OPCODE_HANDLER_ARGS_PASSTHRU    EXECUTE_DATA_C OPLINE_CC
 # define ZEND_OPCODE_HANDLER_ARGS_EX          EXECUTE_DATA_D OPLINE_DC,
 # define ZEND_OPCODE_HANDLER_ARGS_PASSTHRU_EX EXECUTE_DATA_C OPLINE_CC,
-# define ZEND_VM_ENTER_BIT 1ULL
+# define ZEND_VM_ENTER_BIT ((uintptr_t)1)
 #endif
 
 /* VM helpers */
@@ -715,10 +715,10 @@ static zend_always_inline bool zend_jit_may_be_polymorphic_call(const zend_op *o
 	 || opline->opcode == ZEND_INIT_FCALL_BY_NAME
 	 || opline->opcode == ZEND_INIT_NS_FCALL_BY_NAME
 	 || opline->opcode == ZEND_INIT_PARENT_PROPERTY_HOOK_CALL) {
-		return 0;
+		return false;
 	} else if (opline->opcode == ZEND_INIT_METHOD_CALL
      || opline->opcode == ZEND_INIT_DYNAMIC_CALL) {
-		return 1;
+		return true;
 	} else if (opline->opcode == ZEND_INIT_STATIC_METHOD_CALL) {
 		return (opline->op1_type != IS_CONST || opline->op2_type != IS_CONST);
 	} else if (opline->opcode == ZEND_INIT_USER_CALL) {
@@ -727,7 +727,7 @@ static zend_always_inline bool zend_jit_may_be_polymorphic_call(const zend_op *o
 		return (opline->op1_type != IS_CONST);
 	} else {
 		ZEND_UNREACHABLE();
-		return 0;
+		return false;
 	}
 }
 

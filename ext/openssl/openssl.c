@@ -26,15 +26,12 @@
 #include "php_ini.h"
 #include "php_openssl.h"
 #include "php_openssl_backend.h"
-#include "zend_attributes.h"
 #include "zend_exceptions.h"
 
 /* PHP Includes */
 #include "ext/standard/file.h"
 #include "ext/standard/info.h"
 #include "ext/standard/php_fopen_wrappers.h"
-#include "ext/standard/md5.h" /* For make_digest_ex() */
-#include "ext/standard/base64.h"
 #ifdef PHP_WIN32
 # include "win32/winutil.h"
 #endif
@@ -56,7 +53,7 @@ ZEND_DECLARE_MODULE_GLOBALS(openssl)
 
 #include "openssl_arginfo.h"
 
-/* OpenSSLException class */
+/* Openssl\OpensslException class */
 
 zend_class_entry *php_openssl_exception_ce;
 
@@ -282,7 +279,7 @@ static zend_object *php_openssl_session_create_object(zend_class_entry *class_ty
 static zend_function *php_openssl_session_get_constructor(zend_object *object)
 {
 	zend_throw_error(NULL,
-		"Cannot directly construct OpenSSLSession, use OpenSSLSession::import() or TLS session callbacks");
+		"Cannot directly construct Openssl\\Session, use Openssl\\Session::import() or TLS session callbacks");
 	return NULL;
 }
 
@@ -741,7 +738,7 @@ static PHP_INI_MH(OnUpdateLibCtx)
 		/* Do not output error when restoring ini options. */
 		if (stage != ZEND_INI_STAGE_DEACTIVATE) {
 			int err_type = stage == ZEND_INI_STAGE_RUNTIME ? E_WARNING : E_ERROR;
-			php_error_docref(NULL, err_type, "OpenSSL libctx \"%s\" cannot be found", ZSTR_VAL(new_value));
+			php_error_docref(NULL, err_type, "OpenSSL libctx \"%pS\" cannot be found", new_value);
 		}
 		return FAILURE;
 	}
@@ -1021,7 +1018,7 @@ PHP_FUNCTION(openssl_spki_new)
 	}
 
 	if (challenge) {
-		if (!ASN1_STRING_set(spki->spkac->challenge, challenge, (int)challenge_len)) {
+		if (!ASN1_STRING_set1_data(spki->spkac->challenge, (const unsigned char *) challenge, challenge_len)) {
 			php_openssl_store_errors();
 			php_error_docref(NULL, E_WARNING, "Unable to set challenge data");
 			goto cleanup;
@@ -1208,7 +1205,8 @@ PHP_FUNCTION(openssl_spki_export_challenge)
 		goto cleanup;
 	}
 
-	RETVAL_STRING((const char *)ASN1_STRING_get0_data(spki->spkac->challenge));
+	RETVAL_STRINGL_FAST((const char *)ASN1_STRING_get0_data(spki->spkac->challenge),
+		ASN1_STRING_get_length(spki->spkac->challenge));
 	goto cleanup;
 
 cleanup:
@@ -1735,7 +1733,7 @@ PHP_FUNCTION(openssl_pkcs12_export_to_file)
 
 	/* parse extra config from args array, promote this to an extra function */
 	if (args &&
-		(item = zend_hash_str_find(Z_ARRVAL_P(args), "friendly_name", sizeof("friendly_name")-1)) != NULL &&
+		(item = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("friendly_name"))) != NULL &&
 		Z_TYPE_P(item) == IS_STRING
 	) {
 		friendly_name = Z_STRVAL_P(item);
@@ -1745,7 +1743,7 @@ PHP_FUNCTION(openssl_pkcs12_export_to_file)
 	   friendly_caname
 	*/
 
-	if (args && (item = zend_hash_str_find(Z_ARRVAL_P(args), "extracerts", sizeof("extracerts")-1)) != NULL) {
+	if (args && (item = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("extracerts"))) != NULL) {
 		ca = php_openssl_array_to_X509_sk(item, 5, "extracerts");
 		if (!ca) {
 			goto cleanup;
@@ -1835,13 +1833,13 @@ PHP_FUNCTION(openssl_pkcs12_export)
 
 	/* parse extra config from args array, promote this to an extra function */
 	if (args &&
-		(item = zend_hash_str_find(Z_ARRVAL_P(args), "friendly_name", sizeof("friendly_name")-1)) != NULL &&
+		(item = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("friendly_name"))) != NULL &&
 		Z_TYPE_P(item) == IS_STRING
 	) {
 		friendly_name = Z_STRVAL_P(item);
 	}
 
-	if (args && (item = zend_hash_str_find(Z_ARRVAL_P(args), "extracerts", sizeof("extracerts")-1)) != NULL) {
+	if (args && (item = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("extracerts"))) != NULL) {
 		ca = php_openssl_array_to_X509_sk(item, 5, "extracerts");
 		if (!ca) {
 			goto cleanup;
@@ -1898,9 +1896,9 @@ PHP_FUNCTION(openssl_pkcs12_read)
 
 	PHP_OPENSSL_CHECK_SIZE_T_TO_INT(zp12_len, pkcs12, 1);
 
-	bio_in = BIO_new(BIO_s_mem());
+	bio_in = BIO_new_mem_buf(zp12, (int)zp12_len);
 
-	if (0 >= BIO_write(bio_in, zp12, (int)zp12_len)) {
+	if (bio_in == NULL) {
 		php_openssl_store_errors();
 		goto cleanup;
 	}
@@ -2452,7 +2450,7 @@ PHP_FUNCTION(openssl_pkey_new)
 	if (args && Z_TYPE_P(args) == IS_ARRAY) {
 		EVP_PKEY *pkey;
 
-		if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "rsa", sizeof("rsa")-1)) != NULL &&
+		if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("rsa"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			pkey = php_openssl_pkey_init_rsa(data);
 			if (!pkey) {
@@ -2460,7 +2458,7 @@ PHP_FUNCTION(openssl_pkey_new)
 			}
 			php_openssl_pkey_object_init(return_value, pkey, /* is_private */ true);
 			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "dsa", sizeof("dsa") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("dsa"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			bool is_private;
 			pkey = php_openssl_pkey_init_dsa(data, &is_private);
@@ -2469,7 +2467,7 @@ PHP_FUNCTION(openssl_pkey_new)
 			}
 			php_openssl_pkey_object_init(return_value, pkey, is_private);
 			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "dh", sizeof("dh") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("dh"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			bool is_private;
 			pkey = php_openssl_pkey_init_dh(data, &is_private);
@@ -2479,7 +2477,7 @@ PHP_FUNCTION(openssl_pkey_new)
 			php_openssl_pkey_object_init(return_value, pkey, is_private);
 			return;
 #ifdef HAVE_EVP_PKEY_EC
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "ec", sizeof("ec") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("ec"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			bool is_private;
 			pkey = php_openssl_pkey_init_ec(data, &is_private);
@@ -2490,19 +2488,19 @@ PHP_FUNCTION(openssl_pkey_new)
 			return;
 #endif
 #if PHP_OPENSSL_API_VERSION >= 0x30000
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "x25519", sizeof("x25519") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("x25519"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			php_openssl_pkey_object_curve_25519_448(return_value, "X25519", data);
 			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "ed25519", sizeof("ed25519") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("ed25519"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			php_openssl_pkey_object_curve_25519_448(return_value, "ED25519", data);
 			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "x448", sizeof("x448") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("x448"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			php_openssl_pkey_object_curve_25519_448(return_value, "X448", data);
 			return;
-		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), "ed448", sizeof("ed448") - 1)) != NULL &&
+		} else if ((data = zend_hash_str_find(Z_ARRVAL_P(args), ZEND_STRL("ed448"))) != NULL &&
 			Z_TYPE_P(data) == IS_ARRAY) {
 			php_openssl_pkey_object_curve_25519_448(return_value, "ED448", data);
 			return;
@@ -3190,12 +3188,8 @@ PHP_FUNCTION(openssl_pkcs7_read)
 
 	PHP_OPENSSL_CHECK_SIZE_T_TO_INT(p7b_len, p7b, 1);
 
-	bio_in = BIO_new(BIO_s_mem());
+	bio_in = BIO_new_mem_buf(p7b, (int)p7b_len);
 	if (bio_in == NULL) {
-		goto clean_exit;
-	}
-
-	if (0 >= BIO_write(bio_in, p7b, (int)p7b_len)) {
 		php_openssl_store_errors();
 		goto clean_exit;
 	}
@@ -3239,7 +3233,7 @@ PHP_FUNCTION(openssl_pkcs7_read)
 
 			if (PEM_write_bio_X509(bio_out, ca) && BIO_get_mem_ptr(bio_out, &bio_buf) > 0) {
 				ZVAL_STRINGL(&zcert, bio_buf->data, bio_buf->length);
-				add_index_zval(zout, i, &zcert);
+				add_next_index_zval(zout, &zcert);
 			}
 			(void)BIO_reset(bio_out);
 		}
@@ -3257,7 +3251,7 @@ PHP_FUNCTION(openssl_pkcs7_read)
 
 			if (PEM_write_bio_X509_CRL(bio_out, crl) && BIO_get_mem_ptr(bio_out, &bio_buf) > 0) {
 				ZVAL_STRINGL(&zcert, bio_buf->data, bio_buf->length);
-				add_index_zval(zout, i, &zcert);
+				add_next_index_zval(zout, &zcert);
 			}
 			(void)BIO_reset(bio_out);
 		}
@@ -3870,12 +3864,8 @@ PHP_FUNCTION(openssl_cms_read)
 
 	PHP_OPENSSL_CHECK_SIZE_T_TO_INT(p7b_len, p7b, 1);
 
-	bio_in = BIO_new(BIO_s_mem());
+	bio_in = BIO_new_mem_buf(p7b, (int)p7b_len);
 	if (bio_in == NULL) {
-		goto clean_exit;
-	}
-
-	if (0 >= BIO_write(bio_in, p7b, (int)p7b_len)) {
 		php_openssl_store_errors();
 		goto clean_exit;
 	}
@@ -3913,7 +3903,7 @@ PHP_FUNCTION(openssl_cms_read)
 
 			if (PEM_write_bio_X509(bio_out, ca) && BIO_get_mem_ptr(bio_out, &bio_buf) > 0) {
 				ZVAL_STRINGL(&zcert, bio_buf->data, bio_buf->length);
-				add_index_zval(zout, i, &zcert);
+				add_next_index_zval(zout, &zcert);
 			}
 			(void)BIO_reset(bio_out);
 		}
@@ -3932,7 +3922,7 @@ PHP_FUNCTION(openssl_cms_read)
 
 			if (PEM_write_bio_X509_CRL(bio_out, crl) && BIO_get_mem_ptr(bio_out, &bio_buf) > 0) {
 				ZVAL_STRINGL(&zcert, bio_buf->data, bio_buf->length);
-				add_index_zval(zout, i, &zcert);
+				add_next_index_zval(zout, &zcert);
 			}
 			(void)BIO_reset(bio_out);
 		}
@@ -4517,6 +4507,11 @@ static zend_result php_openssl_setup_rsa_pss_salt_length(EVP_PKEY_CTX *pctx, EVP
 		return SUCCESS;
 	}
 
+	/* For AUTO, keep the OpenSSL default salt length. */
+	if (salt_length == RSA_PSS_SALTLEN_AUTO) {
+		return SUCCESS;
+	}
+
 	/* Only apply to RSA keys */
 	if (EVP_PKEY_base_id(pkey) != EVP_PKEY_RSA && EVP_PKEY_base_id(pkey) != EVP_PKEY_RSA_PSS) {
 		return SUCCESS;
@@ -4558,6 +4553,8 @@ PHP_FUNCTION(openssl_sign)
 		Z_PARAM_LONG(salt_length)
 	ZEND_PARSE_PARAMETERS_END();
 
+	PHP_OPENSSL_CHECK_LONG_TO_INT(salt_length, salt_length, 6);
+
 	pkey = php_openssl_pkey_from_zval(key, 0, "", 0, 3);
 	if (pkey == NULL) {
 		if (!EG(exception)) {
@@ -4576,7 +4573,6 @@ PHP_FUNCTION(openssl_sign)
 		php_error_docref(NULL, E_WARNING, "Unknown digest algorithm");
 		RETURN_FALSE;
 	}
-	PHP_OPENSSL_CHECK_LONG_TO_INT(salt_length, salt_length, 6);
 
 	md_ctx = EVP_MD_CTX_create();
 	size_t siglen;
@@ -4687,8 +4683,9 @@ PHP_FUNCTION(openssl_seal)
 	zval *pubkeys, *pubkey, *sealdata, *ekeys, *iv = NULL;
 	HashTable *pubkeysht;
 	EVP_PKEY **pkeys;
+	zend_string *buf;
 	int i, len1, len2, *eksl, nkeys, iv_len;
-	unsigned char iv_buf[EVP_MAX_IV_LENGTH + 1], *buf = NULL, **eks;
+	unsigned char iv_buf[EVP_MAX_IV_LENGTH + 1], **eks;
 	char * data;
 	size_t data_len;
 	char *method;
@@ -4753,13 +4750,13 @@ PHP_FUNCTION(openssl_seal)
 	}
 
 	/* allocate one byte extra to make room for \0 */
-	buf = emalloc(data_len + EVP_CIPHER_CTX_block_size(ctx));
+	buf = zend_string_alloc(data_len + EVP_CIPHER_CTX_block_size(ctx), false);
 	EVP_CIPHER_CTX_reset(ctx);
 
 	if (EVP_SealInit(ctx, cipher, eks, eksl, &iv_buf[0], pkeys, nkeys) <= 0 ||
-			!EVP_SealUpdate(ctx, buf, &len1, (unsigned char *)data, (int)data_len) ||
-			!EVP_SealFinal(ctx, buf + len1, &len2)) {
-		efree(buf);
+			!EVP_SealUpdate(ctx, (unsigned char *)ZSTR_VAL(buf), &len1, (unsigned char *)data, (int)data_len) ||
+			!EVP_SealFinal(ctx, (unsigned char *)ZSTR_VAL(buf) + len1, &len2)) {
+		zend_string_release(buf);
 		EVP_CIPHER_CTX_free(ctx);
 		php_openssl_store_errors();
 		RETVAL_FALSE;
@@ -4767,8 +4764,9 @@ PHP_FUNCTION(openssl_seal)
 	}
 
 	if (len1 + len2 > 0) {
-		ZEND_TRY_ASSIGN_REF_NEW_STR(sealdata, zend_string_init((char*)buf, len1 + len2, 0));
-		efree(buf);
+		ZSTR_VAL(buf)[len1 + len2] = 0;
+		ZSTR_LEN(buf) = len1 + len2;
+		ZEND_TRY_ASSIGN_REF_NEW_STR(sealdata, buf);
 
 		ekeys = zend_try_array_init(ekeys);
 		if (!ekeys) {
@@ -4788,7 +4786,7 @@ PHP_FUNCTION(openssl_seal)
 			ZEND_TRY_ASSIGN_REF_NEW_STR(iv, zend_string_init((char*)iv_buf, iv_len, 0));
 		}
 	} else {
-		efree(buf);
+		zend_string_release(buf);
 	}
 	RETVAL_LONG(len1 + len2);
 	EVP_CIPHER_CTX_free(ctx);
@@ -4813,9 +4811,10 @@ clean_exit:
 PHP_FUNCTION(openssl_open)
 {
 	zval *privkey, *opendata;
+	zend_string *buf;
 	EVP_PKEY *pkey;
 	int len1, len2, cipher_iv_len;
-	unsigned char *buf, *iv_buf;
+	unsigned char *iv_buf;
 	EVP_CIPHER_CTX *ctx;
 	char * data;
 	size_t data_len;
@@ -4864,21 +4863,22 @@ PHP_FUNCTION(openssl_open)
 		iv_buf = NULL;
 	}
 
-	buf = emalloc(data_len + 1);
+	buf = zend_string_alloc(data_len, false);
 
 	ctx = EVP_CIPHER_CTX_new();
 	if (ctx != NULL && EVP_OpenInit(ctx, cipher, (unsigned char *)ekey, (int)ekey_len, iv_buf, pkey) &&
-			EVP_OpenUpdate(ctx, buf, &len1, (unsigned char *)data, (int)data_len) &&
-			EVP_OpenFinal(ctx, buf + len1, &len2) && (len1 + len2 > 0)) {
-		buf[len1 + len2] = '\0';
-		ZEND_TRY_ASSIGN_REF_NEW_STR(opendata, zend_string_init((char*)buf, len1 + len2, 0));
+			EVP_OpenUpdate(ctx, (unsigned char *)ZSTR_VAL(buf), &len1, (unsigned char *)data, (int)data_len) &&
+			EVP_OpenFinal(ctx, (unsigned char *)ZSTR_VAL(buf) + len1, &len2) && (len1 + len2 > 0)) {
+		ZSTR_VAL(buf)[len1 + len2] = '\0';
+		ZSTR_LEN(buf) = len1 + len2;
+		ZEND_TRY_ASSIGN_REF_NEW_STR(opendata, buf);
 		RETVAL_TRUE;
 	} else {
 		php_openssl_store_errors();
+		zend_string_release(buf);
 		RETVAL_FALSE;
 	}
 
-	efree(buf);
 	EVP_CIPHER_CTX_free(ctx);
 out_pkey:
 	EVP_PKEY_free(pkey);
@@ -4974,7 +4974,7 @@ PHP_FUNCTION(openssl_digest)
 			int digest_str_len = siglen * 2;
 			zend_string *digest_str = zend_string_alloc(digest_str_len, 0);
 
-			make_digest_ex(ZSTR_VAL(digest_str), (unsigned char*)ZSTR_VAL(sigbuf), siglen);
+			zend_bin2hex(ZSTR_VAL(digest_str), (unsigned char*)ZSTR_VAL(sigbuf), siglen);
 			ZSTR_VAL(digest_str)[digest_str_len] = '\0';
 			zend_string_release_ex(sigbuf, 0);
 			RETVAL_NEW_STR(digest_str);

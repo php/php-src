@@ -21,11 +21,10 @@
 #include <string_view>
 #include <unicode/unistr.h>
 #endif
+#include <unicode/coll.h>
 
-extern "C" {
 #include "php_intl.h"
 #include "intl_convert.h"
-}
 #include "collator_class.h"
 
 /* {{{ Compare two strings. */
@@ -55,11 +54,7 @@ U_CFUNC PHP_FUNCTION( collator_compare )
 	/* Fetch the object. */
 	COLLATOR_METHOD_FETCH_OBJECT;
 
-	if (!co || !co->ucoll) {
-		intl_error_set_code( NULL, COLLATOR_ERROR_CODE( co ) );
-		intl_errors_set_custom_msg(COLLATOR_ERROR_P( co ), "Object not initialized");
-		zend_throw_error(NULL, "Object not initialized");
-
+	if (collator_check_initialized(co) == FAILURE) {
 		RETURN_THROWS();
 	}
 
@@ -102,10 +97,10 @@ U_CFUNC PHP_FUNCTION( collator_compare )
 	}
 
 	/* Then compare them. */
-	result = ucol_strcoll(
-		co->ucoll,
+	UErrorCode status = U_ZERO_ERROR;
+	result = co->ucoll->compare(
 		ustr1, ustr1_len,
-		ustr2, ustr2_len );
+		ustr2, ustr2_len, status );
 
 	if( ustr1 )
 		efree( ustr1 );

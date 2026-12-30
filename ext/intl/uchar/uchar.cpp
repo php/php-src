@@ -12,7 +12,6 @@
    +----------------------------------------------------------------------+
  */
 
-extern "C" {
 #include "uchar.h"
 #include "intl_data.h"
 #include "intl_convert.h"
@@ -21,7 +20,6 @@ extern "C" {
 #include <unicode/utf8.h>
 
 #include "uchar_arginfo.h"
-}
 
 #define IC_METHOD(mname) \
 static void php_intl_IntlChar_##mname##_impl(INTERNAL_FUNCTION_PARAMETERS); \
@@ -37,7 +35,7 @@ static inline int convert_cp(UChar32* pcp, const zend_string *string_codepoint, 
 		int32_t i = 0;
 		const size_t string_codepoint_length = ZSTR_LEN(string_codepoint);
 
-		if (UNEXPECTED(ZEND_SIZE_T_INT_OVFL(string_codepoint_length))) {
+		if (!ZEND_IN_RANGE_OF(string_codepoint_length, int32_t)) {
 			intl_error_set_code(NULL, U_ILLEGAL_ARGUMENT_ERROR);
 			intl_error_set_custom_msg(NULL, "Input string is too long.");
 			return FAILURE;
@@ -188,16 +186,11 @@ IC_METHOD(getNumericValue) {
 /* }}} */
 
 /* {{{ */
-typedef struct _enumCharType_data {
-	zend_fcall_info fci;
-	zend_fcall_info_cache fci_cache;
-} enumCharType_data;
-static UBool enumCharType_callback(enumCharType_data *context,
+static UBool enumCharType_callback(const void *context,
 		UChar32 start, UChar32 limit, UCharCategory type) {
-	zval retval;
+	const zend_fcall_info_cache *fcc = static_cast<const zend_fcall_info_cache *>(context);
 	zval args[3];
 
-	ZVAL_NULL(&retval);
 	/* Note that $start is INclusive, while $limit is EXclusive
 	 * Therefore (0, 32, 15) means CPs 0..31 are of type 15
 	 */
@@ -205,27 +198,19 @@ static UBool enumCharType_callback(enumCharType_data *context,
 	ZVAL_LONG(&args[1], limit);
 	ZVAL_LONG(&args[2], type);
 
-	context->fci.retval = &retval;
-	context->fci.param_count = 3;
-	context->fci.params = args;
-
-	if (zend_call_function(&context->fci, &context->fci_cache) == FAILURE) {
-		intl_error_set_code(NULL, U_INTERNAL_PROGRAM_ERROR);
-		intl_errors_set_custom_msg(NULL, "enumCharTypes callback failed");
-		zval_ptr_dtor(&retval);
-		return 0;
-	}
-	zval_ptr_dtor(&retval);
-	return 1;
+	zend_call_known_fcc(fcc, NULL, 3, args, NULL);
+	return !EG(exception);
 }
 IC_METHOD(enumCharTypes) {
-	enumCharType_data context;
+	zend_fcall_info fci;
+	zend_fcall_info_cache fcc;
 
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
-		Z_PARAM_FUNC(context.fci, context.fci_cache)
+		Z_PARAM_FUNC_NO_TRAMPOLINE_FREE(fci, fcc)
 	ZEND_PARSE_PARAMETERS_END();
-	u_enumCharTypes((UCharEnumTypeRange*)enumCharType_callback, &context);
+	u_enumCharTypes(enumCharType_callback, &fcc);
+	zend_release_fcall_info_cache(&fcc);
 }
 /* }}} */
 
@@ -263,7 +248,16 @@ IC_METHOD(charName) {
 		RETURN_NULL();
 	}
 
-	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, NULL, 0, &error);
+	char name[128];
+
+	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, name, sizeof(name), &error);
+	if (error != U_BUFFER_OVERFLOW_ERROR) {
+		if (U_FAILURE(error)) {
+			INTL_CHECK_STATUS_OR_NULL(error, "Failure getting character name");
+		}
+		RETURN_STRINGL(name, buffer_len);
+	}
+
 	buffer = zend_string_alloc(buffer_len, 0);
 	error = U_ZERO_ERROR;
 	buffer_len = u_charName(cp, (UCharNameChoice)nameChoice, ZSTR_VAL(buffer), ZSTR_LEN(buffer) + 1, &error);
@@ -321,11 +315,11 @@ static UBool enumCharNames_callback(enumCharNames_data *context,
 		intl_error_set_custom_msg(NULL, "enumCharNames callback failed");
 		zval_ptr_dtor(&retval);
 		zval_ptr_dtor_str(&args[2]);
-		return 0;
+		return false;
 	}
 	zval_ptr_dtor(&retval);
 	zval_ptr_dtor_str(&args[2]);
-	return 1;
+	return !EG(exception);
 }
 IC_METHOD(enumCharNames) {
 	UChar32 start, limit;
@@ -559,7 +553,7 @@ IC_METHOD(getFC_NFKC_Closure) {
 	if (closure_len == 0) {
 		RETURN_EMPTY_STRING();
 	}
-	closure = reinterpret_cast<UChar *>(safe_emalloc(sizeof(UChar), closure_len + 1, 0));
+	closure = reinterpret_cast<UChar *>(safe_emalloc(closure_len + 1, sizeof(UChar), 0));
 	error = U_ZERO_ERROR;
 	closure_len = u_getFC_NFKC_Closure(cp, closure, closure_len, &error);
 	if (U_FAILURE(error)) {
@@ -664,7 +658,7 @@ IC_CHAR_METHOD_CHAR(getBidiPairedBracket)
 #undef IC_CHAR_METHOD_CHAR
 /* }}} */
 
-int php_uchar_minit(INIT_FUNC_ARGS) {
+U_CFUNC int php_uchar_minit(INIT_FUNC_ARGS) {
 	register_class_IntlChar();
 
 	return SUCCESS;

@@ -174,7 +174,7 @@ static struct php_gfxinfo *php_handle_swc(php_stream * stream)
 		return NULL;
 	}
 
-	b = ecalloc(1, len + 1);
+	b = ecalloc(len + 1, sizeof(unsigned char));
 
 	if (uncompress(b, &len, a, sizeof(a)) != Z_OK) {
 		/* failed to decompress the file, will try reading the rest of the file */
@@ -205,7 +205,14 @@ static struct php_gfxinfo *php_handle_swc(php_stream * stream)
 				break;
 			}
 			szlength = (unsigned long) (ZSTR_LEN(bufz) * factor);
-			buf = erealloc(buf, szlength);
+			unsigned char *new_buf = safe_ferealloc(buf, 1, szlength, 0, /* fallible */ true);
+			if (UNEXPECTED(!new_buf)) {
+				efree(b);
+				zend_string_release_ex(bufz, 0);
+				efree(buf);
+				return NULL;
+			}
+			buf = new_buf;
 			status = uncompress(buf, &szlength, (unsigned char *) ZSTR_VAL(bufz), (unsigned long) ZSTR_LEN(bufz));
 		} while ((status==Z_BUF_ERROR)&&(factor<maxfactor));
 
@@ -578,6 +585,7 @@ static struct php_gfxinfo *php_handle_jpc(php_stream * stream)
 	struct php_gfxinfo *result = NULL;
 	int highest_bit_depth, bit_depth;
 	unsigned char first_marker_id;
+	unsigned char component[3];
 	unsigned int i;
 
 	/* JPEG 2000 components can be vastly different from one another.
@@ -626,14 +634,16 @@ static struct php_gfxinfo *php_handle_jpc(php_stream * stream)
 	/* Collect bit depth info */
 	highest_bit_depth = 0;
 	for (i = 0; i < result->channels; i++) {
-		bit_depth = php_stream_getc(stream); /* Ssiz[i] */
-		bit_depth++;
+		/* Ssiz[i], XRsiz[i], YRsiz[i] */
+		if (php_stream_read(stream, (char *) component, sizeof(component)) != sizeof(component)) {
+			efree(result);
+			return NULL;
+		}
+
+		bit_depth = component[0] + 1;
 		if (bit_depth > highest_bit_depth) {
 			highest_bit_depth = bit_depth;
 		}
-
-		php_stream_getc(stream); /* XRsiz[i] */
-		php_stream_getc(stream); /* YRsiz[i] */
 	}
 
 	result->bits = highest_bit_depth;
@@ -994,7 +1004,9 @@ static int php_get_xbm(php_stream *stream, struct php_gfxinfo **result)
 	char *fline;
 	char *iname;
 	char *type;
-	int value;
+	char *end;
+	int offset;
+	long value;
 	unsigned int width = 0, height = 0;
 
 	if (result) {
@@ -1004,26 +1016,36 @@ static int php_get_xbm(php_stream *stream, struct php_gfxinfo **result)
 		return 0;
 	}
 	while ((fline=php_stream_gets(stream, NULL, 0)) != NULL) {
+		/* The line is bounded by the stream, and iname duplicates it. */
+		if (ZEND_HAS_OOM()) {
+			efree(fline);
+			fline = NULL;
+			break;
+		}
 		iname = estrdup(fline); /* simple way to get necessary buffer of required size */
-		if (sscanf(fline, "#define %s %d", iname, &value) == 2) {
-			if (!(type = strrchr(iname, '_'))) {
-				type = iname;
-			} else {
-				type++;
-			}
-
-			if (!strcmp("width", type)) {
-				width = (unsigned int) value;
-				if (height) {
-					efree(iname);
-					break;
+		if (sscanf(fline, "#define %s %n", iname, &offset) == 1) {
+			errno = 0;
+			value = strtol(fline + offset, &end, 10);
+			if (end != fline + offset && errno == 0 && value > 0 && value <= INT_MAX) {
+				if (!(type = strrchr(iname, '_'))) {
+					type = iname;
+				} else {
+					type++;
 				}
-			}
-			if (!strcmp("height", type)) {
-				height = (unsigned int) value;
-				if (width) {
-					efree(iname);
-					break;
+
+				if (!strcmp("width", type)) {
+					width = (unsigned int) value;
+					if (height) {
+						efree(iname);
+						break;
+					}
+				}
+				if (!strcmp("height", type)) {
+					height = (unsigned int) value;
+					if (width) {
+						efree(iname);
+						break;
+					}
 				}
 			}
 		}
@@ -1125,10 +1147,18 @@ static struct php_gfxinfo *php_handle_webp(php_stream * stream)
 
 	switch (format) {
 		case ' ':
+			if (buf[11] != 0x9d || buf[12] != 0x01 || buf[13] != 0x2a) {
+				efree(result);
+				return NULL;
+			}
 			result->width = buf[14] + ((buf[15] & 0x3F) << 8);
 			result->height = buf[16] + ((buf[17] & 0x3F) << 8);
 			break;
 		case 'L':
+			if (buf[8] != 0x2f) {
+				efree(result);
+				return NULL;
+			}
 			result->width = buf[9] + ((buf[10] & 0x3F) << 8) + 1;
 			result->height = (buf[10] >> 6) + (buf[11] << 2) + ((buf[12] & 0xF) << 10) + 1;
 			break;

@@ -56,6 +56,24 @@ lxb_css_property_state_color_hsla_old(lxb_css_parser_t *parser,
                                       lxb_css_value_color_hsla_t *hsl);
 
 static bool
+lxb_css_property_state_is_negative(const lxb_css_syntax_token_t *token)
+{
+    switch (token->type) {
+        case LXB_CSS_SYNTAX_TOKEN_DIMENSION:
+            return lxb_css_syntax_token_dimension(token)->num.num < 0;
+
+        case LXB_CSS_SYNTAX_TOKEN_NUMBER:
+            return lxb_css_syntax_token_number(token)->num < 0;
+
+        case LXB_CSS_SYNTAX_TOKEN_PERCENTAGE:
+            return lxb_css_syntax_token_percentage(token)->num < 0;
+
+        default:
+            return false;
+    }
+}
+
+static bool
 lxb_css_property_state_length(lxb_css_parser_t *parser,
                               const lxb_css_syntax_token_t *token,
                               lxb_css_value_length_t *length)
@@ -439,6 +457,10 @@ lxb_css_property_state_width_handler(lxb_css_parser_t *parser,
         return true;
     }
 
+    if (lxb_css_property_state_is_negative(token)) {
+        return false;
+    }
+
     return lxb_css_property_state_length_percentage(parser, token,
                                    (lxb_css_value_length_percentage_t *)width);
 }
@@ -789,7 +811,9 @@ lxb_css_property_state_color_hsla(lxb_css_parser_t *parser,
     if (token->type == LXB_CSS_SYNTAX_TOKEN_COMMA) {
         /* Deprecated format. */
 
-        if (hsl->h.type == LXB_CSS_VALUE_NONE) {
+        if (hsl->h.type == LXB_CSS_VALUE_NONE
+            || color->type == LXB_CSS_COLOR_HWB)
+        {
             return false;
         }
 
@@ -830,6 +854,9 @@ lxb_css_property_state_color_hsla(lxb_css_parser_t *parser,
     else if (token->type == LXB_CSS_SYNTAX_TOKEN_R_PARENTHESIS) {
         lxb_css_syntax_parser_consume(parser);
         return true;
+    }
+    else {
+        return false;
     }
 
     res = lxb_css_property_state_number_percentage_none(parser, token, &hsl->a);
@@ -1657,8 +1684,9 @@ lxb_css_property_state_width(lxb_css_parser_t *parser,
         return lxb_css_parser_success(parser);
     }
 
-    if (!lxb_css_property_state_length_percentage(parser, token,
-                                                  declar->u.user))
+    if (lxb_css_property_state_is_negative(token)
+        || !lxb_css_property_state_length_percentage(parser, token,
+                                                     declar->u.user))
     {
         return lxb_css_parser_failed(parser);
     }
@@ -1749,8 +1777,9 @@ lxb_css_property_state_max_width(lxb_css_parser_t *parser,
         return lxb_css_parser_success(parser);
     }
 
-    if (!lxb_css_property_state_length_percentage(parser, token,
-                                                  declar->u.user))
+    if (lxb_css_property_state_is_negative(token)
+        || !lxb_css_property_state_length_percentage(parser, token,
+                                                     declar->u.user))
     {
         return lxb_css_parser_failed(parser);
     }
@@ -1824,7 +1853,8 @@ next:
 
         lxb_css_syntax_parser_consume(parser);
     }
-    else if (!lxb_css_property_state_length_percentage(parser, token,
+    else if ((!with_auto && lxb_css_property_state_is_negative(token))
+             || !lxb_css_property_state_length_percentage(parser, token,
                                     (lxb_css_value_length_percentage_t *) top))
     {
         return lxb_css_parser_failed(parser);
@@ -1877,8 +1907,9 @@ lxb_css_property_state_mp_top(lxb_css_parser_t *parser,
         return lxb_css_parser_success(parser);
     }
 
-    if (!lxb_css_property_state_length_percentage(parser, token,
-                                                  declar->u.user))
+    if ((!with_auto && lxb_css_property_state_is_negative(token))
+        || !lxb_css_property_state_length_percentage(parser, token,
+                                                     declar->u.user))
     {
         return lxb_css_parser_failed(parser);
     }
@@ -1969,7 +2000,9 @@ lxb_css_property_state_line_width_style_color(lxb_css_parser_t *parser,
 
     switch (token->type) {
         case LXB_CSS_SYNTAX_TOKEN_DIMENSION:
-            if (border->width.type != LXB_CSS_VALUE__UNDEF) {
+            if (border->width.type != LXB_CSS_VALUE__UNDEF
+                || lxb_css_property_state_is_negative(token))
+            {
                 return false;
             }
 
@@ -1990,7 +2023,9 @@ lxb_css_property_state_line_width_style_color(lxb_css_parser_t *parser,
             break;
 
         case LXB_CSS_SYNTAX_TOKEN_NUMBER:
-            if (border->width.type != LXB_CSS_VALUE__UNDEF) {
+            if (border->width.type != LXB_CSS_VALUE__UNDEF
+                || lxb_css_syntax_token_number(token)->num != 0)
+            {
                 return false;
             }
 
@@ -2757,6 +2792,10 @@ lxb_css_property_state_tab_size(lxb_css_parser_t *parser,
     lxb_css_value_type_t type;
     lxb_css_rule_declaration_t *declar = ctx;
 
+    if (lxb_css_property_state_is_negative(token)) {
+        return lxb_css_parser_failed(parser);
+    }
+
     res = lxb_css_property_state_number_length(parser, token,
                          (lxb_css_value_number_length_t *) declar->u.tab_size);
     if (res) {
@@ -3078,10 +3117,64 @@ next:
     }
 }
 
+static bool
+lxb_css_property_state_font_family_keyword(lxb_css_value_type_t type)
+{
+    switch (type) {
+        case LXB_CSS_VALUE_INITIAL:
+        case LXB_CSS_VALUE_INHERIT:
+        case LXB_CSS_VALUE_UNSET:
+        case LXB_CSS_VALUE_REVERT:
+        case LXB_CSS_FONT_FAMILY_SERIF:
+        case LXB_CSS_FONT_FAMILY_SANS_SERIF:
+        case LXB_CSS_FONT_FAMILY_CURSIVE:
+        case LXB_CSS_FONT_FAMILY_FANTASY:
+        case LXB_CSS_FONT_FAMILY_MONOSPACE:
+        case LXB_CSS_FONT_FAMILY_SYSTEM_UI:
+        case LXB_CSS_FONT_FAMILY_MATH:
+        case LXB_CSS_FONT_FAMILY_UI_SERIF:
+        case LXB_CSS_FONT_FAMILY_UI_SANS_SERIF:
+        case LXB_CSS_FONT_FAMILY_UI_MONOSPACE:
+        case LXB_CSS_FONT_FAMILY_UI_ROUNDED:
+            return true;
+
+        default:
+            return false;
+    }
+}
+
+static bool
+lxb_css_property_state_font_family_reserved(const lxb_char_t *data,
+                                            size_t length)
+{
+    size_t i;
+
+    static const lexbor_str_t names[] = {
+        lexbor_str("initial"),
+        lexbor_str("inherit"),
+        lexbor_str("unset"),
+        lexbor_str("revert"),
+        lexbor_str("revert-layer"),
+        lexbor_str("revert-rule"),
+        lexbor_str("default")
+    };
+
+    for (i = 0; i < sizeof(names) / sizeof(names[0]); i++) {
+        if (names[i].length == length
+            && lexbor_str_data_ncasecmp(names[i].data, data, length))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 bool
 lxb_css_property_state_font_family(lxb_css_parser_t *parser,
                                    const lxb_css_syntax_token_t *token, void *ctx)
 {
+    bool is_ident;
     size_t length;
     const lxb_char_t *data;
     lexbor_str_t *str;
@@ -3100,17 +3193,24 @@ lxb_css_property_state_font_family(lxb_css_parser_t *parser,
             return lxb_css_parser_memory_fail(parser);
         }
 
+        is_ident = false;
+        type = LXB_CSS_VALUE__UNDEF;
+        str = &name->u.str;
+
         if (token->type == LXB_CSS_SYNTAX_TOKEN_IDENT) {
             data = lxb_css_syntax_token_ident(token)->data;
             length = lxb_css_syntax_token_ident(token)->length;
 
             type = lxb_css_value_by_name(data, length);
-            if (type != LXB_CSS_VALUE__UNDEF) {
+
+            if (lxb_css_property_state_font_family_keyword(type)) {
                 name->generic = true;
                 name->u.type = type;
 
                 goto next;
             }
+
+            is_ident = true;
         }
         else if (token->type == LXB_CSS_SYNTAX_TOKEN_STRING) {
             data = lxb_css_syntax_token_string(token)->data;
@@ -3122,10 +3222,8 @@ lxb_css_property_state_font_family(lxb_css_parser_t *parser,
 
         name->generic = false;
 
-        str = &name->u.str;
-
         (void) lexbor_str_init(str, mraw, length);
-        if (name->u.str.data == NULL) {
+        if (str->data == NULL) {
             return lxb_css_parser_memory_fail(parser);
         }
 
@@ -3150,6 +3248,44 @@ lxb_css_property_state_font_family(lxb_css_parser_t *parser,
         lxb_css_syntax_parser_consume(parser);
         token = lxb_css_syntax_parser_token_wo_ws(parser);
         lxb_css_property_state_check_token(parser, token);
+
+        if (is_ident) {
+            if (token->type == LXB_CSS_SYNTAX_TOKEN_IDENT) {
+                if (lxb_css_property_state_font_family_reserved(str->data,
+                                                                str->length))
+                {
+                    return lxb_css_parser_failed(parser);
+                }
+
+                type = LXB_CSS_VALUE__UNDEF;
+            }
+
+            while (token->type == LXB_CSS_SYNTAX_TOKEN_IDENT) {
+                data = lxb_css_syntax_token_ident(token)->data;
+                length = lxb_css_syntax_token_ident(token)->length;
+
+                if (lxb_css_property_state_font_family_reserved(data, length)) {
+                    return lxb_css_parser_failed(parser);
+                }
+
+                if (lexbor_str_append_one(str, mraw, ' ') == NULL
+                    || lexbor_str_append(str, mraw, data, length) == NULL)
+                {
+                    return lxb_css_parser_memory_fail(parser);
+                }
+
+                lxb_css_syntax_parser_consume(parser);
+                token = lxb_css_syntax_parser_token_wo_ws(parser);
+                lxb_css_property_state_check_token(parser, token);
+            }
+
+            if (type != LXB_CSS_VALUE__UNDEF) {
+                (void) lexbor_str_destroy(str, mraw, false);
+
+                name->generic = true;
+                name->u.type = type;
+            }
+        }
 
         if (token->type != LXB_CSS_SYNTAX_TOKEN_COMMA) {
             if (token->type == LXB_CSS_SYNTAX_TOKEN__END) {
@@ -3276,6 +3412,7 @@ lxb_css_property_state_font_style(lxb_css_parser_t *parser,
                                   const lxb_css_syntax_token_t *token, void *ctx)
 {
     bool res;
+    double max;
     lxb_css_value_type_t type;
     lxb_css_rule_declaration_t *declar = ctx;
     lxb_css_property_font_style_t *fs = declar->u.font_style;
@@ -3308,17 +3445,34 @@ lxb_css_property_state_font_style(lxb_css_parser_t *parser,
             res = lxb_css_property_state_angle(parser, token, &fs->angle);
 
             if (res) {
-                if (fs->angle.num < -90 || fs->angle.num > 90) {
+                switch (fs->angle.unit) {
+                    case LXB_CSS_UNIT_GRAD:
+                        max = 100;
+                        break;
+
+                    case LXB_CSS_UNIT_RAD:
+                        max = 1.5707963267948966;
+                        break;
+
+                    case LXB_CSS_UNIT_TURN:
+                        max = 0.25;
+                        break;
+
+                    default:
+                        max = 90;
+                        break;
+                }
+
+                if (fs->angle.num < -max || fs->angle.num > max) {
                     return lxb_css_parser_failed(parser);
                 }
 
                 return lxb_css_parser_success(parser);
             }
-            else {
-                fs->angle.unit = (lxb_css_unit_angle_t) LXB_CSS_UNIT__UNDEF;
-            }
 
-            break;
+            fs->angle.unit = (lxb_css_unit_angle_t) LXB_CSS_UNIT__UNDEF;
+
+            return lxb_css_parser_success(parser);
 
         default:
             return lxb_css_parser_failed(parser);
@@ -3587,6 +3741,9 @@ lxb_css_property_state_clear(lxb_css_parser_t *parser,
         case LXB_CSS_CLEAR_RIGHT:
         case LXB_CSS_CLEAR_TOP:
         case LXB_CSS_CLEAR_BOTTOM:
+        case LXB_CSS_CLEAR_BOTH_INLINE:
+        case LXB_CSS_CLEAR_BOTH_BLOCK:
+        case LXB_CSS_CLEAR_BOTH:
         case LXB_CSS_CLEAR_NONE:
             declar->u.clear->type = type;
             break;
@@ -3927,6 +4084,10 @@ lxb_css_property_state_flex_grow_shrink(lxb_css_parser_t *parser,
 {
     bool res;
 
+    if (lxb_css_property_state_is_negative(token)) {
+        return false;
+    }
+
     res = lxb_css_property_state_number(parser, token, &flex->grow.number);
     if (!res) {
         return false;
@@ -3937,6 +4098,10 @@ lxb_css_property_state_flex_grow_shrink(lxb_css_parser_t *parser,
     lxb_css_syntax_parser_consume(parser);
     token = lxb_css_syntax_parser_token_wo_ws(parser);
     lxb_css_property_state_check_token(parser, token);
+
+    if (lxb_css_property_state_is_negative(token)) {
+        return true;
+    }
 
     res = lxb_css_property_state_number(parser, token, &flex->shrink.number);
     if (res) {
@@ -3992,28 +4157,7 @@ lxb_css_property_state_flex(lxb_css_parser_t *parser,
         token = lxb_css_syntax_parser_token_wo_ws(parser);
         lxb_css_property_state_check_token(parser, token);
 
-        res = lxb_css_property_state_flex_grow_basis(parser, token, flex);
-
-        if (!res && token->type != LXB_CSS_SYNTAX_TOKEN__END) {
-            flex->basis.type = LXB_CSS_VALUE__NUMBER;
-            flex->basis.u.length.num = flex->grow.number.num;
-            flex->basis.u.length.unit = LXB_CSS_UNIT__UNDEF;
-            flex->basis.u.length.is_float = flex->grow.number.is_float;
-
-            flex->grow.type = LXB_CSS_VALUE__UNDEF;
-
-            if (flex->shrink.type != LXB_CSS_VALUE__UNDEF) {
-                flex->grow = flex->shrink;
-                flex->shrink.type = LXB_CSS_VALUE__UNDEF;
-
-                goto try_shrink_last;
-            }
-
-            res = lxb_css_property_state_flex_grow_shrink(parser, token, flex);
-            if (!res) {
-                return lxb_css_parser_failed(parser);
-            }
-        }
+        (void) lxb_css_property_state_flex_grow_basis(parser, token, flex);
 
         return lxb_css_parser_success(parser);
     }
@@ -4052,15 +4196,6 @@ lxb_css_property_state_flex(lxb_css_parser_t *parser,
     }
 
     lxb_css_syntax_parser_consume(parser);
-
-    return lxb_css_parser_success(parser);
-
-try_shrink_last:
-
-    res = lxb_css_property_state_number(parser, token, &flex->shrink.number);
-    if (res) {
-        flex->shrink.type = LXB_CSS_FLEX_SHRINK__NUMBER;
-    }
 
     return lxb_css_parser_success(parser);
 }
@@ -4685,6 +4820,10 @@ lxb_css_property_state_line_height(lxb_css_parser_t *parser,
     bool res;
     lxb_css_value_type_t type;
     lxb_css_rule_declaration_t *declar = ctx;
+
+    if (lxb_css_property_state_is_negative(token)) {
+        return lxb_css_parser_failed(parser);
+    }
 
     res = lxb_css_property_state_number_length_percentage(parser, token,
                                                           declar->u.line_height);

@@ -109,6 +109,15 @@ start_element_handler_ns(void *user, const xmlChar *name, const xmlChar *prefix,
 			attrs[z + 1] = BAD_CAST estrndup((const char *) attributes[y + 3], attributes[y + 4] - attributes[y + 3]);
 			z += 2;
 			y += 5;
+
+			if (ZEND_HAS_OOM()) {
+				for (i = 0; i < z; i++) {
+					efree(attrs[i]);
+				}
+				efree(attrs);
+				efree(qualified_name);
+				return;
+			}
 		}
 
 		attrs[z] = NULL;
@@ -510,10 +519,10 @@ XML_GetErrorCode(XML_Parser parser)
 
 static const XML_Char *const error_mapping[] = {
 	(const XML_Char *)"No error",
+	(const XML_Char *)"Internal error",
 	(const XML_Char *)"No memory",
 	(const XML_Char *)"Invalid document start",
 	(const XML_Char *)"Empty document",
-	(const XML_Char *)"Not well-formed (invalid token)",
 	(const XML_Char *)"Invalid document end",
 	(const XML_Char *)"Invalid hexadecimal character reference",
 	(const XML_Char *)"Invalid decimal character reference",
@@ -635,11 +644,13 @@ XML_GetCurrentColumnNumber(XML_Parser parser)
 	return parser->parser->input->col;
 }
 
-PHP_XML_API long
+PHP_XML_API zend_long
 XML_GetCurrentByteIndex(XML_Parser parser)
 {
-	return parser->parser->input->consumed +
-			(parser->parser->input->cur - parser->parser->input->base);
+	/* consumed is unsigned long; widen before adding so it does not wrap
+	 * or turn negative where long is narrower than zend_long */
+	return (zend_long) parser->parser->input->consumed +
+			(zend_long) (parser->parser->input->cur - parser->parser->input->base);
 }
 
 PHP_XML_API void

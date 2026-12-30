@@ -20,13 +20,13 @@
 
 #include <unicode/dtptngen.h>
 
-extern "C" {
 #define USE_DATETIMEPATTERNGENERATOR_POINTER 1
 #include "datepatterngenerator_class.h"
+BEGIN_EXTERN_C()
 #include "datepatterngenerator_arginfo.h"
+END_EXTERN_C()
 #include <zend_exceptions.h>
 #include <assert.h>
-}
 
 using icu::DateTimePatternGenerator;
 using icu::Locale;
@@ -40,8 +40,6 @@ static zend_object *IntlDatePatternGenerator_object_clone(zend_object *object)
 	zend_object                        *ret_val = IntlDatePatternGenerator_ce_ptr->create_object(object->ce);
 	IntlDatePatternGenerator_object  *dtpgo_new = php_intl_datepatterngenerator_fetch_object(ret_val);
 
-	zend_objects_clone_members(&dtpgo_new->zo, &dtpgo_orig->zo);
-
 	if (dtpgo_orig->dtpg != NULL) {
 		DateTimePatternGenerator *newDtpg = dtpgo_orig->dtpg->clone();
 		if (!newDtpg) {
@@ -52,6 +50,9 @@ static zend_object *IntlDatePatternGenerator_object_clone(zend_object *object)
 	} else {
 		zend_throw_error(NULL, "Cannot clone uninitialized IntlDatePatternGenerator");
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&dtpgo_new->zo, &dtpgo_orig->zo);
 
 	return ret_val;
 }
@@ -97,7 +98,7 @@ static zend_object *IntlDatePatternGenerator_object_create(zend_class_entry *ce)
 /*
  * Initialize 'IntlDatePatternGenerator' class
  */
-void dateformat_register_IntlDatePatternGenerator_class( void )
+U_CFUNC void dateformat_register_IntlDatePatternGenerator_class( void )
 {
 	/* Create and register 'IntlDatePatternGenerator' class. */
 	IntlDatePatternGenerator_ce_ptr = register_class_IntlDatePatternGenerator();

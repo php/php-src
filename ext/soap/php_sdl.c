@@ -191,18 +191,86 @@ static int is_wsdl_element(xmlNodePtr node)
 		     attr->children && attr->children->content &&
 		     (strcmp((char*)attr->children->content, "1") == 0 ||
 		      strcmp((char*)attr->children->content, "true") == 0)) {
-			soap_error1(E_ERROR, "Parsing WSDL: Unknown required WSDL extension '%s'", node->ns->href);
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unknown required WSDL extension '%s'", node->ns->href);
 		}
 		return 0;
 	}
 	return 1;
 }
 
+// Which headers need to be redacted
+#define REDACT_NONE 0
+#define REDACT_AUTHORIZATION (1 << 0)
+#define REDACT_PROXY_AUTH (1 << 1)
+#define REDACT_COOKIE (1 << 2)
+
+static uint32_t header_needs_redaction(zend_string *header) {
+	uint32_t redaction = REDACT_NONE;
+	/* The various loops are so that if the first use of "authorization" is in
+	 * some other header, we still redact the actual "authorization" header.
+	 *
+	 * We check if the character before the start of the header is a '\n' but
+	 * not if the character before that was a `\r`; per RFC9112 while the
+	 * separator is officially both (CRLF) recipients "MAY" recognize just a
+	 * '\n' (LF) as a line terminator. A recipient "MUST" treat a bare '\r' (CR)
+	 * as invalid or replace it, so a '\r' on its own does not start a new
+	 * header.
+	 */
+	char *auth_start = strstr(ZSTR_VAL(header), "authorization:");
+	while (auth_start && *auth_start) {
+		if (auth_start == ZSTR_VAL(header) || *(auth_start - 1) == '\n') {
+			redaction |= REDACT_AUTHORIZATION;
+			break;
+		}
+		auth_start = strstr(auth_start + 1, "authorization:");
+	}
+
+	char *proxy_start = strstr(ZSTR_VAL(header), "proxy-authorization:");
+	while (proxy_start && *proxy_start) {
+		if (proxy_start == ZSTR_VAL(header) || *(proxy_start - 1) == '\n') {
+			redaction |= REDACT_PROXY_AUTH;
+			break;
+		}
+		proxy_start = strstr(proxy_start + 1, "proxy-authorization:");
+	}
+
+	char *cookie_start = strstr(ZSTR_VAL(header), "cookie:");
+	while (cookie_start && *cookie_start) {
+		if (cookie_start == ZSTR_VAL(header) || *(cookie_start - 1) == '\n') {
+			redaction |= REDACT_COOKIE;
+			break;
+		}
+		cookie_start = strstr(cookie_start + 1, "cookie:");
+	}
+	return redaction;
+}
+
+static bool redact_header(char *header_start, uint32_t to_redact) {
+	/* When redacting, we don't remove the REDACT_* flag from to_redact, because
+	 * a header might have been specified multiple times and we want to remove
+	 * all of those uses. */
+	if (to_redact & REDACT_AUTHORIZATION
+		&& strncmp(header_start, "authorization:", strlen("authorization:")) == 0
+	) {
+		return true;
+	}
+	if (to_redact & REDACT_PROXY_AUTH
+		&& strncmp(header_start, "proxy-authorization:", strlen("proxy-authorization:")) == 0
+	) {
+		return true;
+	}
+	if (to_redact & REDACT_COOKIE
+		&& strncmp(header_start, "cookie:", strlen("cookie:")) == 0
+	) {
+		return true;
+	}
+	return false;
+}
+
 void sdl_set_uri_credentials(sdlCtx *ctx, char *uri)
 {
 	char *s;
 	size_t l1, l2;
-	zval context;
 	zval *header = NULL;
 
 	/* check if we load xsd from the same server */
@@ -248,36 +316,127 @@ void sdl_set_uri_credentials(sdlCtx *ctx, char *uri)
 			l2 -= 4;
 		}
 	}
-	if (l1 != l2 || memcmp(ctx->sdl->source, uri, l1) != 0) {
-		/* another server. clear authentication credentals */
-		php_libxml_switch_context(NULL, &context);
-		php_libxml_switch_context(&context, NULL);
-		if (Z_TYPE(context) != IS_UNDEF) {
-			zval *context_ptr = &context;
-			ctx->context = php_stream_context_from_zval(context_ptr, 1);
+	if (l1 == l2 && memcmp(ctx->sdl->source, uri, l1) == 0) {
+		return;
+	}
+	/* another server. clear authentication credentials */
+	php_stream_context *context = php_libxml_switch_context(NULL);
+	php_libxml_switch_context(context);
+	if (context == NULL) {
+		return;
+	}
+	ctx->context = context;
 
-			if (ctx->context &&
-			    (header = php_stream_context_get_option(ctx->context, "http", "header")) != NULL &&
-				Z_TYPE_P(header) == IS_STRING) {
-				/* TODO: should support header as an array, but this code path is untested */
-				s = strstr(Z_STRVAL_P(header), "Authorization: Basic");
-				if (s && (s == Z_STRVAL_P(header) || *(s-1) == '\n' || *(s-1) == '\r')) {
-					char *rest = strstr(s, "\r\n");
-					if (rest) {
-						zval new_header;
+	header = php_stream_context_get_option(ctx->context, "http", "header");
+	if (header == NULL) {
+		return;
+	}
 
-						rest += 2;
-						ZVAL_NEW_STR(&new_header, zend_string_alloc(Z_STRLEN_P(header) - (rest - s), 0));
-						memcpy(Z_STRVAL(new_header), Z_STRVAL_P(header), s - Z_STRVAL_P(header));
-						memcpy(Z_STRVAL(new_header) + (s - Z_STRVAL_P(header)), rest, Z_STRLEN_P(header) - (rest - Z_STRVAL_P(header)) + 1);
-						ZVAL_COPY(&ctx->old_header, header);
-						php_stream_context_set_option(ctx->context, "http", "header", &new_header);
-						zval_ptr_dtor(&new_header);
-					}
+	zend_string *flat_headers;
+	if (Z_TYPE_P(header) == IS_STRING) {
+		flat_headers = zend_string_copy(Z_STR_P(header));
+	} else if (Z_TYPE_P(header) == IS_ARRAY) {
+		smart_str buf = {0};
+		ZEND_HASH_FOREACH_VAL(Z_ARRVAL_P(header), zval *value) {
+			if (Z_TYPE_P(value) == IS_STRING && Z_STRLEN_P(value)) {
+				if (buf.s) {
+					smart_str_appendl(&buf, "\r\n", 2);
 				}
+				smart_str_append(&buf, Z_STR_P(value));
+			}
+		} ZEND_HASH_FOREACH_END();
+		flat_headers = smart_str_extract(&buf);
+	} else {
+		return;
+	}
+	zend_string *lc_headers = zend_string_tolower(flat_headers);
+	// Fast path: no redaction needed
+	uint32_t redaction = header_needs_redaction(lc_headers);
+	if (ctx->headers_to_keep & WSDL_HEADER_KEEP_AUTHORIZATION) {
+		redaction &= ~REDACT_AUTHORIZATION;
+	}
+	if (ctx->headers_to_keep & WSDL_HEADER_KEEP_PROXY_AUTHORIZATION) {
+		redaction &= ~REDACT_PROXY_AUTH;
+	}
+	if (ctx->headers_to_keep & WSDL_HEADER_KEEP_COOKIES) {
+		redaction &= ~REDACT_COOKIE;
+	}
+	if (redaction == REDACT_NONE) {
+		zend_string_release(lc_headers);
+		zend_string_release(flat_headers);
+		return;
+	}
+	// At least one of the headers needs to be stripped. To avoid repeated
+	// copying and case comparisons, we go through the headers one at a time.
+	// Will be allocated on the first header that should be kept.
+	zend_string *redacted = NULL;
+	// Pointer to the current read location
+	char *read_ptr = ZSTR_VAL(flat_headers);
+	// Offset from the start of the read location
+	size_t read_offset = 0;
+	// Offset from the start of the write location
+	size_t write_offset = 0;
+
+	while (true) {
+		if (redact_header(ZSTR_VAL(lc_headers) + read_offset, redaction)) {
+			/* Current header should be skipped
+			 * As with header_needs_redaction() we treat a '\n' as the end
+			 * of the header even if not preceded by '\r'. */
+			char *header_end = memchr(read_ptr, '\n', ZSTR_LEN(flat_headers) - read_offset);
+			if (header_end) {
+				// Skip the current header and the \n
+				size_t header_length = (header_end - read_ptr) + 1;
+				read_offset += header_length;
+				read_ptr += header_length;
+			} else {
+				// This is the end
+				break;
+			}
+		} else {
+			// Current header (from `read_offset`) should be kept
+			if (redacted == NULL) {
+				// This will over allocate the redacted header string but
+				// that isn't a big deal, the headers should be fairly short
+				redacted = zend_string_alloc(ZSTR_LEN(flat_headers), false);
+			}
+			char *header_end = memchr(read_ptr, '\n', ZSTR_LEN(flat_headers) - read_offset);
+			if (header_end) {
+				// Copy the current header and the \n
+				size_t header_length = (header_end - read_ptr) + 1;
+				memcpy(ZSTR_VAL(redacted) + write_offset, read_ptr, header_length);
+				// Update offsets
+				read_offset += header_length;
+				read_ptr += header_length;
+				write_offset += header_length;
+			} else {
+				// Copy until the end of the headers
+				size_t header_length = ZSTR_LEN(lc_headers) - read_offset;
+				memcpy(ZSTR_VAL(redacted) + write_offset, read_ptr, header_length);
+				write_offset += header_length;
+				break;
 			}
 		}
 	}
+	zend_string_release(lc_headers);
+	zend_string_release(flat_headers);
+
+	ZVAL_COPY(&ctx->old_header, header);
+	zval new_header;
+	if (redacted == NULL) {
+		// All headers were redacted
+		ZVAL_EMPTY_STRING(&new_header);
+	} else {
+		// Only some headers were redacted
+		// The zval_ptr_dtor call will ensure that the redacted headers
+		// are freed;
+		// Make sure that we don't read garbage
+		ZSTR_VAL(redacted)[write_offset] = '\0';
+		ZSTR_LEN(redacted) = write_offset;
+
+		ZVAL_STR(&new_header, redacted);
+	}
+	php_stream_context_set_option(ctx->context, "http", "header", &new_header);
+	zval_ptr_dtor(&new_header);
 }
 
 void sdl_restore_uri_credentials(sdlCtx *ctx)
@@ -310,9 +469,9 @@ static void load_wsdl_ex(zval *this_ptr, char *struri, sdlCtx *ctx, bool include
 		const xmlError *xmlErrorPtr = xmlGetLastError();
 
 		if (xmlErrorPtr) {
-			soap_error2(E_ERROR, "Parsing WSDL: Couldn't load from '%s' : %s", struri, xmlErrorPtr->message);
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Couldn't load from '%s' : %s", struri, xmlErrorPtr->message);
 		} else {
-			soap_error1(E_ERROR, "Parsing WSDL: Couldn't load from '%s'", struri);
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Couldn't load from '%s'", struri);
 		}
 	}
 
@@ -328,7 +487,7 @@ static void load_wsdl_ex(zval *this_ptr, char *struri, sdlCtx *ctx, bool include
 				return;
 			}
 		}
-		soap_error1(E_ERROR, "Parsing WSDL: Couldn't find <definitions> in '%s'", struri);
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Couldn't find <definitions> in '%s'", struri);
 	}
 
 	if (!include) {
@@ -352,7 +511,7 @@ static void load_wsdl_ex(zval *this_ptr, char *struri, sdlCtx *ctx, bool include
 				if (node_is_equal_ex(trav2, "schema", XSD_NAMESPACE)) {
 					load_schema(ctx, trav2);
 				} else if (is_wsdl_element(trav2) && !node_is_equal(trav2,"documentation")) {
-					soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>", SAFE_STR(trav2->name));
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>", SAFE_STR(trav2->name));
 				}
 				trav2 = trav2->next;
 			}
@@ -361,7 +520,12 @@ static void load_wsdl_ex(zval *this_ptr, char *struri, sdlCtx *ctx, bool include
 			xmlAttrPtr tmp = get_attribute(trav->properties, "location");
 			if (tmp) {
 				xmlChar *uri = schema_location_construct_uri(tmp);
-				load_wsdl_ex(this_ptr, (char*)uri, ctx, true);
+				zend_try {
+					load_wsdl_ex(this_ptr, (char*)uri, ctx, true);
+				} zend_catch {
+					xmlFree(uri);
+					zend_bailout();
+				} zend_end_try();
 				xmlFree(uri);
 			}
 
@@ -369,43 +533,43 @@ static void load_wsdl_ex(zval *this_ptr, char *struri, sdlCtx *ctx, bool include
 			xmlAttrPtr name = get_attribute(trav->properties, "name");
 			if (name && name->children && name->children->content) {
 				if (zend_hash_str_add_ptr(&ctx->messages, (char*)name->children->content, xmlStrlen(name->children->content), trav) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: <message> '%s' already defined", name->children->content);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: <message> '%s' already defined", name->children->content);
 				}
 			} else {
-				soap_error0(E_ERROR, "Parsing WSDL: <message> has no name attribute");
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: <message> has no name attribute");
 			}
 
 		} else if (node_is_equal(trav,"portType")) {
 			xmlAttrPtr name = get_attribute(trav->properties, "name");
 			if (name && name->children && name->children->content) {
 				if (zend_hash_str_add_ptr(&ctx->portTypes, (char*)name->children->content, xmlStrlen(name->children->content), trav) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: <portType> '%s' already defined", name->children->content);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: <portType> '%s' already defined", name->children->content);
 				}
 			} else {
-				soap_error0(E_ERROR, "Parsing WSDL: <portType> has no name attribute");
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: <portType> has no name attribute");
 			}
 
 		} else if (node_is_equal(trav,"binding")) {
 			xmlAttrPtr name = get_attribute(trav->properties, "name");
 			if (name && name->children && name->children->content) {
 				if (zend_hash_str_add_ptr(&ctx->bindings, (char*)name->children->content, xmlStrlen(name->children->content), trav) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: <binding> '%s' already defined", name->children->content);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: <binding> '%s' already defined", name->children->content);
 				}
 			} else {
-				soap_error0(E_ERROR, "Parsing WSDL: <binding> has no name attribute");
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: <binding> has no name attribute");
 			}
 
 		} else if (node_is_equal(trav,"service")) {
 			xmlAttrPtr name = get_attribute(trav->properties, "name");
 			if (name && name->children && name->children->content) {
 				if (zend_hash_str_add_ptr(&ctx->services, (char*)name->children->content, xmlStrlen(name->children->content), trav) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: <service> '%s' already defined", name->children->content);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: <service> '%s' already defined", name->children->content);
 				}
 			} else {
-				soap_error0(E_ERROR, "Parsing WSDL: <service> has no name attribute");
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: <service> has no name attribute");
 			}
 		} else if (!node_is_equal(trav,"documentation")) {
-			soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
 		}
 		trav = trav->next;
 	}
@@ -420,7 +584,7 @@ static sdlSoapBindingFunctionHeaderPtr wsdl_soap_binding_header(sdlCtx* ctx, xml
 
 	tmp = get_attribute(header->properties, "message");
 	if (!tmp) {
-		soap_error0(E_ERROR, "Parsing WSDL: Missing message attribute for <header>");
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing message attribute for <header>");
 	}
 
 	ctype = strrchr((char*)tmp->children->content,':');
@@ -430,16 +594,16 @@ static sdlSoapBindingFunctionHeaderPtr wsdl_soap_binding_header(sdlCtx* ctx, xml
 		++ctype;
 	}
 	if ((message = zend_hash_str_find_ptr(&ctx->messages, ctype, strlen(ctype))) == NULL) {
-		soap_error1(E_ERROR, "Parsing WSDL: Missing <message> with name '%s'", tmp->children->content);
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing <message> with name '%s'", tmp->children->content);
 	}
 
 	tmp = get_attribute(header->properties, "part");
 	if (!tmp) {
-		soap_error0(E_ERROR, "Parsing WSDL: Missing part attribute for <header>");
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing part attribute for <header>");
 	}
 	part = get_node_with_attribute_ex(message->children, "part", WSDL_NAMESPACE, "name", (char*)tmp->children->content, NULL);
 	if (!part) {
-		soap_error1(E_ERROR, "Parsing WSDL: Missing part '%s' in <message>", tmp->children->content);
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing part '%s' in <message>", tmp->children->content);
 	}
 
 	h = emalloc(sizeof(sdlSoapBindingFunctionHeader));
@@ -466,10 +630,10 @@ static sdlSoapBindingFunctionHeaderPtr wsdl_soap_binding_header(sdlCtx* ctx, xml
 			} else if (strncmp((char*)tmp->children->content, SOAP_1_2_ENC_NAMESPACE, sizeof(SOAP_1_2_ENC_NAMESPACE)) == 0) {
 				h->encodingStyle = SOAP_ENCODING_1_2;
 			} else {
-				soap_error1(E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", tmp->children->content);
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", tmp->children->content);
 			}
 		} else {
-			soap_error0(E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
 		}
 	}
 
@@ -515,7 +679,7 @@ static sdlSoapBindingFunctionHeaderPtr wsdl_soap_binding_header(sdlCtx* ctx, xml
 				}
 				smart_str_free(&key);
 			} else if (is_wsdl_element(trav) && !node_is_equal(trav,"documentation")) {
-				soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
+				php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
 			}
 			trav = trav->next;
 		}
@@ -562,17 +726,17 @@ static void wsdl_soap_binding_body(sdlCtx* ctx, xmlNodePtr node, char* wsdl_soap
 					if (end) *end = '\0';
 					ZEND_HASH_FOREACH_PTR(params, param) {
 						if (param->paramName && strcmp(parts, param->paramName) == 0) {
-					  		sdlParamPtr x_param;
-					  		x_param = emalloc(sizeof(sdlParam));
-					  		*x_param = *param;
-					  		param->paramName = NULL;
-					  		zend_hash_next_index_insert_ptr(&ht, x_param);
-					  		found = true;
-					  		break;
+							sdlParamPtr x_param;
+							x_param = emalloc(sizeof(sdlParam));
+							*x_param = *param;
+							param->paramName = NULL;
+							zend_hash_next_index_insert_ptr(&ht, x_param);
+							found = true;
+							break;
 						}
 					} ZEND_HASH_FOREACH_END();
 					if (!found) {
-						soap_error1(E_ERROR, "Parsing WSDL: Missing part '%s' in <message>", parts);
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing part '%s' in <message>", parts);
 					}
 					parts += strlen(parts);
 					if (end) *end = ' ';
@@ -589,10 +753,10 @@ static void wsdl_soap_binding_body(sdlCtx* ctx, xmlNodePtr node, char* wsdl_soap
 					} else if (strncmp((char*)encodingStyleAttribute->children->content, SOAP_1_2_ENC_NAMESPACE, sizeof(SOAP_1_2_ENC_NAMESPACE)) == 0) {
 						binding->encodingStyle = SOAP_ENCODING_1_2;
 					} else {
-						soap_error1(E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", encodingStyleAttribute->children->content);
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", encodingStyleAttribute->children->content);
 					}
 				} else {
-					soap_error0(E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
 				}
 			}
 		} else if (node_is_equal_ex(trav, "header", wsdl_soap_namespace)) {
@@ -615,7 +779,7 @@ static void wsdl_soap_binding_body(sdlCtx* ctx, xmlNodePtr node, char* wsdl_soap
 			}
 			smart_str_free(&key);
 		} else if (is_wsdl_element(trav) && !node_is_equal(trav,"documentation")) {
-			soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
 		}
 		trav = trav->next;
 	}
@@ -634,7 +798,7 @@ static HashTable* wsdl_message(const sdlCtx *ctx, const xmlChar* message_name)
 
 	xmlNodePtr message = zend_hash_str_find_ptr(&ctx->messages, ctype, strlen(ctype));
 	if (message == NULL) {
-		soap_error1(E_ERROR, "Parsing WSDL: Missing <message> with name '%s'", (const char*)message_name);
+		php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing <message> with name '%s'", (const char*)message_name);
 	}
 
 	parameters = emalloc(sizeof(HashTable));
@@ -646,14 +810,14 @@ static HashTable* wsdl_message(const sdlCtx *ctx, const xmlChar* message_name)
 		sdlParamPtr param;
 
 		if (trav->ns != NULL && strcmp((char*)trav->ns->href, WSDL_NAMESPACE) != 0) {
-			soap_error1(E_ERROR, "Parsing WSDL: Unexpected extensibility element <%s>",  SAFE_STR(trav->name));
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected extensibility element <%s>",  SAFE_STR(trav->name));
 		}
 		if (node_is_equal(trav,"documentation")) {
 			trav = trav->next;
 			continue;
 		}
 		if (!node_is_equal(trav,"part")) {
-			soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
 		}
 		xmlNodePtr part = trav;
 		param = emalloc(sizeof(sdlParam));
@@ -662,7 +826,7 @@ static HashTable* wsdl_message(const sdlCtx *ctx, const xmlChar* message_name)
 
 		name = get_attribute(part->properties, "name");
 		if (name == NULL) {
-			soap_error1(E_ERROR, "Parsing WSDL: No name associated with <part> '%s'",  SAFE_STR(message->name));
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: No name associated with <part> '%s'",  SAFE_STR(message->name));
 		}
 
 		param->paramName = estrdup((char*)name->children->content);
@@ -702,13 +866,18 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 	zend_hash_init(&ctx.portTypes, 0, NULL, NULL, 0);
 	zend_hash_init(&ctx.services,  0, NULL, NULL, 0);
 
+	ctx.headers_to_keep = 0;
+	if (instanceof_function(Z_OBJCE_P(this_ptr), soap_class_entry)) {
+		ctx.headers_to_keep = Z_LVAL_P(Z_CLIENT_KEEP_HEADERS_P(this_ptr));
+	}
+
 	zend_try {
 		load_wsdl_ex(this_ptr, struri, &ctx, false);
 		schema_pass2(&ctx);
 
 		uint32_t n = zend_hash_num_elements(&ctx.services);
 		if (n == 0) {
-			soap_error0(E_ERROR, "Parsing WSDL: Couldn't bind to service");
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Couldn't bind to service");
 		}
 
 		zend_hash_internal_pointer_reset(&ctx.services);
@@ -733,7 +902,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 					continue;
 				}
 				if (!node_is_equal(trav,"port")) {
-					soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav->name));
 				}
 
 				port = trav;
@@ -743,7 +912,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 
 				bindingAttr = get_attribute(port->properties, "binding");
 				if (bindingAttr == NULL) {
-					soap_error0(E_ERROR, "Parsing WSDL: No binding associated with <port>");
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: No binding associated with <port>");
 				}
 
 				/* find address and figure out binding type */
@@ -772,7 +941,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 						}
 					}
 					if (trav2 != address && is_wsdl_element(trav2) && !node_is_equal(trav2,"documentation")) {
-						soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav2->name));
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav2->name));
 					}
 				  trav2 = trav2->next;
 				}
@@ -782,14 +951,14 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 						trav = trav->next;
 						continue;
 					} else if (!address) {
-						soap_error0(E_ERROR, "Parsing WSDL: No address associated with <port>");
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: No address associated with <port>");
 					}
 				}
 				has_soap_port = true;
 
 				location = get_attribute(address->properties, "location");
 				if (!location) {
-					soap_error0(E_ERROR, "Parsing WSDL: No location associated with <port>");
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: No location associated with <port>");
 				}
 
 				tmpbinding->location = estrdup((char*)location->children->content);
@@ -801,7 +970,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 					++ctype;
 				}
 				if ((tmp = zend_hash_str_find_ptr(&ctx.bindings, ctype, strlen(ctype))) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: No <binding> element with name '%s'", ctype);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: No <binding> element with name '%s'", ctype);
 				}
 				binding = tmp;
 
@@ -839,13 +1008,13 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 
 				name = get_attribute(binding->properties, "name");
 				if (name == NULL) {
-					soap_error0(E_ERROR, "Parsing WSDL: Missing 'name' attribute for <binding>");
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing 'name' attribute for <binding>");
 				}
 				tmpbinding->name = estrdup((char*)name->children->content);
 
 				type = get_attribute(binding->properties, "type");
 				if (type == NULL) {
-					soap_error0(E_ERROR, "Parsing WSDL: Missing 'type' attribute for <binding>");
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing 'type' attribute for <binding>");
 				}
 
 				ctype = strchr((char*)type->children->content,':');
@@ -855,7 +1024,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 					++ctype;
 				}
 				if ((tmp = zend_hash_str_find_ptr(&ctx.portTypes, ctype, strlen(ctype))) == NULL) {
-					soap_error1(E_ERROR, "Parsing WSDL: Missing <portType> with name '%s'", name->children->content);
+					php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing <portType> with name '%s'", name->children->content);
 				}
 				portType = tmp;
 
@@ -873,14 +1042,14 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 						continue;
 					}
 					if (!node_is_equal(trav2,"operation")) {
-						soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav2->name));
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav2->name));
 					}
 
 					operation = trav2;
 
 					op_name = get_attribute(operation->properties, "name");
 					if (op_name == NULL) {
-						soap_error0(E_ERROR, "Parsing WSDL: Missing 'name' attribute for <operation>");
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing 'name' attribute for <operation>");
 					}
 
 					trav3 = operation->children;
@@ -892,14 +1061,14 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 						           !node_is_equal(trav3,"output") &&
 						           !node_is_equal(trav3,"fault") &&
 						           !node_is_equal(trav3,"documentation")) {
-							soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav3->name));
+							php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(trav3->name));
 						}
 						trav3 = trav3->next;
 					}
 
 					portTypeOperation = get_node_with_attribute_ex(portType->children, "operation", WSDL_NAMESPACE, "name", (char*)op_name->children->content, NULL);
 					if (portTypeOperation == NULL) {
-						soap_error1(E_ERROR, "Parsing WSDL: Missing <portType>/<operation> with name '%s'", op_name->children->content);
+						php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing <portType>/<operation> with name '%s'", op_name->children->content);
 					}
 
 					function = emalloc(sizeof(sdlFunction));
@@ -944,7 +1113,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 
 						message = get_attribute(input->properties, "message");
 						if (message == NULL) {
-							soap_error1(E_ERROR, "Parsing WSDL: Missing name for <input> of '%s'", op_name->children->content);
+							php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing name for <input> of '%s'", op_name->children->content);
 						}
 						function->requestParameters = wsdl_message(&ctx, message->children->content);
 
@@ -973,7 +1142,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 
 						message = get_attribute(output->properties, "message");
 						if (message == NULL) {
-							soap_error1(E_ERROR, "Parsing WSDL: Missing name for <output> of '%s'", op_name->children->content);
+							php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing name for <output> of '%s'", op_name->children->content);
 						}
 						function->responseParameters = wsdl_message(&ctx, message->children->content);
 
@@ -1014,11 +1183,11 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 
 							xmlAttrPtr faultNameAttribute = get_attribute(fault->properties, "name");
 							if (faultNameAttribute == NULL) {
-								soap_error1(E_ERROR, "Parsing WSDL: Missing name for <fault> of '%s'", op_name->children->content);
+								php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing name for <fault> of '%s'", op_name->children->content);
 							}
 							message = get_attribute(fault->properties, "message");
 							if (message == NULL) {
-								soap_error1(E_ERROR, "Parsing WSDL: Missing name for <output> of '%s'", op_name->children->content);
+								php_error_docref(NULL, E_ERROR, "Parsing WSDL: Missing name for <output> of '%s'", op_name->children->content);
 							}
 
 							f = emalloc(sizeof(sdlFault));
@@ -1027,7 +1196,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 							f->name = estrdup((char*)faultNameAttribute->children->content);
 							f->details = wsdl_message(&ctx, message->children->content);
 							if (f->details == NULL || zend_hash_num_elements(f->details) > 1) {
-								soap_error1(E_ERROR, "Parsing WSDL: The fault message '%s' must have a single part", message->children->content);
+								php_error_docref(NULL, E_ERROR, "Parsing WSDL: The fault message '%s' must have a single part", message->children->content);
 							}
 
 							if (tmpbinding->bindingType == BINDING_SOAP) {
@@ -1061,14 +1230,14 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 													} else if (strncmp((char*)faultEncodingStyleAttribute->children->content, SOAP_1_2_ENC_NAMESPACE, sizeof(SOAP_1_2_ENC_NAMESPACE)) == 0) {
 														faultBinding->encodingStyle = SOAP_ENCODING_1_2;
 													} else {
-														soap_error1(E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", faultEncodingStyleAttribute->children->content);
+														php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unknown encodingStyle '%s'", faultEncodingStyleAttribute->children->content);
 													}
 												} else {
-													soap_error0(E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
+													php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unspecified encodingStyle");
 												}
 											}
 										} else if (is_wsdl_element(faultNodes) && !node_is_equal(faultNodes,"documentation")) {
-											soap_error1(E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(faultNodes->name));
+											php_error_docref(NULL, E_ERROR, "Parsing WSDL: Unexpected WSDL element <%s>",  SAFE_STR(faultNodes->name));
 										}
 										faultNodes = faultNodes->next;
 									}
@@ -1079,7 +1248,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 								zend_hash_init(function->faults, 0, NULL, delete_fault, 0);
 							}
 							if (zend_hash_str_add_ptr(function->faults, f->name, strlen(f->name), f) == NULL) {
-								soap_error2(E_ERROR, "Parsing WSDL: <fault> with name '%s' already defined in '%s'", f->name, op_name->children->content);
+								php_error_docref(NULL, E_ERROR, "Parsing WSDL: <fault> with name '%s' already defined in '%s'", f->name, op_name->children->content);
 							}
 						}
 						fault = fault->next;
@@ -1125,8 +1294,8 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 			zend_hash_move_forward(&ctx.services);
 		}
 
-		if (ctx.sdl->bindings == NULL || ctx.sdl->bindings->nNumOfElements == 0) {
-			soap_error0(E_ERROR, "Parsing WSDL: Could not find any usable binding services in WSDL.");
+		if (ctx.sdl->bindings == NULL || zend_hash_num_elements(ctx.sdl->bindings) == 0) {
+			php_error_docref(NULL, E_ERROR, "Parsing WSDL: Could not find any usable binding services in WSDL.");
 		}
 
 	} zend_catch {
@@ -1144,7 +1313,7 @@ static sdlPtr load_wsdl(zval *this_ptr, char *struri)
 	return ctx.sdl;
 }
 
-#define WSDL_CACHE_VERSION 0x10
+#define WSDL_CACHE_VERSION 0x11
 
 #define WSDL_CACHE_GET(ret,type,buf)   memcpy(&ret,*buf,sizeof(type)); *buf += sizeof(type);
 #define WSDL_CACHE_GET_INT(ret,buf)    ret = ((unsigned char)(*buf)[0])|((unsigned char)(*buf)[1]<<8)|((unsigned char)(*buf)[2]<<16)|((unsigned)(*buf)[3]<<24); *buf += 4;
@@ -2054,7 +2223,7 @@ static void sdl_serialize_soap_body(const sdlSoapBindingFunctionBodyPtr body, co
 				sdlSoapBindingFunctionHeaderPtr tmp2;
 				const zend_string *key_inner;
 
-				ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(body->headers, key_inner, tmp2) {
+				ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(tmp->headerfaults, key_inner, tmp2) {
 					sdl_serialize_key(key_inner, out);
 					WSDL_CACHE_PUT_1(tmp2->use, out);
 					if (tmp2->use == SOAP_ENCODED) {
@@ -2540,7 +2709,7 @@ static HashTable* make_persistent_sdl_function_faults(sdlFunctionPtr func, HashT
 		if (func->binding->bindingType == BINDING_SOAP && pfault->bindingAttributes) {
 			sdlSoapBindingFunctionFaultPtr soap_binding;
 
-		   	soap_binding = malloc(sizeof(sdlSoapBindingFunctionFault));
+			soap_binding = malloc(sizeof(sdlSoapBindingFunctionFault));
 			memset(soap_binding, 0, sizeof(sdlSoapBindingFunctionFault));
 			*soap_binding = *(sdlSoapBindingFunctionFaultPtr)pfault->bindingAttributes;
 			if (soap_binding->ns) {
@@ -2876,7 +3045,7 @@ static sdlFunctionPtr make_persistent_sdl_function(sdlFunctionPtr func, HashTabl
 		if (pfunc->binding->bindingType == BINDING_SOAP && pfunc->bindingAttributes) {
 			sdlSoapBindingFunctionPtr soap_binding;
 
-		   	soap_binding = malloc(sizeof(sdlSoapBindingFunction));
+			soap_binding = malloc(sizeof(sdlSoapBindingFunction));
 			memset(soap_binding, 0, sizeof(sdlSoapBindingFunction));
 			*soap_binding = *(sdlSoapBindingFunctionPtr)pfunc->bindingAttributes;
 			if (soap_binding->soapAction) {
@@ -3141,15 +3310,13 @@ sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
 	char* old_error_code = SOAP_GLOBAL(error_code);
 	size_t uri_len = 0;
 	php_stream_context *context=NULL;
-	zval *tmp, orig_context, new_context;
+	zval *tmp;
 	smart_str headers = {0};
 	char* key = NULL;
 	time_t t = time(0);
 	bool has_proxy_authorization = false;
 	bool has_authorization = false;
 
-	ZVAL_UNDEF(&orig_context);
-	ZVAL_UNDEF(&new_context);
 	if (strchr(uri,':') != NULL || IS_ABSOLUTE_PATH(uri, uri_len)) {
 		uri_len = strlen(uri);
 	} else if (VCWD_REALPATH(uri, fn) == NULL) {
@@ -3222,9 +3389,6 @@ sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
 		tmp = Z_CLIENT_STREAM_CONTEXT_P(this_ptr);
 		if (Z_TYPE_P(tmp) == IS_RESOURCE) {
 			context = php_stream_context_from_zval(tmp, 0);
-			/* Share a reference with new_context down below.
-			 * For new contexts, the reference is only in new_context so that doesn't need extra refcounting. */
-			GC_ADDREF(context->res);
 		}
 
 		tmp = Z_CLIENT_USER_AGENT_P(this_ptr);
@@ -3290,9 +3454,9 @@ sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
 		zval_ptr_dtor(&str_headers);
 	}
 
+	php_stream_context *orig_context = NULL;
 	if (context) {
-		ZVAL_RES(&new_context, context->res);
-		php_libxml_switch_context(&new_context, &orig_context);
+		orig_context = php_libxml_switch_context(context);
 	}
 
 	SOAP_GLOBAL(error_code) = "WSDL";
@@ -3305,8 +3469,7 @@ sdlPtr get_sdl(zval *this_ptr, char *uri, zend_long cache_wsdl)
 	SOAP_GLOBAL(error_code) = old_error_code;
 
 	if (context) {
-		php_libxml_switch_context(&orig_context, NULL);
-		zval_ptr_dtor(&new_context);
+		php_libxml_switch_context(orig_context);
 	}
 
 	if ((cache_wsdl & WSDL_CACHE_DISK) && key) {

@@ -3,12 +3,9 @@ Bug #71974 Trans sid will always be send, even if cookies are available
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php include 'skipif.inc'; ?>
 --INI--
 display_startup_errors=0
-session.save_handler=files
-session.auto_start=0
-session.use_cookies=1
 session.use_only_cookies=0
 session.use_trans_sid=1
 session.use_strict_mode=0

@@ -33,11 +33,10 @@
 
 #include "rfc1867.h"
 
-#include "php_content_types.h"
-
 #ifdef ZTS
 SAPI_API int sapi_globals_id;
-SAPI_API size_t sapi_globals_offset;
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR sapi_globals_struct sapi_globals;
+static void *sapi_globals_tls_addr(void) { return &sapi_globals; }
 #else
 sapi_globals_struct sapi_globals;
 #endif
@@ -51,7 +50,7 @@ static void sapi_globals_ctor(sapi_globals_struct *sapi_globals)
 {
 	memset(sapi_globals, 0, sizeof(*sapi_globals));
 	zend_hash_init(&sapi_globals->known_post_content_types, 8, NULL, _type_dtor, 1);
-	php_setup_sapi_content_types();
+	sapi_register_post_entries(php_post_entries);
 }
 
 static void sapi_globals_dtor(sapi_globals_struct *sapi_globals)
@@ -69,7 +68,7 @@ SAPI_API void sapi_startup(sapi_module_struct *sf)
 	sapi_module = *sf;
 
 #ifdef ZTS
-	ts_allocate_fast_id(&sapi_globals_id, &sapi_globals_offset, sizeof(sapi_globals_struct), (ts_allocate_ctor) sapi_globals_ctor, (ts_allocate_dtor) sapi_globals_dtor);
+	ts_allocate_tls_id(&sapi_globals_id, sapi_globals_tls_addr, sizeof(sapi_globals_struct), (ts_allocate_ctor) sapi_globals_ctor, (ts_allocate_dtor) sapi_globals_dtor);
 # ifdef PHP_WIN32
 	_configthreadlocale(_ENABLE_PER_THREAD_LOCALE);
 # endif
@@ -136,6 +135,10 @@ SAPI_API void sapi_handle_post(void *arg)
 		SG(request_info).post_entry->post_handler(SG(request_info).content_type_dup, arg);
 		efree(SG(request_info).content_type_dup);
 		SG(request_info).content_type_dup = NULL;
+
+		if (ZEND_HAS_OOM()) {
+			zend_handle_delayed_oom();
+		}
 	}
 }
 
@@ -177,13 +180,6 @@ SAPI_API void sapi_read_post_data(void)
 	} else {
 		/* fallback */
 		SG(request_info).post_entry = NULL;
-		if (UNEXPECTED(!sapi_module.default_post_reader)) {
-			/* this should not happen as there should always be a default_post_reader */
-			SG(request_info).content_type_dup = NULL;
-			sapi_module.sapi_error(E_WARNING, "Unsupported content type:  '%s'", content_type);
-			efree(content_type);
-			return;
-		}
 	}
 	if (oldchar) {
 		*(p-1) = oldchar;
@@ -196,8 +192,11 @@ SAPI_API void sapi_read_post_data(void)
 		post_reader_func();
 	}
 
-	if(sapi_module.default_post_reader) {
-		sapi_module.default_post_reader();
+	if (!strcmp(SG(request_info).request_method, "POST")) {
+		if (NULL == SG(request_info).post_entry) {
+			/* no post handler registered, so we just swallow the data */
+			sapi_read_standard_form_data();
+		}
 	}
 }
 
@@ -355,45 +354,6 @@ SAPI_API size_t sapi_apply_default_charset(char **mimetype, size_t len)
 	return 0;
 }
 
-SAPI_API void sapi_activate_headers_only(void)
-{
-	if (SG(request_info).headers_read == 1)
-		return;
-	SG(request_info).headers_read = 1;
-	zend_llist_init(&SG(sapi_headers).headers, sizeof(sapi_header_struct),
-			(void (*)(void *)) sapi_free_header, 0);
-	SG(sapi_headers).send_default_content_type = 1;
-
-	/* SG(sapi_headers).http_response_code = 200; */
-	SG(sapi_headers).http_status_line = NULL;
-	SG(sapi_headers).mimetype = NULL;
-	SG(read_post_bytes) = 0;
-	SG(request_info).request_body = NULL;
-	SG(request_info).current_user = NULL;
-	SG(request_info).no_headers = 0;
-	SG(request_info).post_entry = NULL;
-	SG(global_request_time) = 0;
-
-	/*
-	 * It's possible to override this general case in the activate() callback,
-	 * if necessary.
-	 */
-	if (SG(request_info).request_method && !strcmp(SG(request_info).request_method, "HEAD")) {
-		SG(request_info).headers_only = 1;
-	} else {
-		SG(request_info).headers_only = 0;
-	}
-	if (SG(server_context)) {
-		SG(request_info).cookie_data = sapi_module.read_cookies();
-		if (sapi_module.activate) {
-			sapi_module.activate();
-		}
-	}
-	if (sapi_module.input_filter_init ) {
-		sapi_module.input_filter_init();
-	}
-}
-
 /*
  * Called from php_request_startup() for every request.
  */
@@ -470,7 +430,8 @@ SAPI_API void sapi_deactivate_module(void)
 	zend_llist_destroy(&SG(sapi_headers).headers);
 	if (SG(request_info).request_body) {
 		SG(request_info).request_body = NULL;
-	} else if (SG(server_context)) {
+	}
+	if (SG(server_context)) {
 		if (!SG(post_read)) {
 			/* make sure we've consumed all request input data */
 			char dummy[SAPI_POST_BLOCK_SIZE];
@@ -495,9 +456,11 @@ SAPI_API void sapi_deactivate_module(void)
 	}
 	if (SG(request_info).content_type_dup) {
 		efree(SG(request_info).content_type_dup);
+		SG(request_info).content_type_dup = NULL;
 	}
 	if (SG(request_info).current_user) {
 		zend_string_release_ex(SG(request_info).current_user, false);
+		SG(request_info).current_user = NULL;
 	}
 	if (sapi_module.deactivate) {
 		sapi_module.deactivate();
@@ -631,11 +594,11 @@ static void sapi_header_add_op(sapi_header_op_enum op, sapi_header_struct *sapi_
 			char *colon_offset = strchr(sapi_header->header, ':');
 
 			if (colon_offset) {
-				char sav = *colon_offset;
+				char saved_char = *colon_offset;
 
 				*colon_offset = 0;
 				sapi_remove_header(&SG(sapi_headers).headers, sapi_header->header, strlen(sapi_header->header), 0);
-				*colon_offset = sav;
+				*colon_offset = saved_char;
 			}
 		}
 		zend_llist_add_element(&SG(sapi_headers).headers, (void *) sapi_header);
@@ -726,7 +689,7 @@ SAPI_API zend_result sapi_header_op(sapi_header_op_enum op, void *arg)
 		return SUCCESS;
 	} else {
 		/* new line/NUL character safety check */
-		uint32_t i;
+		size_t i;
 		for (i = 0; i < header_line_len; i++) {
 			/* RFC 7230 ch. 3.2.4 deprecates folding support */
 			if (header_line[i] == '\n' || header_line[i] == '\r') {
@@ -916,6 +879,13 @@ SAPI_API zend_result sapi_send_headers(void)
 	return ret;
 }
 
+/* {{{ php_post_entries[] */
+const sapi_post_entry php_post_entries[] = {
+	{ DEFAULT_POST_CONTENT_TYPE, sizeof(DEFAULT_POST_CONTENT_TYPE)-1, sapi_read_standard_form_data,	php_std_post_handler },
+	{ MULTIPART_CONTENT_TYPE,    sizeof(MULTIPART_CONTENT_TYPE)-1,    NULL,                         rfc1867_post_handler },
+	{ NULL, 0, NULL, NULL }
+};
+/* }}} */
 
 SAPI_API zend_result sapi_register_post_entries(const sapi_post_entry *post_entries)
 {
@@ -953,17 +923,6 @@ SAPI_API void sapi_unregister_post_entry(const sapi_post_entry *post_entry)
 	zend_hash_str_del(&SG(known_post_content_types), post_entry->content_type,
 			post_entry->content_type_len);
 }
-
-
-SAPI_API zend_result sapi_register_default_post_reader(void (*default_post_reader)(void))
-{
-	if (SG(sapi_started) && EG(current_execute_data)) {
-		return FAILURE;
-	}
-	sapi_module.default_post_reader = default_post_reader;
-	return SUCCESS;
-}
-
 
 SAPI_API zend_result sapi_register_treat_data(void (*treat_data)(int arg, char *str, zval *destArray))
 {
@@ -1006,9 +965,9 @@ SAPI_API zend_stat_t *sapi_get_stat(void)
 	}
 }
 
-SAPI_API char *sapi_getenv(const char *name, size_t name_len)
+SAPI_API zend_string *sapi_getenv(const char *name, size_t name_len)
 {
-	char *value, *tmp;
+	zend_string *value = NULL;
 
 	if (!sapi_module.getenv) {
 		return NULL;
@@ -1017,58 +976,21 @@ SAPI_API char *sapi_getenv(const char *name, size_t name_len)
 		/* Ugly fix for HTTP_PROXY issue, see bug #72573 */
 		return NULL;
 	}
-	tmp = sapi_module.getenv(name, name_len);
-	if (!tmp) {
+	value = sapi_module.getenv(name, name_len);
+	if (!value) {
 		return NULL;
 	}
-	value = estrdup(tmp);
-#ifdef PHP_WIN32
-	if (strlen(sapi_module.name) == sizeof("cgi-fcgi") - 1 && !strcmp(sapi_module.name, "cgi-fcgi")) {
-		/* XXX more modules to go, if needed. */
-		free(tmp);
-	}
-#endif
 	if (sapi_module.input_filter) {
-		sapi_module.input_filter(PARSE_STRING, name, &value, strlen(value), NULL);
+		/* XXX: pretty ugly because input filters aren't zend_string yet. */
+		size_t tmp_len = ZSTR_LEN(value);
+		/* env strings currently can't have nul bytes, safe to strndup */
+		char *tmp = estrndup(ZSTR_VAL(value), tmp_len);
+		sapi_module.input_filter(PARSE_STRING, name, &tmp, ZSTR_LEN(value), &tmp_len);
+		zend_string_release(value);
+		value = zend_string_init(tmp, tmp_len, 0);
+		efree(tmp);
 	}
 	return value;
-}
-
-SAPI_API int sapi_get_fd(int *fd)
-{
-	if (sapi_module.get_fd) {
-		return sapi_module.get_fd(fd);
-	} else {
-		return FAILURE;
-	}
-}
-
-SAPI_API int sapi_force_http_10(void)
-{
-	if (sapi_module.force_http_10) {
-		return sapi_module.force_http_10();
-	} else {
-		return FAILURE;
-	}
-}
-
-
-SAPI_API int sapi_get_target_uid(uid_t *obj)
-{
-	if (sapi_module.get_target_uid) {
-		return sapi_module.get_target_uid(obj);
-	} else {
-		return FAILURE;
-	}
-}
-
-SAPI_API int sapi_get_target_gid(gid_t *obj)
-{
-	if (sapi_module.get_target_gid) {
-		return sapi_module.get_target_gid(obj);
-	} else {
-		return FAILURE;
-	}
 }
 
 SAPI_API double sapi_get_request_time(void)
@@ -1085,12 +1007,6 @@ SAPI_API double sapi_get_request_time(void)
 		}
 	}
 	return SG(global_request_time);
-}
-
-SAPI_API void sapi_terminate_process(void) {
-	if (sapi_module.terminate_process) {
-		sapi_module.terminate_process();
-	}
 }
 
 SAPI_API void sapi_add_request_header(const char *var, unsigned int var_len, char *val, unsigned int val_len, void *arg) /* {{{ */

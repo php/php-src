@@ -46,11 +46,75 @@ static zend_object_handlers xmlwriter_object_handlers;
 static zend_always_inline void xmlwriter_destroy_libxml_objects(ze_xmlwriter_object *intern)
 {
 	if (intern->ptr) {
-		/* Note: this call will also free the output pointer. */
-		xmlFreeTextWriter(intern->ptr);
+		/* This flushes the output, which can run user code that uses the object. */
+		xmlTextWriterPtr ptr = intern->ptr;
 		intern->ptr = NULL;
+		/* Note: this call will also free the output pointer. */
+		xmlFreeTextWriter(ptr);
 		intern->output = NULL;
 	}
+}
+
+static int xmlwriter_output_write(void *context, const char *buffer, int len)
+{
+	ze_xmlwriter_object *intern = context;
+
+	intern->callback_depth++;
+	int written = intern->write_callback(intern->callback_context, buffer, len);
+	intern->callback_depth--;
+
+	return written;
+}
+
+static int xmlwriter_output_close(void *context)
+{
+	ze_xmlwriter_object *intern = context;
+
+	intern->callback_depth++;
+	int result = intern->close_callback(intern->callback_context);
+	intern->callback_depth--;
+
+	return result;
+}
+
+/* Writing to a stream can run user code. Wrap the callbacks of the output buffer to know when that happens,
+ * because the writer must not be replaced then. */
+static void xmlwriter_wrap_callbacks(ze_xmlwriter_object *intern, xmlOutputBufferPtr output_buffer)
+{
+	intern->write_callback = output_buffer->writecallback;
+	intern->close_callback = output_buffer->closecallback;
+	intern->callback_context = output_buffer->context;
+	output_buffer->writecallback = xmlwriter_output_write;
+	output_buffer->closecallback = xmlwriter_output_close;
+	output_buffer->context = intern;
+}
+
+static xmlTextWriterPtr xmlwriter_open_file(const char *file, xmlOutputBufferPtr *output_buffer)
+{
+	*output_buffer = xmlOutputBufferCreateFilename(file, NULL, 0);
+	if (!*output_buffer) {
+		return NULL;
+	}
+
+	xmlTextWriterPtr ptr = xmlNewTextWriter(*output_buffer);
+	if (UNEXPECTED(!ptr)) {
+		xmlOutputBufferClose(*output_buffer);
+	}
+	return ptr;
+}
+
+static ZEND_COLD void xmlwriter_throw_reopen_error(void)
+{
+	zend_throw_error(NULL, "Cannot reopen XMLWriter while it is writing");
+}
+
+static bool xmlwriter_check_can_reopen(const ze_xmlwriter_object *intern)
+{
+	if (UNEXPECTED(intern->callback_depth > 0)) {
+		xmlwriter_throw_reopen_error();
+		return false;
+	}
+	return true;
 }
 
 /* {{{{ xmlwriter_object_dtor */
@@ -77,9 +141,11 @@ static zend_object *xmlwriter_object_new(zend_class_entry *class_type)
 }
 /* }}} */
 
+/* The procedural functions take the writer as their first argument, the method
+ * aliases do not, so the argument number has to be shifted for method calls. */
 #define XMLW_NAME_CHK(__arg_no, __subject) \
 	if (xmlValidateName((xmlChar *) name, 0) != 0) {	\
-		zend_argument_value_error(__arg_no, "must be a valid %s, \"%s\" given", __subject, name);	\
+		zend_argument_value_error(hasThis() ? (__arg_no) - 1 : (__arg_no), "must be a valid %s, \"%s\" given", __subject, name);	\
 		RETURN_THROWS();	\
 	}	\
 
@@ -800,6 +866,9 @@ PHP_FUNCTION(xmlwriter_open_uri)
 	if (self) {
 		/* We do not use XMLWRITER_FROM_OBJECT, xmlwriter init function here */
 		ze_obj = Z_XMLWRITER_P(self);
+		if (!xmlwriter_check_can_reopen(ze_obj)) {
+			RETURN_THROWS();
+		}
 	}
 
 	if (source_len == 0) {
@@ -813,21 +882,30 @@ PHP_FUNCTION(xmlwriter_open_uri)
 		RETURN_FALSE;
 	}
 
-	ptr = xmlNewTextWriterFilename(valid_file, 0);
+	xmlOutputBufferPtr output_buffer;
+	ptr = xmlwriter_open_file(valid_file, &output_buffer);
 
 	if (!ptr) {
 		RETURN_FALSE;
 	}
 
 	if (self) {
+		/* Opening the file can run user code that starts writing. */
+		if (UNEXPECTED(ze_obj->callback_depth > 0)) {
+			xmlFreeTextWriter(ptr);
+			xmlwriter_throw_reopen_error();
+			RETURN_THROWS();
+		}
 		xmlwriter_destroy_libxml_objects(ze_obj);
 		ze_obj->ptr = ptr;
 		ze_obj->output = NULL;
+		xmlwriter_wrap_callbacks(ze_obj, output_buffer);
 		RETURN_TRUE;
 	} else {
 		ze_obj = php_xmlwriter_fetch_object(xmlwriter_object_new(xmlwriter_class_entry_ce));
 		ze_obj->ptr = ptr;
 		ze_obj->output = NULL;
+		xmlwriter_wrap_callbacks(ze_obj, output_buffer);
 		RETURN_OBJ(&ze_obj->std);
 	}
 }
@@ -854,13 +932,17 @@ PHP_METHOD(XMLWriter, toUri)
 		RETURN_THROWS();
 	}
 
-	xmlTextWriterPtr writer = xmlNewTextWriterFilename(valid_file, 0);
+	xmlOutputBufferPtr output_buffer;
+	xmlTextWriterPtr writer = xmlwriter_open_file(valid_file, &output_buffer);
 	if (!writer) {
 		zend_throw_error(NULL, "Could not construct libxml writer");
 		RETURN_THROWS();
 	}
 
 	xml_writer_create_static(INTERNAL_FUNCTION_PARAM_PASSTHRU, writer, NULL);
+	if (!EG(exception)) {
+		xmlwriter_wrap_callbacks(Z_XMLWRITER_P(return_value), output_buffer);
+	}
 }
 
 static int xml_writer_stream_write_memory(void *context, const char *buffer, int len)
@@ -910,6 +992,9 @@ PHP_FUNCTION(xmlwriter_open_memory)
 	if (self) {
 		/* We do not use XMLWRITER_FROM_OBJECT, xmlwriter init function here */
 		ze_obj = Z_XMLWRITER_P(self);
+		if (!xmlwriter_check_can_reopen(ze_obj)) {
+			RETURN_THROWS();
+		}
 	}
 
 	smart_str *output;
@@ -997,6 +1082,9 @@ PHP_METHOD(XMLWriter, toStream)
 
 	/* output_buffer is owned by writer, and so writer will clean that up for us. */
 	xml_writer_create_static(INTERNAL_FUNCTION_PARAM_PASSTHRU, writer, NULL);
+	if (!EG(exception)) {
+		xmlwriter_wrap_callbacks(Z_XMLWRITER_P(return_value), output_buffer);
+	}
 }
 
 /* {{{ php_xmlwriter_flush */
@@ -1020,7 +1108,11 @@ static void php_xmlwriter_flush(INTERNAL_FUNCTION_PARAMETERS, int force_string) 
 		if (empty) {
 			RETURN_STR(smart_str_extract(output));
 		} else if (smart_str_get_len(output) > 0) {
-			RETURN_NEW_STR(zend_string_dup(output->s, false));
+			zend_string *ret = zend_string_finit(ZSTR_VAL(output->s), ZSTR_LEN(output->s), /* persistent */ false, /* fallible */ true);
+			if (UNEXPECTED(!ret)) {
+				RETURN_OOM();
+			}
+			RETURN_NEW_STR(ret);
 		} else {
 			RETURN_EMPTY_STRING();
 		}

@@ -30,7 +30,7 @@
 
 #include "php_dba.h"
 #include "ext/standard/info.h"
-#include "ext/standard/flock_compat.h" /* Compatibility for Windows */
+#include "main/flock_compat.h" /* Compatibility for Windows */
 
 #include "php_gdbm.h"
 #include "php_ndbm.h"
@@ -123,7 +123,7 @@ static zend_string* php_dba_make_key(const HashTable *key)
 		return name_str;
 	}
 
-	zend_string *key_str = zend_strpprintf(0, "[%s]%s", ZSTR_VAL(group_str), ZSTR_VAL(name_str));
+	zend_string *key_str = zend_strpprintf(0, "[%pS]%pS", group_str, name_str);
 	zend_string_release_ex(group_str, false);
 	zend_string_release_ex(name_str, false);
 	return key_str;
@@ -269,6 +269,22 @@ static void dba_close_info(dba_info *info)
 	info = NULL;
 }
 
+static bool dba_info_shares_stream(const dba_info *info)
+{
+	ZEND_HASH_FOREACH_PTR(&EG(persistent_list), zend_resource *le) {
+		if (le->type != le_pdb || le->ptr == NULL || le->ptr == info) {
+			continue;
+		}
+		const dba_info *other = le->ptr;
+		if ((info->fp && (info->fp == other->fp || info->fp == other->lock.fp))
+			|| (info->lock.fp && (info->lock.fp == other->fp || info->lock.fp == other->lock.fp))) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	return false;
+}
+
 static int remove_pconnection_from_list(zval *zv, void *p)
 {
 	zend_resource *le = Z_RES_P(zv);
@@ -295,6 +311,11 @@ static void dba_close_connection(dba_connection *connection)
 
 	if (!persistent) {
 		dba_close_info(connection->info);
+	} else if (connection->hash) {
+		zend_resource *le = zend_hash_find_ptr(&EG(persistent_list), connection->hash);
+		if (le) {
+			GC_DELREF(le);
+		}
 	}
 
 	connection->info = NULL;
@@ -364,7 +385,7 @@ static ZEND_INI_MH(OnUpdateDefaultHandler)
 	for (hptr = handler; hptr->name && strcasecmp(hptr->name, ZSTR_VAL(new_value)); hptr++);
 
 	if (!hptr->name) {
-		php_error_docref(NULL, E_WARNING, "No such handler: %s", ZSTR_VAL(new_value));
+		php_error_docref(NULL, E_WARNING, "No such handler: %pS", new_value);
 		return FAILURE;
 	}
 	DBA_G(default_hptr) = hptr;
@@ -494,6 +515,15 @@ static dba_info *php_dba_find(const zend_string *path)
 		}
 	} ZEND_HASH_FOREACH_END();
 
+	ZEND_HASH_FOREACH_PTR(&EG(persistent_list), zend_resource *le) {
+		if (le->type == le_pdb && GC_REFCOUNT(le) > 1) {
+			dba_info *info = le->ptr;
+			if (info && zend_string_equals(path, info->path)) {
+				return info;
+			}
+		}
+	} ZEND_HASH_FOREACH_END();
+
 	return NULL;
 }
 /* }}} */
@@ -575,7 +605,7 @@ static void php_dba_open(INTERNAL_FUNCTION_PARAMETERS, bool persistent)
 	}
 
 	zend_string *resource_key = zend_strpprintf(0,
-		"dba_%d_%u_%s_%s_%s", persistent, persistent ? 0 : DBA_G(connection_counter)++, ZSTR_VAL(path), ZSTR_VAL(mode), handler_str ? ZSTR_VAL(handler_str) : ""
+		"dba_%d_%u_%pS_%pS_%s", persistent, persistent ? 0 : DBA_G(connection_counter)++, path, mode, handler_str ? ZSTR_VAL(handler_str) : ""
 	);
 
 	if (persistent) {
@@ -588,6 +618,7 @@ static void php_dba_open(INTERNAL_FUNCTION_PARAMETERS, bool persistent)
 				zend_string_release_ex(resource_key, /* persistent */ false);
 				RETURN_FALSE;
 			}
+			GC_ADDREF(le);
 
 			object_init_ex(return_value, dba_connection_ce);
 			dba_connection *connection = Z_DBA_CONNECTION_P(return_value);
@@ -618,7 +649,7 @@ static void php_dba_open(INTERNAL_FUNCTION_PARAMETERS, bool persistent)
 		for (hptr = handler; hptr->name && strcasecmp(hptr->name, ZSTR_VAL(handler_str)); hptr++);
 
 		if (!hptr->name) {
-			php_error_docref(NULL, E_WARNING, "Handler \"%s\" is not available", ZSTR_VAL(handler_str));
+			php_error_docref(NULL, E_WARNING, "Handler \"%pS\" is not available", handler_str);
 			zend_string_release_ex(resource_key, /* persistent */ false);
 			RETURN_FALSE;
 		}
@@ -939,13 +970,15 @@ restart:
 	connection->info->hnd = hptr;
 
 	if (persistent) {
-		if (zend_register_persistent_resource_ex(connection->hash, connection->info, le_pdb) == NULL) {
+		zend_resource *le = zend_register_persistent_resource_ex(connection->hash, connection->info, le_pdb);
+		if (le == NULL) {
 			php_error_docref(NULL, E_WARNING, "Could not register persistent resource");
 			zend_string_release_ex(resource_key, /* persistent */ false);
 			dba_close_connection(connection);
 			zval_ptr_dtor(return_value);
 			RETURN_FALSE;
 		}
+		GC_ADDREF(le);
 	}
 
 	zend_hash_add_new(&DBA_G(connections), connection->hash, return_value);
@@ -988,12 +1021,16 @@ PHP_FUNCTION(dba_close)
 	connection = Z_DBA_CONNECTION_P(id);
 	CHECK_DBA_CONNECTION(connection->info);
 
-	bool persistent = connection->info->flags & DBA_PERSISTENT;
+	dba_info *info = connection->info;
+	zend_resource *le = NULL;
+	if ((info->flags & DBA_PERSISTENT) && connection->hash) {
+		le = zend_hash_find_ptr(&EG(persistent_list), connection->hash);
+	}
 
 	dba_close_connection(connection);
 
-	if (persistent) {
-		zend_hash_apply_with_argument(&EG(persistent_list), remove_pconnection_from_list, (void *) connection->info);
+	if (le && GC_REFCOUNT(le) == 1 && !dba_info_shares_stream(info)) {
+		zend_hash_apply_with_argument(&EG(persistent_list), remove_pconnection_from_list, (void *) info);
 	}
 }
 /* }}} */
@@ -1057,7 +1094,7 @@ PHP_FUNCTION(dba_fetch)
 		ZEND_PARSE_PARAMETERS_END();
 	}
 
-	if (ZEND_LONG_EXCEEDS_INT(skip)) {
+	if (!ZEND_IN_RANGE_OF(skip, int)) {
 		zend_argument_value_error(3, "must be between %d and %d", INT_MIN, INT_MAX);
 		RETURN_THROWS();
 	}

@@ -160,7 +160,9 @@ ZEND_API void zend_highlight(zend_syntax_highlighter_ini *syntax_highlighter_ini
 	zend_printf("</code></pre>");
 
 	/* Discard parse errors thrown during tokenization */
-	zend_clear_exception();
+	if (EG(exception) && instanceof_function(EG(exception)->ce, zend_ce_parse_error)) {
+		zend_clear_exception();
+	}
 }
 
 ZEND_API void zend_strip(void)
@@ -218,5 +220,7 @@ ZEND_API void zend_strip(void)
 	}
 
 	/* Discard parse errors thrown during tokenization */
-	zend_clear_exception();
+	if (EG(exception) && instanceof_function(EG(exception)->ce, zend_ce_parse_error)) {
+		zend_clear_exception();
+	}
 }

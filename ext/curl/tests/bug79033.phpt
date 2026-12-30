@@ -22,7 +22,7 @@ string(%d) "array(0) {
 }
 "
 string(%d) "POST /get.inc?test=post HTTP/1.1
-Host: localhost:%d
+Host: 127.0.0.1:%d
 Accept: */*
 Content-Length: 0
 Content-Type: application/x-www-form-urlencoded

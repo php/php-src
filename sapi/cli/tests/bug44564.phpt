@@ -16,7 +16,7 @@ var_dump(escapeshellarg('aŊł€'));
 
 ?>
 --EXPECT--
-string(13) "f\{o\}\<€\>"
+string(15) "f\{o\}\<€''\>"
 string(10) "'f~|;*Þ?'"
-string(13) "\?€®đæ\?"
+string(15) "\?€®đæ''\?"
 string(10) "'aŊł€'"

@@ -1,13 +1,9 @@
 --TEST--
 Test session_name() function : variation
---INI--
-session.save_path=
-session.name=PHPSESSID
-session.save_handler=files
 --EXTENSIONS--
 session
 --SKIPIF--
-<?php include('skipif.inc'); ?>
+<?php include 'skipif.inc'; ?>
 --FILE--
 <?php
 

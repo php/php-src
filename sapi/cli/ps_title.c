@@ -273,8 +273,10 @@ clobber_error:
      */
     save_argv = NULL;
     save_argc = 0;
+#ifdef PS_USE_CLOBBER_ARGV
     ps_buffer = NULL;
     ps_buffer_size = 0;
+#endif /* PS_USE_CLOBBER_ARGV */
     return argv;
 #endif /* PS_USE_CHANGE_ARGV or PS_USE_CLOBBER_ARGV */
 }
@@ -415,7 +417,7 @@ ps_title_status get_ps_title(size_t *displen, const char** string)
 	wchar_t ps_buffer_w[MAX_PATH];
 	char *tmp;
 
-        if (!(ps_buffer_cur_len = GetConsoleTitleW(ps_buffer_w, (DWORD)sizeof(ps_buffer_w)))) {
+        if (!(ps_buffer_cur_len = GetConsoleTitleW(ps_buffer_w, (DWORD)(sizeof(ps_buffer_w) / sizeof(ps_buffer_w[0]))))) {
             return PS_TITLE_WINDOWS_ERROR;
 	}
 

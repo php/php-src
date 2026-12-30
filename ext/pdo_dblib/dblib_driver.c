@@ -75,17 +75,27 @@ static void dblib_handle_closer(pdo_dbh_t *dbh)
 	pdo_dblib_db_handle *H = (pdo_dblib_db_handle *)dbh->driver_data;
 
 	if (H) {
-		pdo_dblib_err_dtor(&H->err);
 		if (H->link) {
+			dbsetuserdata(H->link, (BYTE*) &H->err);
 			dbclose(H->link);
 			H->link = NULL;
 		}
+		pdo_dblib_err_dtor(&H->err);
 		if (H->login) {
 			dbfreelogin(H->login);
 			H->login = NULL;
 		}
 		pefree(H, dbh->is_persistent);
 		dbh->driver_data = NULL;
+	}
+}
+
+static void dblib_handle_request_shutdown(pdo_dbh_t *dbh)
+{
+	pdo_dblib_db_handle *H = (pdo_dblib_db_handle *)dbh->driver_data;
+
+	if (H && dbh->refcount <= 2) {
+		pdo_dblib_err_dtor(&H->err);
 	}
 }
 
@@ -200,6 +210,8 @@ static bool pdo_dblib_transaction_cmd(const char *cmd, pdo_dbh_t *dbh)
 {
 	pdo_dblib_db_handle *H = (pdo_dblib_db_handle *)dbh->driver_data;
 
+	dbsetuserdata(H->link, (BYTE*) &H->err);
+
 	if (FAIL == dbcmd(H->link, cmd)) {
 		return false;
 	}
@@ -237,6 +249,8 @@ zend_string *dblib_handle_last_id(pdo_dbh_t *dbh, const zend_string *name)
 	/*
 	 * Would use scope_identity() but it's not implemented on Sybase
 	 */
+
+	dbsetuserdata(H->link, (BYTE*) &H->err);
 
 	if (FAIL == dbcmd(H->link, "SELECT @@IDENTITY")) {
 		return NULL;
@@ -449,7 +463,7 @@ static const struct pdo_dbh_methods dblib_methods = {
 	dblib_get_attribute, /* get attr */
 	dblib_handle_check_liveness, /* check_liveness */
 	NULL, /* get driver methods */
-	NULL, /* request shutdown */
+	dblib_handle_request_shutdown,
 	NULL, /* in transaction, use PDO's internal tracking mechanism */
 	NULL, /* get gc */
 	NULL /* scanner */

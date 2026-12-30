@@ -308,18 +308,8 @@ static void zend_generator_dtor_storage(zend_object *object) /* {{{ */
 
 			zend_generator_cleanup_unfinished_execution(generator, ex, try_catch->finally_op);
 
-			zend_object *old_exception = NULL;
-			const zend_op *old_opline_before_exception = NULL;
-			if (EG(exception)) {
-				if (EG(current_execute_data)
-				 && EG(current_execute_data)->opline
-				 && EG(current_execute_data)->opline->opcode == ZEND_HANDLE_EXCEPTION) {
-					EG(current_execute_data)->opline = EG(opline_before_exception);
-					old_opline_before_exception = EG(opline_before_exception);
-				}
-				old_exception = EG(exception);
-				EG(exception) = NULL;
-			}
+			zend_suppressed_exception suppressed_exception;
+			zend_suppress_exception(&suppressed_exception);
 
 			Z_OBJ_P(fast_call) = NULL;
 			Z_OPLINE_NUM_P(fast_call) = (uint32_t)-1;
@@ -329,17 +319,7 @@ static void zend_generator_dtor_storage(zend_object *object) /* {{{ */
 			generator->flags |= ZEND_GENERATOR_FORCED_CLOSE;
 			zend_generator_resume(generator);
 
-			if (old_exception) {
-				if (old_opline_before_exception) {
-					EG(current_execute_data)->opline = EG(exception_op);
-					EG(opline_before_exception) = old_opline_before_exception;
-				}
-				if (EG(exception)) {
-					zend_exception_set_previous(EG(exception), old_exception);
-				} else {
-					EG(exception) = old_exception;
-				}
-			}
+			zend_restore_exception(&suppressed_exception);
 
 			/* TODO: If we hit another yield inside try/finally,
 			 * should we also jump to the next finally block? */
@@ -768,16 +748,20 @@ ZEND_API void zend_generator_resume(zend_generator *orig_generator) /* {{{ */
 		return;
 	}
 
+	zend_generator *delegator = orig_generator;
+
 try_again:
 	if (generator->flags & ZEND_GENERATOR_CURRENTLY_RUNNING) {
 		zend_throw_error(NULL, "Cannot resume an already running generator");
 		return;
 	}
 
-	if (UNEXPECTED((orig_generator->flags & ZEND_GENERATOR_DO_INIT) != 0 && !Z_ISUNDEF(generator->value))) {
-		/* We must not advance Generator if we yield from a Generator being currently run */
-		orig_generator->flags &= ~ZEND_GENERATOR_DO_INIT;
-		return;
+	if (UNEXPECTED((delegator->flags & ZEND_GENERATOR_DO_INIT) != 0)) {
+		delegator->flags &= ~ZEND_GENERATOR_DO_INIT;
+		if (UNEXPECTED(!Z_ISUNDEF(generator->value))) {
+			/* We must not advance an already initialized delegate on first resumption */
+			return;
+		}
 	}
 
 	if (EG(active_fiber)) {
@@ -817,7 +801,7 @@ try_again:
 			EG(current_execute_data) = original_execute_data;
 			EG(jit_trace_num) = original_jit_trace_num;
 
-			orig_generator->flags &= ~(ZEND_GENERATOR_DO_INIT | ZEND_GENERATOR_IN_FIBER);
+			orig_generator->flags &= ~ZEND_GENERATOR_IN_FIBER;
 			generator->flags &= ~(ZEND_GENERATOR_CURRENTLY_RUNNING | ZEND_GENERATOR_IN_FIBER);
 			return;
 		}
@@ -880,18 +864,24 @@ try_again:
 		} else {
 			generator = zend_generator_get_current(orig_generator);
 			zend_generator_throw_exception(generator, NULL);
-			orig_generator->flags &= ~ZEND_GENERATOR_DO_INIT;
+			delegator = orig_generator;
 			goto try_again;
 		}
 	}
 
 	/* yield from was used, try another resume. */
-	if (UNEXPECTED((generator != orig_generator && !Z_ISUNDEF(generator->retval)) || (generator->execute_data && generator->execute_data->opline->opcode == ZEND_YIELD_FROM))) {
+	if (UNEXPECTED(generator->execute_data && generator->execute_data->opline->opcode == ZEND_YIELD_FROM)) {
+		delegator = generator;
+		generator = zend_generator_get_current(orig_generator);
+		goto try_again;
+	}
+	if (UNEXPECTED(generator != orig_generator && !Z_ISUNDEF(generator->retval))) {
+		delegator = orig_generator;
 		generator = zend_generator_get_current(orig_generator);
 		goto try_again;
 	}
 
-	orig_generator->flags &= ~(ZEND_GENERATOR_DO_INIT | ZEND_GENERATOR_IN_FIBER);
+	orig_generator->flags &= ~ZEND_GENERATOR_IN_FIBER;
 }
 /* }}} */
 

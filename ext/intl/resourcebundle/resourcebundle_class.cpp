@@ -16,24 +16,20 @@
 #include <unicode/ures.h>
 #include <unicode/uenum.h>
 
-
-extern "C" {
-#include <zend.h>
 #include <php.h>
-}
 
 #include <Zend/zend_exceptions.h>
 #include <Zend/zend_interfaces.h>
 
-extern "C" {
 #include "php_intl.h"
 #include "intl_data.h"
 #include "intl_common.h"
 #include "resourcebundle/resourcebundle.h"
 #include "resourcebundle/resourcebundle_iterator.h"
 #include "resourcebundle/resourcebundle_class.h"
+BEGIN_EXTERN_C()
 #include "resourcebundle/resourcebundle_arginfo.h"
-}
+END_EXTERN_C()
 
 zend_class_entry *ResourceBundle_ce_ptr = NULL;
 
@@ -194,7 +190,7 @@ static zval *resource_bundle_array_fetch(
 		key = ZSTR_VAL(offset_str);
 		rb->child = ures_getByKey(rb->me, key, rb->child, &INTL_DATA_ERROR_CODE(rb) );
 	} else {
-		if (UNEXPECTED(offset_int < (zend_long)INT32_MIN || offset_int > (zend_long)INT32_MAX)) {
+		if (!ZEND_IN_RANGE_OF(offset_int, int32_t)) {
 			if (offset_arg_num) {
 				zend_argument_value_error(offset_arg_num, "index must be between %d and %d", INT32_MIN, INT32_MAX);
 			} else {
@@ -239,7 +235,7 @@ static zval *resource_bundle_array_fetch(
 /* }}} */
 
 /* {{{ resourcebundle_array_get */
-U_CFUNC zval *resourcebundle_array_get(zend_object *object, zval *offset, int type, zval *rv)
+static zval *resourcebundle_array_get(zend_object *object, zval *offset, int type, zval *rv)
 {
 	if (offset == NULL) {
 		zend_throw_error(NULL, "Cannot apply [] to ResourceBundle object");

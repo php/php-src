@@ -12,7 +12,9 @@ include 'skipif-nocaddy.inc';
 --FILE--
 <?php
 
-$ch = curl_init('https://localhost/ping');
+include __DIR__ . "/caddy.inc";
+
+$ch = curl_init(caddy_url("/ping"));
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 

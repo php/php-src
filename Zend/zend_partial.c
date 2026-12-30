@@ -82,8 +82,8 @@ static zend_never_inline ZEND_COLD void zp_args_underflow(
 			"exactly" : "at least";
 
 	zend_argument_count_error(
-		"Partial application of %s() expects %s %d arguments, %d given",
-		ZSTR_VAL(symbol), limit, expected, args);
+		"Partial application of %pS() expects %s %d arguments, %d given",
+		symbol, limit, expected, args);
 
 	zend_string_release(symbol);
 }
@@ -94,8 +94,8 @@ static zend_never_inline ZEND_COLD void zp_args_overflow(
 	zend_string *symbol = get_function_or_method_name(function);
 
 	zend_argument_count_error(
-		"Partial application of %s() expects at most %d arguments, %d given",
-		ZSTR_VAL(symbol), expected, args);
+		"Partial application of %pS() expects at most %d arguments, %d given",
+		symbol, expected, args);
 
 	zend_string_release(symbol);
 }
@@ -109,8 +109,8 @@ static zend_result zp_args_check(const zend_function *function,
 		ZEND_HASH_MAP_FOREACH_STR_KEY_VAL(extra_named_args, zend_string *key, zval *arg) {
 			if (UNEXPECTED(Z_IS_PLACEHOLDER_P(arg))) {
 				zend_throw_error(NULL,
-						"Cannot use named placeholder for unknown or variadic parameter $%s",
-						ZSTR_VAL(key));
+						"Cannot use named placeholder for unknown or variadic parameter $%pS",
+						key);
 				return FAILURE;
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -221,7 +221,7 @@ static zp_names *zp_assign_names(uint32_t argc, zval *argv,
 		zend_string *orig_name = zp_get_func_param_name(function, function->common.num_args);
 		zend_string *new_name;
 		for (uint32_t n = 0;; n++) {
-			new_name = zend_strpprintf_unchecked(0, "%S%" PRIu32, orig_name, n);
+			new_name = zend_strpprintf(0, "%pS%" PRIu32, orig_name, n);
 			if (!zp_name_exists(names, argc, new_name)) {
 				break;
 			}
@@ -242,7 +242,7 @@ static zp_names *zp_assign_names(uint32_t argc, zval *argv,
 		zend_string *new_name = zend_string_copy(orig_name);
 		while (zp_name_exists(names, argc, new_name)) {
 			zend_string_release(new_name);
-			new_name = zend_strpprintf_unchecked(0, "%S%" PRIu32, orig_name, n);
+			new_name = zend_strpprintf(0, "%pS%" PRIu32, orig_name, n);
 			n++;
 		}
 		names->params[offset] = new_name;
@@ -472,7 +472,9 @@ static zend_ast *zp_attribute_to_ast(zend_attribute *attribute)
 	if (attribute->argc) {
 		args_ast = zend_ast_create_arg_list(0, ZEND_AST_ARG_LIST);
 		for (uint32_t i = 0; i < attribute->argc; i++) {
-			zend_ast *arg_ast = zend_ast_create_zval(&attribute->args[i].value);
+			zval *zv = &attribute->args[i].value;
+			Z_TRY_ADDREF_P(zv);
+			zend_ast *arg_ast = zend_ast_create_zval(zv);
 			if (attribute->args[i].name) {
 				arg_ast = zend_ast_create(ZEND_AST_NAMED_ARG,
 						zend_ast_create_zval_from_str(
@@ -520,8 +522,10 @@ static zend_ast *zp_compile_forwarding_call(
 	bool forward_superfluous_args,
 	zend_ast *stmts_ast, uint32_t const_args)
 {
-	bool is_assert = zend_string_equals(function->common.function_name,
-			ZSTR_KNOWN(ZEND_STR_ASSERT));
+	bool is_assert = function->type == ZEND_INTERNAL_FUNCTION
+			&& !function->common.scope
+			&& zend_string_equals(function->common.function_name,
+				ZSTR_KNOWN(ZEND_STR_ASSERT));
 
 	zend_ast *args_ast = zend_ast_create_list(0, ZEND_AST_ARG_LIST);
 	zend_ast *call_ast = NULL;
@@ -561,7 +565,35 @@ static zend_ast *zp_compile_forwarding_call(
 			args_ast = zend_ast_list_add(args_ast, default_value_ast);
 		} else if (zp_is_const_arg(const_args, offset)) {
 			ZEND_ASSERT(Z_TYPE(argv[offset]) < IS_OBJECT);
-			args_ast = zend_ast_list_add(args_ast, zend_ast_create_zval(&argv[offset]));
+			ZEND_ASSERT(!Z_REFCOUNTED(argv[offset]));
+
+			/* This argument never changes, so we can burn it into the op_array
+			 * and check its type ahead of time.
+			 * Work with a value copy because a scalar type check may coerce this value. */
+			zval value;
+			ZVAL_COPY_VALUE(&value, &argv[offset]);
+
+			zend_arg_info *arg_info;
+			if (offset < function->common.num_args) {
+				arg_info = &function->common.arg_info[offset];
+			} else if (function->common.fn_flags & ZEND_ACC_VARIADIC) {
+				arg_info = &function->common.arg_info[function->common.num_args];
+			} else {
+				arg_info = NULL;
+			}
+			if (arg_info && ZEND_TYPE_IS_SET(arg_info->type)
+					&& UNEXPECTED(!zend_check_type_ex(&arg_info->type, &value,
+						/* current_frame */ true, /* is_internal */ false))) {
+				zend_string *need_msg = zend_type_to_string_resolved(arg_info->type,
+						function->common.scope);
+				zend_argument_type_error_ex(function, offset + 1,
+						"must be of type %s, %s given",
+						ZSTR_VAL(need_msg), zend_zval_value_name(&value));
+				zend_string_release(need_msg);
+				goto error;
+			}
+
+			args_ast = zend_ast_list_add(args_ast, zend_ast_create_zval(&value));
 		} else {
 			args_ast = zend_ast_list_add(args_ast, zend_ast_create(ZEND_AST_VAR,
 						zend_ast_create_zval_from_str(zend_string_copy(var_names->params[offset]))));
@@ -633,8 +665,8 @@ static zend_ast *zp_compile_forwarding_call(
 		call_ast = zend_ast_create(ZEND_AST_CALL, func_name_ast, args_ast);
 	}
 
-	/* Void functions can not 'return $expr' */
-	if (ZEND_TYPE_FULL_MASK(return_type) & MAY_BE_VOID) {
+	/* Void and never functions can not 'return $expr' */
+	if (ZEND_TYPE_FULL_MASK(return_type) & (MAY_BE_VOID|MAY_BE_NEVER)) {
 		stmts_ast = zend_ast_list_add(stmts_ast, call_ast);
 	} else {
 		zend_ast *return_ast = zend_ast_create(ZEND_AST_RETURN, call_ast);
@@ -671,14 +703,14 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	zend_op_array *op_array = NULL;
 
 	if (UNEXPECTED(function->common.fn_flags2 & ZEND_ACC2_FORBID_DYN_CALLS)) {
-		const char *format = "Cannot call %S() dynamically";
-		zend_throw_error(NULL, format, function->common.function_name);
+		zend_throw_error(NULL, "Cannot call %pS() dynamically", function->common.function_name);
 		return NULL;
 	}
 
@@ -888,13 +920,13 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 	/**
 	 * Generate function body.
 	 *
-	 * If we may need to forward superflous arguments, do that conditionally, as
+	 * If we may need to forward superfluous arguments, do that conditionally, as
 	 * it's faster:
 	 *
 	 * if (func_num_args() <= n) {
 	 *    // normal call
 	 * } else {
-	 *    // call with superflous arg forwarding
+	 *    // call with superfluous arg forwarding
 	 * }
 	 *
 	 * The func_num_args() call should be compiled to a single FUNC_NUM_ARGS op.
@@ -979,16 +1011,16 @@ static zend_op_array *zp_compile(zval *this_ptr, zend_function *function,
 		const char *tmp = getenv("DUMP_PFA_AST");
 		if (tmp && ZEND_ATOL(tmp)) {
 			zend_string *str = zend_ast_export("", closure_ast, "");
-			fprintf(stderr, "PFA AST: %s\n", ZSTR_VAL(str));
+			fprintf(stderr, "PFA AST: %pS\n", str);
 			zend_string_release(str);
 		}
 	}
 #endif
 
+	/* Takes ownership of closure_ast */
 	op_array = zend_accel_compile_pfa(closure_ast, declaring_filename,
-			declaring_lineno_ptr, function, pfa_name, flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
-
-	zend_ast_destroy(closure_ast);
+			declaring_lineno_ptr, declaring_op_array, function, pfa_name,
+			flags & ZEND_PARTIAL_CACHEABLE_IN_SHM);
 
 clean:
 	zp_names_dtor(var_names, argc);
@@ -1012,7 +1044,8 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	if (EXPECTED(function->type == ZEND_INTERNAL_FUNCTION
@@ -1028,7 +1061,7 @@ static const zend_op_array *zp_get_op_array(zval *this_ptr, zend_function *funct
 	if (UNEXPECTED(!op_array)) {
 		op_array = zp_compile(this_ptr, function, argc, argv,
 			extra_named_params, named_positions, declaring_filename, declaring_lineno_ptr,
-			cache_slot, pfa_name, flags, const_args);
+			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 	}
 
 	if (EXPECTED(op_array) && !(function->common.fn_flags & ZEND_ACC_NEVER_CACHE)) {
@@ -1059,7 +1092,7 @@ static void zp_bind(zval *result, zend_function *function, uint32_t argc, zval *
 		zval var;
 		ZVAL_OBJ(&var, ZEND_CLOSURE_OBJECT(function));
 		Z_ADDREF(var);
-		zend_closure_bind_var_ex(result, bind_offset, &var);
+		zend_closure_bind_var_ex(Z_OBJ_P(result), bind_offset, &var);
 		bind_offset += sizeof(Bucket);
 	}
 
@@ -1082,8 +1115,8 @@ static void zp_bind(zval *result, zend_function *function, uint32_t argc, zval *
 			zend_string *need_msg = zend_type_to_string_resolved(arg_info->type,
 					function->common.scope);
 			zend_argument_type_error_ex(function, offset + 1,
-					"must be of type %s, %s given",
-					ZSTR_VAL(need_msg), zend_zval_value_name(var));
+					"must be of type %pS, %s given",
+					need_msg, zend_zval_value_name(var));
 			zend_string_release(need_msg);
 			zval_ptr_dtor(result);
 			ZVAL_NULL(result);
@@ -1091,7 +1124,7 @@ static void zp_bind(zval *result, zend_function *function, uint32_t argc, zval *
 			return;
 		}
 		ZEND_ASSERT(zp_arg_must_be_sent_by_ref(function, offset+1) ? Z_ISREF_P(var) : !Z_ISREF_P(var));
-		zend_closure_bind_var_ex(result, bind_offset, var);
+		zend_closure_bind_var_ex(Z_OBJ_P(result), bind_offset, var);
 		bind_offset += sizeof(Bucket);
 	}
 
@@ -1099,15 +1132,16 @@ static void zp_bind(zval *result, zend_function *function, uint32_t argc, zval *
 		zval var;
 		ZVAL_ARR(&var, extra_named_params);
 		Z_ADDREF(var);
-		zend_closure_bind_var_ex(result, bind_offset, &var);
+		zend_closure_bind_var_ex(Z_OBJ_P(result), bind_offset, &var);
 	}
 }
 
-void zend_partial_create(zval *result, zval *this_ptr, zend_function *function,
+void zend_partial_create(zval *result, zend_class_entry *scope, zval *this_ptr, zend_function *function,
 		uint32_t argc, zval *argv, zend_array *extra_named_params,
 		const zend_array *named_positions,
 		zend_string *declaring_filename,
-		const uint32_t *declaring_lineno_ptr, void **cache_slot,
+		const uint32_t *declaring_lineno_ptr,
+		const zend_op_array *declaring_op_array, void **cache_slot,
 		zend_string *pfa_name, uint32_t flags, uint32_t const_args) {
 
 	ZEND_ASSERT(pfa_name);
@@ -1115,7 +1149,7 @@ void zend_partial_create(zval *result, zval *this_ptr, zend_function *function,
 	const zend_op_array *op_array = zp_get_op_array(this_ptr, function, argc, argv,
 			extra_named_params, named_positions,
 			declaring_filename, declaring_lineno_ptr,
-			cache_slot, pfa_name, flags, const_args);
+			declaring_op_array, cache_slot, pfa_name, flags, const_args);
 
 	if (UNEXPECTED(!op_array)) {
 		ZEND_ASSERT(EG(exception));
@@ -1125,7 +1159,7 @@ void zend_partial_create(zval *result, zval *this_ptr, zend_function *function,
 	}
 
 	zend_class_entry *called_scope;
-	zval object;
+	zend_object *object;
 
 	if (Z_TYPE_P(this_ptr) == IS_OBJECT) {
 		called_scope = Z_OBJCE_P(this_ptr);
@@ -1134,13 +1168,21 @@ void zend_partial_create(zval *result, zval *this_ptr, zend_function *function,
 	}
 
 	if (Z_TYPE_P(this_ptr) == IS_OBJECT && !zp_is_static_closure(function)) {
-		ZVAL_COPY_VALUE(&object, this_ptr);
+		object = Z_OBJ_P(this_ptr);
 	} else {
-		ZVAL_UNDEF(&object);
+		object = NULL;
+	}
+
+
+	/* We conveniently use the function's scope for the scope of the generated closure as this allows const exprs
+	 * referencing self:: or parent:: to behave normally without rewriting them.
+	 * This affects method resolution for magic methods, so use the actual scope for them. */
+	if (!(function->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE)) {
+		scope = function->common.scope;
 	}
 
 	zend_create_partial_closure(result, (zend_function*)op_array,
-			function->common.scope, called_scope, &object,
+			scope, called_scope, object,
 			(function->common.fn_flags & ZEND_ACC_CLOSURE) != 0);
 
 	zp_bind(result, function, argc, argv, extra_named_params, const_args);
@@ -1148,5 +1190,9 @@ void zend_partial_create(zval *result, zval *this_ptr, zend_function *function,
 
 void zend_partial_op_array_dtor(zval *pDest)
 {
-	destroy_op_array(Z_PTR_P(pDest));
+	if (Z_TYPE_P(pDest) == IS_PTR) {
+		destroy_op_array(Z_PTR_P(pDest));
+	} else {
+		zval_ptr_dtor(pDest);
+	}
 }

@@ -245,7 +245,7 @@ static bool zend_call_stack_get_linux_proc_maps(zend_call_stack *stack)
 	max_size = rlim.rlim_cur;
 
 #ifdef HAVE_VALGRIND
-	/* Under Valgrind, the last page is not useable */
+	/* Under Valgrind, the last page is not usable */
 	if (RUNNING_ON_VALGRIND) {
 		max_size -= zend_get_page_size();
 	}
@@ -388,7 +388,7 @@ static bool zend_call_stack_get_win32(zend_call_stack *stack)
 	 * is left in the uncommitted region, a stack overflow error is raised
 	 * instead.
 	 *
-	 * The total useable stack size is the size of the committed and uncommitted
+	 * The total usable stack size is the size of the committed and uncommitted
 	 * regions less one page.
 	 *
 	 * http://blogs.msdn.com/b/satyem/archive/2012/08/13/thread-s-stack-memory-management.aspx
@@ -492,7 +492,7 @@ static bool zend_call_stack_get_openbsd_pthread(zend_call_stack *stack)
 		return false;
 	}
 
-	stack->base = (char *)ss.ss_sp - ss.ss_size;
+	stack->base = ss.ss_sp;
 	stack->max_size = ss.ss_size - sysconf(_SC_PAGE_SIZE);
 
 	return true;
@@ -590,11 +590,13 @@ static bool zend_call_stack_get_netbsd_pthread(zend_call_stack *stack)
 
 	error = pthread_attr_getstack(&attr, &addr, &max_size);
 	if (error) {
+		pthread_attr_destroy(&attr);
 		return false;
 	}
 
 	error = pthread_attr_getguardsize(&attr, &guard_size);
 	if (error) {
+		pthread_attr_destroy(&attr);
 		return false;
 	}
 
@@ -604,6 +606,7 @@ static bool zend_call_stack_get_netbsd_pthread(zend_call_stack *stack)
 	stack->base = (char *)addr + max_size;
 	stack->max_size = max_size;
 
+	pthread_attr_destroy(&attr);
 	return true;
 }
 # else

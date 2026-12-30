@@ -116,7 +116,7 @@ static void zend_ini_init_string(zval *result)
 /* {{{ zend_ini_add_string() */
 static void zend_ini_add_string(zval *result, zval *op1, zval *op2)
 {
-	int length, op1_len;
+	size_t length, op1_len;
 
 	if (Z_TYPE_P(op1) != IS_STRING) {
 		/* ZEND_ASSERT(!Z_REFCOUNTED_P(op1)); */
@@ -129,12 +129,12 @@ static void zend_ini_add_string(zval *result, zval *op1, zval *op2)
 			ZVAL_STR(op1, zval_get_string_func(op1));
 		}
 	}
-	op1_len = (int)Z_STRLEN_P(op1);
+	op1_len = Z_STRLEN_P(op1);
 
 	if (Z_TYPE_P(op2) != IS_STRING) {
 		convert_to_string(op2);
 	}
-	length = op1_len + (int)Z_STRLEN_P(op2);
+	length = op1_len + Z_STRLEN_P(op2);
 
 	ZVAL_NEW_STR(result, zend_string_extend(Z_STR_P(op1), length, ZEND_SYSTEM_INI));
 	memcpy(Z_STRVAL_P(result) + op1_len, Z_STRVAL_P(op2), Z_STRLEN_P(op2) + 1);
@@ -172,15 +172,17 @@ static void zend_ini_get_constant(zval *result, zval *name)
 static void zend_ini_get_var(zval *result, zval *name, zval *fallback)
 {
 	zval *curval;
+	zend_string *sapi_envvar;
 	char *envvar;
 
 	/* Fetch configuration option value */
 	if ((curval = zend_get_configuration_directive(Z_STR_P(name))) != NULL) {
 		ZVAL_NEW_STR(result, zend_string_init(Z_STRVAL_P(curval), Z_STRLEN_P(curval), ZEND_SYSTEM_INI));
 	/* ..or if not found, try ENV */
-	} else if ((envvar = zend_getenv(Z_STRVAL_P(name), Z_STRLEN_P(name))) != NULL) {
-		ZVAL_NEW_STR(result, zend_string_init(envvar, strlen(envvar), ZEND_SYSTEM_INI));
-		efree(envvar);
+	} else if ((sapi_envvar = zend_getenv(Z_STRVAL_P(name), Z_STRLEN_P(name))) != NULL) {
+		/* dup because persistent value may not be the same */
+		ZVAL_NEW_STR(result, zend_string_dup(sapi_envvar, ZEND_SYSTEM_INI));
+		zend_string_release(sapi_envvar);
 	} else if ((envvar = getenv(Z_STRVAL_P(name))) != NULL) {
 		ZVAL_NEW_STR(result, zend_string_init(envvar, strlen(envvar), ZEND_SYSTEM_INI));
 	/* ..or if not defined, try fallback value */
@@ -221,8 +223,7 @@ static ZEND_COLD void ini_error(const char *msg)
 }
 /* }}} */
 
-/* {{{ zend_parse_ini_file() */
-ZEND_API zend_result zend_parse_ini_file(zend_file_handle *fh, bool unbuffered_errors, int scanner_mode, zend_ini_parser_cb_t ini_parser_cb, void *arg)
+ZEND_API zend_result zend_parse_ini_file(zend_file_handle *fh, bool unbuffered_errors, zend_ini_scanner_mode scanner_mode, zend_ini_parser_cb_t ini_parser_cb, void *arg)
 {
 	int retval;
 	zend_ini_parser_param ini_parser_param;
@@ -246,10 +247,8 @@ ZEND_API zend_result zend_parse_ini_file(zend_file_handle *fh, bool unbuffered_e
 		return FAILURE;
 	}
 }
-/* }}} */
 
-/* {{{ zend_parse_ini_string() */
-ZEND_API zend_result zend_parse_ini_string(const char *str, bool unbuffered_errors, int scanner_mode, zend_ini_parser_cb_t ini_parser_cb, void *arg)
+ZEND_API zend_result zend_parse_ini_string(const char *str, bool unbuffered_errors, zend_ini_scanner_mode scanner_mode, zend_ini_parser_cb_t ini_parser_cb, void *arg)
 {
 	int retval;
 	zend_ini_parser_param ini_parser_param;
@@ -273,7 +272,6 @@ ZEND_API zend_result zend_parse_ini_string(const char *str, bool unbuffered_erro
 		return FAILURE;
 	}
 }
-/* }}} */
 
 /* {{{ zval_ini_dtor() */
 static void zval_ini_dtor(zval *zv)
@@ -287,7 +285,7 @@ static void zval_ini_dtor(zval *zv)
 }
 /* }}} */
 
-static inline zend_result convert_to_number(zval *retval, const char *str, const int str_len)
+static inline zend_result convert_to_number(zval *retval, const char *str, const size_t str_len)
 {
 	uint8_t type;
 	int overflow;

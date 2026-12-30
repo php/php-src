@@ -7,8 +7,12 @@ posix
 <?php
 if (!function_exists("pcntl_unshare")) die("skip pcntl_unshare is not available");
 if (!defined("CLONE_NEWUSER")) die("skip flag unavailable");
-if (@pcntl_unshare(CLONE_NEWUSER) == false && pcntl_get_last_error() == PCNTL_EPERM) {
-    die("skip Insufficient privileges to use CLONE_NEWUSER");
+try {
+    if (!@pcntl_unshare(CLONE_NEWUSER)) {
+        die("skip CLONE_NEWUSER unavailable: " . pcntl_strerror(pcntl_get_last_error()));
+    }
+} catch (ValueError) {
+    die("skip CLONE_NEWUSER unsupported by the kernel");
 }
 if (getenv("SKIP_REPEAT")) die("skip cannot be repeated");
 ?>
