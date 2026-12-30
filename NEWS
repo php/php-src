@@ -224,6 +224,9 @@ PHP                                                                        NEWS
   . Improved performance of fetching integer columns. (brainexe)
   . Fixed bug GH-24490 (pdo_pgsql prepare() hangs on a query containing a NUL
     byte). (dev-null-undefined)
+  . Fixed crash in PDO::ATTR_SERVER_VERSION if the server does not report its
+    version, and in PDOStatement::getColumnMeta() if the type lookup returns no
+    columns. (Ilia Alshanetsky)
 
 - PDO_SQLite:
   . Fixed bug GH-24990 (Statement unusable after a failed execute()). (lazerg)
@@ -233,6 +236,8 @@ PHP                                                                        NEWS
   . Improved performance of pg_fetch_assoc(), pg_fetch_array(),
     pg_fetch_object() and pg_fetch_all() by creating the field names once per
     result. (David Carlier)
+  . Fixed crash in pg_get_notify() and pg_pconnect() if the server does not
+    report its version. (Ilia Alshanetsky)
 
 - phpdbg:
   . Fixed bug GH-13230 (use-after-free at phpdbg shutdown).
