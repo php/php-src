@@ -277,6 +277,12 @@ PHP 8.7 UPGRADE NOTES
     to set the time zone used for date and time arguments. null restores PHP's
     default time zone.
 
+- Reflection:
+  . Added ReflectionFunctionAbstract::hasParameter() and
+    ReflectionFunctionAbstract::getParameter() to check for and retrieve a
+    single parameter by name or 0-based position. The position matches
+    ReflectionParameter::getPosition().
+
 ========================================
 7. New Classes and Interfaces
 ========================================

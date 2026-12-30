@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_reflection.stub.php instead.
- * Stub hash: 6191049a28b4c5fe134fc37cd8969a33d00c51de
+ * Stub hash: c3658dae15f14f2002f086a476ef509abfe7bc58
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -62,6 +62,14 @@ ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionFuncti
 ZEND_END_ARG_INFO()
 
 #define arginfo_class_ReflectionFunctionAbstract_getNumberOfRequiredParameters arginfo_class_ReflectionFunctionAbstract_getNumberOfParameters
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionFunctionAbstract_hasParameter, 0, 1, _IS_BOOL, 0)
+	ZEND_ARG_TYPE_MASK(0, param, MAY_BE_LONG|MAY_BE_STRING, NULL)
+ZEND_END_ARG_INFO()
+
+ZEND_BEGIN_ARG_WITH_RETURN_OBJ_INFO_EX(arginfo_class_ReflectionFunctionAbstract_getParameter, 0, 1, ReflectionParameter, 0)
+	ZEND_ARG_TYPE_MASK(0, param, MAY_BE_LONG|MAY_BE_STRING, NULL)
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_TENTATIVE_RETURN_TYPE_INFO_EX(arginfo_class_ReflectionFunctionAbstract_getParameters, 0, 0, IS_ARRAY, 0)
 ZEND_END_ARG_INFO()
@@ -767,6 +775,8 @@ ZEND_METHOD(ReflectionFunctionAbstract, getName);
 ZEND_METHOD(ReflectionFunctionAbstract, getNamespaceName);
 ZEND_METHOD(ReflectionFunctionAbstract, getNumberOfParameters);
 ZEND_METHOD(ReflectionFunctionAbstract, getNumberOfRequiredParameters);
+ZEND_METHOD(ReflectionFunctionAbstract, hasParameter);
+ZEND_METHOD(ReflectionFunctionAbstract, getParameter);
 ZEND_METHOD(ReflectionFunctionAbstract, getParameters);
 ZEND_METHOD(ReflectionFunctionAbstract, getShortName);
 ZEND_METHOD(ReflectionFunctionAbstract, getStartLine);
@@ -1050,6 +1060,8 @@ static const zend_function_entry class_ReflectionFunctionAbstract_methods[] = {
 	ZEND_ME(ReflectionFunctionAbstract, getNamespaceName, arginfo_class_ReflectionFunctionAbstract_getNamespaceName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunctionAbstract, getNumberOfParameters, arginfo_class_ReflectionFunctionAbstract_getNumberOfParameters, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunctionAbstract, getNumberOfRequiredParameters, arginfo_class_ReflectionFunctionAbstract_getNumberOfRequiredParameters, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionFunctionAbstract, hasParameter, arginfo_class_ReflectionFunctionAbstract_hasParameter, ZEND_ACC_PUBLIC)
+	ZEND_ME(ReflectionFunctionAbstract, getParameter, arginfo_class_ReflectionFunctionAbstract_getParameter, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunctionAbstract, getParameters, arginfo_class_ReflectionFunctionAbstract_getParameters, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunctionAbstract, getShortName, arginfo_class_ReflectionFunctionAbstract_getShortName, ZEND_ACC_PUBLIC)
 	ZEND_ME(ReflectionFunctionAbstract, getStartLine, arginfo_class_ReflectionFunctionAbstract_getStartLine, ZEND_ACC_PUBLIC)
