@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- SPL:
+  . Fixed bug GH-25585 (Crash with opcache when SPL instantiates a class whose
+    property defaults use constants). (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
