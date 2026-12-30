@@ -10009,6 +10009,7 @@ static int zend_jit_do_fcall(zend_jit_ctx *jit, const zend_op *opline, const zen
 	const void *exit_addr = NULL;
 	const zend_op *prev_opline;
 	ir_ref rx, func_ref = IR_UNUSED, if_user = IR_UNUSED, user_path = IR_UNUSED;
+	bool func_may_be_copy = false;
 
 	prev_opline = opline - 1;
 	while (prev_opline->opcode == ZEND_EXT_FCALL_BEGIN || prev_opline->opcode == ZEND_TICKS) {
@@ -10040,6 +10041,14 @@ static int zend_jit_do_fcall(zend_jit_ctx *jit, const zend_op *opline, const zen
 		 && !JIT_G(current_frame)->call->func
 		 && zend_jit_may_be_modified(func, op_array)) {
 			call_info = NULL; func = NULL;
+		}
+		if (func
+		 && call_info->caller_init_opline
+		 && call_info->caller_init_opline->opcode == ZEND_INIT_METHOD_CALL) {
+			/* The method found at run time may be a copy of func made during
+			 * inheritance (e.g. to set a different prototype), with its own
+			 * run-time cache. */
+			func_may_be_copy = true;
 		}
 	}
 	if (!func) {
@@ -10194,6 +10203,7 @@ static int zend_jit_do_fcall(zend_jit_ctx *jit, const zend_op *opline, const zen
 				/* recursive call */
 				run_time_cache = ir_LOAD_A(jit_EX(run_time_cache));
 			} else if (func
+			 && !func_may_be_copy
 			 && !(func->op_array.fn_flags & ZEND_ACC_CLOSURE)
 			 && ZEND_MAP_PTR_IS_OFFSET(func->op_array.run_time_cache)) {
 				run_time_cache = ir_LOAD_A(ir_ADD_OFFSET(ir_LOAD_A(jit_CG(map_ptr_base)),
