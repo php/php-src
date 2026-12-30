@@ -250,6 +250,11 @@ PHP                                                                        NEWS
   . Fixed bug GH-26085 (NULL dereference in upload progress when
     session.serialize_handler is invalid). (br1p4v3s1, lazerg)
 
+- SOAP:
+  . Fixed SoapClient writing to the output headers array, which the exception
+    trace shares, after decoding a response header threw an exception.
+    (Valery Ivashchanka)
+
 - SQLite3:
   . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH
     names with open_basedir). (lazerg, br1p4v3s1)
