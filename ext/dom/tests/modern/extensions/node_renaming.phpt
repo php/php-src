@@ -78,7 +78,7 @@ string(1) "x"
 --- rename to "urn:x" "a:foo" ---
 <?xml version="1.0" encoding="UTF-8"?>
 <bar xmlns:a="urn:a">
-    <a:child xmlns:a="urn:x" a:foo="value"/>
+    <a:child xmlns:ns1="urn:x" ns1:foo="value"/>
 </bar>
 string(5) "urn:x"
 string(1) "a"
