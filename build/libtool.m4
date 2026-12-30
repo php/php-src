@@ -326,6 +326,14 @@ AC_DEFUN([_LT_REQUIRED_DARWIN_CHECKS],[
       _LT_AC_TRY_LINK([lt_cv_ld_exported_symbols_list=yes],[lt_cv_ld_exported_symbols_list=no])
    LDFLAGS="$save_LDFLAGS"
     ])
+    # Darwin 20 (macOS 11) and later support dynamic lookup with the compiler's
+    # default deployment target. Keep the legacy fallback for older hosts.
+    case $host_os in
+      darwin[[2-9]][[0-9]]* | darwin[[1-9]][[0-9]][[0-9]]*)
+        _lt_dar_default_target= ;;
+      *)
+        _lt_dar_default_target=10.0 ;;
+    esac
     case $host_os in
     rhapsody* | darwin1.[[0123]])
       _lt_dar_allow_undefined='${wl}-undefined ${wl}suppress' ;;
@@ -335,7 +343,7 @@ AC_DEFUN([_LT_REQUIRED_DARWIN_CHECKS],[
       # if running on 10.5 or later, the deployment target defaults
       # to the OS version, if on x86, and 10.4, the deployment
       # target defaults to 10.4. Don't you love it?
-      case ${MACOSX_DEPLOYMENT_TARGET-10.0},$host in
+      case ${MACOSX_DEPLOYMENT_TARGET-$_lt_dar_default_target},$host in
    10.0,*86*-darwin8*|10.0,*-darwin[[91]]*)
      _lt_dar_allow_undefined='${wl}-undefined ${wl}dynamic_lookup' ;;
    10.[[012]]*)
@@ -5801,18 +5809,14 @@ _LT_EOF
          _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-undefined ${wl}suppress'
          ;;
        *) # Darwin 1.3 on
-         if test -z ${MACOSX_DEPLOYMENT_TARGET} ; then
-           _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-flat_namespace ${wl}-undefined ${wl}suppress'
-         else
-           case ${MACOSX_DEPLOYMENT_TARGET} in
-             10.[[012]])
-               _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-flat_namespace ${wl}-undefined ${wl}suppress'
-               ;;
-             *)
-               _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-undefined ${wl}dynamic_lookup'
-               ;;
-           esac
-         fi
+         case ${MACOSX_DEPLOYMENT_TARGET:-$_lt_dar_default_target} in
+           10.[[012]])
+             _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-flat_namespace ${wl}-undefined ${wl}suppress'
+             ;;
+           *)
+             _LT_AC_TAGVAR(allow_undefined_flag, $1)='${wl}-undefined ${wl}dynamic_lookup'
+             ;;
+         esac
          ;;
       esac
       _LT_AC_TAGVAR(archive_cmds_need_lc, $1)=no
