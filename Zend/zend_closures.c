@@ -211,6 +211,7 @@ ZEND_METHOD(Closure, call)
 				efree(ZEND_MAP_PTR(my_function->op_array.run_time_cache));
 			}
 		}
+		zval_ptr_dtor(&fake_closure->this_ptr);
 		efree_size(fake_closure, sizeof(zend_closure));
 	}
 
@@ -432,6 +433,14 @@ ZEND_METHOD(Closure, getCurrent)
 	}
 
 	zend_object *obj = ZEND_CLOSURE_OBJECT(prev_ex->func);
+	if (!obj->ce) {
+		zend_closure *fake_closure = (zend_closure *) obj;
+		if (Z_ISUNDEF(fake_closure->this_ptr)) {
+			zend_create_closure(&fake_closure->this_ptr, prev_ex->func,
+				prev_ex->func->common.scope, zend_get_called_scope(prev_ex), &prev_ex->This);
+		}
+		obj = Z_OBJ(fake_closure->this_ptr);
+	}
 	RETURN_OBJ_COPY(obj);
 }
 
