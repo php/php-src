@@ -2,7 +2,7 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.7.0alpha1
 - Core:
-  . Fixed bug GH-XXXXX (Memory leak when an ArrayObject is released by the
+  . Fixed bug GH-26626 (Memory leak when an ArrayObject is released by the
     error handler during a write dimension fetch). (Aurelien Pillevesse)
   . A flat unkeyed list assignment from an array literal with one value per
     target, such as [$a, $b] = [$b, $a], no longer builds the array when the
