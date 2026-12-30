@@ -14,8 +14,13 @@
 #ifdef IR_DEBUG
 # include <assert.h>
 # define IR_ASSERT(x) assert(x)
+# define IR_ABORT(msg) do { \
+		fprintf(stderr, "INTERNAL ERROR: %s\n", msg); \
+		abort(); \
+	} while (0)
 #else
 # define IR_ASSERT(x)
+# define IR_ABORT(msg)
 #endif
 
 #ifdef _WIN32
@@ -69,42 +74,42 @@
 
 IR_ALWAYS_INLINE uint8_t ir_rol8(uint8_t op1, uint8_t op2)
 {
-	return (op1 << op2) | (op1 >> (8 - op2));
+	return (op1 << (op2 & 7)) | (op1 >> (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_rol16(uint16_t op1, uint16_t op2)
 {
-	return (op1 << op2) | (op1 >> (16 - op2));
+	return (op1 << (op2 & 15)) | (op1 >> (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_rol32(uint32_t op1, uint32_t op2)
 {
-	return (op1 << op2) | (op1 >> (32 - op2));
+	return (op1 << (op2 & 31)) | (op1 >> (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_rol64(uint64_t op1, uint64_t op2)
 {
-	return (op1 << op2) | (op1 >> (64 - op2));
+	return (op1 << (op2 & 63)) | (op1 >> (-op2 & 63));
 }
 
 IR_ALWAYS_INLINE uint8_t ir_ror8(uint8_t op1, uint8_t op2)
 {
-	return (op1 >> op2) | (op1 << (8 - op2));
+	return (op1 >> (op2 & 7)) | (op1 << (-op2 & 7));
 }
 
 IR_ALWAYS_INLINE uint16_t ir_ror16(uint16_t op1, uint16_t op2)
 {
-	return (op1 >> op2) | (op1 << (16 - op2));
+	return (op1 >> (op2 & 15)) | (op1 << (-op2 & 15));
 }
 
 IR_ALWAYS_INLINE uint32_t ir_ror32(uint32_t op1, uint32_t op2)
 {
-	return (op1 >> op2) | (op1 << (32 - op2));
+	return (op1 >> (op2 & 31)) | (op1 << (-op2 & 31));
 }
 
 IR_ALWAYS_INLINE uint64_t ir_ror64(uint64_t op1, uint64_t op2)
 {
-	return (op1 >> op2) | (op1 << (64 - op2));
+	return (op1 >> (op2 & 63)) | (op1 << (-op2 & 63));
 }
 
 /* Number of trailing zero bits (0x01 -> 0; 0x40 -> 6; 0x00 -> LEN) */
@@ -220,6 +225,37 @@ IR_ALWAYS_INLINE int ir_nlzl(uint64_t num)
 	x = num >> 2;  if (x != 0) {n -=  2; num = x;}
 	x = num >> 1;  if (x != 0) return n - 2;
 	return n - (uint32_t)num;
+#endif
+}
+
+/* Number of bits set */
+IR_ALWAYS_INLINE int ir_popcount(uint32_t num)
+{
+#if (defined(__GNUC__) || __has_builtin(__builtin_popcount))
+	return __builtin_popcount(num);
+#elif defined(_WIN32)
+	return __popcnt(num);
+#else
+	num = num - ((num >> 1) & 0x55555555U);
+	num = (num & 0x33333333U) + ((num >> 2) & 0x33333333U);
+	num = (num + (num >> 4)) & 0x0f0f0f0fU;
+	return (int)((num * 0x01010101U) >> 24);
+#endif
+}
+
+IR_ALWAYS_INLINE int ir_popcountl(uint64_t num)
+{
+#if (defined(__GNUC__) || __has_builtin(__builtin_popcountll))
+	return __builtin_popcountll(num);
+#elif defined(_WIN64)
+	return __popcnt64(num);
+#elif defined(_WIN32)
+	return __popcnt((uint32_t)num) + __popcnt((uint32_t)(num >> 32));
+#else
+	num = num - ((num >> 1) & 0x5555555555555555ULL);
+	num = (num & 0x3333333333333333ULL) + ((num >> 2) & 0x3333333333333333ULL);
+	num = (num + (num >> 4)) & 0x0f0f0f0f0f0f0f0fULL;
+	return (int)((num * 0x0101010101010101ULL) >> 56);
 #endif
 }
 
@@ -1028,6 +1064,7 @@ IR_ALWAYS_INLINE uint64_t ir_fix_int(ir_type type, uint64_t val)
 #define IR_OPND_NUM               0x8U
 #define IR_OPND_OPT               0x9U /* optional number (flags, branch propability, align, size+align) */
 #define IR_OPND_PROTO             0xaU
+#define IR_OPND_OPC               0xbU /* REDUCE opcode */
 
 #define IR_OP_FLAGS(op_flags, op1_flags, op2_flags, op3_flags) \
 	((op_flags) | ((op1_flags) << 20) | ((op2_flags) << 24) | ((op3_flags) << 28))
@@ -1094,6 +1131,7 @@ IR_ALWAYS_INLINE uint32_t ir_insn_len(const ir_insn *insn)
 #define IR_RECURSIVE_TAILCALL  (1<<14)
 #define IR_HAS_MEMCPY          (1<<15)
 #define IR_HAS_LONG_CONSTANTS  (1<<16)
+#define IR_SHARE_EPILOGUE      (1<<17)
 
 /* Temporary: MEM2SSA -> SCCP */
 #define IR_MEM2SSA_VARS        (1<<25)
@@ -1182,6 +1220,14 @@ void ir_iter_add_uses(ir_ctx *ctx, ir_ref ref, ir_bitqueue *worklist);
 void ir_iter_replace(ir_ctx *ctx, ir_ref ref, ir_ref new_ref, ir_bitqueue *worklist);
 void ir_iter_opt(ir_ctx *ctx, ir_bitqueue *worklist);
 void ir_iter_cleanup(ir_ctx *ctx);
+
+IR_ALWAYS_INLINE bool ir_is_dead_load(const ir_ctx *ctx, ir_ref ref)
+{
+	if (ctx->use_lists[ref].count == 1) {
+		return (ir_op_flags[ctx->ir_base[ref].op] & IR_OP_FLAG_NO_SIDE_EFFECT) != 0;
+	}
+	return 0;
+}
 
 /*** IR Basic Blocks info ***/
 #define IR_IS_BB_START(op) \
@@ -1319,6 +1365,8 @@ typedef struct _ir_use_pos       ir_use_pos;
 #define IR_FUSED_USE                     (1<<6)
 #define IR_PHI_USE                       (1<<7)
 
+#define IR_CALL_WITH_ARGS                (1<<8)
+
 #define IR_OP1_MUST_BE_IN_REG            (1<<16)
 #define IR_OP1_SHOULD_BE_IN_REG          (1<<17)
 #define IR_OP1_HINT_TWO_REGS             (1<<18)
@@ -1450,10 +1498,12 @@ typedef uint32_t ir_regset;
 
 #if IR_REGSET_64BIT
 # define IR_REGSET_FIRST(set) ((ir_reg)ir_ntzl(set))
-# define ir_REGSET_LAST(set)  ((ir_reg)(ir_nlzl(set)(set)^63))
+# define IR_REGSET_LAST(set)  ((ir_reg)(ir_nlzl(set)^63))
+# define IR_REGSET_COUNT(set) ((ir_reg)(ir_popcountl(set)))
 #else
 # define IR_REGSET_FIRST(set) ((ir_reg)ir_ntz(set))
 # define IR_REGSET_LAST(set)  ((ir_reg)(ir_nlz(set)^31))
+# define IR_REGSET_COUNT(set) ((ir_reg)(ir_popcount(set)))
 #endif
 
 IR_ALWAYS_INLINE ir_reg ir_regset_pop_first(ir_regset *set)
@@ -1486,6 +1536,9 @@ struct _ir_call_conv_dsc {
 	bool          sysv_varargs: 1;            /* Use SysV varargs ABI */
 	bool          shadow_param_regs: 1;       /* registers for INT and FP parametrs shadow each other */
 	                                          /* (WIN64: 1-st arg is passed in %rcx/%xmm0, 2-nd in %rdx/%xmm1) */
+	bool          preserve_16byte_fp_regs: 1; /* save/restore 16-byte SIMD registera in prologue/epilogue */
+	bool          ext_ret_to_32bit: 1;        /* extend INT return values narrower than 32 bits (Darwin AArch64) */
+	bool          ext_arg_to_32bit: 1;        /* extend INT argument values narrower than 32 bits (Darwin AArch64) */
 	uint8_t       shadow_store_size;          /* reserved stack space to keep arguemnts passed in registers (WIN64) */
 	uint8_t       int_param_regs_count;       /* number of registers for INT parameters */
 	uint8_t       fp_param_regs_count;        /* number of registers for FP parameters */
@@ -1502,9 +1555,28 @@ struct _ir_call_conv_dsc {
 	const int8_t *fp_param_regs;              /* registers for FP parameters */
 	const int8_t *vector_param_regs;          /* registers for SIMD vector parameters */
 	ir_regset     preserved_regs;             /* preserved or callee-saved registers */
+	uint32_t      red_zone;                   /* red zone: amount of stack below sp that may be safely used */
 };
 
 extern const ir_regset ir_scratch_regset[];
+
+# if defined(IR_TARGET_AARCH64)
+extern const ir_regset ir_scratch_simd_regset[];
+
+IR_ALWAYS_INLINE ir_regset ir_get_scratch_regset(ir_type type, int num)
+{
+	if (!IR_IS_TYPE_VECTOR(type) || IR_VECTOR_SIZE(type) <= 8) {
+		return ir_scratch_regset[num];
+	} else {
+		return ir_scratch_simd_regset[num];
+	}
+}
+# else
+IR_ALWAYS_INLINE ir_regset ir_get_scratch_regset(ir_type type, int num)
+{
+	return ir_scratch_regset[num];
+}
+# endif
 #endif
 
 typedef struct _ir_call_conv_dsc ir_call_conv_dsc;
@@ -1570,6 +1642,7 @@ IR_ALWAYS_INLINE int8_t ir_get_alocated_reg(const ir_ctx *ctx, ir_ref ref, int o
 #define IR_MAY_SWAP  (1U<<26) /* Allow swapping operands for better register allocation */
 #define IR_MAY_REUSE (1U<<25) /* Result may reuse register of the source */
 #define IR_TWO_REGS  (1U<<24) /* Result needs two registers (used for 64-bit integers on x86) */
+#define IR_MOVED     (1U<<23) /* Code emmision for OVERFLOW might need to be sunk below STORE */
 
 #define IR_STATIC_ALLOCA   (IR_SKIPPED | IR_FUSED | IR_SIMPLE | IR_ALLOCA)
 

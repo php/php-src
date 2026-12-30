@@ -187,6 +187,10 @@ function intlcal_get_available_locales(): array {}
 
 function intlcal_get(IntlCalendar $calendar, int $field): int|false {}
 
+#if U_ICU_VERSION_MAJOR_NUM >= 73 && (U_ICU_VERSION_MAJOR_NUM >= 75 || !defined(U_FORCE_HIDE_DRAFT_API))
+function intlcal_get_temporal_month_code(IntlCalendar $calendar): string|false {}
+#endif
+
 function intlcal_get_time(IntlCalendar $calendar): float|false {}
 
 function intlcal_set_time(IntlCalendar $calendar, float $timestamp): bool {}
@@ -449,6 +453,8 @@ function grapheme_levenshtein(string $string1, string $string2, int $insertion_c
 
 function grapheme_strrev(string $string): string|false {}
 
+function grapheme_str_pad(string $string, int $length, string $pad_string = " ", int $pad_type = STR_PAD_RIGHT): string|false {}
+
 /** @param int $next */
 function grapheme_extract(string $haystack, int $size, int $type = GRAPHEME_EXTR_COUNT, int $offset = 0, &$next = null): string|false {}
 
@@ -473,6 +479,22 @@ function locale_get_script(string $locale): ?string {}
 
 function locale_get_region(string $locale): ?string {}
 
+function locale_get_iso3_language(string $locale): string {}
+
+function locale_get_iso3_country(string $locale): string {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_languages(): array {}
+
+/**
+ * @return array<int, string>
+ * @refcount 1
+ */
+function locale_get_iso_countries(): array {}
+
 /**
  * @return array<string, string>|false|null
  * @refcount 1
@@ -493,7 +515,7 @@ function locale_get_display_keyword(string $keyword, ?string $displayLocale = nu
 
 function locale_get_display_keyword_value(string $locale, string $keyword, ?string $displayLocale = null): string|false {}
 
-function locale_compose(array $subtags): string|false {}
+function locale_compose(array $subtags, int $flags = 0): string|false {}
 
 function locale_parse(string $locale): ?array {}
 
@@ -512,6 +534,12 @@ function locale_is_right_to_left(string $locale): bool {}
 function locale_add_likely_subtags(string $locale): string|false {}
 
 function locale_minimize_subtags(string $locale): string|false {}
+
+function locale_get_name(string $locale): string|false {}
+
+function locale_get_base_name(string $locale): string|false {}
+
+function locale_get_parent(string $locale): string|false {}
 
 /* msgformat */
 

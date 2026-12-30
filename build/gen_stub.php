@@ -2132,7 +2132,7 @@ OUPUT_EXAMPLE
         $methodSynopsis->appendChild(new DOMText("\n   "));
 
         foreach ($this->attributes as $attribute) {
-            $modifier = $doc->createElement("modifier", "#[\\" . $attribute->class . "]");
+            $modifier = $doc->createElement("modifier", (string) $attribute);
             $modifier->setAttribute("role", "attribute");
             $methodSynopsis->appendChild($modifier);
             $methodSynopsis->appendChild(new DOMText("\n   "));
@@ -2289,6 +2289,7 @@ class EvaluatedValue
         };
 
         $nodeTraverser = new PhpParser\NodeTraverser;
+        $nodeTraverser->addVisitor(new PhpParser\NodeVisitor\CloningVisitor);
         $nodeTraverser->addVisitor($visitor);
         $expr = $nodeTraverser->traverse([$expr])[0];
 
@@ -4059,7 +4060,7 @@ class ClassInfo {
             $ooElement->appendChild(new DOMText("\n$indentation "));
         } elseif ($isMainClass) {
             foreach ($classInfo->attributes as $attribute) {
-                $modifier = $doc->createElement("modifier", "#[\\" . $attribute->class . "]");
+                $modifier = $doc->createElement("modifier", (string) $attribute);
                 $modifier->setAttribute("role", "attribute");
                 $ooElement->appendChild($modifier);
                 $ooElement->appendChild(new DOMText("\n$indentation "));
@@ -6138,6 +6139,11 @@ function replaceMethodSynopses(
             continue;
         }
 
+        // Only function and method pages are regenerated
+        if ($doc->documentElement->nodeName !== "refentry") {
+            continue;
+        }
+
         $methodSynopsisElements = [];
         foreach ($doc->getElementsByTagName("constructorsynopsis") as $element) {
             $methodSynopsisElements[] = $element;
@@ -6165,6 +6171,11 @@ function replaceMethodSynopses(
 
             $funcInfo = $funcMap[$funcName];
             $documentedFuncMap[$funcInfo->name->__toString()] = $funcInfo->name->__toString();
+
+            // Hand-maintained synopses are never regenerated
+            if ($methodSynopsis->getAttribute("condition") === "stub-override") {
+                continue;
+            }
 
             $newMethodSynopsis = $funcInfo->getMethodSynopsisElement($doc);
             if ($newMethodSynopsis === null) {

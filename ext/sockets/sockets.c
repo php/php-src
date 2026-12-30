@@ -280,14 +280,16 @@ static bool php_accept_connect(php_socket *in_sock, php_socket *out_sock, struct
 	out_sock->bsd_socket = accept4(in_sock->bsd_socket, la, la_len, flags);
 
 	if (IS_INVALID_SOCKET(out_sock)) {
-		PHP_SOCKET_ERROR(out_sock, "unable to accept incoming connection", errno);
+		PHP_SOCKET_ERROR(in_sock, "unable to accept incoming connection", errno);
 		return false;
 	}
+
+	out_sock->blocking = in_sock->blocking;
 #else
 	out_sock->bsd_socket = accept(in_sock->bsd_socket, la, la_len);
 
 	if (IS_INVALID_SOCKET(out_sock)) {
-		PHP_SOCKET_ERROR(out_sock, "unable to accept incoming connection", errno);
+		PHP_SOCKET_ERROR(in_sock, "unable to accept incoming connection", errno);
 		return false;
 	}
 
@@ -299,7 +301,7 @@ static bool php_accept_connect(php_socket *in_sock, php_socket *out_sock, struct
 	int mode;
 
 	if ((mode = fcntl(out_sock->bsd_socket, F_GETFD)) < 0) {
-		PHP_SOCKET_ERROR(out_sock, "unable to get fcntl mode on the socket", errno);
+		PHP_SOCKET_ERROR(in_sock, "unable to get fcntl mode on the socket", errno);
 		return false;
 	}
 
@@ -307,15 +309,24 @@ static bool php_accept_connect(php_socket *in_sock, php_socket *out_sock, struct
 
 	if (mode != cloexec) {
 		if (fcntl(out_sock->bsd_socket, F_SETFD, cloexec) < 0) {
-			PHP_SOCKET_ERROR(out_sock, "unable to set cloexec mode on the socket", errno);
+			PHP_SOCKET_ERROR(in_sock, "unable to set cloexec mode on the socket", errno);
 			return false;
 		}
 	}
+
+	/* the accepted descriptor may inherit O_NONBLOCK from the listener */
+	if ((mode = fcntl(out_sock->bsd_socket, F_GETFL)) < 0) {
+		PHP_SOCKET_ERROR(out_sock, "unable to get fcntl mode on the socket", errno);
+		return 0;
+	}
+
+	out_sock->blocking = !(mode & O_NONBLOCK);
+#else
+	out_sock->blocking = in_sock->blocking;
 #endif
 #endif
 
 	out_sock->error = 0;
-	out_sock->blocking = 1;
 	out_sock->type = la->sa_family;
 
 	return true;
@@ -883,6 +894,8 @@ PHP_FUNCTION(socket_close)
 		}
 	}
 
+	/* Release the stream resource, it would stay in the resource list otherwise */
+	zval_ptr_dtor(&socket->zstream);
 	ZVAL_UNDEF(&socket->zstream);
 	socket->bsd_socket = -1;
 }
@@ -1240,6 +1253,11 @@ PHP_FUNCTION(socket_connect)
 			sin6.sin6_family = AF_INET6;
 			sin6.sin6_port   = htons((unsigned short int)port);
 
+			if (zend_str_has_nul_byte(addr)) {
+				zend_argument_value_error(2, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
+
 			if (! php_set_inet6_addr(&sin6, addr, php_sock)) {
 				RETURN_FALSE;
 			}
@@ -1258,6 +1276,11 @@ PHP_FUNCTION(socket_connect)
 
 			sin.sin_family = AF_INET;
 			sin.sin_port   = htons((unsigned short int)port);
+
+			if (zend_str_has_nul_byte(addr)) {
+				zend_argument_value_error(2, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
 
 			if (! php_set_inet_addr(&sin, addr, php_sock)) {
 				RETURN_FALSE;
@@ -1365,6 +1388,11 @@ PHP_FUNCTION(socket_bind)
 				sa->sin_family = AF_INET;
 				sa->sin_port = htons((unsigned short) objint);
 
+				if (zend_str_has_nul_byte(addr)) {
+					zend_argument_value_error(2, "must not contain any null bytes");
+					RETURN_THROWS();
+				}
+
 				if (! php_set_inet_addr(sa, addr, php_sock)) {
 					RETURN_FALSE;
 				}
@@ -1379,6 +1407,11 @@ PHP_FUNCTION(socket_bind)
 
 				sa->sin6_family = AF_INET6;
 				sa->sin6_port = htons((unsigned short) objint);
+
+				if (zend_str_has_nul_byte(addr)) {
+					zend_argument_value_error(2, "must not contain any null bytes");
+					RETURN_THROWS();
+				}
 
 				if (! php_set_inet6_addr(sa, addr, php_sock)) {
 					RETURN_FALSE;
@@ -1770,6 +1803,11 @@ PHP_FUNCTION(socket_sendto)
 			sin.sin_family = AF_INET;
 			sin.sin_port = htons((unsigned short) port);
 
+			if (zend_str_has_nul_byte(addr)) {
+				zend_argument_value_error(5, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
+
 			if (! php_set_inet_addr(&sin, addr, php_sock)) {
 				RETURN_FALSE;
 			}
@@ -1786,6 +1824,11 @@ PHP_FUNCTION(socket_sendto)
 			memset(&sin6, 0, sizeof(sin6));
 			sin6.sin6_family = AF_INET6;
 			sin6.sin6_port = htons((unsigned short) port);
+
+			if (zend_str_has_nul_byte(addr)) {
+				zend_argument_value_error(5, "must not contain any null bytes");
+				RETURN_THROWS();
+			}
 
 			if (! php_set_inet6_addr(&sin6, addr, php_sock)) {
 				RETURN_FALSE;
@@ -2810,9 +2853,9 @@ PHP_FUNCTION(socket_addrinfo_lookup)
 	php_addrinfo *res;
 
 	ZEND_PARSE_PARAMETERS_START(1, 4)
-		Z_PARAM_STR(hostname)
+		Z_PARAM_PATH_STR(hostname)
 		Z_PARAM_OPTIONAL
-		Z_PARAM_STR_OR_NULL(service)
+		Z_PARAM_PATH_STR_OR_NULL(service)
 		Z_PARAM_ARRAY(zhints)
 		Z_PARAM_ZVAL_OR_NULL(error_code)
 	ZEND_PARSE_PARAMETERS_END();

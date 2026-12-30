@@ -593,7 +593,7 @@ static void _const_string(smart_str *str, const zend_string *name, const zval *v
 	} else if (Z_TYPE_P(value) == IS_STRING) {
 		smart_str_append(str, Z_STR_P(value));
 	} else if (Z_TYPE_P(value) == IS_DOUBLE) {
-		smart_str_append_double(str, Z_DVAL_P(value), (int) EG(precision), false);
+		smart_str_append_double(str, Z_DVAL_P(value), /* precision */ -1, /* zero_fraction */ true);
 	} else if (Z_TYPE_P(value) == IS_FALSE) {
 		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_FALSE));
 	} else if (Z_TYPE_P(value) == IS_TRUE) {
@@ -633,7 +633,7 @@ static void _class_const_string(smart_str *str, const zend_string *name, zend_cl
 	} else if (Z_TYPE(c->value) == IS_OBJECT) {
 		smart_str_appends(str, "Object");
 	} else if (Z_TYPE(c->value) == IS_DOUBLE) {
-		smart_str_append_double(str, Z_DVAL(c->value), (int) EG(precision), false);
+		smart_str_append_double(str, Z_DVAL(c->value), /* precision */ -1, /* zero_fraction */ true);
 	} else if (Z_TYPE(c->value) == IS_FALSE) {
 		smart_str_append(str, ZSTR_KNOWN(ZEND_STR_FALSE));
 	} else if (Z_TYPE(c->value) == IS_TRUE) {
@@ -710,7 +710,9 @@ static zval *get_default_from_recv(const zend_op_array *op_array, uint32_t offse
 }
 
 static void format_default_value(smart_str *str, const zval *value) {
-	if (smart_str_append_zval(str, value, SIZE_MAX) == SUCCESS) {
+	if (Z_TYPE_P(value) == IS_DOUBLE) {
+		smart_str_append_double(str, Z_DVAL_P(value), /* precision */ -1, /* zero_fraction */ true);
+	} else if (smart_str_append_zval(str, value, SIZE_MAX) == SUCCESS) {
 		/* Nothing to do. */
 	} else if (Z_TYPE_P(value) == IS_ARRAY) {
 		bool is_list = zend_array_is_list(Z_ARRVAL_P(value));
@@ -1256,7 +1258,7 @@ static void _extension_string(smart_str *str, const zend_module_entry *module) /
 
 /* {{{ reflection_attribute_factory */
 static void reflection_attribute_factory(zval *object, HashTable *attributes, zend_attribute *data,
-		zend_class_entry *scope, uint32_t target, zend_string *filename)
+		zend_class_entry *scope, uint32_t target, zend_string *filename, const zval *closure_object)
 {
 	object_init_ex(object, reflection_attribute_ptr);
 	reflection_object *intern = Z_REFLECTION_P(object);
@@ -1268,12 +1270,17 @@ static void reflection_attribute_factory(zval *object, HashTable *attributes, ze
 	reference->target = target;
 	intern->ptr = reference;
 	intern->ref_type = REF_TYPE_ATTRIBUTE;
+	/* The attributes of a closure are freed together with its op_array. */
+	if (closure_object) {
+		ZVAL_OBJ_COPY(&intern->obj, Z_OBJ_P(closure_object));
+	}
 	ZVAL_STR_COPY(reflection_prop_name(Z_OBJ_P(object)), data->name);
 }
 /* }}} */
 
 static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_entry *scope,
-		uint32_t offset, uint32_t target, zend_string *name, const zend_class_entry *base, zend_string *filename) /* {{{ */
+		uint32_t offset, uint32_t target, zend_string *name, const zend_class_entry *base, zend_string *filename,
+		const zval *closure_object) /* {{{ */
 {
 	ZEND_ASSERT(attributes != NULL);
 	zval tmp;
@@ -1284,7 +1291,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 
 		ZEND_HASH_PACKED_FOREACH_PTR(attributes, zend_attribute *attr) {
 			if (attr->offset == offset && zend_string_equals(attr->lcname, filter)) {
-				reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename);
+				reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename, closure_object);
 				add_next_index_zval(ret, &tmp);
 			}
 		} ZEND_HASH_FOREACH_END();
@@ -1316,7 +1323,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 			}
 		}
 
-		reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename);
+		reflection_attribute_factory(&tmp, attributes, attr, scope, target, filename, closure_object);
 		add_next_index_zval(ret, &tmp);
 	} ZEND_HASH_FOREACH_END();
 
@@ -1325,7 +1332,7 @@ static zend_result read_attributes(zval *ret, HashTable *attributes, zend_class_
 /* }}} */
 
 static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attributes,
-		uint32_t offset, zend_class_entry *scope, uint32_t target, zend_string *filename) /* {{{ */
+		uint32_t offset, zend_class_entry *scope, uint32_t target, zend_string *filename, const zval *closure_object) /* {{{ */
 {
 	zend_string *name = NULL;
 	zend_long flags = 0;
@@ -1358,7 +1365,7 @@ static void reflect_attributes(INTERNAL_FUNCTION_PARAMETERS, HashTable *attribut
 
 	array_init(return_value);
 
-	if (FAILURE == read_attributes(return_value, attributes, scope, offset, target, name, base, filename)) {
+	if (FAILURE == read_attributes(return_value, attributes, scope, offset, target, name, base, filename, closure_object)) {
 		RETURN_THROWS();
 	}
 }
@@ -2016,7 +2023,8 @@ ZEND_METHOD(ReflectionFunctionAbstract, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		fptr->common.attributes, 0, fptr->common.scope, target,
-		fptr->type == ZEND_USER_FUNCTION ? fptr->op_array.filename : NULL);
+		fptr->type == ZEND_USER_FUNCTION ? fptr->op_array.filename : NULL,
+		Z_ISUNDEF(intern->obj) ? NULL : &intern->obj);
 }
 /* }}} */
 
@@ -2818,7 +2826,8 @@ ZEND_METHOD(ReflectionParameter, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		attributes, param->offset + 1, scope, ZEND_ATTRIBUTE_TARGET_PARAMETER,
-		param->fptr->type == ZEND_USER_FUNCTION ? param->fptr->op_array.filename : NULL);
+		param->fptr->type == ZEND_USER_FUNCTION ? param->fptr->op_array.filename : NULL,
+		Z_ISUNDEF(intern->obj) ? NULL : &intern->obj);
 }
 
 /* {{{ Returns the index of the parameter, starting from 0 */
@@ -3794,6 +3803,18 @@ ZEND_METHOD(ReflectionClassConstant, __construct)
 		RETURN_THROWS();
 	}
 
+	if (instanceof_function(Z_OBJCE_P(object), reflection_enum_unit_case_ptr)) {
+		if (!(ZEND_CLASS_CONST_FLAGS(constant) & ZEND_CLASS_CONST_IS_CASE)) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS is not a case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+
+		if (instanceof_function(Z_OBJCE_P(object), reflection_enum_backed_case_ptr) && constant->ce->enum_backing_type == IS_UNDEF) {
+			zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %pS::%pS is not a backed case", constant->ce->name, constname);
+			RETURN_THROWS();
+		}
+	}
+
 	if (intern->ptr) {
 		zval_ptr_dtor(reflection_prop_name(Z_OBJ_P(object)));
 		zval_ptr_dtor(reflection_prop_class(Z_OBJ_P(object)));
@@ -3997,7 +4018,7 @@ ZEND_METHOD(ReflectionClassConstant, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ref->attributes, 0, ref->ce, ZEND_ATTRIBUTE_TARGET_CLASS_CONST,
-		ref->ce->type == ZEND_USER_CLASS ? ref->ce->info.user.filename : NULL);
+		ref->ce->type == ZEND_USER_CLASS ? ref->ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -4222,21 +4243,12 @@ ZEND_METHOD(ReflectionClass, setStaticPropertyValue)
 		RETURN_THROWS();
 	}
 
-	if (Z_ISREF_P(variable_ptr)) {
-		zend_reference *ref = Z_REF_P(variable_ptr);
-		variable_ptr = Z_REFVAL_P(variable_ptr);
-
-		if (!zend_verify_ref_assignable_zval(ref, value, false)) {
-			return;
-		}
-	}
-
 	if (ZEND_TYPE_IS_SET(prop_info->type) && !zend_verify_property_type(prop_info, value, false)) {
 		return;
 	}
 
-	zval_ptr_dtor(variable_ptr);
-	ZVAL_COPY(variable_ptr, value);
+	Z_TRY_ADDREF_P(value);
+	zend_assign_to_variable(variable_ptr, value, IS_TMP_VAR, 0);
 
 }
 /* }}} */
@@ -4398,7 +4410,7 @@ ZEND_METHOD(ReflectionClass, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ce->attributes, 0, ce, ZEND_ATTRIBUTE_TARGET_CLASS,
-		ce->type == ZEND_USER_CLASS ? ce->info.user.filename : NULL);
+		ce->type == ZEND_USER_CLASS ? ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -6370,7 +6382,7 @@ ZEND_METHOD(ReflectionProperty, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		ref->prop->attributes, 0, ref->prop->ce, ZEND_ATTRIBUTE_TARGET_PROPERTY,
-		ref->prop->ce->type == ZEND_USER_CLASS ? ref->prop->ce->info.user.filename : NULL);
+		ref->prop->ce->type == ZEND_USER_CLASS ? ref->prop->ce->info.user.filename : NULL, NULL);
 }
 /* }}} */
 
@@ -7755,20 +7767,6 @@ ZEND_METHOD(ReflectionEnum, getBackingType)
 ZEND_METHOD(ReflectionEnumUnitCase, __construct)
 {
 	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (!(ZEND_CLASS_CONST_FLAGS(ref) & ZEND_CLASS_CONST_IS_CASE)) {
-		const zval *case_name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Constant %pS::%pS is not a case", ref->ce->name, Z_STR_P(case_name));
-		RETURN_THROWS();
-	}
 }
 
 ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
@@ -7784,21 +7782,7 @@ ZEND_METHOD(ReflectionEnumUnitCase, getEnum)
 
 ZEND_METHOD(ReflectionEnumBackedCase, __construct)
 {
-	ZEND_MN(ReflectionEnumUnitCase___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
-	if (EG(exception)) {
-		RETURN_THROWS();
-	}
-
-	const reflection_object *intern;
-	const zend_class_constant *ref;
-
-	GET_REFLECTION_OBJECT_PTR(ref);
-
-	if (ref->ce->enum_backing_type == IS_UNDEF) {
-		const zval *case_name = reflection_prop_name(Z_OBJ_P(ZEND_THIS));
-		zend_throw_exception_ex(reflection_exception_ptr, 0, "Enum case %pS::%pS is not a backed case", ref->ce->name, Z_STR_P(case_name));
-		RETURN_THROWS();
-	}
+	ZEND_MN(ReflectionClassConstant___construct)(INTERNAL_FUNCTION_PARAM_PASSTHRU);
 }
 
 ZEND_METHOD(ReflectionEnumBackedCase, getBackingValue)
@@ -8159,7 +8143,7 @@ ZEND_METHOD(ReflectionConstant, getAttributes)
 
 	reflect_attributes(INTERNAL_FUNCTION_PARAM_PASSTHRU,
 		const_->attributes, zend_constant_attributes_offset(const_), NULL, ZEND_ATTRIBUTE_TARGET_CONST,
-		const_->filename);
+		const_->filename, NULL);
 }
 
 ZEND_METHOD(ReflectionConstant, __toString)

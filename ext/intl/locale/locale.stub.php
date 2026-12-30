@@ -24,6 +24,8 @@ class Locale
     public const string GRANDFATHERED_LANG_TAG = UNKNOWN;
     /** @cvalue LOC_PRIVATE_TAG */
     public const string PRIVATE_TAG = UNKNOWN;
+    /** @cvalue LOC_COMPOSE_ADD_KEYWORDS */
+    public const int COMPOSE_ADD_KEYWORDS = UNKNOWN;
 
     /**
      * @tentative-return-type
@@ -54,6 +56,24 @@ class Locale
      * @alias locale_get_region
      */
     public static function getRegion(string $locale): ?string {}
+
+    /** @alias locale_get_iso3_language */
+    public static function getISO3Language(string $locale): string {}
+
+    /** @alias locale_get_iso3_country */
+    public static function getISO3Country(string $locale): string {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_languages
+     */
+    public static function getISOLanguages(): array {}
+
+    /**
+     * @return array<int, string>
+     * @alias locale_get_iso_countries
+     */
+    public static function getISOCountries(): array {}
 
     /**
      * @return array<string, string>|false|null
@@ -106,7 +126,7 @@ class Locale
      * @tentative-return-type
      * @alias locale_compose
      */
-    public static function composeLocale(array $subtags): string|false {}
+    public static function composeLocale(array $subtags, int $flags = 0): string|false {}
 
     /**
      * @tentative-return-type
@@ -158,4 +178,13 @@ class Locale
      * @alias locale_minimize_subtags
      */
     public static function minimizeSubtags(string $locale): string|false {}
+
+    /** @alias locale_get_name */
+    public static function getName(string $locale): string|false {}
+
+    /** @alias locale_get_base_name */
+    public static function getBaseName(string $locale): string|false {}
+
+    /** @alias locale_get_parent */
+    public static function getParent(string $locale): string|false {}
 }

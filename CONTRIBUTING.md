@@ -34,6 +34,13 @@ had several contributions accepted, commit privileges are often quickly granted.
 PHP welcomes pull requests to [add tests](#writing-tests), fix bugs and to
 implement RFCs. Please be sure to include tests as appropriate!
 
+Contributors without write access can have up to five pull requests open at a
+time in `php/php-src`. If you reach the limit, close a pull request you no
+longer need or wait for one to be merged before opening another.
+
+For work in progress, you can open a pull request against your own fork.
+When your changes are ready for review, open one against `php/php-src`.
+
 Before starting work and again before submitting a pull request, search the
 [existing pull requests](https://github.com/php/php-src/pulls?q=is%3Apr),
 including closed ones, for the same issue or change. Check the bug report for
@@ -87,7 +94,8 @@ and build PHP source code. We recommend to look at our
 ## Filing bugs
 
 Bugs can be filed on [GitHub Issues](https://github.com/php/php-src/issues/new/choose).
-If this is the first time you've filed a bug, we suggest reading the
+You must use one of the issue templates or the issue will be automatically
+closed. If this is the first time you've filed a bug, we suggest reading the
 [guide to reporting a bug](https://bugs.php.net/how-to-report.php).
 
 Where possible, please include a self-contained reproduction case!

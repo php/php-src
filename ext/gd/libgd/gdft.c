@@ -864,14 +864,14 @@ BGD_DECLARE(void) gdFontCacheMutexShutdown(void) { gdMutexShutdown(gdFontCacheMu
  */
 BGD_DECLARE(void) gdFontCacheShutdown()
 {
+    gdMutexLock(gdFontCacheMutex);
     if (fontCache) {
-        gdMutexLock(gdFontCacheMutex);
         gdCacheDelete(fontCache);
         /* 2.0.16: Gustavo Scotti: make sure we don't free this twice */
         fontCache = 0;
-        gdMutexUnlock(gdFontCacheMutex);
         FT_Done_FreeType(library);
     }
+    gdMutexUnlock(gdFontCacheMutex);
 }
 
 /**
@@ -1116,14 +1116,15 @@ gdImageStringFTEx(gdImagePtr im, int *brect, int fg, const char *fontlist, doubl
         gdCacheCreate(TWEENCOLORCACHESIZE, tweenColorTest, tweenColorFetch, tweenColorRelease);
 
     /***** initialize font library and font cache on first call ******/
+    gdMutexLock(gdFontCacheMutex);
     if (!fontCache) {
         if (gdFontCacheSetup() != 0) {
             gdCacheDelete(tc_cache);
+            gdMutexUnlock(gdFontCacheMutex);
             return "Failure to initialize font library";
         }
     }
     /*****/
-    gdMutexLock(gdFontCacheMutex);
     /* get the font (via font cache) */
     fontkey.fontlist = fontlist;
     if (strex)
@@ -1133,9 +1134,10 @@ gdImageStringFTEx(gdImagePtr im, int *brect, int fg, const char *fontlist, doubl
     fontkey.library = &library;
     font = (font_t *)gdCacheGet(fontCache, &fontkey);
     if (!font) {
+        char *error = fontCache->error;
         gdCacheDelete(tc_cache);
         gdMutexUnlock(gdFontCacheMutex);
-        return fontCache->error;
+        return error;
     }
     face = font->face;  /* shortcut */
     slot = face->glyph; /* shortcut */

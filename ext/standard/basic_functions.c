@@ -473,6 +473,7 @@ PHP_RSHUTDOWN_FUNCTION(basic) /* {{{ */
 
 	/* Free last http headers */
 	zval_ptr_dtor(&BG(last_http_headers));
+	ZVAL_UNDEF(&BG(last_http_headers));
 
 	BG(page_uid) = -1;
 	BG(page_gid) = -1;
@@ -732,13 +733,9 @@ PHP_FUNCTION(getenv)
 	}
 
 	if (!local_only) {
-		/* SAPI method returns an emalloc()'d string */
-		char *ptr = sapi_getenv(str, str_len);
+		zend_string *ptr = sapi_getenv(str, str_len);
 		if (ptr) {
-			// TODO: avoid reallocation ???
-			RETVAL_STRING(ptr);
-			efree(ptr);
-			return;
+			RETURN_STR(ptr);
 		}
 	}
 
@@ -1723,7 +1720,7 @@ PHPAPI bool register_user_shutdown_function(const char *function_name, size_t fu
 	}
 
 	zend_hash_str_update_mem(BG(user_shutdown_function_names), function_name, function_len, shutdown_function_entry, sizeof(php_shutdown_function_entry));
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -1733,7 +1730,7 @@ PHPAPI bool remove_user_shutdown_function(const char *function_name, size_t func
 		return zend_hash_str_del(BG(user_shutdown_function_names), function_name, function_len) != FAILURE;
 	}
 
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -2563,10 +2560,6 @@ PHP_FUNCTION(parse_ini_string)
 	if (UNEXPECTED(scanner_mode != ZEND_INI_SCANNER_NORMAL && scanner_mode != ZEND_INI_SCANNER_RAW && scanner_mode != ZEND_INI_SCANNER_TYPED)) {
 		zend_argument_value_error(3, "must be one of INI_SCANNER_NORMAL, INI_SCANNER_RAW, or INI_SCANNER_TYPED");
 		RETURN_THROWS();
-	}
-
-	if (INT_MAX - str_len < ZEND_MMAP_AHEAD) {
-		RETVAL_FALSE;
 	}
 
 	/* Set callback function */

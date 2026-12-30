@@ -11,8 +11,10 @@ include 'skipif-nocaddy.inc';
 --FILE--
 <?php
 
+include __DIR__ . "/caddy.inc";
+
 $ch = curl_init();
-curl_setopt($ch, CURLOPT_URL, "https://localhost/http-basic-auth");
+curl_setopt($ch, CURLOPT_URL, caddy_url("/http-basic-auth"));
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, 1);
 
 $info = curl_getinfo($ch);

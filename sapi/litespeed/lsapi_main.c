@@ -74,13 +74,6 @@ static char * argv0 = NULL;
 static int  engine = 1;
 static int  parse_user_ini   = 0;
 
-#ifdef ZTS
-zend_compiler_globals    *compiler_globals;
-zend_executor_globals    *executor_globals;
-php_core_globals         *core_globals;
-sapi_globals_struct      *sapi_globals;
-#endif
-
 zend_module_entry litespeed_module_entry;
 
 static void init_sapi_from_env(sapi_module_struct *sapi_module)
@@ -131,13 +124,16 @@ static void sapi_lsapi_ini_defaults(HashTable *configuration_hash)
 /* {{{ sapi_lsapi_ub_write */
 static size_t sapi_lsapi_ub_write(const char *str, size_t str_length)
 {
-    int ret;
-    int remain;
+    ssize_t ret;
+    size_t remain;
     if ( lsapi_mode ) {
-        ret  = LSAPI_Write( str, str_length );
-        if ( ret < str_length ) {
+        ret = LSAPI_Write( str, str_length );
+        if ( ret < 0 ) {
             php_handle_aborted_connection();
-            return str_length - ret;
+            return 0;
+        } else if ( (size_t) ret < str_length ) {
+            php_handle_aborted_connection();
+            return (size_t) ret;
         }
     } else {
         remain = str_length;
@@ -184,13 +180,15 @@ static int sapi_lsapi_deactivate(void)
 
 
 /* {{{ sapi_lsapi_getenv */
-static char *sapi_lsapi_getenv(const char * name, size_t name_len )
+static zend_string *sapi_lsapi_getenv(const char * name, size_t name_len )
 {
+    char *var = NULL;
     if ( lsapi_mode ) {
-        return LSAPI_GetEnv( name );
+        var = LSAPI_GetEnv( name );
     } else {
-        return getenv( name );
+        var = getenv( name ); /* XXX: Should a SAPI just reflect getenv? */
     }
+    return var ? zend_string_init( var, strlen( var ), 0 ) : NULL;
 }
 /* }}} */
 
@@ -538,8 +536,9 @@ static int lsapi_activate_user_ini(void);
 
 static int sapi_lsapi_activate(void)
 {
-    char *path, *server_name;
-    size_t path_len, server_name_len;
+    char *path;
+    zend_string *server_name;
+    size_t path_len;
 
     /* PATH_TRANSLATED should be defined at this stage but better safe than sorry :) */
     if (!SG(request_info).path_translated) {
@@ -550,11 +549,10 @@ static int sapi_lsapi_activate(void)
         server_name = sapi_lsapi_getenv("SERVER_NAME", 0);
         /* SERVER_NAME should also be defined at this stage..but better check it anyway */
         if (server_name) {
-                server_name_len = strlen(server_name);
-                server_name = estrndup(server_name, server_name_len);
-                zend_str_tolower(server_name, server_name_len);
-                php_ini_activate_per_host_config(server_name, server_name_len);
-                efree(server_name);
+                zend_string *lowered = zend_string_tolower(server_name);
+                php_ini_activate_per_host_config(ZSTR_VAL(lowered), ZSTR_LEN(lowered));
+                zend_string_release(lowered);
+                zend_string_release(server_name);
         }
     }
 
@@ -909,7 +907,7 @@ static void walk_down_the_path(char* path_start,
 typedef struct {
     char *path;
     uint32_t path_len;
-    char *doc_root;
+    zend_string *doc_root;
     user_config_cache_entry *entry;
 } _lsapi_activate_user_ini_ctx;
 
@@ -933,7 +931,7 @@ static int lsapi_activate_user_ini_basic_checks(_lsapi_activate_user_ini_ctx *ct
     }
 
     ctx->doc_root = sapi_lsapi_getenv("DOCUMENT_ROOT", 0);
-    DEBUG_MESSAGE("doc_root: %s", ctx->doc_root);
+    DEBUG_MESSAGE("doc_root: %s", ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : "(none)");
 
     if (*fn_next) {
         rc = (*fn_next)(ctx, fn_next + 1);
@@ -1029,25 +1027,26 @@ static int lsapi_activate_user_ini_walk_down_the_path(_lsapi_activate_user_ini_c
                                                       void* next)
 {
     time_t request_time = sapi_get_request_time();
+    char *doc_root = ctx->doc_root ? ZSTR_VAL(ctx->doc_root) : NULL;
     uint32_t docroot_len;
     int rc = SUCCESS;
     fn_activate_user_ini_chain_t *fn_next = next;
 
     if (!ctx->entry->expires || request_time > ctx->entry->expires)
     {
-        docroot_len = ctx->doc_root && ctx->doc_root[0]
-                    ? pathlen_without_trailing_slash(ctx->doc_root)
+        docroot_len = doc_root && doc_root[0]
+                    ? pathlen_without_trailing_slash(doc_root)
                     : 0;
 
         int is_outside_of_docroot = !docroot_len ||
                 ctx->path_len < docroot_len ||
-                strncmp(ctx->path, ctx->doc_root, docroot_len) != 0;
+                strncmp(ctx->path, doc_root, docroot_len) != 0;
 
         if (is_outside_of_docroot) {
             php_parse_user_ini_file(ctx->path, PG(user_ini_filename),
                                     &ctx->entry->user_config);
         } else {
-            walk_down_the_path(ctx->doc_root, ctx->path,
+            walk_down_the_path(doc_root, ctx->path,
                                &walk_down_the_path_callback, ctx);
         }
 
@@ -1079,7 +1078,7 @@ static int lsapi_activate_user_ini_finally(_lsapi_activate_user_ini_ctx *ctx,
 
 static int lsapi_activate_user_ini( void )
 {
-    _lsapi_activate_user_ini_ctx ctx;
+    _lsapi_activate_user_ini_ctx ctx = {0};
     /**
      * The reason to have this function list stacked
      * is each function now can define a scoped destructor.
@@ -1099,7 +1098,11 @@ static int lsapi_activate_user_ini( void )
         NULL
     };
 
-    return fn_chain[0](&ctx, (fn_activate_user_ini_chain_t*)(fn_chain + 1));
+    int ret = fn_chain[0](&ctx, (fn_activate_user_ini_chain_t*)(fn_chain + 1));
+    if (ctx.doc_root) {
+        zend_string_release(ctx.doc_root);
+    }
+    return ret;
 }
 
 
@@ -1473,12 +1476,6 @@ int main( int argc, char * argv[] )
     php_tsrm_startup();
 #endif
 
-#if PHP_MAJOR_VERSION >= 7
-#if defined(ZEND_SIGNALS) || PHP_MINOR_VERSION > 0
-    zend_signal_startup();
-#endif
-#endif
-
     if (argc > 1 ) {
         if ( parse_opt( argc, argv, &climode,
                 &php_ini_path, &php_bind ) == -1 ) {
@@ -1494,11 +1491,6 @@ int main( int argc, char * argv[] )
     sapi_startup(&lsapi_sapi_module);
 
 #ifdef ZTS
-    compiler_globals = ts_resource(compiler_globals_id);
-    executor_globals = ts_resource(executor_globals_id);
-    core_globals = ts_resource(core_globals_id);
-    sapi_globals = ts_resource(sapi_globals_id);
-
     SG(request_info).path_translated = NULL;
 #endif
 
@@ -1690,9 +1682,6 @@ PHP_FUNCTION(litespeed_response_headers)
 	    RETURN_FALSE;
     }
 
-    if (!&SG(sapi_headers).headers) {
-        RETURN_FALSE;
-    }
     array_init(return_value);
 
     h = zend_llist_get_first_ex(&SG(sapi_headers).headers, &pos);

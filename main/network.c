@@ -760,12 +760,21 @@ PHPAPI void php_network_populate_name_from_sockaddr(
 				{
 					struct sockaddr_un *ua = (struct sockaddr_un*)sa;
 
-					if (ua->sun_path[0] == '\0') {
+					/* Only the first sl bytes of sa are initialized by the kernel.
+					 * An unnamed peer (e.g. a client that never bound its socket)
+					 * reports no sun_path at all, so never read beyond sl. */
+					size_t path_offset = offsetof(struct sockaddr_un, sun_path);
+					size_t max_len = sl > path_offset ? sl - path_offset : 0;
+
+					if (max_len == 0) {
+						/* unnamed */
+						*textaddr = ZSTR_EMPTY_ALLOC();
+					} else if (ua->sun_path[0] == '\0') {
 						/* abstract name */
-						int len = sl - sizeof(sa_family_t);
-						*textaddr = zend_string_init((char*)ua->sun_path, len, 0);
+						*textaddr = zend_string_init((char*)ua->sun_path, max_len, 0);
 					} else {
-						int len = strlen(ua->sun_path);
+						const char *nul = memchr(ua->sun_path, '\0', max_len);
+						size_t len = nul ? (size_t)(nul - ua->sun_path) : max_len;
 						*textaddr = zend_string_init((char*)ua->sun_path, len, 0);
 					}
 				}

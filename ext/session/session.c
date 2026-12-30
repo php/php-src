@@ -429,12 +429,19 @@ static zend_long php_session_gc(bool immediate)
 static zend_result php_session_initialize(void)
 {
 	zend_string *val = NULL;
+	bool is_new_id = false;
 
 	PS(session_status) = php_session_active;
 
 	if (!PS(mod)) {
 		PS(session_status) = php_session_disabled;
 		php_error_docref(NULL, E_WARNING, "No storage module chosen - failed to initialize session");
+		return FAILURE;
+	}
+
+	if (!PS(serializer)) {
+		PS(session_status) = php_session_disabled;
+		php_error_docref(NULL, E_WARNING, "No session serializer chosen - failed to initialize session");
 		return FAILURE;
 	}
 
@@ -463,6 +470,7 @@ static zend_result php_session_initialize(void)
 			}
 			return FAILURE;
 		}
+		is_new_id = true;
 		if (PS(use_cookies)) {
 			PS(send_cookie) = true;
 		}
@@ -479,6 +487,7 @@ static zend_result php_session_initialize(void)
 			}
 			return FAILURE;
 		}
+		is_new_id = true;
 		if (PS(use_cookies)) {
 			PS(send_cookie) = true;
 		}
@@ -508,7 +517,8 @@ static zend_result php_session_initialize(void)
 		PS(session_vars) = NULL;
 	}
 	if (val) {
-		if (PS(lazy_write)) {
+		/* A new ID has no stored record yet, so lazy_write must not skip the write */
+		if (PS(lazy_write) && !is_new_id) {
 			PS(session_vars) = zend_string_copy(val);
 		}
 		php_session_decode(val);
@@ -1098,16 +1108,18 @@ PS_SERIALIZER_DECODE_FUNC(php_serialize)
 	result = php_var_unserialize(
 		&session_vars, (const unsigned char **)&val, (const unsigned char *)endptr, &var_hash);
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
+	if (result) {
+		const zval *data = &session_vars;
+		ZVAL_DEREF(data);
+		result = Z_TYPE_P(data) == IS_ARRAY;
+	}
 	if (!result) {
 		zval_ptr_dtor(&session_vars);
-		ZVAL_NULL(&session_vars);
+		array_init(&session_vars);
 	}
 
 	if (!Z_ISUNDEF(PS(http_session_vars))) {
 		zval_ptr_dtor(&PS(http_session_vars));
-	}
-	if (Z_TYPE(session_vars) == IS_NULL) {
-		array_init(&session_vars);
 	}
 	ZVAL_NEW_REF(&PS(http_session_vars), &session_vars);
 	Z_ADDREF_P(&PS(http_session_vars));
@@ -3435,16 +3447,14 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 		case MULTIPART_EVENT_END: {
 			const multipart_event_end *data = event_data;
 
-			if (Z_TYPE(progress->sid) && progress->key.s) {
+			if (Z_TYPE(progress->sid) && progress->key.s && !Z_ISUNDEF(progress->data)) {
 				if (PS(rfc1867_cleanup)) {
 					php_session_rfc1867_cleanup(progress);
 				} else {
-					if (!Z_ISUNDEF(progress->data)) {
-						SEPARATE_ARRAY(&progress->data);
-						add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
-						Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
-						php_session_rfc1867_update(progress, true);
-					}
+					SEPARATE_ARRAY(&progress->data);
+					add_assoc_bool_ex(&progress->data, ZEND_STRL("done"), true);
+					Z_LVAL_P(progress->post_bytes_processed) = data->post_bytes_processed;
+					php_session_rfc1867_update(progress, true);
 				}
 				php_rshutdown_session_globals();
 			}
@@ -3472,7 +3482,7 @@ static zend_result php_session_rfc1867_callback(unsigned int event, void *event_
 	return retval;
 }
 
-PHP_CINIT_FUNCTION(session)
+static PHP_CINIT_FUNCTION(session)
 {
 	/* Give each child a distinct, widely separated GC sequence without requesting new entropy. */
 	uint64_t advance = (uint64_t) getpid() << 32;
@@ -3487,7 +3497,7 @@ zend_module_entry session_module_entry = {
 	PHP_RINIT(session), PHP_RSHUTDOWN(session),
 	PHP_MINFO(session),
 	PHP_SESSION_VERSION,
-	PHP_MODULE_GLOBALS(ps),
+	PHP_MODULE_GLOBALS_EX(ps),
 	PHP_GINIT(ps),
 	NULL,
 	NULL,

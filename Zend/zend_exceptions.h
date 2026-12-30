@@ -25,6 +25,12 @@
 
 BEGIN_EXTERN_C()
 
+typedef struct zend_suppressed_exception {
+	zend_object *exception;
+	const struct _zend_op *opline_before_exception;
+	const struct _zend_op *opline;
+} zend_suppressed_exception;
+
 extern ZEND_API zend_class_entry *zend_ce_throwable;
 extern ZEND_API zend_class_entry *zend_ce_exception;
 extern ZEND_API zend_class_entry *zend_ce_error_exception;
@@ -38,6 +44,9 @@ extern ZEND_API zend_class_entry *zend_ce_arithmetic_error;
 extern ZEND_API zend_class_entry *zend_ce_division_by_zero_error;
 extern ZEND_API zend_class_entry *zend_ce_unhandled_match_error;
 extern ZEND_API zend_class_entry *zend_ce_request_parse_body_exception;
+
+ZEND_API void zend_suppress_exception(zend_suppressed_exception *buf);
+ZEND_API void zend_restore_exception(zend_suppressed_exception *old);
 
 ZEND_API void zend_exception_set_previous(zend_object *exception, zend_object *add_previous);
 
@@ -75,6 +84,7 @@ ZEND_API ZEND_COLD void zend_throw_unwind_exit(void);
 ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
+ZEND_API bool zend_is_uncatchable(const zend_object *ex);
 
 #include "zend_globals.h"
 

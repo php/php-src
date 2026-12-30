@@ -371,7 +371,7 @@ zend_module_entry date_module_entry = {
 	PHP_RSHUTDOWN(date),        /* request shutdown */
 	PHP_MINFO(date),            /* extension info */
 	PHP_DATE_VERSION,                /* extension version */
-	PHP_MODULE_GLOBALS(date),   /* globals descriptor */
+	PHP_MODULE_GLOBALS_EX(date),/* globals descriptor */
 	PHP_GINIT(date),            /* globals ctor */
 	NULL,                       /* globals dtor */
 	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(date), /* post deactivate */
@@ -2432,7 +2432,7 @@ PHPAPI bool php_date_initialize(php_date_obj *dateobj, const char *time_str, siz
 	if (err && err->error_count) {
 		timelib_time_dtor(dateobj->time);
 		dateobj->time = 0;
-		return 0;
+		return false;
 	}
 
 	if (timezone_object) {
@@ -2453,7 +2453,7 @@ PHPAPI bool php_date_initialize(php_date_obj *dateobj, const char *time_str, siz
 				break;
 			default:
 				zend_throw_error(NULL, "The DateTimeZone object has not been correctly initialized by its constructor");
-				return 0;
+				return false;
 		}
 		type = tzobj->type;
 	} else if (dateobj->time->tz_info) {
@@ -2461,7 +2461,7 @@ PHPAPI bool php_date_initialize(php_date_obj *dateobj, const char *time_str, siz
 	} else {
 		tzi = get_timezone_info();
 		if (!tzi) {
-			return 0;
+			return false;
 		}
 	}
 
@@ -2489,7 +2489,7 @@ PHPAPI bool php_date_initialize(php_date_obj *dateobj, const char *time_str, siz
 	 && memcmp(time_str, "now", sizeof("now") - 1) == 0) {
 		timelib_time_dtor(dateobj->time);
 		dateobj->time = now;
-		return 1;
+		return true;
 	}
 
 	options = TIMELIB_NO_CLONE;
@@ -2505,38 +2505,43 @@ PHPAPI bool php_date_initialize(php_date_obj *dateobj, const char *time_str, siz
 
 	timelib_time_dtor(now);
 
-	return 1;
+	return true;
 } /* }}} */
 
-PHPAPI void php_date_initialize_from_ts_long(php_date_obj *dateobj, zend_long sec, int usec) /* {{{ */
+PHPAPI void php_date_initialize_from_ts_sll(php_date_obj *dateobj, timelib_sll sec, int usec) /* {{{ */
 {
 	dateobj->time = timelib_time_ctor();
 	dateobj->time->zone_type = TIMELIB_ZONETYPE_OFFSET;
 
-	timelib_unixtime2gmt(dateobj->time, (timelib_sll)sec);
+	timelib_unixtime2gmt(dateobj->time, sec);
 	timelib_update_ts(dateobj->time, NULL);
 	php_date_set_time_fraction(dateobj->time, usec);
+} /* }}} */
+
+PHPAPI void php_date_initialize_from_ts_long(php_date_obj *dateobj, zend_long sec, int usec) /* {{{ */
+{
+	php_date_initialize_from_ts_sll(dateobj, (timelib_sll)sec, usec);
 } /* }}} */
 
 PHPAPI bool php_date_initialize_from_ts_double(php_date_obj *dateobj, double ts) /* {{{ */
 {
 	double sec_dval = trunc(ts);
-	zend_long sec;
+	timelib_sll sec;
 	int usec;
 
-	if (UNEXPECTED(isnan(sec_dval) || !PHP_DATE_DOUBLE_FITS_LONG(sec_dval))) {
+	if (UNEXPECTED(isnan(sec_dval) || !PHP_DATE_DOUBLE_FITS_SLL(sec_dval))) {
 		zend_argument_error(
 			date_ce_date_range_error,
 			1,
-			"must be a finite number between " TIMELIB_LONG_FMT " and " TIMELIB_LONG_FMT ".999999, %g given",
-			TIMELIB_LONG_MIN,
-			TIMELIB_LONG_MAX,
+			"must be a finite number between " PHP_DATE_SLL_FMT " and " PHP_DATE_SLL_FMT ".999999, %g given",
+			INT64_MIN,
+			INT64_MAX,
 			ts
 		);
 		return false;
 	}
 
-	sec = (zend_long)sec_dval;
+	sec = (timelib_sll)sec_dval;
 	usec = (int) round(fmod(ts, 1) * 1000000);
 
 	if (UNEXPECTED(abs(usec) == 1000000)) {
@@ -2545,13 +2550,13 @@ PHPAPI bool php_date_initialize_from_ts_double(php_date_obj *dateobj, double ts)
 	}
 
 	if (UNEXPECTED(usec < 0)) {
-		if (UNEXPECTED(sec == TIMELIB_LONG_MIN)) {
+		if (UNEXPECTED(sec == INT64_MAX)) {
 			zend_argument_error(
 				date_ce_date_range_error,
 				1,
-				"must be a finite number between " TIMELIB_LONG_FMT " and " TIMELIB_LONG_FMT ".999999, %g given",
-				TIMELIB_LONG_MIN,
-				TIMELIB_LONG_MAX,
+				"must be a finite number between " PHP_DATE_SLL_FMT " and " PHP_DATE_SLL_FMT ".999999, %g given",
+				INT64_MIN,
+				INT64_MAX,
 				ts
 			);
 			return false;
@@ -2561,7 +2566,7 @@ PHPAPI bool php_date_initialize_from_ts_double(php_date_obj *dateobj, double ts)
 		usec = 1000000 + usec;
 	}
 
-	php_date_initialize_from_ts_long(dateobj, sec, usec);
+	php_date_initialize_from_ts_sll(dateobj, sec, usec);
 
 	return true;
 } /* }}} */
@@ -4399,18 +4404,28 @@ PHP_FUNCTION(timezone_transitions_get)
 	} else {
 		for (uint64_t i = begin; i < tzobj->tzi.tz->bit64.timecnt; ++i) {
 			if (tzobj->tzi.tz->trans[i] < timestamp_end) {
-				add(i, tzobj->tzi.tz->trans[i]);
+				if (tzobj->tzi.tz->trans[i] > timestamp_begin) {
+					add(i, tzobj->tzi.tz->trans[i]);
+				}
 			} else {
 				return;
 			}
 		}
 	}
 	if (tzobj->tzi.tz->posix_info && tzobj->tzi.tz->posix_info->dst_end) {
-		timelib_sll start_y, end_y, dummy_m, dummy_d;
+		timelib_sll begin_y, start_y, end_y, dummy_m, dummy_d;
 		timelib_sll last_transition_ts = tzobj->tzi.tz->trans[tzobj->tzi.tz->bit64.timecnt - 1];
+
+		/* Find out the year for given starting timestamp */
+		timelib_unixtime2date(timestamp_begin, &begin_y, &dummy_m, &dummy_d);
 
 		/* Find out year for last transition */
 		timelib_unixtime2date(last_transition_ts, &start_y, &dummy_m, &dummy_d);
+
+		/* If the begin_y is after the last transition start_y, set start_y to begin_y */
+		if (begin_y > start_y) {
+			start_y = begin_y;
+		}
 
 		/* Find out year for final boundary timestamp */
 		timelib_unixtime2date(timestamp_end, &end_y, &dummy_m, &dummy_d);
@@ -4431,6 +4446,9 @@ PHP_FUNCTION(timezone_transitions_get)
 					return;
 				}
 				add_by_index(transitions.types[j], transitions.times[j]);
+				if (ZEND_HAS_OOM()) {
+					return;
+				}
 			}
 		}
 	}

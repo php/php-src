@@ -4,12 +4,6 @@ Bug #58756: w.r.t MessageFormatter
 intl
 --INI--
 date.timezone=America/New_York
---SKIPIF--
-<?php
-if (str_contains(PHP_OS, 'FreeBSD')) {
-    die('xfail Fails on FreeBSD for unknown reason');
-}
-?>
 --FILE--
 <?php
 

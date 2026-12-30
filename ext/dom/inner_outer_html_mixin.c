@@ -213,6 +213,11 @@ static xmlNodePtr dom_html_fragment_parsing_algorithm(dom_object *obj, xmlNodePt
 	lxb_dom_node_t *node = dom_html_fragment_lexbor_parse(document, element, input);
 	xmlNodePtr fragment = NULL;
 	if (node != NULL) {
+		if (context_node->doc->dict == NULL) {
+			context_node->doc->dict = xmlDictCreate();
+			xmlDictSetLimit(context_node->doc->dict, XML_MAX_DICTIONARY_LIMIT);
+		}
+
 		/* node->last_child could be NULL, but that is allowed. */
 		lexbor_libxml2_bridge_status status = lexbor_libxml2_bridge_convert_fragment(node->last_child, context_node->doc, &fragment, true, true, is_template, php_dom_get_private_data(obj));
 		if (UNEXPECTED(status != LEXBOR_LIBXML2_BRIDGE_STATUS_OK)) {

@@ -112,6 +112,7 @@ char pgsql_libpq_version[16];
 
 ZEND_DECLARE_MODULE_GLOBALS(pgsql)
 static PHP_GINIT_FUNCTION(pgsql);
+static PHP_GSHUTDOWN_FUNCTION(pgsql);
 
 static const zend_module_dep pgsql_module_deps[] = {
 	ZEND_MOD_REQUIRED("pcre")
@@ -132,7 +133,7 @@ zend_module_entry pgsql_module_entry = {
 	PHP_PGSQL_VERSION,
 	PHP_MODULE_GLOBALS(pgsql),
 	PHP_GINIT(pgsql),
-	NULL,
+	PHP_GSHUTDOWN(pgsql),
 	NULL,
 	STANDARD_MODULE_PROPERTIES_EX
 };
@@ -168,13 +169,30 @@ static zend_function *pgsql_link_get_constructor(zend_object *object) {
 	return NULL;
 }
 
+static bool php_pgsql_drain_results(PGconn *pgsql)
+{
+	PGresult *result;
+	bool found = false;
+
+	while ((result = PQgetResult(pgsql))) {
+		ExecStatusType status = PQresultStatus(result);
+
+		PQclear(result);
+		found = true;
+
+		/* PQgetResult() returns NULL only after the COPY ends: let an empty PQexec() end it */
+		if (status == PGRES_COPY_IN || status == PGRES_COPY_OUT || status == PGRES_COPY_BOTH) {
+			PQclear(PQexec(pgsql, ""));
+			break;
+		}
+	}
+
+	return found;
+}
+
 static void pgsql_link_free(pgsql_link_handle *link)
 {
-	PGresult *res;
-
-	while ((res = PQgetResult(link->conn))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link->conn);
 	if (!link->persistent) {
 		PQuntrace(link->conn);
 		PQfinish(link->conn);
@@ -222,8 +240,31 @@ static zend_function *pgsql_result_get_constructor(zend_object *object) {
 	return NULL;
 }
 
+static void pgsql_field_names_free(zend_string **names, int num_fields)
+{
+	for (int i = 0; i < num_fields; i++) {
+		zend_string_release_ex(names[i], false);
+	}
+	efree(names);
+}
+
+static zend_string **pgsql_field_names_build(PGresult *result, int num_fields)
+{
+	zend_string **names = safe_emalloc(num_fields, sizeof(zend_string *), 0);
+	for (int i = 0; i < num_fields; i++) {
+		const char *name = PQfname(result, i);
+		names[i] = zend_string_init(name, strlen(name), false);
+		zend_string_hash_val(names[i]);
+	}
+	return names;
+}
+
 static void pgsql_result_free(pgsql_result_handle *pg_result)
 {
+	if (pg_result->field_names) {
+		pgsql_field_names_free(pg_result->field_names, PQnfields(pg_result->result));
+		pg_result->field_names = NULL;
+	}
 	PQclear(pg_result->result);
 	pg_result->result = NULL;
 }
@@ -297,11 +338,8 @@ static void php_pgsql_set_default_link(zend_object *obj)
 static void _close_pgsql_plink(zend_resource *rsrc)
 {
 	PGconn *link = (PGconn *)rsrc->ptr;
-	PGresult *res;
 
-	while ((res = PQgetResult(link))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link);
 	PQfinish(link);
 	PGG(num_persistent)--;
 	PGG(num_links)--;
@@ -356,9 +394,7 @@ static int _rollback_transactions(zval *el)
 		return -1;
 	}
 
-	while ((res = PQgetResult(link))) {
-		PQclear(res);
-	}
+	php_pgsql_drain_results(link);
 	if (PQtransactionStatus(link) != PQTRANS_IDLE) {
 		int orig = PGG(ignore_notices);
 		PGG(ignore_notices) = 1;
@@ -596,14 +632,18 @@ PHP_MINIT_FUNCTION(pgsql)
 	return SUCCESS;
 }
 
+static PHP_GSHUTDOWN_FUNCTION(pgsql)
+{
+	zend_hash_destroy(&pgsql_globals->connections);
+
+	for (size_t i = 0; i < PGSQL_MAX_REGEXES; i++) {
+		zend_string_release_ex(pgsql_globals->regexes[i], true);
+	}
+}
+
 PHP_MSHUTDOWN_FUNCTION(pgsql)
 {
 	UNREGISTER_INI_ENTRIES();
-	zend_hash_destroy(&PGG(connections));
-
-	for (size_t i = 0; i < PGSQL_MAX_REGEXES; i ++)
-		zend_string_release_ex(PGG(regexes[i]), true);
-
 	return SUCCESS;
 }
 
@@ -710,11 +750,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				goto err;
 			}
 			if (connect_type & PGSQL_CONNECT_FORCE_NEW) {
-				PGresult *pg_result;
-
-				while ((pg_result = PQgetResult(le->ptr))) {
-					PQclear(pg_result);
-				}
+				php_pgsql_drain_results(le->ptr);
 				PQreset(le->ptr);
 			}
 			/* ensure that the link did not die */
@@ -950,12 +986,17 @@ static void php_pgsql_get_link_info(INTERNAL_FUNCTION_PARAMETERS, int entry_type
 			break;
 		case PHP_PG_VERSION: {
 			array_init(return_value);
-			char *tmp;
+			const char *tmp;
 			add_assoc_string(return_value, "client", pgsql_libpq_version);
 			add_assoc_long(return_value, "protocol", PQprotocolVersion(pgsql));
-			add_assoc_string(return_value, "server", (char*)PQparameterStatus(pgsql, "server_version"));
+			tmp = PQparameterStatus(pgsql, "server_version");
+			if (tmp) {
+				add_assoc_string(return_value, "server", tmp);
+			} else {
+				add_assoc_null(return_value, "server");
+			}
 
-#define PHP_PQ_COPY_PARAM(_x) tmp = (char*)PQparameterStatus(pgsql, _x); \
+#define PHP_PQ_COPY_PARAM(_x) tmp = PQparameterStatus(pgsql, _x); \
 	if(tmp) add_assoc_string(return_value, _x, tmp); \
 	else add_assoc_null(return_value, _x);
 
@@ -1122,7 +1163,6 @@ PHP_FUNCTION(pg_query)
 	zval *pgsql_link = NULL;
 	char *query;
 	size_t query_len;
-	bool leftover = false;
 	pgsql_link_handle *link;
 	PGconn *pgsql;
 	PGresult *pgsql_result;
@@ -1154,11 +1194,7 @@ PHP_FUNCTION(pg_query)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 	pgsql_result = PQexec(pgsql, query);
@@ -1245,7 +1281,6 @@ PHP_FUNCTION(pg_query_params)
 	zval *pv_param_arr;
 	char *query;
 	size_t query_len;
-	bool leftover = false;
 	int num_params;
 	char **params = NULL;
 	pgsql_link_handle *link;
@@ -1282,11 +1317,7 @@ PHP_FUNCTION(pg_query_params)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 
@@ -1342,7 +1373,6 @@ PHP_FUNCTION(pg_prepare)
 	zval *pgsql_link = NULL;
 	char *query, *stmtname;
 	size_t query_len, stmtname_len;
-	bool leftover = false;
 	PGconn *pgsql;
 	pgsql_link_handle *link;
 	PGresult *pgsql_result;
@@ -1377,11 +1407,7 @@ PHP_FUNCTION(pg_prepare)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 	pgsql_result = PQprepare(pgsql, stmtname, query, 0, NULL);
@@ -1428,7 +1454,6 @@ PHP_FUNCTION(pg_execute)
 	zval *pv_param_arr;
 	char *stmtname;
 	size_t stmtname_len;
-	bool leftover = false;
 	int num_params;
 	char **params = NULL;
 	PGconn *pgsql;
@@ -1465,11 +1490,7 @@ PHP_FUNCTION(pg_execute)
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to blocking mode");
 		RETURN_FALSE;
 	}
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-		leftover = true;
-	}
-	if (leftover) {
+	if (php_pgsql_drain_results(pgsql)) {
 		php_error_docref(NULL, E_NOTICE, "Found results on this connection. Use pg_get_result() to get these results first");
 	}
 
@@ -1951,7 +1972,6 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 	PGresult            *pgsql_result;
 	pgsql_result_handle *pg_result;
 	int             i, num_fields, pgsql_row;
-	char            *field_name;
 
 	if (!row_is_null && row < 0) {
 		zend_argument_value_error(2, "must be greater than or equal to 0");
@@ -1987,30 +2007,33 @@ static bool php_pgsql_fetch_hash(zval *return_value, const zval *result, zend_lo
 		pg_result->row++;
 	}
 
-	array_init(return_value);
-	for (i = 0, num_fields = PQnfields(pgsql_result); i < num_fields; i++) {
+	num_fields = PQnfields(pgsql_result);
+	if ((result_type & PGSQL_ASSOC) && !pg_result->field_names) {
+		pg_result->field_names = pgsql_field_names_build(pgsql_result, num_fields);
+	}
+	zend_string **names = pg_result->field_names;
+
+	array_init_size(return_value, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+	HashTable *ht = Z_ARRVAL_P(return_value);
+	for (i = 0; i < num_fields; i++) {
+		zval zv;
 		if (PQgetisnull(pgsql_result, pgsql_row, i)) {
-			if (result_type & PGSQL_NUM) {
-				add_index_null(return_value, i);
-			}
-			if (result_type & PGSQL_ASSOC) {
-				field_name = PQfname(pgsql_result, i);
-				add_assoc_null(return_value, field_name);
-			}
+			ZVAL_NULL(&zv);
 		} else {
 			const char *element = PQgetvalue(pgsql_result, pgsql_row, i);
-			if (element) {
-				const size_t element_len = strlen(element);
-
-				if (result_type & PGSQL_NUM) {
-					add_index_stringl(return_value, i, element, element_len);
-				}
-
-				if (result_type & PGSQL_ASSOC) {
-					field_name = PQfname(pgsql_result, i);
-					add_assoc_stringl(return_value, field_name, element, element_len);
-				}
+			if (!element) {
+				continue;
 			}
+			ZVAL_STRINGL(&zv, element, strlen(element));
+		}
+		if (result_type & PGSQL_NUM) {
+			zend_hash_index_update(ht, i, &zv);
+			if (result_type & PGSQL_ASSOC) {
+				Z_TRY_ADDREF(zv);
+			}
+		}
+		if (result_type & PGSQL_ASSOC) {
+			zend_symtable_update(ht, names[i], &zv);
 		}
 	}
 	return true;
@@ -3348,9 +3371,7 @@ PHP_FUNCTION(pg_copy_to)
 
 	spprintf(&query, 0, "COPY %s TO STDOUT DELIMITER E'%c' NULL AS E'%s'", ZSTR_VAL(table_name), *ZSTR_VAL(pg_delimiter), pg_null_as);
 
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-	}
+	php_pgsql_drain_results(pgsql);
 	pgsql_result = PQexec(pgsql, query);
 	efree(query);
 
@@ -3460,9 +3481,7 @@ PHP_FUNCTION(pg_copy_from)
 	}
 
 	spprintf(&query, 0, "COPY %s FROM STDIN DELIMITER E'%c' NULL AS E'%s'", ZSTR_VAL(table_name), *ZSTR_VAL(pg_delimiter), pg_null_as);
-	while ((pgsql_result = PQgetResult(pgsql))) {
-		PQclear(pgsql_result);
-	}
+	php_pgsql_drain_results(pgsql);
 	pgsql_result = PQexec(pgsql, query);
 
 	efree(query);
@@ -3833,17 +3852,13 @@ PHP_FUNCTION(pg_connection_reset)
 /* {{{ php_pgsql_flush_query */
 static int php_pgsql_flush_query(PGconn *pgsql)
 {
-	PGresult *res;
-	int leftover = 0;
+	bool leftover;
 
 	if (PQsetnonblocking(pgsql, 1)) {
 		php_error_docref(NULL, E_NOTICE,"Cannot set connection to nonblocking mode");
 		return -1;
 	}
-	while ((res = PQgetResult(pgsql))) {
-		PQclear(res);
-		leftover++;
-	}
+	leftover = php_pgsql_drain_results(pgsql);
 	PQsetnonblocking(pgsql, 0);
 	return leftover;
 }
@@ -3855,7 +3870,6 @@ static void php_pgsql_do_async(INTERNAL_FUNCTION_PARAMETERS, int entry_type)
 	zval *pgsql_link;
 	pgsql_link_handle *link;
 	PGconn *pgsql;
-	PGresult *pgsql_result;
 
 	ZEND_PARSE_PARAMETERS_START(1, 1)
 		Z_PARAM_OBJECT_OF_CLASS(pgsql_link, pgsql_link_ce)
@@ -3896,9 +3910,7 @@ static void php_pgsql_do_async(INTERNAL_FUNCTION_PARAMETERS, int entry_type)
 			if (rc == 0) {
 				zend_error(E_WARNING, "cannot cancel the query: %s", err);
 			}
-			while ((pgsql_result = PQgetResult(pgsql))) {
-				PQclear(pgsql_result);
-			}
+			php_pgsql_drain_results(pgsql);
 			PQfreeCancel(c);
 			break;
 		}
@@ -4389,7 +4401,8 @@ static ssize_t php_pgsql_fd_read(php_stream *stream, char *buf, size_t count) /*
 
 static int php_pgsql_fd_close(php_stream *stream, int close_handle) /* {{{ */
 {
-	return EOF;
+	/* the connection owns the socket, so there is nothing to close here */
+	return 0;
 }
 /* }}} */
 
@@ -6085,7 +6098,6 @@ PHP_FUNCTION(pg_delete)
 PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, long result_type)
 {
 	zval row;
-	char *field_name;
 	size_t num_fields;
 	int pg_numrows, pg_row;
 	uint32_t i;
@@ -6093,31 +6105,36 @@ PHP_PGSQL_API void php_pgsql_result2array(PGresult *pg_result, zval *ret_array, 
 	ZEND_ASSERT(Z_TYPE_P(ret_array) == IS_ARRAY);
 
 	pg_numrows = PQntuples(pg_result);
+	num_fields = PQnfields(pg_result);
+	zend_string **names = (result_type & PGSQL_ASSOC) ? pgsql_field_names_build(pg_result, (int) num_fields) : NULL;
 	for (pg_row = 0; pg_row < pg_numrows; pg_row++) {
-		array_init(&row);
-		for (i = 0, num_fields = PQnfields(pg_result); i < num_fields; i++) {
-			field_name = PQfname(pg_result, i);
+		array_init_size(&row, (result_type & PGSQL_BOTH) == PGSQL_BOTH ? num_fields * 2 : num_fields);
+		HashTable *ht = Z_ARRVAL(row);
+		for (i = 0; i < num_fields; i++) {
+			zval zv;
 			if (PQgetisnull(pg_result, pg_row, i)) {
-				if (result_type & PGSQL_ASSOC) {
-					add_assoc_null(&row, field_name);
-				}
-				if (result_type & PGSQL_NUM) {
-					add_next_index_null(&row);
-				}
+				ZVAL_NULL(&zv);
 			} else {
 				char *element = PQgetvalue(pg_result, pg_row, i);
-				if (element) {
-					const size_t element_len = strlen(element);
-					if (result_type & PGSQL_ASSOC) {
-						add_assoc_stringl(&row, field_name, element, element_len);
-					}
-					if (result_type & PGSQL_NUM) {
-						add_next_index_stringl(&row, element, element_len);
-					}
+				if (!element) {
+					continue;
 				}
+				ZVAL_STRINGL(&zv, element, strlen(element));
+			}
+			if (result_type & PGSQL_ASSOC) {
+				zend_symtable_update(ht, names[i], &zv);
+				if (result_type & PGSQL_NUM) {
+					Z_TRY_ADDREF(zv);
+				}
+			}
+			if (result_type & PGSQL_NUM) {
+				zend_hash_next_index_insert(ht, &zv);
 			}
 		}
 		add_index_zval(ret_array, pg_row, &row);
+	}
+	if (names) {
+		pgsql_field_names_free(names, (int) num_fields);
 	}
 }
 /* }}} */

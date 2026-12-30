@@ -94,13 +94,15 @@ void intl_error_set_custom_msg( intl_error* err, const char* msg)
 	}
 
 	if( !err ) {
+		/* A user error handler called by php_error_docref() may reset the global error */
+		const UErrorCode code = intl_error_get_code(NULL);
 		if (INTL_G(error_level)) {
 			/* Docref will prefix the function/method for us, so use original message */
 			php_error_docref( NULL, INTL_G( error_level ), "%s", msg );
 		}
 		if (INTL_G(use_exceptions)) {
 			/* Use this variant as we have a zend_string already */
-			zend_throw_error_exception(IntlException_ce_ptr, prefixed_message, 0, 0);
+			zend_throw_error_exception(IntlException_ce_ptr, prefixed_message, code, 0);
 		}
 	}
 	if (!err && !(err = intl_g_error_get() )) {

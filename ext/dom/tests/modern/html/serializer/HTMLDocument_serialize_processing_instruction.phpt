@@ -12,4 +12,4 @@ echo $dom->saveHtml();
 
 ?>
 --EXPECT--
-<?target foobaré"&< >
+<?target foobaré"&< ?>

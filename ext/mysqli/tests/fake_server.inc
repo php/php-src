@@ -1423,10 +1423,22 @@ function my_mysqli_test_stmt_response_row_over_read_status(my_mysqli_fake_server
     $conn->read(65536);
 }
 
+function my_mysqli_test_stmt_reprepare_after_failed_prepare(my_mysqli_fake_server_conn $conn): void
+{
+	$conn->send_server_greetings();
+	$conn->read();
+	$conn->send_server_ok();
+	$conn->read();
+	$faulty = $conn->packet_generator->server_stmt_prepare_items_response();
+	$faulty[1]->orig_name_len = '0c';
+	$valid = $conn->packet_generator->server_stmt_prepare_items_response();
+	$valid[0]->statement_id = '02000000';
+	$conn->send($conn->packets_to_bytes([$faulty[0], $faulty[1], ...$valid]), "Stmt prepare items with faulty field, then valid stmt prepare items");
+	$conn->read_packets(3);
+}
+
 function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_conn $conn): void
 {
-	$rh = $conn->packet_generator->server_stmt_execute_items_response();
-
 	$conn->send_server_greetings();
 	$conn->read();
 	$conn->send_server_ok();
@@ -1437,8 +1449,6 @@ function my_mysqli_test_stmt_response_field_len_faulty(my_mysqli_fake_server_con
 	$packets[2]->packet_length = '1f0000';
 	$conn->send($conn->packets_to_bytes($packets), "Stmt prepare items");
 	$conn->read();
-	$conn->send($conn->packets_to_bytes($rh), "Malicious Stmt Response for fields [Extract heap through buffer over-read]");
-	$conn->read(65536);
 }
 
 function my_mysqli_test_stmt_response_field_len_premature(my_mysqli_fake_server_conn $conn): void
@@ -1465,6 +1475,113 @@ function my_mysqli_test_compressed_queries(my_mysqli_fake_server_conn $conn): vo
         $conn->send(substr(pack('V', strlen($ok)), 0, 3) . "\x01\x00\x00\x00" . $ok, "Compressed Server OK");
     }
     $conn->read_compressed_packet();
+}
+
+function my_mysqli_test_stmt_execute_metadata_eof_short(my_mysqli_fake_server_conn $conn): void
+{
+    $rh = $conn->packet_generator->server_stmt_execute_items_response();
+    $rh[2]->packet_length = '040000';
+    $rh[2]->server_status = '02';
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    $conn->send_server_stmt_prepare_items_response();
+    $conn->read();
+    $conn->send($conn->packets_to_bytes(array_slice($rh, 0, 3)), "Stmt Execute metadata with short EOF");
+    $conn->read(65536);
+}
+
+function my_mysqli_test_stmt_execute_metadata_then_close(my_mysqli_fake_server_conn $conn): void
+{
+    $rh = $conn->packet_generator->server_stmt_execute_items_response();
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    $conn->send_server_stmt_prepare_items_response();
+    $conn->read();
+    $conn->send($conn->packets_to_bytes(array_slice($rh, 0, 2)), "Stmt Execute metadata without EOF");
+}
+
+function my_mysqli_test_stmt_prepare_metadata_eof_short(my_mysqli_fake_server_conn $conn): void
+{
+    $packets = $conn->packet_generator->server_stmt_prepare_items_response();
+    $packets[2]->server_status = '02';
+    $packets[2]->packet_length = '040000';
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    $conn->send($conn->packets_to_bytes($packets), "Stmt prepare items with short EOF");
+    $conn->read();
+}
+
+/* A packet with a header for the payload. Used for packets that are too big to log. */
+function my_mysqli_raw_packet(string $payload, int $packet_number): string
+{
+    return substr(pack('V', strlen($payload)), 0, 3) . chr($packet_number) . $payload;
+}
+
+function my_mysqli_test_greet_scramble_over_read(my_mysqli_fake_server_conn $conn): void
+{
+    // 2048 bytes (the greeting buffer size): only 1 byte is left for the 12 bytes of the second scramble part
+    $payload = "\x0a" . str_repeat('x', 2014) . "\0"
+        . "\x03\x00\x00\x00" . "ABCDEFGH" . "\x00" . "\x00\x82" . "\x08" . "\x02\x00" . str_repeat("\0", 13)
+        . "Z";
+    fprintf(STDERR, "[*] Sending - Malicious Greeting [scramble past the packet]: %d bytes\n", strlen($payload));
+    $conn->send(my_mysqli_raw_packet($payload, 0));
+    $conn->read();
+}
+
+function my_mysqli_test_rset_field_fixed_block_over_read(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the fixed-length block after org_name is 1 byte short
+    $name = str_repeat('n', 4069);
+    $field = "\x03def" . "\x01d" . "\x01t" . "\x01t" . "\xfc" . pack('v', strlen($name)) . $name . "\x01n"
+        . "\x0c" . "\x3f\x00" . "\x0b\x00\x00\x00" . "\x03" . "\x03\x50" . "\x00" . "\x00";
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - Malicious Tabular Response [field metadata past the packet]: %d bytes\n", strlen($field));
+    $conn->send(my_mysqli_raw_packet("\x01", 1) . my_mysqli_raw_packet($field, 2)
+        . my_mysqli_raw_packet("\xfe\x00\x00\x22\x00", 3));
+    $conn->read();
+}
+
+function my_mysqli_test_rset_field_no_fixed_block(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the six strings fill the packet, there is nothing left for the length byte
+    $catalog = str_repeat('c', 4088);
+    $field = "\xfc" . pack('v', strlen($catalog)) . $catalog . "\x00\x00\x00\x00\x00";
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - Malicious Tabular Response [field length byte past the packet]: %d bytes\n", strlen($field));
+    $conn->send(my_mysqli_raw_packet("\x01", 1) . my_mysqli_raw_packet($field, 2)
+        . my_mysqli_raw_packet("\xfe\x00\x00\x22\x00", 3));
+    $conn->read();
+}
+
+function my_mysqli_test_ok_message_at_packet_end(my_mysqli_fake_server_conn $conn): void
+{
+    // 4096 bytes: the message ends at the last byte of the packet, without a NUL byte
+    $payload = "\x00\x00\x00\x02\x00\x00\x00" . "\xfc" . pack('v', 4086) . str_repeat('i', 4086);
+
+    $conn->send_server_greetings();
+    $conn->read();
+    $conn->send_server_ok();
+    $conn->read();
+    fprintf(STDERR, "[*] Sending - OK [message at the packet end]: %d bytes\n", strlen($payload));
+    $conn->send(my_mysqli_raw_packet($payload, 1));
+    $conn->read();
 }
 
 function run_fake_server(string $test_function, int|string $port = 0): void

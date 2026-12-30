@@ -33,4 +33,4 @@ try {
 }
 ?>
 --EXPECT--
-SOAP-ERROR: Encoding: Value does not match any member type of union type 'U'
+SoapClient::__call(): Encoding: Value does not match any member type of union type 'U'

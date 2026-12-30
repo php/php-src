@@ -22,6 +22,15 @@ PHP 8.7 UPGRADE NOTES
 - Core:
   . Block declaration support for the encoding declare has been removed as it
     did not function properly.
+  . Float to string conversion no longer leaves a trailing zero when rounding
+    an exact tie down: sprintf('%.3G', 370500.0) now returns "3.7E+5".
+  . Zend Signals has been removed, along with the --disable-zend-signals
+    configure option and the "Zend Signal Handling" phpinfo() entry. Signals
+    are no longer deferred while the engine runs, including while OPcache
+    writes to shared memory. pcntl_signal() handlers are replaced at request
+    shutdown by the handler installed before the request, instead of SIG_DFL.
+    pcntl_signal() no longer unblocks the signal: a signal blocked with
+    pcntl_sigprocmask() stays blocked.
 
 - Curl:
   . curl_multi_exec() now throws a TypeError when $still_running cannot be
@@ -45,11 +54,47 @@ PHP 8.7 UPGRADE NOTES
     document with XSLTProcessor throws the same exception, unless the
     processor copies the document (cloneDocument set to true before
     importStylesheet() is called).
+  . Following the HTML Standard, Dom\HTMLDocument and innerHTML now parse
+    "<?" followed by a letter or "_" as a Dom\ProcessingInstruction instead of
+    a Dom\Comment, and the HTML serializer now ends a processing instruction
+    with "?>" instead of ">".
+
+- GD:
+  . imagettftext(), imagefttext(), imagettfbbox() and imageftbbox() now throw
+    a ValueError when $angle is not finite (NAN, INF or -INF). Previously, the
+    value was passed to FreeType and the result was meaningless.
+  . imagelayereffect() now throws a ValueError when $effect is not one of the
+    IMG_EFFECT_* constants. Previously, any value was accepted without error.
 
 - Intl:
   . UConverter::setSubstChars() now rejects substitution strings longer than
     127 bytes. Previously, the length could be truncated and only a prefix of
     the string used for substitution.
+  . MessageFormatter::parse(), MessageFormatter::parseMessage(),
+    msgfmt_parse() and msgfmt_parse_message() now use PHP's default time zone
+    for date and time arguments. Previously, they used ICU's default time zone
+    until the first format() call on the formatter. If format() has already
+    cached a time zone on the formatter, parse() and msgfmt_parse() reuse it.
+    Parsing a date or time throws an IntlException if the formatter needs
+    PHP's default time zone and ICU does not recognize it.
+  . IntlException::getCode() now returns the intl error code, the same
+    value as intl_get_error_code(). Previously, it was always 0.
+    Exceptions thrown without an intl error code, such as an unknown
+    time zone, still have code 0.
+  . When NumberFormatter::setPattern() or numfmt_set_pattern() fails to apply
+    a pattern, intl_get_error_code() now returns the ICU error code.
+    Previously, it returned U_ZERO_ERROR. With intl.use_exceptions enabled,
+    IntlException::getCode() now returns the same ICU error code.
+
+- MySQLi:
+  . The properties of mysqli_driver, mysqli, mysqli_result, mysqli_stmt and
+    mysqli_warning are now virtual. get_class_vars(), get_object_vars(),
+    casting to array, var_export(), json_encode() and serialize() never show
+    them. var_dump() and print_r() still show the current values.
+  . mysqli_driver::$report_mode no longer has a default value in Reflection.
+  . unset() on a property of a mysqli class, and indirect modification of a
+    read-only one, such as $mysqli->errno++, a reference to it or
+    $mysqli->error_list[] = ..., now throw an Error.
 
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
@@ -87,13 +132,31 @@ PHP 8.7 UPGRADE NOTES
   . bindec(), octdec(), hexdec() and base_convert() now throw an Exception
     when the passed string contains characters that are invalid for the
     specified number base.
+  . pack() now throws a TypeError when a value for an integer or floating-point
+    format code cannot be converted to int or float, instead of silently
+    coercing it. Floating-point format codes use PHP numeric-string syntax, so
+    "INF" and "NAN" strings are no longer accepted; the corresponding float
+    values remain accepted. Integer format codes may emit E_DEPRECATED when
+    converting a float or float-string to int loses precision. Integer and
+    floating-point format codes emit E_WARNING for leading-numeric strings.
+    These diagnostics are propagated if an error handler converts them to
+    exceptions.
   . The number of filters that can be chained in a php://filter URL is limited
     to 16 by default. Set the stream context option max_filter_count to change
     this.
+  . password_get_info() and password_needs_rehash() no longer identify a
+    string as a bcrypt hash if its salt or hash part contains characters
+    outside the bcrypt alphabet or has non-zero padding bits. Such strings
+    could never be verified by password_verify().
 
 ========================================
 2. New Features
 ========================================
+
+- Core:
+  . The "Unknown named parameter" error now includes the declared name when
+    the supplied name has a unique ASCII case-insensitive match and the
+    matching parameter has yet to receive an argument.
 
 - Curl:
   . Multiple files can now be uploaded with the same field name by passing an
@@ -120,6 +183,13 @@ PHP 8.7 UPGRADE NOTES
     locales known to ICU, and the matching entry is returned as passed.
     A ValueError is thrown if the array is empty or contains an invalid
     locale, and a TypeError if it contains a non-string value.
+  . Locale::composeLocale() and locale_compose() now accept an optional $flags
+    argument. With Locale::COMPOSE_ADD_KEYWORDS, the array entries that are
+    not subtags are added as keywords, so the result of Locale::getKeywords()
+    can be composed back. Keys and values in BCP 47 form, such as
+    'tz' => 'nlams', are converted to the legacy form that
+    Locale::getKeywords() returns. An invalid keyword or value makes it return
+    false.
 
 - Streams:
   . The so_linger, so_rcvbuf and so_sndbuf stream socket context options are
@@ -137,6 +207,18 @@ PHP 8.7 UPGRADE NOTES
 5. Changed Functions
 ========================================
 
+- Intl:
+  . IntlCalendar::fromDateTime() and intlcal_from_date_time() now preserve
+    milliseconds from DateTime objects and date strings. Previously, they
+    discarded fractional seconds.
+
+- Sockets:
+  . socket_accept() now records a failure on the listening socket, so that
+    socket_last_error($socket) and socket_clear_error($socket) see it.
+  . socket_recvmsg() now records a failure on the Socket, so that
+    socket_last_error($socket) reports it, and no longer emits a warning for
+    EAGAIN on a non-blocking socket, as socket_recv() and socket_sendmsg() do.
+
 - Standard:
   . stream_select() no longer fails once a watched descriptor exceeds
     FD_SETSIZE. The descriptor set now grows on demand on both POSIX (bitset)
@@ -150,6 +232,27 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 
 - Intl:
+  . Added Locale::getParent() and locale_get_parent() to retrieve the parent
+    locale ID. ICU truncates the ID at the last underscore, so "zh_Hant_TW"
+    yields "zh_Hant". An ID without an underscore yields an empty string.
+  . Added Locale::getName() and locale_get_name() to normalize a locale ID
+    while retaining its keywords. Locale::getBaseName() and
+    locale_get_base_name() return the normalized ID without keywords.
+  . Added Locale::getISOLanguages() and Locale::getISOCountries() to retrieve
+    ICU's lists of language and country codes. The language list includes
+    two-letter codes and selected three-letter codes. The country list uses
+    two-letter codes.
+    The procedural aliases are locale_get_iso_languages() and
+    locale_get_iso_countries().
+  . Added Locale::getISO3Language() and Locale::getISO3Country() to retrieve
+    three-letter ISO language and country codes from a locale ID. Each returns
+    an empty string if ICU has no code for the requested component.
+    The procedural aliases are locale_get_iso3_language() and
+    locale_get_iso3_country().
+  . Added IntlCalendar::getTemporalMonthCode() and
+    intlcal_get_temporal_month_code() to retrieve the Temporal month code
+    for a calendar date, such as "M05L" for Adar I in the Hebrew calendar.
+    Requires ICU 73 or later. ICU 73 and 74 must expose the draft API.
   . Added Transliterator::toRules() and transliterator_to_rules() to export
     rules that can be used to recreate a transliterator. The optional
     $escapeUnprintable argument escapes unprintable characters when true.
@@ -158,8 +261,21 @@ PHP 8.7 UPGRADE NOTES
     to the root collation order; the full root/UCA rules are not included. An
     empty string is returned if no tailoring rules are available, or false if
     the rules cannot be converted to UTF-8.
+  . Added IntlNumberFormatter::toSkeleton() to export the formatter settings
+    as a normalized, locale-independent ICU number skeleton.
+  . Added Spoofchecker::getAllowedChars() to export the allowed character set
+    as a UnicodeSet pattern that can be passed to setAllowedChars().
+  . Added Spoofchecker::getChecks() to retrieve the enabled checks as a bitmask.
+  . Added Spoofchecker::getAllowedLocales() to retrieve the configured locale
+    list.
   . Added Spoofchecker::getRestrictionLevel() to retrieve the configured
     restriction level as one of the Spoofchecker restriction level constants.
+  . Added grapheme_str_pad() to pad a string to a length counted in grapheme
+    clusters, the grapheme counterpart of str_pad() and mb_str_pad().
+    RFC: https://wiki.php.net/rfc/grapheme_str_pad
+  . Added MessageFormatter::setTimeZone() and MessageFormatter::getTimeZone()
+    to set the time zone used for date and time arguments. null restores PHP's
+    default time zone.
 
 ========================================
 7. New Classes and Interfaces
@@ -203,6 +319,9 @@ PHP 8.7 UPGRADE NOTES
 11. Changes to INI File Handling
 ========================================
 
+- Core:
+  . The zend.signal_check INI setting has been removed.
+
 - Opcache:
   . opcache.max_accelerated_files now defaults to 16229 (previously 10000),
     accepts values up to 1048793 (previously 1000000), and logs a warning for
@@ -216,6 +335,11 @@ PHP 8.7 UPGRADE NOTES
 ========================================
 13. Other Changes
 ========================================
+
+- Core:
+  . When zend.multibyte is disabled, declare(encoding=...) is silently
+    ignored for UTF-8, UTF8, ASCII, and US-ASCII, matched case-insensitively.
+    Other encoding names still emit a compile-time warning.
 
 ========================================
 14. Performance Improvements
@@ -233,10 +357,41 @@ PHP 8.7 UPGRADE NOTES
     traversed the whole graph again after every 10000 possible roots.
   . Improved performance of integer to string conversion (string casts, echo,
     implode(), json_encode(), serialize(), var_export() and others).
+  . Improved performance of float to string conversion (string casts,
+    sprintf(), number_format(), json_encode(), serialize(), var_export() and
+    others) and of converting long numeric strings to float ((float) casts,
+    json_decode(), unserialize() and others).
 
 - DOM:
   . Parsing HTML with Dom\HTMLDocument or innerHTML uses much less memory for
     small inputs.
+
+- FPM:
+  . Improved performance of full status responses when multiple workers
+    start in the same second.
+
+- FTP:
+  . Improved performance of downloads in FTP_ASCII mode by writing each
+    received buffer at once.
+
+- Intl:
+  . Normalizer::normalize() and Normalizer::isNormalized() return directly for
+    ASCII input in all forms except Normalizer::NFKC_CF. In these cases,
+    Normalizer::normalize() and normalizer_normalize() return the input
+    string without copying it.
+  . Improved performance of Collator::sort() and Collator::asort() with
+    Collator::SORT_REGULAR when comparing non-numeric strings.
+  . Improved performance of the Locale getters (Locale::getPrimaryLanguage(),
+    Locale::getScript(), Locale::getRegion() and others).
+  . Improved performance of the conversions between UTF-8 and UTF-16 used
+    throughout the extension.
+  . Improved performance of IntlDateFormatter::format() and
+    IntlChar::charName().
+  . Improved performance of grapheme_strrev() for long strings containing
+    multibyte characters.
+  . Improved performance of grapheme_strlen(), grapheme_substr(),
+    grapheme_strpos() and the related grapheme functions on ASCII strings
+    longer than 8 bytes.
 
 - PDO:
   . Improved performance of fetching rows with PDO::FETCH_OBJ.
@@ -245,8 +400,16 @@ PHP 8.7 UPGRADE NOTES
   . Improved performance of strcspn() and strpbrk() when searching longer strings
     with a single-byte character mask.
   . Improved performance of array_chunk() when not preserving keys.
+  . chunk_split() now returns the input string without copying it when
+    $separator is empty. It also skips the splitting loop when $length
+    equals the input string length.
+  . Improved performance of array_key_last().
   . Improved performance of array_splice() when inserting without removing
     elements.
+  . Improved performance of str_replace() when the search string is longer than
+    one byte and the replacement has a different length.
+  . similar_text() now stops searching as soon as a match spans the shorter
+    string. It returns immediately if either string is empty.
   . Improved performance of str_rot13().
   . Improved performance of pack() for large strings using the a, A and Z
     formats.
@@ -257,6 +420,16 @@ PHP 8.7 UPGRADE NOTES
     encoding.
   . Improved performance of in_array() and array_search() in strict mode when
     searching for a string.
+  . Improved performance of the string.toupper and string.tolower stream
+    filters.
+  . When $separators is empty, ucwords() now checks only the first byte of
+    the input string.
+  . Improved performance of array_unique() with SORT_STRING on
+    integer-heavy arrays.
+
+- JSON:
+  . Improved performance of json_encode() for strings with non-ASCII
+    characters.
 
 - MBString:
   . Improved performance of mb_strlen for UTF-8 strings.

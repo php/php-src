@@ -55,6 +55,10 @@ ZEND_EXTERN_MODULE_GLOBALS( intl )
 #define MAX_NO_LOOKUP_LANG_TAG  100
 
 #define LOC_NOT_FOUND 1
+#define LOC_INVALID_KEYWORD 2
+#define LOC_SUBTAG_KEY_CASE 3
+#define LOC_DUPLICATE_KEYWORD 4
+#define LOC_GRANDFATHERED_KEYWORD 5
 
 /* Sizes required for the strings "variant15" , "extlang3", "private12" etc. */
 #define VARIANT_KEYNAME_LEN  11
@@ -189,12 +193,19 @@ struct char_deleter {
 	}
 };
 
+/* Older ICU versions can return incorrect lengths for uloc_getScript() and
+ * uloc_getDisplayScript() when called with a zero-capacity buffer. */
 template <typename F>
 static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_FAILURE(status) ? nullptr : ZSTR_EMPTY_ALLOC();
+	char buf[ULOC_FULLNAME_CAPACITY];
+	int32_t len = f(buf, ULOC_FULLNAME_CAPACITY, &status);
+	if (status != U_BUFFER_OVERFLOW_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+		return U_FAILURE(status) ? nullptr : zend_string_init_fast(buf, len);
+	}
+	if (UNEXPECTED(len == INT32_MAX)) {
+		status = U_BUFFER_OVERFLOW_ERROR;
+		return nullptr;
 	}
 
 	status = U_ZERO_ERROR;
@@ -210,22 +221,32 @@ static zend_string *locale_icu_string(F &&f, UErrorCode &status)
 }
 
 template <typename F>
-static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status)
+static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &status, int32_t padding = 1)
 {
-	int32_t len = f(nullptr, 0, &status);
-	if (status != U_BUFFER_OVERFLOW_ERROR) {
-		return U_SUCCESS(status);
-	}
+	int32_t min_capacity = padding;
+	for (;;) {
+		UChar *buf = out.getBuffer(min_capacity);
+		if (buf == nullptr) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+			return false;
+		}
 
-	status = U_ZERO_ERROR;
-	UChar *buf = out.getBuffer(len);
-	if (buf == nullptr) {
-		status = U_MEMORY_ALLOCATION_ERROR;
-		return false;
+		const int32_t capacity = out.getCapacity();
+		int32_t len = f(buf, capacity, &status);
+		/* An exact fit can overwrite the last character with NUL on older ICU. */
+		if (len <= capacity - padding || (U_FAILURE(status) && status != U_BUFFER_OVERFLOW_ERROR)) {
+			out.releaseBuffer(U_SUCCESS(status) ? len : 0);
+			return U_SUCCESS(status);
+		}
+		out.releaseBuffer(0);
+
+		if (UNEXPECTED(len > INT32_MAX - padding)) {
+			status = U_BUFFER_OVERFLOW_ERROR;
+			return false;
+		}
+		min_capacity = len + padding;
+		status = U_ZERO_ERROR;
 	}
-	len = f(buf, len, &status);
-	out.releaseBuffer(U_SUCCESS(status) ? len : 0);
-	return U_SUCCESS(status);
 }
 
 /* returns true if a is an ID separator, false otherwise */
@@ -249,8 +270,9 @@ static bool locale_icu_ustring(F &&f, icu::UnicodeString &out, UErrorCode &statu
 static int16_t findOffset(const char* const* list, const char* key)
 {
 	const char* const* anchor = list;
+	const char first = key[0] | 0x20;
 	while (*list != nullptr) {
-		if (strcasecmp(key, *list) == 0) {
+		if (((*list)[0] | 0x20) == first && strcasecmp(key, *list) == 0) {
 			return (int16_t)(list - anchor);
 		}
 		list++;
@@ -347,7 +369,7 @@ static zend_off_t getSingletonPos(const char* str)
 /* {{{ Get default locale */
 /* }}} */
 /* {{{ Get default locale */
-U_CFUNC PHP_NAMED_FUNCTION(zif_locale_get_default)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_default)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
@@ -359,7 +381,7 @@ U_CFUNC PHP_NAMED_FUNCTION(zif_locale_get_default)
 /* {{{ Set default locale */
 /* }}} */
 /* {{{ Set default locale */
-U_CFUNC PHP_NAMED_FUNCTION(zif_locale_set_default)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_set_default)
 {
 	zend_string* locale_name;
 	zend_string *ini_name;
@@ -557,6 +579,49 @@ U_CFUNC PHP_FUNCTION(locale_get_primary_language )
 }
 /* }}} */
 
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_language)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Language(ZSTR_VAL(locale)));
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso3_country)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_STRING(uloc_getISO3Country(ZSTR_VAL(locale)));
+}
+
+static void locale_return_iso_codes(zval *return_value, const char *const *codes)
+{
+	array_init(return_value);
+	for (; *codes != nullptr; ++codes) {
+		add_next_index_string(return_value, *codes);
+	}
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_languages)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOLanguages());
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_iso_countries)
+{
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	locale_return_iso_codes(return_value, uloc_getISOCountries());
+}
 
 /* {{{
  * common code shared by display_xyz functions to  get the value from ICU
@@ -569,8 +634,6 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 	char*       disp_loc_name       = nullptr;
 	size_t      disp_loc_name_len   = 0;
 	int         free_loc_name       = 0;
-
-	icu::UnicodeString disp_name;
 
 	std::unique_ptr<char, char_deleter> mod_loc_name;
 
@@ -598,7 +661,8 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		loc_name = const_cast<char *>(intl_locale_get_default());
 	}
 
-	if( strcmp(tag_name, DISP_NAME) != 0 ){
+	const bool is_display_name = strcmp(tag_name, DISP_NAME) == 0;
+	if (!is_display_name) {
 		/* Handle grandfathered languages */
 		int grOffset = findOffset( LOC_GRANDFATHERED , loc_name );
 		if( grOffset >= 0 ){
@@ -621,7 +685,14 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		free_loc_name = 1;
 	}
 
-	/* Get the disp_value for the given locale */
+	/* Most display names fit here without a second ICU call or a heap allocation. */
+	UChar disp_name_buffer[ULOC_FULLNAME_CAPACITY];
+	icu::UnicodeString disp_name(disp_name_buffer, 0, ULOC_FULLNAME_CAPACITY);
+
+	/* uloc_getDisplayName() temporarily appends a separator after the last
+	 * component (e.g. " uß " in ksh). Without room for it, ICU silently
+	 * skips replacing parentheses in that component with brackets. */
+	const int32_t padding = is_display_name ? 4 : 1;
 	const char *p_mod_loc_name = mod_loc_name.get();
 	bool ok = locale_icu_ustring([&](UChar *buf, int32_t cap, UErrorCode *err) -> int32_t {
 		if (strcmp(tag_name, LOC_LANG_TAG) == 0) {
@@ -636,11 +707,11 @@ static void get_icu_disp_value_src_php( const char* tag_name, INTERNAL_FUNCTION_
 		if (strcmp(tag_name, LOC_VARIANT_TAG) == 0) {
 			return uloc_getDisplayVariant(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
-		if (strcmp(tag_name, DISP_NAME) == 0) {
+		if (is_display_name) {
 			return uloc_getDisplayName(p_mod_loc_name, disp_loc_name, buf, cap, err);
 		}
 		return 0;
-	}, disp_name, status);
+	}, disp_name, status, padding);
 
 	if (free_loc_name) {
 		efree(disp_loc_name);
@@ -980,6 +1051,212 @@ static int append_multiple_key_values(smart_str* loc_name, HashTable* hash_arr, 
 }
 /* }}} */
 
+/* Whether key is tag, optionally followed by a number (variant, variant0...).
+ * With ignore_case, "Variant0" and "VARIANT" match too. */
+static bool is_numbered_tag_key(const zend_string *key, const char *tag, bool ignore_case = false)
+{
+	size_t tag_len = strlen(tag);
+	if (ZSTR_LEN(key) < tag_len) {
+		return false;
+	}
+	if (ignore_case ? zend_binary_strncasecmp(ZSTR_VAL(key), tag_len, tag, tag_len, tag_len) != 0
+			: memcmp(ZSTR_VAL(key), tag, tag_len) != 0) {
+		return false;
+	}
+	for (const char *p = ZSTR_VAL(key) + tag_len; p < ZSTR_VAL(key) + ZSTR_LEN(key); p++) {
+		if (*p < '0' || *p > '9') {
+			return false;
+		}
+	}
+	return true;
+}
+
+/* Whether key is one of the subtag keys that locale_compose() reads itself:
+ * language, script, region, grandfathered, and variant, extlang and private
+ * with or without a number (variant0, variant1...) */
+static bool is_compose_subtag_key(const zend_string *key, bool ignore_case = false)
+{
+	static const char *const single_tags[] = {LOC_LANG_TAG, LOC_SCRIPT_TAG, LOC_REGION_TAG, LOC_GRANDFATHERED_LANG_TAG};
+	static const char *const multiple_tags[] = {LOC_VARIANT_TAG, LOC_EXTLANG_TAG, LOC_PRIVATE_TAG};
+
+	for (const char *tag : single_tags) {
+		if (ignore_case ? zend_string_equals_cstr_ci(key, tag, strlen(tag)) : zend_string_equals_cstr(key, tag, strlen(tag))) {
+			return true;
+		}
+	}
+	for (const char *tag : multiple_tags) {
+		if (is_numbered_tag_key(key, tag, ignore_case)) {
+			return true;
+		}
+	}
+	return false;
+}
+
+/* Whether hash_arr has a string key that append_keywords() would add as a keyword */
+static bool has_keyword_keys(HashTable* hash_arr)
+{
+	zend_string *key;
+
+	ZEND_HASH_FOREACH_STR_KEY(hash_arr, key) {
+		if (key && !is_compose_subtag_key(key)) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
+/* Whether hash_arr has the "x" keyword, the private use part as locale_get_keywords() returns it */
+static bool has_private_use_keyword(HashTable* hash_arr)
+{
+	zend_string *key;
+
+	ZEND_HASH_FOREACH_STR_KEY(hash_arr, key) {
+		if (key && zend_string_equals_literal_ci(key, PRIVATE_PREFIX)) {
+			return true;
+		}
+	} ZEND_HASH_FOREACH_END();
+	return false;
+}
+
+/* Appends the "x" keyword (the private use part, as locale_get_keywords() returns it
+ * for "en-US-x-abc-def") as private subtags, in the same form as the private keys */
+static int append_private_use_keyword(smart_str* loc_name, const zend_string *value)
+{
+	const char *p = ZSTR_VAL(value);
+	const char *end = p + ZSTR_LEN(value);
+
+	if (p == end) {
+		return LOC_INVALID_KEYWORD;
+	}
+	for (const char *c = p; c < end; c++) {
+		bool is_separator = *c == '-' || *c == '_';
+		if (!is_separator && !isalnum(static_cast<unsigned char>(*c))) {
+			return LOC_INVALID_KEYWORD;
+		}
+		if (is_separator && (c == p || c + 1 == end || c[1] == '-' || c[1] == '_')) {
+			return LOC_INVALID_KEYWORD;
+		}
+	}
+
+	add_prefix(loc_name, LOC_PRIVATE_TAG);
+	while (p < end) {
+		const char *subtag_end = p;
+		while (subtag_end < end && *subtag_end != '-' && *subtag_end != '_') {
+			subtag_end++;
+		}
+		smart_str_appendl(loc_name, SEPARATOR, sizeof(SEPARATOR) - 1);
+		smart_str_appendl(loc_name, p, subtag_end - p);
+		p = subtag_end + 1;
+	}
+	return SUCCESS;
+}
+
+struct locale_keyword {
+	const char *key;
+	const char *type;
+};
+
+/* Called from locale_compose() with LOC_COMPOSE_ADD_KEYWORDS.
+ * Adds the entries of hash_arr that are not subtags as keywords (@key=value;...).
+ * The BCP 47 forms ("tz" => "nlams") are converted to the legacy ones that
+ * locale_get_keywords() returns ("timezone" => "Europe/Amsterdam"), and ICU sorts them.
+ * The "x" keyword is the private use part: it is added as private subtags, and
+ * locale_compose() then skips the private keys (locale_parse() returns both for
+ * "en-US-x-abc", but only the first subtag of "en-US-x-a-b").
+ * A key that differs from a subtag key only in case ("Region"), and two keys that give
+ * the same keyword ("tz" and "timezone"), are rejected instead of being guessed.
+ * Returns SUCCESS, FAILURE if a value is not a string, LOC_INVALID_KEYWORD,
+ * LOC_SUBTAG_KEY_CASE or LOC_DUPLICATE_KEYWORD. */
+static int append_keywords(smart_str* loc_name, HashTable* hash_arr)
+{
+	zend_string *key;
+	zval *ele_value;
+	/* emalloc'd rather than a std::vector, so that a bailout in emalloc() below cannot leak it */
+	std::unique_ptr<locale_keyword, char_deleter> keywords(static_cast<locale_keyword *>(
+		safe_emalloc(zend_hash_num_elements(hash_arr), sizeof(locale_keyword), 0)));
+	size_t keyword_count = 0;
+	zend_string *private_use = nullptr;
+
+	ZEND_HASH_FOREACH_STR_KEY_VAL(hash_arr, key, ele_value) {
+		if (!key || is_compose_subtag_key(key)) {
+			continue;
+		}
+		if (is_compose_subtag_key(key, true)) {
+			return LOC_SUBTAG_KEY_CASE;
+		}
+		ZVAL_DEREF(ele_value);
+		if (Z_TYPE_P(ele_value) != IS_STRING) {
+			return FAILURE;
+		}
+		if (ZSTR_LEN(key) != strlen(ZSTR_VAL(key)) || Z_STRLEN_P(ele_value) != strlen(Z_STRVAL_P(ele_value))) {
+			return LOC_INVALID_KEYWORD;
+		}
+		if (zend_string_equals_literal_ci(key, PRIVATE_PREFIX)) {
+			if (private_use) {
+				return LOC_DUPLICATE_KEYWORD;
+			}
+			private_use = Z_STR_P(ele_value);
+			continue;
+		}
+		const char *legacy_key = uloc_toLegacyKey(ZSTR_VAL(key));
+		const char *legacy_type = legacy_key ? uloc_toLegacyType(legacy_key, Z_STRVAL_P(ele_value)) : nullptr;
+		if (!legacy_type) {
+			return LOC_INVALID_KEYWORD;
+		}
+		/* ICU keeps the case of a legacy value ("EUR", "Europe/Amsterdam"): only use
+		 * the converted one when it is really different, e.g. "nlams" */
+		if (zend_binary_strcasecmp(legacy_type, strlen(legacy_type), Z_STRVAL_P(ele_value), Z_STRLEN_P(ele_value)) == 0) {
+			legacy_type = Z_STRVAL_P(ele_value);
+		}
+		for (size_t i = 0; i < keyword_count; i++) {
+			if (strcasecmp(keywords.get()[i].key, legacy_key) == 0) {
+				return LOC_DUPLICATE_KEYWORD;
+			}
+		}
+		keywords.get()[keyword_count++] = {legacy_key, legacy_type};
+	} ZEND_HASH_FOREACH_END();
+
+	if (private_use) {
+		int result = append_private_use_keyword(loc_name, private_use);
+		if (result != SUCCESS) {
+			return result;
+		}
+	}
+	if (keyword_count == 0) {
+		return SUCCESS;
+	}
+
+	size_t base_len = loc_name->s ? ZSTR_LEN(loc_name->s) : 0;
+	size_t capacity = base_len + 2;
+	for (size_t i = 0; i < keyword_count; i++) {
+		capacity += strlen(keywords.get()[i].key) + strlen(keywords.get()[i].type) + 2;
+	}
+	if (capacity > INT32_MAX) {
+		return LOC_INVALID_KEYWORD;
+	}
+
+	char *buf = static_cast<char *>(emalloc(capacity));
+	if (base_len) {
+		memcpy(buf, ZSTR_VAL(loc_name->s), base_len);
+	}
+	buf[base_len] = '\0';
+
+	UErrorCode status = U_ZERO_ERROR;
+	int32_t len = static_cast<int32_t>(base_len);
+	for (size_t i = 0; i < keyword_count; i++) {
+		len = uloc_setKeywordValue(keywords.get()[i].key, keywords.get()[i].type, buf, static_cast<int32_t>(capacity), &status);
+		if (U_FAILURE(status)) {
+			efree(buf);
+			return LOC_INVALID_KEYWORD;
+		}
+	}
+
+	smart_str_free(loc_name);
+	smart_str_appendl(loc_name, buf, len);
+	efree(buf);
+	return SUCCESS;
+}
+
 /*{{{
 * If applicable sets error message and aborts locale_compose gracefully
 * returns 0  if locale_compose needs to be aborted
@@ -991,6 +1268,20 @@ static int handleAppendResult( int result, smart_str* loc_name)
 	if( result == FAILURE) {
 		intl_error_set( nullptr, U_ILLEGAL_ARGUMENT_ERROR,
 			 "parameter array element is not a string");
+		smart_str_free(loc_name);
+		return 0;
+	}
+	if (result == LOC_INVALID_KEYWORD || result == LOC_SUBTAG_KEY_CASE || result == LOC_DUPLICATE_KEYWORD
+			|| result == LOC_GRANDFATHERED_KEYWORD) {
+		const char *msg = "parameter array contains an invalid keyword or keyword value";
+		if (result == LOC_SUBTAG_KEY_CASE) {
+			msg = "parameter array contains a key that differs from a subtag key only in case";
+		} else if (result == LOC_DUPLICATE_KEYWORD) {
+			msg = "parameter array contains two keys for the same keyword";
+		} else if (result == LOC_GRANDFATHERED_KEYWORD) {
+			msg = "parameter array contains keywords for a grandfathered tag";
+		}
+		intl_error_set(nullptr, U_ILLEGAL_ARGUMENT_ERROR, msg);
 		smart_str_free(loc_name);
 		return 0;
 	}
@@ -1010,10 +1301,18 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 	zval*			arr	= nullptr;
 	HashTable*		hash_arr = nullptr;
 	int 			result = 0;
+	zend_long		flags = 0;
 
-	ZEND_PARSE_PARAMETERS_START(1, 1)
+	ZEND_PARSE_PARAMETERS_START(1, 2)
 		Z_PARAM_ARRAY(arr)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_LONG(flags)
 	ZEND_PARSE_PARAMETERS_END();
+
+	if (flags & ~LOC_COMPOSE_ADD_KEYWORDS) {
+		zend_argument_value_error(2, "must be 0 or Locale::COMPOSE_ADD_KEYWORDS");
+		RETURN_THROWS();
+	}
 
 	hash_arr = Z_ARRVAL_P( arr );
 
@@ -1023,6 +1322,11 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 	/* Check for grandfathered first */
 	result = append_key_value(loc_name, hash_arr,  LOC_GRANDFATHERED_LANG_TAG);
 	if( result == SUCCESS){
+		/* A grandfathered tag cannot take keywords: do not drop them without a word */
+		if ((flags & LOC_COMPOSE_ADD_KEYWORDS) && has_keyword_keys(hash_arr)) {
+			handleAppendResult(LOC_GRANDFATHERED_KEYWORD, loc_name);
+			RETURN_FALSE;
+		}
 		RETURN_SMART_STR(loc_name);
 	}
 	if( !handleAppendResult( result, loc_name)){
@@ -1064,10 +1368,20 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_compose)
 		RETURN_FALSE;
 	}
 
-	/* Private */
-	result = append_multiple_key_values( loc_name, hash_arr , LOC_PRIVATE_TAG);
-	if( !handleAppendResult( result, loc_name)){
-		RETURN_FALSE;
+	/* Private, unless append_keywords() adds the whole private use part from the "x" keyword */
+	if (!(flags & LOC_COMPOSE_ADD_KEYWORDS) || !has_private_use_keyword(hash_arr)) {
+		result = append_multiple_key_values( loc_name, hash_arr , LOC_PRIVATE_TAG);
+		if( !handleAppendResult( result, loc_name)){
+			RETURN_FALSE;
+		}
+	}
+
+	/* Keywords */
+	if (flags & LOC_COMPOSE_ADD_KEYWORDS) {
+		result = append_keywords(loc_name, hash_arr);
+		if (!handleAppendResult(result, loc_name)) {
+			RETURN_FALSE;
+		}
 	}
 
 	RETURN_SMART_STR(loc_name);
@@ -1140,19 +1454,21 @@ static int add_array_entry(const char* loc_name, zval* hash_arr, const char* key
 	if( (strcmp(key_name , LOC_PRIVATE_TAG)==0) ||
 		( strcmp(key_name , LOC_VARIANT_TAG)==0) ){
 		if( result > 0 && key_value){
-			int cnt = 0;
 			/* Tokenize on the "_" or "-"  */
 			token = php_strtok_r( ZSTR_VAL(key_value) , DELIMITER ,&last_ptr);
-			/* Over-allocates a few bytes for the integer so we don't have to reallocate. */
-			size_t cur_key_name_size = (sizeof("-2147483648") - 1) + strlen(key_name) + 1;
-			cur_key_name.reset(reinterpret_cast<char *>(emalloc(cur_key_name_size)));
-			char *p_cur_key_name = cur_key_name.get();
-			snprintf( p_cur_key_name, cur_key_name_size , "%s%d", key_name , cnt++);
-			add_assoc_string( hash_arr, p_cur_key_name , token);
-			/* tokenize on the "_" or "-" and stop  at singleton if any */
-			while( (token = php_strtok_r(nullptr , DELIMITER , &last_ptr)) && (strlen(token)>1) ){
-				snprintf( p_cur_key_name , cur_key_name_size, "%s%d", key_name , cnt++);
+			if (token) {
+				int cnt = 0;
+				/* Over-allocates a few bytes for the integer so we don't have to reallocate. */
+				size_t cur_key_name_size = (sizeof("-2147483648") - 1) + strlen(key_name) + 1;
+				cur_key_name.reset(reinterpret_cast<char *>(emalloc(cur_key_name_size)));
+				char *p_cur_key_name = cur_key_name.get();
+				snprintf( p_cur_key_name, cur_key_name_size , "%s%d", key_name , cnt++);
 				add_assoc_string( hash_arr, p_cur_key_name , token);
+				/* tokenize on the "_" or "-" and stop  at singleton if any */
+				while( (token = php_strtok_r(nullptr , DELIMITER , &last_ptr)) && (strlen(token)>1) ){
+					snprintf( p_cur_key_name , cur_key_name_size, "%s%d", key_name , cnt++);
+					add_assoc_string( hash_arr, p_cur_key_name , token);
+				}
 			}
 /*
 			if( strcmp(key_name, LOC_PRIVATE_TAG) == 0 ){
@@ -1243,10 +1559,12 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_all_variants)
 		if( result > 0 && variant){
 			/* Tokenize on the "_" or "-" */
 			token = php_strtok_r( ZSTR_VAL(variant) , DELIMITER , &saved_ptr);
-			add_next_index_stringl( return_value, token , strlen(token));
-			/* tokenize on the "_" or "-" and stop  at singleton if any	*/
-			while( (token = php_strtok_r(nullptr , DELIMITER, &saved_ptr)) && (strlen(token)>1) ){
+			if (token) {
 				add_next_index_stringl( return_value, token , strlen(token));
+				/* tokenize on the "_" or "-" and stop  at singleton if any	*/
+				while( (token = php_strtok_r(nullptr , DELIMITER, &saved_ptr)) && (strlen(token)>1) ){
+					add_next_index_stringl( return_value, token , strlen(token));
+				}
 			}
 		}
 		if( variant ){
@@ -1712,7 +2030,7 @@ PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_accept_from_http)
 }
 /* }}} */
 
-U_CFUNC PHP_FUNCTION(locale_is_right_to_left)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_is_right_to_left)
 {
 	char *locale;
 	size_t locale_len;
@@ -1728,7 +2046,7 @@ U_CFUNC PHP_FUNCTION(locale_is_right_to_left)
 	RETURN_BOOL(uloc_isRightToLeft(locale));
 }
 
-U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_add_likely_subtags)
 {
 	char *locale, maximized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -1751,7 +2069,7 @@ U_CFUNC PHP_FUNCTION(locale_add_likely_subtags)
 	RETURN_STRINGL(maximized_locale, maximized_locale_len);
 }
 
-U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_minimize_subtags)
 {
 	char *locale, minimized_locale[ULOC_FULLNAME_CAPACITY];
 	UErrorCode status = U_ZERO_ERROR;
@@ -1772,4 +2090,45 @@ U_CFUNC PHP_FUNCTION(locale_minimize_subtags)
 	}
 
 	RETURN_STRINGL(minimized_locale, minimized_locale_len);
+}
+
+template <typename F>
+static void locale_get_id(INTERNAL_FUNCTION_PARAMETERS, F getter, const char *error_message)
+{
+	zend_string *locale;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_PATH_STR(locale)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (UNEXPECTED(ZSTR_LEN(locale) >= INT32_MAX)) {
+		zend_argument_value_error(1, "must be less than %" PRId32 " bytes", INT32_MAX);
+		RETURN_THROWS();
+	}
+
+	UErrorCode status = U_ZERO_ERROR;
+	zend_string *result = locale_icu_string([&](char *buf, int32_t cap, UErrorCode *err) {
+		return getter(ZSTR_VAL(locale), buf, cap, err);
+	}, status);
+	if (result == nullptr) {
+		intl_error_set(nullptr, status, error_message);
+		RETURN_FALSE;
+	}
+
+	RETURN_STR(result);
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getName, "Failed to get locale name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_base_name)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getBaseName, "Failed to get locale base name");
+}
+
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(locale_get_parent)
+{
+	locale_get_id(INTERNAL_FUNCTION_PARAM_PASSTHRU, uloc_getParent, "Failed to get parent locale");
 }

@@ -40,8 +40,9 @@ PHP_METHOD(Spoofchecker, __construct)
 
 	co->uspoof = uspoof_open(SPOOFCHECKER_ERROR_CODE_P(co));
 	if (U_FAILURE(INTL_DATA_ERROR_CODE(co))) {
+		intl_error_set_code(nullptr, INTL_DATA_ERROR_CODE(co));
 		zend_throw_exception(IntlException_ce_ptr,
-			"Spoofchecker::__construct(): unable to open ICU Spoof Checker", 0);
+			"Spoofchecker::__construct(): unable to open ICU Spoof Checker", INTL_DATA_ERROR_CODE(co));
 	}
 
 	/* Applies the default spoof checker behavior consistently across ICU versions. */

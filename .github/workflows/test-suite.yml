@@ -55,7 +55,7 @@ jobs:
   ALPINE:
     if: ${{ fromJson(inputs.branch).jobs.ALPINE }}
     name: ALPINE_X64_ASAN_DEBUG_ZTS
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-24.04${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
     timeout-minutes: 180
     container:
       image: 'alpine:3.22'
@@ -113,7 +113,9 @@ jobs:
           MYSQL_DATABASE: test
           MYSQL_ROOT_PASSWORD: root
       postgres:
-        image: postgres
+        image: postgres:18
+        ports:
+          - 5432:5432
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -131,8 +133,10 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJson(inputs.branch).jobs.LINUX_X64.matrix }}
     name: "LINUX_X64${{ matrix.name }}_${{ matrix.debug && 'DEBUG' || 'RELEASE' }}_${{ matrix.zts && 'ZTS' || 'NTS' }}"
-    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
+    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ matrix.asan && fromJson(inputs.branch).config.sanitizer_runner_suffix || '' }}
     timeout-minutes: 180
+    env:
+      TEST_APACHE_MPM: ${{ (matrix.variation && fromJson(inputs.branch).jobs.LINUX_X64.config.variation_apache_prefork) && 'prefork' || '' }}
     steps:
       - name: git checkout
         uses: actions/checkout@v7
@@ -171,6 +175,7 @@ jobs:
             --${{ matrix.debug && 'enable' || 'disable' }}-debug
             ${{ (matrix.variation || matrix.debug) && format('CXXFLAGS="{0} {1}"', matrix.variation && '-DZEND_VERIFY_TYPE_INFERENCE' || '', matrix.debug && '-D_GLIBCXX_ASSERTIONS' || '') || '' }}
             --${{ matrix.zts && 'enable' || 'disable' }}-zts
+            --with-apxs2
           asan: ${{ matrix.asan && 'true' || 'false' }}
           skipSlow: ${{ (matrix.asan && !inputs.all_variations) && 'true' || 'false' }}
       - name: make
@@ -188,7 +193,6 @@ jobs:
             ${{ matrix.asan && '--asan' || '' }}
             ${{ matrix.repeat && '--repeat 2' || '' }}
             ${{ matrix.variation && '-d zend_test.observer.enabled=1 -d zend_test.observer.show_output=0' || '' }}
-          idleCpu: ${{ matrix.asan && 'true' || 'false' }}
       - name: Test Tracing JIT
         if: ${{ inputs.all_variations || matrix.asan }}
         uses: ./.github/actions/test-linux
@@ -376,7 +380,9 @@ jobs:
           MYSQL_DATABASE: test
           MYSQL_ROOT_PASSWORD: root
       postgres:
-        image: postgres
+        image: postgres:18
+        ports:
+          - 5432:5432
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -422,7 +428,7 @@ jobs:
       - name: Generate coverage report
         if: ${{ !cancelled() }}
         run: make gcovr-xml
-      - uses: codecov/codecov-action@v6
+      - uses: codecov/codecov-action@v7
         if: ${{ !cancelled() }}
         with:
           disable_search: true
@@ -481,6 +487,7 @@ jobs:
           echo "ASAN_OPTIONS=exitcode=139" >> "$GITHUB_ENV"
           echo "UBSAN_OPTIONS=print_stacktrace=1" >> "$GITHUB_ENV"
           echo "USE_ZEND_ALLOC=0" >> "$GITHUB_ENV"
+          echo "USE_TRACKED_ALLOC=1" >> "$GITHUB_ENV"
           echo opcache.jit=tracing >> /etc/php.d/opcache.ini
           echo opcache.jit_buffer_size=1G >> /etc/php.d/opcache.ini
           echo opcache.jit_max_root_traces=100000 >> /etc/php.d/opcache.ini
@@ -491,6 +498,10 @@ jobs:
           echo opcache.jit_hot_return=1 >> /etc/php.d/opcache.ini
           echo opcache.jit_hot_side_exit=1 >> /etc/php.d/opcache.ini
           php -v
+      - name: composer config
+        run: |
+          php /usr/bin/composer config --global policy.advisories.block false
+          php /usr/bin/composer config --global policy.cooldown.block false
       - name: Test AMPHP
         if: ${{ !cancelled() }}
         run: |
@@ -540,7 +551,7 @@ jobs:
             EXIT_CODE=0
             vendor/bin/phpunit || EXIT_CODE=$?
             echo -e "\n::endgroup::"
-            if [ $[EXIT_CODE:-0} -gt 128 ]; then
+            if [ ${EXIT_CODE:-0} -gt 128 ]; then
               X=1;
               echo "Failed"
             fi
@@ -577,8 +588,6 @@ jobs:
           if [ -e 'src/Symfony/Component/Console/Tests/Helper/FileInputHelperTest.php' ]; then
             php -r '$c = file_get_contents("src/Symfony/Component/Console/Tests/Helper/FileInputHelperTest.php"); $c = str_replace("public function testReadWithPasteDetectionAbortsBeyondMaxBytes()", "#[\\PHPUnit\\Framework\\Attributes\\Group('"'"'skip'"'"')]\n    public function testReadWithPasteDetectionAbortsBeyondMaxBytes()", $c); file_put_contents("src/Symfony/Component/Console/Tests/Helper/FileInputHelperTest.php", $c);'
           fi
-          # Breaks with USE_ZEND_ALLOC=0 but without USE_TRACKED_ALLOC=1.
-          php -r '$c = file_get_contents("src/Symfony/Component/Messenger/Tests/Command/ConsumeMessagesCommandTest.php"); $c = str_replace("public function testRunWithMemoryLimit()", "#[\\PHPUnit\\Framework\\Attributes\\Group('"'"'skip'"'"')]\n    public function testRunWithMemoryLimit()", $c); file_put_contents("src/Symfony/Component/Messenger/Tests/Command/ConsumeMessagesCommandTest.php", $c);'
           export SYMFONY_DEPRECATIONS_HELPER=max[total]=999
           X=0
           for component in $(find src/Symfony -mindepth 2 -type f -name phpunit.xml.dist -printf '%h\n'); do
@@ -599,7 +608,7 @@ jobs:
           cd phpunit
           git rev-parse HEAD
           php /usr/bin/composer install --no-progress --ignore-platform-req=php+
-          php ./phpunit || EXIT_CODE=$?
+          php ./phpunit ${{ matrix.type == 'asan' && '--exclude-testsuite end-to-end' || '' }} || EXIT_CODE=$?
           if [ ${EXIT_CODE:-0} -gt 128 ]; then
             exit 1
           fi
@@ -611,7 +620,7 @@ jobs:
           cd symfony_demo
           git rev-parse HEAD
           sed -i 's/PHP_SAPI/"cli-server"/g' var/cache/dev/App_KernelDevDebugContainer.preload.php
-          USE_TRACKED_ALLOC=1 APP_DEBUG=0 php -d opcache.preload=var/cache/dev/App_KernelDevDebugContainer.preload.php public/index.php
+          APP_DEBUG=0 php -d opcache.preload=var/cache/dev/App_KernelDevDebugContainer.preload.php public/index.php
       - name: Test Wordpress
         if: ${{ !cancelled() }}
         run: |
@@ -638,7 +647,9 @@ jobs:
           MYSQL_DATABASE: test
           MYSQL_ROOT_PASSWORD: root
       postgres:
-        image: postgres
+        image: postgres:18
+        ports:
+          - 5432:5432
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -717,7 +728,7 @@ jobs:
   MSAN:
     if: ${{ fromJson(inputs.branch).jobs.MSAN }}
     name: MSAN
-    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}
+    runs-on: ubuntu-${{ fromJson(inputs.branch).config.ubuntu_version }}${{ fromJson(inputs.branch).config.sanitizer_runner_suffix }}
     timeout-minutes: 180
     steps:
       - name: git checkout
@@ -826,19 +837,19 @@ jobs:
           mysql -uroot -proot -e "CREATE DATABASE IF NOT EXISTS test"
           # Ensure local_infile tests can run.
           mysql -uroot -proot -e "SET GLOBAL local_infile = true"
-      - name: Build mysql-8.0
-        uses: ./.github/actions/build-libmysqlclient
-        with:
-          configurationParameters: '--enable-werror'
-          libmysql: mysql-8.0.37-linux-glibc2.28-x86_64.tar.xz
-      - name: Test mysql-8.0
-        uses: ./.github/actions/test-libmysqlclient
       - name: Build mysql-8.4
         uses: ./.github/actions/build-libmysqlclient
         with:
           configurationParameters: '--enable-werror'
-          libmysql: mysql-8.4.0-linux-glibc2.28-x86_64.tar.xz
+          version: '8.4'
       - name: Test mysql-8.4
+        uses: ./.github/actions/test-libmysqlclient
+      - name: Build mysql-9.7
+        uses: ./.github/actions/build-libmysqlclient
+        with:
+          configurationParameters: '--enable-werror'
+          version: '9.7'
+      - name: Test mysql-9.7
         uses: ./.github/actions/test-libmysqlclient
       - name: Verify generated files are up to date
         uses: ./.github/actions/verify-generated-files
@@ -1011,7 +1022,7 @@ jobs:
             ${{ github.sha }} \
             ${{ github.event.pull_request.base.sha }} \
             > $GITHUB_STEP_SUMMARY
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@v7
         with:
           name: profiles
           path: ${{ github.workspace }}/benchmark/profiles

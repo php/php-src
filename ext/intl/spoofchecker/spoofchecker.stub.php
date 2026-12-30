@@ -73,8 +73,12 @@ class Spoofchecker
     /** @tentative-return-type */
     public function setAllowedLocales(string $locales): void {}
 
+    public function getAllowedLocales(): string {}
+
     /** @tentative-return-type */
     public function setChecks(int $checks): void {}
+
+    public function getChecks(): int {}
 
     /** @tentative-return-type */
     public function setRestrictionLevel(int $level): void {}
@@ -82,6 +86,8 @@ class Spoofchecker
     public function getRestrictionLevel(): int {}
 
     public function setAllowedChars(string $pattern, int $patternOptions = 0): void {}
+
+    public function getAllowedChars(): string {}
 
     public function getSkeleton(string $string): string|false {}
 

@@ -81,7 +81,6 @@ static void odbc_insert_new_result(odbc_connection *connection, zval *result)
 
 	res->index = connection->results.nNextFreeElement;
 	zend_hash_index_add_new(&connection->results, res->index, result);
-	Z_ADDREF_P(result);
 }
 
 #define odbc_link_from_obj(obj) ZEND_CONTAINER_OF(obj, odbc_link, std)
@@ -1926,7 +1925,7 @@ bool odbc_sqlconnect(zval *zv, char *db, char *uid, char *pwd, int cur_opt, bool
 	object_init_ex(zv, odbc_connection_ce);
 	link = Z_ODBC_LINK_P(zv);
 	link->connection = pecalloc(1, sizeof(odbc_connection), persistent);
-	zend_hash_init(&link->connection->results, 0, NULL, ZVAL_PTR_DTOR, true);
+	zend_hash_init(&link->connection->results, 0, NULL, NULL, true);
 	link->persistent = persistent;
 	link->hash = zend_string_init(hash, hash_len, persistent);
 	if (persistent) {

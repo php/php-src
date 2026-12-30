@@ -192,7 +192,7 @@ zend_always_inline static wchar_t *php_win32_ioutil_conv_any_to_w(const char* in
 	}
 
 #ifndef ZTS
-	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_UNC_PATHW(mb, mb_len)) {
+	if (!PHP_WIN32_IOUTIL_IS_ABSOLUTEW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_JUNCTION_PATHW(mb, mb_len) && !PHP_WIN32_IOUTIL_IS_UNC(mb, mb_len)) {
 		dir_len = GetCurrentDirectoryW(0, NULL);
 		if (dir_len == 0) {
 			free(mb);

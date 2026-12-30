@@ -1,6 +1,8 @@
 <?php
 
-$ch = curl_init("https://localhost");
+include __DIR__ . "/caddy.inc";
+
+$ch = curl_init(caddy_url());
 curl_setopt($ch, CURLOPT_RETURNTRANSFER, true);
 curl_setopt($ch, CURLOPT_SSL_VERIFYPEER, false);
 

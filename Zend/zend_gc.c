@@ -1960,11 +1960,17 @@ static zend_fiber *gc_create_destructor_fiber(void)
 static void remember_prev_exception(zend_object **prev_exception)
 {
 	if (EG(exception)) {
-		if (*prev_exception) {
-			zend_exception_set_previous(EG(exception), *prev_exception);
-		}
-		*prev_exception = EG(exception);
+		zend_object *exception = EG(exception);
 		EG(exception) = NULL;
+		if (*prev_exception && zend_is_unwind_exit(*prev_exception)) {
+			OBJ_RELEASE(exception);
+			remember_prev_exception(prev_exception);
+		} else {
+			if (*prev_exception) {
+				zend_exception_set_previous(exception, *prev_exception);
+			}
+			*prev_exception = exception;
+		}
 	}
 }
 
@@ -2280,7 +2286,15 @@ static void zend_gc_check_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {
@@ -2310,7 +2324,15 @@ static void zend_gc_remove_root_tmpvars(void) {
 			continue;
 		}
 
-		uint32_t op_num = ex->opline - ex->func->op_array.opcodes;
+		const zend_op *opline = ex->opline;
+		if (UNEXPECTED(opline->opcode == ZEND_HANDLE_EXCEPTION)) {
+			opline = EG(opline_before_exception);
+			if (!opline) {
+				continue;
+			}
+		}
+
+		uint32_t op_num = opline - ex->func->op_array.opcodes;
 		for (uint32_t i = 0; i < func->op_array.last_live_range; i++) {
 			const zend_live_range *range = &func->op_array.live_range[i];
 			if (range->start > op_num) {

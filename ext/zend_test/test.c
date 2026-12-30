@@ -1486,7 +1486,7 @@ static ZEND_FUNCTION(zend_test_uri_parser)
 
 	const php_uri_parser *parser = php_uri_get_parser(parser_name);
 	if (parser == NULL) {
-		zend_argument_value_error(1, "Unknown parser");
+		zend_argument_value_error(2, "Unknown parser");
 		RETURN_THROWS();
 	}
 
@@ -2638,7 +2638,7 @@ PHP_MINFO_FUNCTION(zend_test)
 	DISPLAY_INI_ENTRIES();
 }
 
-static void zend_test_child_init(void)
+static PHP_CINIT_FUNCTION(zend_test)
 {
 	ZT_G(child_init_count)++;
 }
@@ -2653,12 +2653,12 @@ zend_module_entry zend_test_module_entry = {
 	PHP_RSHUTDOWN(zend_test),
 	PHP_MINFO(zend_test),
 	PHP_ZEND_TEST_VERSION,
-	PHP_MODULE_GLOBALS(zend_test),
+	PHP_MODULE_GLOBALS_EX(zend_test),
 	PHP_GINIT(zend_test),
 	PHP_GSHUTDOWN(zend_test),
 	NULL,
 	STANDARD_MODULE_PROPERTIES_EX,
-	.child_init_func = zend_test_child_init
+	.child_init_func = PHP_CINIT(zend_test)
 };
 
 #ifdef COMPILE_DL_ZEND_TEST
@@ -2848,4 +2848,61 @@ static PHP_FUNCTION(zend_test_gh19792)
 	RETVAL_STRING("this is a non-interned string");
 	zend_error(E_WARNING, "a warning");
 	zend_throw_error(NULL, "an exception");
+}
+
+static PHP_FUNCTION(zend_test_set_request_value)
+{
+	zend_long new_value;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_LONG(new_value)
+	ZEND_PARSE_PARAMETERS_END();
+
+	zend_long old_value = ZT_G(request_value);
+	ZT_G(request_value) = new_value;
+
+	RETURN_LONG(old_value);
+}
+
+static PHP_FUNCTION(zend_test_error_unwind)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+
+	ZEND_PARSE_PARAMETERS_START(2, 2)
+		Z_PARAM_LONG(error_type)
+		Z_PARAM_STR(error_msg)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		RETURN_THROWS();
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+}
+
+static PHP_FUNCTION(zend_test_error_unwind_frameless)
+{
+	zif_zend_test_error_unwind(INTERNAL_FUNCTION_PARAM_PASSTHRU);
+}
+
+ZEND_FRAMELESS_FUNCTION(zend_test_error_unwind_frameless, 2)
+{
+	zend_long error_type;
+	zend_string *error_msg;
+	zval error_msg_tmp;
+
+	Z_FLF_PARAM_LONG(1, error_type);
+	Z_FLF_PARAM_STR(2, error_msg, error_msg_tmp);
+
+	if (!error_type || (error_type & ~E_FATAL_ERRORS)) {
+		zend_argument_value_error(1, "must a fatal error type");
+		goto flf_clean;
+	}
+
+	zend_error_unwind(error_type, "%s", ZSTR_VAL(error_msg));
+
+flf_clean:
+	Z_FLF_PARAM_FREE_STR(2, error_msg_tmp);
 }

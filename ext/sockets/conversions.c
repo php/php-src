@@ -569,6 +569,11 @@ static void from_zval_write_sin_addr(const zval *zaddr_str, char *inaddr, ser_co
 	zend_string			*addr_str, *tmp_addr_str;
 
 	addr_str = zval_get_tmp_string((zval *) zaddr_str, &tmp_addr_str);
+	if (zend_str_has_nul_byte(addr_str)) {
+		do_from_zval_err(ctx, "%s", "must not contain any null bytes");
+		zend_tmp_string_release(tmp_addr_str);
+		return;
+	}
 	res = php_set_inet_addr(&saddr, addr_str, ctx->sock);
 	if (res) {
 		memcpy(inaddr, &saddr.sin_addr, sizeof saddr.sin_addr);
@@ -594,7 +599,7 @@ static void to_zval_read_sin_addr(const char *data, zval *zv, res_context *ctx)
 		return;
 	}
 
-	Z_STR_P(zv) = zend_string_truncate(Z_STR_P(zv), strlen(Z_STRVAL_P(zv)), 0);
+	ZVAL_NEW_STR(zv, zend_string_truncate(Z_STR_P(zv), strlen(Z_STRVAL_P(zv)), 0));
 }
 static const field_descriptor descriptors_sockaddr_in[] = {
 		{"family", sizeof("family"), false, offsetof(struct sockaddr_in, sin_family), from_zval_write_sa_family, to_zval_read_sa_family},
@@ -618,6 +623,11 @@ static void from_zval_write_sin6_addr(const zval *zaddr_str, char *addr6, ser_co
 	zend_string			*addr_str, *tmp_addr_str;
 
 	addr_str = zval_get_tmp_string((zval *) zaddr_str, &tmp_addr_str);
+	if (zend_str_has_nul_byte(addr_str)) {
+		do_from_zval_err(ctx, "%s", "must not contain any null bytes");
+		zend_tmp_string_release(tmp_addr_str);
+		return;
+	}
 	res = php_set_inet6_addr(&saddr6, addr_str, ctx->sock);
 	if (res) {
 		memcpy(addr6, &saddr6.sin6_addr, sizeof saddr6.sin6_addr);
@@ -643,7 +653,7 @@ static void to_zval_read_sin6_addr(const char *data, zval *zv, res_context *ctx)
 		return;
 	}
 
-	Z_STR_P(zv) = zend_string_truncate(Z_STR_P(zv), strlen(Z_STRVAL_P(zv)), 0);
+	ZVAL_NEW_STR(zv, zend_string_truncate(Z_STR_P(zv), strlen(Z_STRVAL_P(zv)), 0));
 }
 static const field_descriptor descriptors_sockaddr_in6[] = {
 		{"family", sizeof("family"), false, offsetof(struct sockaddr_in6, sin6_family), from_zval_write_sa_family, to_zval_read_sa_family},

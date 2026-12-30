@@ -62,7 +62,7 @@ static int ir_assign_virtual_registers_slow(ir_ctx *ctx)
 		insn += n;
 		while (i < bb->end) {
 			flags = ir_op_flags[insn->op];
-			if (((flags & IR_OP_FLAG_DATA) && insn->op != IR_VAR && (insn->op != IR_PARAM || ctx->use_lists[i].count > 0))
+			if (((flags & IR_OP_FLAG_DATA) && insn->op != IR_VAR && ((insn->op != IR_PARAM && insn->op != IR_PHI) || ctx->use_lists[i].count > 0))
 			 || ((flags & IR_OP_FLAG_MEM) && ctx->use_lists[i].count > 1)) {
 				if (!ctx->rules || !(ctx->rules[i] & (IR_FUSED|IR_SKIPPED|IR_NO_REG))) {
 					vregs[i] = ++vregs_count;
@@ -280,6 +280,11 @@ static void ir_add_tmp(ir_ctx *ctx, ir_ref ref, ir_ref tmp_ref, int32_t tmp_op_n
 	ival->reg_hi = IR_REG_NONE;
 #endif
 	ival->flags = IR_LIVE_INTERVAL_TEMP;
+#if IR_X86_I64
+	if (tmp_reg.type == IR_I64 || tmp_reg.type == IR_U64) {
+		ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+	}
+#endif
 	ival->tmp_ref = tmp_ref;
 	ival->tmp_op_num = tmp_op_num;
 	ival->range.start = IR_START_LIVE_POS_FROM_REF(ref) + tmp_reg.start;
@@ -602,9 +607,7 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 	ir_bitqueue queue;
 	ir_live_interval *ival;
 
-	if (!(ctx->flags2 & IR_LINEAR) || !ctx->vregs) {
-		return 0;
-	}
+	IR_ASSERT((ctx->flags2 & IR_LINEAR) && ctx->vregs);
 
 	if (ctx->rules) {
 		ctx->regs = ir_mem_malloc(sizeof(ir_regs) * ctx->insns_count);
@@ -727,16 +730,6 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 			if (ctx->rules) {
 				int n;
 
-#if IR_X86_I64
-				if (ctx->rules[ref] & IR_TWO_REGS) {
-					v = ctx->vregs[ref];
-					if (v > 0) {
-						IR_ASSERT(ctx->live_intervals[v]);
-						ctx->live_intervals[v]->flags |= IR_LIVE_INTERVAL_TWO_REGS;
-					}
-				}
-#endif
-
 				if (ctx->rules[ref] & (IR_FUSED|IR_SKIPPED)) {
 					if (((ctx->rules[ref] & IR_RULE_MASK) == IR_ALLOCA)
 					 && ctx->use_lists[ref].count > 0) {
@@ -792,11 +785,15 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						if (!IR_IS_CONST_REF(insn->op1) && ctx->vregs[insn->op1] > 0) {
 							hint_ref = insn->op1;
 						}
-						def_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
+						if (def_flags & IR_DEF_CONFLICTS_WITH_INPUT_REGS) {
+							def_pos = IR_USE_LIVE_POS_FROM_REF(ref);
+						} else {
+							def_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
+						}
 					} else if (def_flags & IR_DEF_CONFLICTS_WITH_INPUT_REGS) {
 						def_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 					} else {
-						if (insn->op == IR_PARAM) {
+						if (insn->op == IR_PARAM && ctx->live_intervals[v]) {
 							/* We may reuse parameter stack slot for spilling */
 							ir_live_interval *param_ival = ctx->live_intervals[v];
 
@@ -825,11 +822,34 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 					}
 					/* live.remove(opd) */
 					ir_bitset_excl(live, v);
-					/* intervals[opd].setFrom(op.id) */
-					ival = ir_fix_live_range(ctx, v,
-						IR_START_LIVE_POS_FROM_REF(bb->start), def_pos);
-					ival->type = insn->type;
-					ir_add_use(ctx, ival, 0, def_pos, reg, def_flags, hint_ref);
+					ival = ctx->live_intervals[v];
+					if (!ival) {
+						if (ctx->rules) {
+							if (IR_IS_FOLDABLE_OP(insn->op) || (ir_op_flags[insn->op] & IR_OP_FLAG_NO_SIDE_EFFECT)) {
+								/* lightweigh dead code elimination */
+								ctx->rules[ref] = IR_SKIPPED | IR_NOP;
+								ctx->vregs[ref] = 0;
+								continue;
+							} else if (insn->op == IR_PARAM) {
+								/* unused PARAM */
+								ctx->rules[ref] = IR_SKIPPED | IR_PARAM;
+								ctx->vregs[ref] = 0;
+								continue;
+							}
+						}
+						ctx->vregs[ref] = 0;
+					} else {
+						/* intervals[opd].setFrom(op.id) */
+						ival = ir_fix_live_range(ctx, v,
+							IR_START_LIVE_POS_FROM_REF(bb->start), def_pos);
+#if IR_X86_I64
+						if (insn->type == IR_I64 || insn->type == IR_U64) {
+							ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+						}
+#endif
+						ival->type = insn->type;
+						ir_add_use(ctx, ival, 0, def_pos, reg, def_flags, hint_ref);
+					}
 				} else {
 					/* live.remove(opd) */
 					ir_bitset_excl(live, v);
@@ -839,6 +859,11 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						/* Dead PHI */
 						ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), IR_SAVE_LIVE_POS_FROM_REF(ref));
 					}
+#if IR_X86_I64
+					if (insn->type == IR_I64 || insn->type == IR_U64) {
+						ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+					}
+#endif
 					ival->type = insn->type;
 					ir_add_use(ctx, ival, 0, IR_DEF_LIVE_POS_FROM_REF(ref), IR_REG_NONE, IR_USE_SHOULD_BE_IN_REG, 0);
 					continue;
@@ -915,13 +940,19 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 							}
 						} else if (def_flags & IR_DEF_REUSES_OP1_REG) {
 							if (j == 1) {
-								use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
+								if (def_flags & IR_DEF_CONFLICTS_WITH_INPUT_REGS) {
+									use_pos = IR_USE_LIVE_POS_FROM_REF(ref);
+								} else {
+									use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
+								}
 								IR_ASSERT(ctx->vregs[ref] > 0);
 								hint_ref = ref;
 							} else if (input == insn->op1) {
 								/* Input is the same as "op1" */
 								use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 							}
+						} else if ((def_flags & IR_CALL_WITH_ARGS) && j > 2) {
+							use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 						}
 						if (!ir_bitset_in(live, v)) {
 							/* live.add(opd) */
@@ -930,6 +961,10 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 							ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), use_pos);
 						} else {
 							ival = ctx->live_intervals[v];
+							if (ival->end < use_pos) {
+								IR_ASSERT(IR_LIVE_POS_TO_REF(ival->end) == ref);
+								ival->end = ival->range.end = use_pos;
+							}
 						}
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
@@ -1444,16 +1479,6 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 			if (ctx->rules) {
 				int n;
 
-#if IR_X86_I64
-				if (ctx->rules[ref] & IR_TWO_REGS) {
-					v = ctx->vregs[ref];
-					if (v > 0) {
-						IR_ASSERT(ctx->live_intervals[v]);
-						ctx->live_intervals[v]->flags |= IR_LIVE_INTERVAL_TWO_REGS;
-					}
-				}
-#endif
-
 				if (ctx->rules[ref] & (IR_FUSED|IR_SKIPPED)) {
 					if (((ctx->rules[ref] & IR_RULE_MASK) == IR_ALLOCA)
 					 && ctx->use_lists[ref].count > 0) {
@@ -1517,7 +1542,7 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 					} else if (def_flags & IR_DEF_CONFLICTS_WITH_INPUT_REGS) {
 						def_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 					} else {
-						if (insn->op == IR_PARAM) {
+						if (insn->op == IR_PARAM && ctx->live_intervals[v]) {
 							/* We may reuse parameter stack slot for spilling */
 							ir_live_interval *param_ival = ctx->live_intervals[v];
 
@@ -1544,11 +1569,34 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						}
 						def_pos = IR_DEF_LIVE_POS_FROM_REF(ref);
 					}
-					/* intervals[opd].setFrom(op.id) */
-					ival = ir_fix_live_range(ctx, v,
-						IR_START_LIVE_POS_FROM_REF(bb->start), def_pos);
-					ival->type = insn->type;
-					ir_add_use(ctx, ival, 0, def_pos, reg, def_flags, hint_ref);
+					ival = ctx->live_intervals[v];
+					if (!ival) {
+						if (ctx->rules) {
+							if (IR_IS_FOLDABLE_OP(insn->op) || (ir_op_flags[insn->op] & IR_OP_FLAG_NO_SIDE_EFFECT)) {
+								/* lightweigh dead code elimination */
+								ctx->rules[ref] = IR_SKIPPED | IR_NOP;
+								ctx->vregs[ref] = 0;
+								continue;
+							} else if (insn->op == IR_PARAM) {
+								/* unused PARAM */
+								ctx->rules[ref] = IR_SKIPPED | IR_PARAM;
+								ctx->vregs[ref] = 0;
+								continue;
+							}
+						}
+						ctx->vregs[ref] = 0;
+					} else {
+						/* intervals[opd].setFrom(op.id) */
+						ival = ir_fix_live_range(ctx, v,
+							IR_START_LIVE_POS_FROM_REF(bb->start), def_pos);
+#if IR_X86_I64
+						if (insn->type == IR_I64 || insn->type == IR_U64) {
+							ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+						}
+#endif
+						ival->type = insn->type;
+						ir_add_use(ctx, ival, 0, def_pos, reg, def_flags, hint_ref);
+					}
 				} else {
 					/* PHIs inputs must not be processed */
 					ival = ctx->live_intervals[v];
@@ -1556,6 +1604,11 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						/* Dead PHI */
 						ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), IR_SAVE_LIVE_POS_FROM_REF(ref));
 					}
+#if IR_X86_I64
+					if (insn->type == IR_I64 || insn->type == IR_U64) {
+						ival->flags |= IR_LIVE_INTERVAL_TWO_REGS;
+					}
+#endif
 					ival->type = insn->type;
 					ir_add_use(ctx, ival, 0, IR_DEF_LIVE_POS_FROM_REF(ref), IR_REG_NONE, IR_USE_SHOULD_BE_IN_REG, 0);
 					continue;
@@ -1587,6 +1640,9 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 						ir_add_use(ctx, ival, j, use_pos, IR_REG_NONE, 0, IR_UNUSED);
 					}
 				}
+				continue;
+			} else if (insn->op == IR_PHI) {
+				/* dead PHI */
 				continue;
 			}
 
@@ -1643,6 +1699,8 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 								/* Input is the same as "op1" */
 								use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 							}
+						} else if ((def_flags & IR_CALL_WITH_ARGS) && j > 2) {
+							use_pos = IR_LOAD_LIVE_POS_FROM_REF(ref);
 						}
 						if (!IS_LIVE_IN_BLOCK(v, b)) {
 							/* live.add(opd) */
@@ -1651,6 +1709,10 @@ int ir_compute_live_ranges(ir_ctx *ctx)
 							ival = ir_add_live_range(ctx, v, IR_START_LIVE_POS_FROM_REF(bb->start), use_pos);
 						} else {
 							ival = ctx->live_intervals[v];
+							if (ival->end < use_pos) {
+								IR_ASSERT(IR_LIVE_POS_TO_REF(ival->end) == ref);
+								ival->end = ival->range.end = use_pos;
+							}
 						}
 						ir_add_use(ctx, ival, j, use_pos, reg, use_flags, hint_ref);
 					} else {
@@ -2121,7 +2183,8 @@ int ir_coalesce(ir_ctx *ctx)
 		for (p = &ctx->use_edges[use_list->refs]; n > 0; p++, n--) {
 			use = *p;
 			insn = &ctx->ir_base[use];
-			if (insn->op == IR_PHI) {
+			/* dead PHIs have no vreg */
+			if (insn->op == IR_PHI && ctx->vregs[use] > 0) {
 				input = ir_insn_op(insn, k);
 				if (input > 0 && ctx->vregs[input] > 0) {
 					uint32_t v1 = ctx->vregs[input];
@@ -2286,7 +2349,9 @@ int ir_compute_dessa_moves(ir_ctx *ctx)
 					insn = &ctx->ir_base[use];
 					if (insn->op == IR_PHI) {
 						if (ctx->use_lists[use].count == 0) {
-							ctx->rules[use] = IR_SKIPPED | IR_NOP;
+							if (ctx->rules) {
+								ctx->rules[use] = IR_SKIPPED | IR_NOP;
+							}
 							ctx->vregs[use] = 0;
 							continue;
 						}
@@ -2371,7 +2436,8 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 	for (i = use_list->count, p = &ctx->use_edges[use_list->refs]; i > 0; p++, i--) {
 		ref = *p;
 		insn = &ctx->ir_base[ref];
-		if (insn->op == IR_PHI) {
+		/* dead PHIs have no vreg */
+		if (insn->op == IR_PHI && ctx->vregs[ref] > 0) {
 			input = ir_insn_op(insn, k);
 			if (IR_IS_CONST_REF(input) || !(ctx->vregs[input] > 0)) {
 				have_constants_or_addresses = 1;
@@ -2440,7 +2506,7 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 		for (i = use_list->count, p = &ctx->use_edges[use_list->refs]; i > 0; p++, i--) {
 			ref = *p;
 			insn = &ctx->ir_base[ref];
-			if (insn->op == IR_PHI) {
+			if (insn->op == IR_PHI && ctx->vregs[ref] > 0) {
 				input = ir_insn_op(insn, k);
 				if (IR_IS_CONST_REF(input) || !(ctx->vregs[input] > 0)) {
 					emit_copy(ctx, insn->type, input, ref, data);
@@ -2468,7 +2534,7 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 #  define IR_REG_NAME_VAL(_ival) ir_reg_name((_ival)->reg, (_ival)->type)
 # endif
 # define IR_LOG_LSRA(action, ival, comment) do { \
-		if (ctx->flags & IR_DEBUG_RA) { \
+		if (ctx->debug_flags & IR_DEBUG_RA) { \
 			ir_live_interval *_ival = (ival); \
 			ir_live_pos _start = _ival->range.start; \
 			ir_live_pos _end = _ival->end; \
@@ -2479,7 +2545,7 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 		} \
 	} while (0)
 # define IR_LOG_LSRA_ASSIGN(action, ival, comment) do { \
-		if (ctx->flags & IR_DEBUG_RA) { \
+		if (ctx->debug_flags & IR_DEBUG_RA) { \
 			ir_live_interval *_ival = (ival); \
 			ir_live_pos _start = _ival->range.start; \
 			ir_live_pos _end = _ival->end; \
@@ -2491,7 +2557,7 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 		} \
 	} while (0)
 # define IR_LOG_LSRA_SPLIT(ival, pos) do { \
-		if (ctx->flags & IR_DEBUG_RA) { \
+		if (ctx->debug_flags & IR_DEBUG_RA) { \
 			ir_live_interval *_ival = (ival); \
 			ir_live_pos _start = _ival->range.start; \
 			ir_live_pos _end = _ival->end; \
@@ -2504,7 +2570,7 @@ int ir_gen_dessa_moves(ir_ctx *ctx, uint32_t b, emit_copy_t emit_copy, void *dat
 		} \
 	} while (0)
 # define IR_LOG_LSRA_CONFLICT(action, ival, pos) do { \
-		if (ctx->flags & IR_DEBUG_RA) { \
+		if (ctx->debug_flags & IR_DEBUG_RA) { \
 			ir_live_interval *_ival = (ival); \
 			ir_live_pos _start = _ival->range.start; \
 			ir_live_pos _end = _ival->end; \
@@ -3167,6 +3233,77 @@ static void ir_add_to_unhandled_spill(ir_live_interval **unhandled, ir_live_inte
 	}
 }
 
+/* Adjust spilled live-ranges around blocks with PHI functions to avoid allocation
+ * of the same spill slots to input and output variables involved into DESSA deconstruction
+ * (see: ir_dessa_parallel_copy()) */
+static void ir_extend_spill_ranges_over_phi_moves(ir_ctx *ctx)
+{
+	uint32_t b;
+	ir_block *bb;
+
+	for (b = 1, bb = ctx->cfg_blocks + 1; b <= ctx->cfg_blocks_count; b++, bb++) {
+		if (bb->flags & IR_BB_HAS_PHI) {
+			ir_use_list *use_list;
+			ir_ref *p, n, k;
+			ir_live_interval *ival;
+			ir_insn *merge = &ctx->ir_base[bb->start];
+			ir_ref last_back_edge = bb->start;
+
+			n = merge->inputs_count;
+			for (p = merge->ops + 1; n > 0; p++, n--) {
+				ir_ref input = *p;
+
+				if (input > last_back_edge) {
+					last_back_edge = input;
+				}
+			}
+			if (last_back_edge == bb->start) {
+				/* no back edges */
+				last_back_edge = IR_UNUSED;
+			}
+
+			/* for each PHI in the block */
+			use_list = &ctx->use_lists[bb->start];
+			n = use_list->count;
+			for (p = &ctx->use_edges[use_list->refs]; n > 0; p++, n--) {
+				ir_ref phi = *p;
+				ir_insn *insn = &ctx->ir_base[phi];
+
+				if (insn->op == IR_PHI) {
+					if (last_back_edge && ctx->vregs[phi] > 0) {
+						ival = ctx->live_intervals[ctx->vregs[phi]];
+
+						if (ival
+						 && (ival->flags & IR_LIVE_INTERVAL_SPILLED)
+						 && ival->end < IR_END_LIVE_POS_FROM_REF(last_back_edge)) {
+							/* extend live-range of PHI output till the last back-edge
+							 * (to interfire with PHI inputs compimg from back-edges) */
+							ival->end = IR_END_LIVE_POS_FROM_REF(last_back_edge);
+						}
+					}
+
+					for (k = 2; k <= insn->inputs_count; k++) {
+						ir_ref input = ir_insn_op(insn, k);
+
+						if (input > 0 && ctx->vregs[input] > 0) {
+							ival = ctx->live_intervals[ctx->vregs[input]];
+
+							if (ival
+							 && (ival->flags & IR_LIVE_INTERVAL_SPILLED)
+							 && !(ival->flags & IR_LIVE_INTERVAL_MEM_PARAM)
+							 && ival->end < IR_START_LIVE_POS_FROM_REF(bb->start) + 1) {
+								/* extend live-range of PHI input above the start of this this block
+								 * (to interfire with all PHI outputs) */
+								ival->end = IR_START_LIVE_POS_FROM_REF(bb->start) + 1;
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_live_interval **active, ir_live_interval *inactive, ir_live_interval **unhandled)
 {
 	ir_live_pos freeUntilPos[IR_REG_NUM];
@@ -3175,13 +3312,7 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 	ir_live_interval *other;
 	ir_regset available, overlapped, scratch;
 
-	if (IR_IS_TYPE_FP(ival->type) || IR_IS_TYPE_VECTOR(ival->type)) {
-		available = IR_REGSET_FP;
-		/* set freeUntilPos of all physical registers to maxInt */
-		for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
-			freeUntilPos[i] = 0x7fffffff;
-		}
-	} else {
+	if (IR_IS_TYPE_INT(ival->type)) {
 		available = IR_REGSET_GP;
 		if (ctx->flags & IR_USE_FRAME_POINTER) {
 			IR_REGSET_EXCL(available, IR_REG_FRAME_POINTER);
@@ -3198,9 +3329,17 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 		for (i = IR_REG_GP_FIRST; i <= IR_REG_GP_LAST; i++) {
 			freeUntilPos[i] = 0x7fffffff;
 		}
+	} else {
+		IR_ASSERT(IR_IS_TYPE_FP(ival->type) || IR_IS_TYPE_VECTOR(ival->type));
+		available = IR_REGSET_FP;
+		/* set freeUntilPos of all physical registers to maxInt */
+		for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
+			freeUntilPos[i] = 0x7fffffff;
+		}
 	}
 
 	available = IR_REGSET_DIFFERENCE(available, (ir_regset)ctx->fixed_regset);
+	IR_ASSERT(!IR_REGSET_IS_EMPTY(available) && "No registers available. Allocation is not possible");
 
 	/* for each interval it in active */
 	other = *active;
@@ -3209,7 +3348,7 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 		reg = other->reg;
 		IR_ASSERT(reg >= 0);
 		if (reg >= IR_REG_NUM) {
-			available = IR_REGSET_DIFFERENCE(available, ir_scratch_regset[reg - IR_REG_NUM]);
+			available = IR_REGSET_DIFFERENCE(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 		} else {
 			IR_REGSET_EXCL(available, reg);
 		}
@@ -3239,7 +3378,8 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 				reg = other->reg;
 				IR_ASSERT(reg >= 0);
 				if (reg >= IR_REG_NUM) {
-					ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+					ir_regset regset = IR_REGSET_INTERSECTION(available,
+						ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 					overlapped = IR_REGSET_UNION(overlapped, regset);
 					IR_REGSET_FOREACH(regset, reg) {
 						if (next < freeUntilPos[reg]) {
@@ -3475,8 +3615,17 @@ static ir_reg ir_try_allocate_free_reg(ir_ctx *ctx, ir_live_interval *ival, ir_l
 				ival->list_next = *active;
 				*active = ival;
 			}
-			ir_add_to_unhandled(unhandled, other);
-			IR_LOG_LSRA("      ---- Queue", other, "");
+			if (other->use_pos) {
+				split_pos = ir_first_use_pos_after(other, other->range.start,
+					IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
+				if (split_pos > other->range.start && split_pos < other->end) {
+					other = ir_split_interval_at(ctx, other, split_pos);
+				}
+				ir_add_to_unhandled(unhandled, other);
+				IR_LOG_LSRA("      ---- Queue", other, "");
+			} else {
+				IR_LOG_LSRA("      ---- Finish", other, "");
+			}
 			return reg;
 		}
 	}
@@ -3513,15 +3662,7 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 		next_use_pos = ival->range.end;
 	}
 
-	if (IR_IS_TYPE_FP(ival->type) || IR_IS_TYPE_VECTOR(ival->type)) {
-		available = IR_REGSET_FP;
-		/* set nextUsePos of all physical registers to maxInt */
-		for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
-			nextUsePos[i] = 0x7fffffff;
-			blockPos[i] = 0x7fffffff;
-			scores[i] = 0;
-		}
-	} else {
+	if (IR_IS_TYPE_INT(ival->type)) {
 		available = IR_REGSET_GP;
 		if (ctx->flags & IR_USE_FRAME_POINTER) {
 			IR_REGSET_EXCL(available, IR_REG_FRAME_POINTER);
@@ -3536,6 +3677,15 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 #endif
 		/* set nextUsePos of all physical registers to maxInt */
 		for (i = IR_REG_GP_FIRST; i <= IR_REG_GP_LAST; i++) {
+			nextUsePos[i] = 0x7fffffff;
+			blockPos[i] = 0x7fffffff;
+			scores[i] = 0;
+		}
+	} else {
+		IR_ASSERT(IR_IS_TYPE_FP(ival->type) || IR_IS_TYPE_VECTOR(ival->type));
+		available = IR_REGSET_FP;
+		/* set nextUsePos of all physical registers to maxInt */
+		for (i = IR_REG_FP_FIRST; i <= IR_REG_FP_LAST; i++) {
 			nextUsePos[i] = 0x7fffffff;
 			blockPos[i] = 0x7fffffff;
 			scores[i] = 0;
@@ -3557,7 +3707,7 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 		reg = other->reg;
 		IR_ASSERT(reg >= 0);
 		if (reg >= IR_REG_NUM) {
-			ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+			ir_regset regset = IR_REGSET_INTERSECTION(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 			IR_REGSET_FOREACH(regset, reg) {
 				blockPos[reg] = nextUsePos[reg] = 0;
 			} IR_REGSET_FOREACH_END();
@@ -3602,14 +3752,14 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 			ir_live_pos overlap = ir_ivals_overlap(&ival->range, other->current_range);
 
 			if (overlap) {
-				ir_regset regset = IR_REGSET_INTERSECTION(available, ir_scratch_regset[reg - IR_REG_NUM]);
+				ir_regset regset = IR_REGSET_INTERSECTION(available, ir_get_scratch_regset(ival->type, reg - IR_REG_NUM));
 				IR_REGSET_FOREACH(regset, reg) {
-					if (overlap < nextUsePos[reg]) {
-						nextUsePos[reg] = overlap;
-						scores[reg] = 0;
-					}
 					if (overlap < blockPos[reg]) {
 						blockPos[reg] = overlap;
+					}
+					if (blockPos[reg] < nextUsePos[reg]) {
+						nextUsePos[reg] = blockPos[reg];
+						scores[reg] = 0;
 					}
 				} IR_REGSET_FOREACH_END();
 			}
@@ -3618,12 +3768,12 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 
 			if (overlap) {
 				if (other->flags & (IR_LIVE_INTERVAL_FIXED|IR_LIVE_INTERVAL_TEMP)) {
-					if (overlap < nextUsePos[reg]) {
-						nextUsePos[reg] = overlap;
-						scores[reg] = 0;
-					}
 					if (overlap < blockPos[reg]) {
 						blockPos[reg] = overlap;
+					}
+					if (blockPos[reg] < nextUsePos[reg]) {
+						nextUsePos[reg] = blockPos[reg];
+						scores[reg] = 0;
 					}
 				} else {
 					pos = ir_first_use_pos_after(other, ival->range.start,
@@ -3645,12 +3795,12 @@ static ir_reg ir_allocate_blocked_reg(ir_ctx *ctx, ir_live_interval *ival, ir_li
 
 				if (overlap) {
 					if (other->flags & (IR_LIVE_INTERVAL_FIXED|IR_LIVE_INTERVAL_TEMP)) {
-						if (overlap < nextUsePos[reg]) {
-							nextUsePos[reg] = overlap;
-							scores[reg] = 0;
-						}
 						if (overlap < blockPos[reg]) {
 							blockPos[reg] = overlap;
+						}
+						if (blockPos[reg] < nextUsePos[reg]) {
+							nextUsePos[reg] = blockPos[reg];
+							scores[reg] = 0;
 						}
 					} else {
 						pos = ir_first_use_pos_after(other, ival->range.start,
@@ -3767,8 +3917,17 @@ select_register:
 			IR_LOG_LSRA("    ---- Conflict with others", ival, " (all others are used before)");
 			other = ir_split_interval_at(ctx, ival, split_pos);
 			IR_LOG_LSRA("    ---- Spill", ival, "");
-			ir_add_to_unhandled(unhandled, other);
-			IR_LOG_LSRA("    ---- Queue", other, "");
+			if (other->use_pos) {
+				split_pos = ir_first_use_pos_after(other, other->range.start,
+					IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
+				if (split_pos > other->range.start && split_pos < other->end) {
+					other = ir_split_interval_at(ctx, other, split_pos);
+				}
+				ir_add_to_unhandled(unhandled, other);
+				IR_LOG_LSRA("      ---- Queue", other, "");
+			} else {
+				IR_LOG_LSRA("      ---- Finish", other, "");
+			}
 			return IR_REG_NONE;
 		}
 	}
@@ -3777,34 +3936,34 @@ select_register:
 		/* spilling make a register free only for the first part of current */
 		IR_LOG_LSRA("    ---- Conflict with others", ival, " (spilling make a register free only for the first part)");
 		/* split current at optimal position before block_pos[reg] */
-		ir_live_pos split_pos = ir_last_use_pos_before(ival,  block_pos + 1,
+		ir_live_pos split_pos = ir_last_use_pos_before(ival,  block_pos,
 			IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG);
 		if (split_pos == 0) {
 			split_pos = ir_first_use_pos_after(ival, block_pos,
 				IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
-			other = ir_split_interval_at(ctx, ival, split_pos);
-			ir_add_to_unhandled(unhandled, other);
-			IR_LOG_LSRA("      ---- Queue", other, "");
+			if (split_pos < ival->end) {
+				other = ir_split_interval_at(ctx, ival, split_pos);
+				ir_add_to_unhandled(unhandled, other);
+				IR_LOG_LSRA("      ---- Queue", other, "");
+			} else {
+				IR_LOG_LSRA("      ---- Finish", other, "");
+			}
 			return IR_REG_NONE;
 		}
-		if (split_pos >= block_pos) {
-try_next_available_register:
-			IR_REGSET_EXCL(available, reg);
-#if IR_X86_I64
-			if (reg_hi != IR_REG_NONE) IR_REGSET_EXCL(available, reg_hi);
-#endif
-			if (IR_REGSET_IS_EMPTY(available)) {
-				fprintf(stderr, "LSRA Internal Error: Unsolvable conflict. Allocation is not possible\n");
-				IR_ASSERT(0);
-				exit(-1);
-			}
-			IR_LOG_LSRA("      ---- Restart", ival, "");
-			goto select_register;
-		}
+		// ??? IR_ASSERT(split_pos != block_pos);
 		split_pos = ir_find_optimal_split_position(ctx, ival, split_pos, block_pos, 1);
 		other = ir_split_interval_at(ctx, ival, split_pos);
-		ir_add_to_unhandled(unhandled, other);
-		IR_LOG_LSRA("      ---- Queue", other, "");
+		if (other->use_pos) {
+			split_pos = ir_first_use_pos_after(other, other->range.start,
+				IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
+			if (split_pos > other->range.start && split_pos < other->end) {
+				other = ir_split_interval_at(ctx, other, split_pos);
+			}
+			ir_add_to_unhandled(unhandled, other);
+			IR_LOG_LSRA("      ---- Queue", other, "");
+		} else {
+			IR_LOG_LSRA("      ---- Finish", other, "");
+		}
 	}
 
 	/* spill intervals that currently block reg */
@@ -3840,7 +3999,18 @@ try_next_available_register:
 						}
 						IR_LOG_LSRA("      ---- Finish", other, "");
 					} else {
-						goto try_next_available_register;
+try_next_available_register:
+						IR_REGSET_EXCL(available, reg);
+#if IR_X86_I64
+						if (reg_hi != IR_REG_NONE) IR_REGSET_EXCL(available, reg_hi);
+#endif
+						if (IR_REGSET_IS_EMPTY(available)) {
+							fprintf(stderr, "LSRA Internal Error: Unsolvable conflict. Allocation is not possible\n");
+							IR_ASSERT(0);
+							exit(-1);
+						}
+						IR_LOG_LSRA("      ---- Restart", ival, "");
+						goto select_register;
 					}
 				} else {
 					child = other;
@@ -3865,12 +4035,30 @@ try_next_available_register:
 					}
 					child2 = ir_split_interval_at(ctx, child, split_pos);
 					IR_LOG_LSRA("      ---- Spill", child, "");
-					ir_add_to_unhandled(unhandled, child2);
-					IR_LOG_LSRA("      ---- Queue", child2, "");
+					if (child2->use_pos) {
+						split_pos = ir_first_use_pos_after(child2, child2->range.start,
+							IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
+						if (split_pos > child2->range.start && split_pos < child2->end) {
+							child2 = ir_split_interval_at(ctx, child2, split_pos);
+						}
+						ir_add_to_unhandled(unhandled, child2);
+						IR_LOG_LSRA("      ---- Queue", child2, "");
+					} else {
+						IR_LOG_LSRA("      ---- Finish", child2, "");
+					}
 				} else if (child != other) {
-					// TODO: this may cause endless loop
-					ir_add_to_unhandled(unhandled, child);
-					IR_LOG_LSRA("      ---- Queue", child, "");
+					if (child->use_pos) {
+						split_pos = ir_first_use_pos_after(child, child->range.start,
+							IR_USE_MUST_BE_IN_REG | IR_USE_SHOULD_BE_IN_REG) - 1;
+						if (split_pos > child->range.start && split_pos < child->end) {
+							child = ir_split_interval_at(ctx, child, split_pos);
+						}
+						// TODO: this may cause endless loop
+						ir_add_to_unhandled(unhandled, child);
+						IR_LOG_LSRA("      ---- Queue", child, "");
+					} else {
+						IR_LOG_LSRA("      ---- Finish", child, "");
+					}
 				} else {
 					goto try_next_available_register;
 				}
@@ -3992,9 +4180,7 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 	ir_live_pos position;
 	ir_reg reg;
 
-	if (!ctx->live_intervals) {
-		return 0;
-	}
+	IR_ASSERT(ctx->live_intervals);
 
 	if (ctx->flags2 & IR_LR_HAVE_DESSA_MOVES) {
 		/* Add fixed intervals for temporary registers used for DESSA moves */
@@ -4095,7 +4281,7 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 	ctx->flags2 &= ~(IR_RA_HAVE_SPLITS|IR_RA_HAVE_SPILLS);
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_RA) {
+	if (ctx->debug_flags & IR_DEBUG_RA) {
 		fprintf(stderr, "----\n");
 		ir_dump_live_ranges(ctx, stderr);
 		fprintf(stderr, "---- Start LSRA\n");
@@ -4240,6 +4426,8 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 			ir_live_interval *handled[7] = {NULL, NULL, NULL, NULL, NULL, NULL, NULL};
 			ir_live_interval *old;
 
+			ir_extend_spill_ranges_over_phi_moves(ctx);
+
 			((ir_reg_alloc_data*)(ctx->data))->handled = handled;
 			active = NULL;
 			while (unhandled) {
@@ -4325,7 +4513,7 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 #endif
 
 #ifdef IR_DEBUG
-	if (ctx->flags & IR_DEBUG_RA) {
+	if (ctx->debug_flags & IR_DEBUG_RA) {
 		fprintf(stderr, "---- Finish LSRA\n");
 		ir_dump_live_ranges(ctx, stderr);
 		fprintf(stderr, "----\n");
@@ -4335,19 +4523,17 @@ static int ir_linear_scan(ir_ctx *ctx, ir_ref vars)
 	return 1;
 }
 
-static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0, ir_bitset available)
+static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0, ir_bitset available, ir_worklist *worklist)
 {
-    ir_worklist worklist;
 	ir_block *bb;
 	uint32_t b, *p, n;
 
-	ir_worklist_init(&worklist, ctx->cfg_blocks_count + 1);
-	ir_worklist_push(&worklist, b0);
-	while (ir_worklist_len(&worklist) != 0) {
-		b = ir_worklist_pop(&worklist);
+	ir_worklist_clear(worklist);
+	ir_worklist_push(worklist, b0);
+	while (ir_worklist_len(worklist) != 0) {
+		b = ir_worklist_pop(worklist);
         bb = &ctx->cfg_blocks[b];
 		if (bb->flags & (IR_BB_ENTRY|IR_BB_START)) {
-			ir_worklist_free(&worklist);
 			return 1;
 		}
 		n = bb->predecessors_count;
@@ -4356,14 +4542,12 @@ static bool needs_spill_reload(ir_ctx *ctx, ir_live_interval *ival, uint32_t b0,
 			bb = &ctx->cfg_blocks[b];
 
 			if (!ir_ival_covers(ival, IR_SAVE_LIVE_POS_FROM_REF(bb->end))) {
-				ir_worklist_free(&worklist);
 				return 1;
 			} else if (!ir_bitset_in(available, b)) {
-				ir_worklist_push(&worklist, b);
+				ir_worklist_push(worklist, b);
 			}
 		}
 	}
-	ir_worklist_free(&worklist);
 	return 0;
 }
 
@@ -4421,6 +4605,9 @@ static void assign_regs(ir_ctx *ctx)
 		}
 	} else {
 		ir_bitset available = ir_bitset_malloc(ctx->cfg_blocks_count + 1);
+		ir_worklist spill_worklist;
+
+		ir_worklist_init(&spill_worklist, ctx->cfg_blocks_count + 1);
 
 		for (i = 1; i <= ctx->vregs_count; i++) {
 			top_ival = ival = ctx->live_intervals[i];
@@ -4507,7 +4694,7 @@ static void assign_regs(ir_ctx *ctx)
 									}
 								} else {
 									if ((!prev_use_ref || ctx->cfg_map[prev_use_ref] != ctx->cfg_map[ref])
-									 && needs_spill_reload(ctx, ival, ctx->cfg_map[ref], available)) {
+									 && needs_spill_reload(ctx, ival, ctx->cfg_map[ref], available, &spill_worklist)) {
 										if (!(use_pos->flags & IR_USE_MUST_BE_IN_REG)
 //										 && ctx->ir_base[ref].op != IR_CALL
 //										 && ctx->ir_base[ref].op != IR_TAILCALL) {
@@ -4548,7 +4735,11 @@ static void assign_regs(ir_ctx *ctx)
 									if (use_pos->hint_ref < 0) {
 										if (use_pos->flags & IR_PHI_USE) {
 											IR_ASSERT(use_pos->hint_ref < 0);
-											IR_ASSERT(ctx->vregs[-use_pos->hint_ref] > 0);
+											if (ctx->vregs[-use_pos->hint_ref] == 0) {
+												/* dead PHI */
+												use_pos = use_pos->next;
+												continue;
+											}
 											IR_ASSERT(ctx->live_intervals[ctx->vregs[-use_pos->hint_ref]]);
 											if (ctx->live_intervals[ctx->vregs[-use_pos->hint_ref]]->flags & IR_LIVE_INTERVAL_SPILLED) {
 												/* Spilled PHI var is passed through memory */
@@ -4596,6 +4787,7 @@ static void assign_regs(ir_ctx *ctx)
 			}
 		}
 		ir_mem_free(available);
+		ir_worklist_free(&spill_worklist);
 	}
 
 	/* Temporary registers */
@@ -4605,6 +4797,13 @@ static void assign_regs(ir_ctx *ctx)
 			IR_ASSERT(ival->reg != IR_REG_NONE);
 			IR_REGSET_INCL(used_regs, ival->reg);
 			reg = ival->reg;
+#if IR_X86_I64
+			if (ival->flags & IR_LIVE_INTERVAL_TWO_REGS) {
+				IR_ASSERT(ival->reg_hi != IR_REG_NONE);
+				IR_REGSET_INCL(used_regs, ival->reg_hi);
+				reg = IR_REG_I64_PAIR(reg, ival->reg_hi);
+			}
+#endif
 			if (ival->tmp_op_num > 0) {
 				ir_insn *insn = &ctx->ir_base[ival->tmp_ref];
 
@@ -4621,9 +4820,38 @@ static void assign_regs(ir_ctx *ctx)
 					}
 				}
 			}
-			ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+			if (!(ctx->rules[ival->tmp_ref] & IR_FUSED)) {
+				ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+			} else {
+				ir_reg old_reg = ir_get_alocated_reg(ctx, ival->tmp_ref, ival->tmp_op_num);
+				if (old_reg == IR_REG_NONE) {
+					ir_set_alocated_tmp_reg(ctx, ival->tmp_ref, ival->tmp_op_num, reg);
+				} else if (old_reg != reg) {
+					ref = IR_LIVE_POS_TO_REF(ival->end);
+					ctx->rules[ival->tmp_ref] |= IR_FUSED_REG;
+					ir_set_fused_reg(ctx, ref, ival->tmp_ref, ival->tmp_op_num, reg);
+				}
+			}
 			ival = ival->next;
 		} while (ival);
+	}
+
+	/* Scracth registers */
+	for (i = 0; i < IR_REG_NUM; i++) {
+		ival = ctx->live_intervals[ctx->vregs_count + 1 + i];
+		if (ival) {
+			IR_ASSERT(i == ival->reg);
+			IR_REGSET_INCL(used_regs, i);
+		}
+	}
+
+	/* Scracth regsets */
+	for (i = IR_REG_NUM; i < IR_REG_SET_NUM; i++) {
+		ival = ctx->live_intervals[ctx->vregs_count + 1 + i];
+		if (ival) {
+			IR_ASSERT(i == ival->reg);
+			used_regs = IR_REGSET_UNION(used_regs, ir_scratch_regset[i - IR_REG_NUM]);
+		}
 	}
 
 	const ir_call_conv_dsc *cc = ((ir_reg_alloc_data*)(ctx->data))->cc;

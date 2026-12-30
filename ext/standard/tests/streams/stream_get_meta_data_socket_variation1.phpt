@@ -1,5 +1,5 @@
 --TEST--
-Testing stream_get_meta_data() "unread_bytes" field on a udp socket
+Testing stream_get_meta_data() "unread_bytes" field on a TCP socket
 --FILE--
 <?php
 

@@ -16,6 +16,13 @@ extern "C" {
 #include "lexbor/core/base.h"
 
 
+/*
+ * Allocated after every chunk, so the end of one chunk is never the beginning
+ * of another one.
+ */
+#define LEXBOR_MEM_CHUNK_GUARD LEXBOR_MEM_ALIGN_STEP
+
+
 typedef struct lexbor_mem_chunk lexbor_mem_chunk_t;
 typedef struct lexbor_mem lexbor_mem_t;
 

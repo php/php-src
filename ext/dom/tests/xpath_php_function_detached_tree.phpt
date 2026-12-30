@@ -2,6 +2,10 @@
 DOMXPath: detached subtrees and returned nodes stay alive while a php:function() evaluation uses them
 --EXTENSIONS--
 dom
+--SKIPIF--
+<?php
+if (defined('ZEND_VERIFY_TYPE_INFERENCE')) die('skip Destructor side-effects violate type inference');
+?>
 --FILE--
 <?php
 $doc = new DOMDocument();

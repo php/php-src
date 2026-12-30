@@ -406,6 +406,8 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_panic(const char *message)
 }
 
 ZEND_NORETURN static ZEND_COLD void zend_out_of_memory(void);
+static void zend_mm_chunk_free(zend_mm_heap *heap, void *addr, size_t size);
+static zend_always_inline zend_mm_chunk *zend_mm_get_next_cached_chunk(const zend_mm_heap *heap, const zend_mm_chunk *chunk);
 
 static ZEND_COLD void zend_mm_delayed_verror(const char *format, va_list args)
 {
@@ -511,6 +513,10 @@ ZEND_NORETURN ZEND_API ZEND_COLD void zend_mm_unrecoverable_error(const char *fo
 	fprintf(stderr, "%s in %s on line %" PRIu32 "\n", buf, ZSTR_VAL(script_filename), script_lineno);
 	fflush(stderr);
 
+	if (zend_on_hard_exit) {
+		zend_on_hard_exit();
+	}
+
 	_exit(137);
 }
 
@@ -533,6 +539,11 @@ ZEND_NORETURN static ZEND_COLD void zend_mm_hard_limit_error(zend_mm_heap *heap,
 /* Returns FAILURE if allocation should fail (in case the heap is fallible).
  * When the soft limit is to be exceeded, a delayed OOM error is queued.
  * When the hard limit is to be exceeded, the function does not return.
+ *
+ * If gc=true and the soft limit is exceeded, zend_mm_gc() is executed to try to
+ * collect free pages. If it did and did_gc is given, the function returns
+ * FAILURE after setting *did_gc to true. This lets the caller perform a new
+ * attempt before failing.
  */
 static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, size_t add_size, bool gc, bool *did_gc ZEND_FILE_LINE_DC)
 {
@@ -542,7 +553,17 @@ static zend_always_inline zend_result zend_mm_check_limit(zend_mm_heap *heap, si
 		if (gc && zend_mm_gc(heap)) {
 			if (did_gc) {
 				*did_gc = true;
+				return FAILURE;
 			}
+		}
+		/* Cached chunks are free memory but are counted in real_size */
+		while (gc && heap->cached_chunks &&
+		       (heap->limit < heap->real_size || add_size > heap->limit - heap->real_size)) {
+			zend_mm_chunk *p = heap->cached_chunks;
+			heap->cached_chunks = zend_mm_get_next_cached_chunk(heap, p);
+			zend_mm_chunk_free(heap, p, ZEND_MM_CHUNK_SIZE);
+			heap->cached_chunks_count--;
+			heap->real_size -= ZEND_MM_CHUNK_SIZE;
 		}
 		ZEND_ASSERT(heap->hard_limit >= heap->limit && heap->hard_limit >= heap->real_size);
 		if (!heap->fallible && add_size > heap->hard_limit - heap->real_size) {
@@ -1250,9 +1271,10 @@ get_chunk:
 			} else {
 				bool did_gc = false;
 				if (UNEXPECTED(zend_mm_check_limit(heap, ZEND_MM_CHUNK_SIZE, /* gc */ true, &did_gc ZEND_FILE_LINE_RELAY_CC) == FAILURE)) {
+					if (did_gc) {
+						goto get_chunk;
+					}
 					return NULL;
-				} else if (did_gc) {
-					goto get_chunk;
 				}
 
 				chunk = (zend_mm_chunk*)zend_mm_chunk_alloc(heap, ZEND_MM_CHUNK_SIZE, ZEND_MM_CHUNK_SIZE);
@@ -2931,10 +2953,10 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 			zend_ulong h = ((uintptr_t) ptr) >> ZEND_MM_ALIGNMENT_LOG2;
 			zval *size_zv = zend_hash_index_find(AG(mm_heap)->tracked_allocs, h);
 			if  (size_zv) {
-				return 1;
+				return true;
 			}
 		}
-		return 0;
+		return false;
 	}
 #endif
 
@@ -2944,7 +2966,7 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 		do {
 			if (ptr >= (void*)chunk
 			 && ptr < (void*)((char*)chunk + ZEND_MM_CHUNK_SIZE)) {
-				return 1;
+				return true;
 			}
 			chunk = chunk->next;
 		} while (chunk != AG(mm_heap)->main_chunk);
@@ -2954,12 +2976,12 @@ ZEND_API bool is_zend_ptr(const void *ptr)
 	while (block) {
 		if (ptr >= block->ptr
 				&& ptr < (void*)((char*)block->ptr + block->size)) {
-			return 1;
+			return true;
 		}
 		block = block->next;
 	}
 
-	return 0;
+	return false;
 }
 
 #if !ZEND_DEBUG && defined(HAVE_BUILTIN_CONSTANT_P)
@@ -3863,7 +3885,7 @@ ZEND_API bool zend_mm_is_custom_heap(zend_mm_heap *new_heap)
 #if ZEND_MM_CUSTOM
 	return AG(mm_heap)->use_custom_heap;
 #else
-	return 0;
+	return false;
 #endif
 }
 
@@ -4078,11 +4100,6 @@ ZEND_API void ZEND_FASTCALL zend_handle_delayed_oom(void)
 
 	/* Bailout discards EG(current_execute_data). Would be better to avoid the bailout here. */
 	EG(current_execute_data) = execute_data;
-
-	/* This function may be called from the VM interrupt handler: opline is not
-	 * executed yet. Set opline_before_exception to NULL so
-	 * ZEND_HANDLE_EXCEPTION does not use it. */
-	EG(opline_before_exception) = NULL;
 
 	zend_mm_oom_info_dtor(info);
 	info->state = ZEND_OOM_STATE_HANDLED;

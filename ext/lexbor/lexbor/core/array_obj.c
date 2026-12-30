@@ -25,6 +25,10 @@ lexbor_array_obj_init(lexbor_array_obj_t *array,
         return LXB_STATUS_ERROR_TOO_SMALL_SIZE;
     }
 
+    if (size > SIZE_MAX / struct_size) {
+        return LXB_STATUS_ERROR_OVERFLOW;
+    }
+
     array->length = 0;
     array->size = size;
     array->struct_size = struct_size;
@@ -76,6 +80,10 @@ lexbor_array_obj_expand(lexbor_array_obj_t *array, size_t up_to)
 
     new_size = array->length + up_to;
 
+    if (new_size > SIZE_MAX / array->struct_size) {
+        return NULL;
+    }
+
     list = lexbor_realloc(array->list, new_size * array->struct_size);
     if (list == NULL) {
         return NULL;
@@ -91,10 +99,13 @@ void *
 lexbor_array_obj_push(lexbor_array_obj_t *array)
 {
     void *entry;
+    size_t up_to;
 
     if (array->length >= array->size)
     {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -111,9 +122,12 @@ void *
 lexbor_array_obj_push_wo_cls(lexbor_array_obj_t *array)
 {
     void *entry;
+    size_t up_to;
 
     if (array->length >= array->size) {
-        if ((lexbor_array_obj_expand(array, 128) == NULL)) {
+        up_to = (array->size > 128) ? array->size : 128;
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }
@@ -128,9 +142,16 @@ void *
 lexbor_array_obj_push_n(lexbor_array_obj_t *array, size_t count)
 {
     void *entry;
+    size_t up_to;
 
-    if ((array->length + count) > array->size) {
-        if ((lexbor_array_obj_expand(array, count + 128) == NULL)) {
+    if (count > array->size - array->length) {
+        up_to = (array->size > count) ? array->size : count;
+
+        if (up_to < 128) {
+            up_to = 128;
+        }
+
+        if ((lexbor_array_obj_expand(array, up_to) == NULL)) {
             return NULL;
         }
     }

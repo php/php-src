@@ -1652,6 +1652,9 @@ PHP_FUNCTION(curl_copy_handle)
 		if (new_object != NULL) {
 			OBJ_RELEASE(new_object);
 		}
+		if (zend_is_uncatchable(EG(exception))) {
+			RETURN_THROWS();
+		}
 		zend_clear_exception();
 		php_error_docref(NULL, E_WARNING, "Cannot duplicate cURL handle");
 		RETURN_FALSE;
@@ -2326,14 +2329,15 @@ static zend_result _php_curl_setopt(php_curl *ch, zend_long option, zval *zvalue
 
 				php_curlsh *sh = Z_CURL_SHARE_P(zvalue);
 
-				curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
+				error = curl_easy_setopt(ch->cp, CURLOPT_SHARE, sh->share);
+				if (error == CURLE_OK) {
+					if (ch->share) {
+						OBJ_RELEASE(&ch->share->std);
+					}
 
-				if (ch->share) {
-					OBJ_RELEASE(&ch->share->std);
+					GC_ADDREF(&sh->std);
+					ch->share = sh;
 				}
-
-				GC_ADDREF(&sh->std);
-				ch->share = sh;
 			}
 			break;
 

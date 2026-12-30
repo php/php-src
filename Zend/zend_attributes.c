@@ -464,12 +464,12 @@ ZEND_API bool zend_is_attribute_repeated(const HashTable *attributes, const zend
 	ZEND_HASH_PACKED_FOREACH_PTR(attributes, other) {
 		if (other != attr && other->offset == attr->offset) {
 			if (zend_string_equals(other->lcname, attr->lcname)) {
-				return 1;
+				return true;
 			}
 		}
 	} ZEND_HASH_FOREACH_END();
 
-	return 0;
+	return false;
 }
 
 static void attr_free(zval *v)

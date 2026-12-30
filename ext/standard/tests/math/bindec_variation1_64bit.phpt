@@ -14,9 +14,6 @@ abc
 xyz
 EOT;
 
-// get a resource variable
-$fp = fopen(__FILE__, "r");
-
 $inputs = array(
        // int data
 /*1*/  0,
@@ -40,15 +37,11 @@ $inputs = array(
        // empty data
 /*16*/ "",
        '',
-       array(),
 
        // string data
 /*19*/ "abcxyz",
        'abcxyz',
        $heredoc,
-
-       // resource variable
-/*24*/ $fp
 );
 
 // loop through each element of $inputs to check the behaviour of bindec()
@@ -62,7 +55,6 @@ foreach($inputs as $input) {
     }
     $iterator++;
 };
-fclose($fp);
 ?>
 --EXPECTF--
 *** Testing bindec() : usage variations ***
@@ -113,16 +105,10 @@ int(0)
 int(0)
 
 -- Iteration 16 --
-TypeError: bindec(): Argument #1 ($binary_string) must be of type string, array given
+Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 17 --
 Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 18 --
 Exception: Invalid characters passed for attempted conversion
-
--- Iteration 19 --
-Exception: Invalid characters passed for attempted conversion
-
--- Iteration 20 --
-TypeError: bindec(): Argument #1 ($binary_string) must be of type string, resource given

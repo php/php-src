@@ -2324,7 +2324,11 @@ PHP_FUNCTION(chunk_split)
 		RETURN_THROWS();
 	}
 
-	if ((size_t)chunklen > ZSTR_LEN(str)) {
+	if (endlen == 0) {
+		RETURN_STR_COPY(str);
+	}
+
+	if ((size_t)chunklen >= ZSTR_LEN(str)) {
 		/* to maintain BC, we must return original string + ending */
 		result = zend_string_safe_falloc(ZSTR_LEN(str), 1, endlen, 0, /* fallible */ true);
 		if (UNEXPECTED(!result)) {
@@ -2334,10 +2338,6 @@ PHP_FUNCTION(chunk_split)
 		memcpy(ZSTR_VAL(result) + ZSTR_LEN(str), end, endlen);
 		ZSTR_VAL(result)[ZSTR_LEN(result)] = '\0';
 		RETURN_NEW_STR(result);
-	}
-
-	if (!ZSTR_LEN(str)) {
-		RETURN_EMPTY_STRING();
 	}
 
 	result = php_chunk_split(ZSTR_VAL(str), ZSTR_LEN(str), end, endlen, (size_t)chunklen);
@@ -2906,6 +2906,10 @@ PHP_FUNCTION(ucwords)
 		RETURN_EMPTY_STRING();
 	}
 
+	if (delims_len == 0) {
+		RETURN_STR(php_ucfirst(str));
+	}
+
 	php_charmask((const unsigned char *) delims, delims_len, mask);
 
 	ZVAL_STRINGL(return_value, ZSTR_VAL(str), ZSTR_LEN(str));
@@ -3337,12 +3341,12 @@ static zend_string *php_str_to_str_ex(zend_string *haystack,
 			return new_str;
 		} else {
 			size_t count = 0;
-			const char *o = ZSTR_VAL(haystack);
-			const char *n = needle;
-			const char *endp = o + ZSTR_LEN(haystack);
+			const char *last_match_end = ZSTR_VAL(haystack);
+			end = last_match_end + ZSTR_LEN(haystack);
+			const char *first_match = php_memnstr(last_match_end, needle, needle_len, end);
 
-			while ((o = (char*)php_memnstr(o, n, needle_len, endp))) {
-				o += needle_len;
+			for (r = first_match; r; r = php_memnstr(last_match_end, needle, needle_len, end)) {
+				last_match_end = r + needle_len;
 				count++;
 			}
 			if (count == 0) {
@@ -3359,11 +3363,17 @@ static zend_string *php_str_to_str_ex(zend_string *haystack,
 			}
 
 			e = ZSTR_VAL(new_str);
-			end = ZSTR_VAL(haystack) + ZSTR_LEN(haystack);
-			for (p = ZSTR_VAL(haystack); (r = (char*)php_memnstr(p, needle, needle_len, end)); p = r + needle_len) {
+			*replace_count += count;
+			p = ZSTR_VAL(haystack);
+			/* If all matches are adjacent, their positions are already known. */
+			bool adjacent = first_match + count * needle_len == last_match_end;
+			for (r = first_match; ; r = adjacent ? p : php_memnstr(p, needle, needle_len, end)) {
 				e = zend_mempcpy(e, p, r - p);
 				e = zend_mempcpy(e, str, str_len);
-				(*replace_count)++;
+				p = r + needle_len;
+				if (p == last_match_end) {
+					break;
+				}
 			}
 
 			if (p < end) {
@@ -3433,6 +3443,7 @@ static zend_string *php_str_to_str_i_ex(zend_string *haystack, const char *lc_ha
 			if (str_len > ZSTR_LEN(lc_needle)) {
 				new_str = zend_string_safe_falloc(count, str_len - ZSTR_LEN(lc_needle), ZSTR_LEN(haystack), 0, /* fallible */ true);
 				if (UNEXPECTED(!new_str)) {
+					zend_string_release_ex(lc_needle, 0);
 					return NULL;
 				}
 			} else {
@@ -3777,6 +3788,9 @@ static void php_similar_str(const char *txt1, size_t len1, const char *txt2, siz
 				*count += 1;
 				*pos1 = p - txt1;
 				*pos2 = q - txt2;
+				if (l == MIN(len1, len2)) {
+					return;
+				}
 			}
 		}
 	}
@@ -3820,7 +3834,7 @@ PHP_FUNCTION(similar_text)
 		Z_PARAM_ZVAL(percent)
 	ZEND_PARSE_PARAMETERS_END();
 
-	if (ZSTR_LEN(t1) + ZSTR_LEN(t2) == 0) {
+	if (ZSTR_LEN(t1) == 0 || ZSTR_LEN(t2) == 0) {
 		if (compute_percentage) {
 			ZEND_TRY_ASSIGN_REF_DOUBLE(percent, 0);
 		}
@@ -6422,6 +6436,7 @@ PHP_FUNCTION(str_split)
 		while (n_reg_segments-- > 0) {
 			/* Each segment costs a zend_string, so stop once over the limit. */
 			if (ZEND_HAS_OOM()) {
+				ZEND_HASH_FILL_FINISH();
 				RETURN_OOM();
 			}
 			ZEND_ASSERT(split_length > 0);
@@ -6555,7 +6570,7 @@ static zend_string *php_utf8_decode(const char *s, size_t len)
 	ZSTR_LEN(str) = 0;
 	while (pos < len) {
 		zend_result status = FAILURE;
-		c = php_next_utf8_char((const unsigned char*)s, (size_t) len, &pos, &status);
+		c = php_next_utf8_char_fast((const unsigned char*)s, (size_t) len, &pos, &status);
 
 		/* The lower 256 codepoints of Unicode are identical to Latin-1,
 		 * so we don't need to do any mapping here beyond replacing non-Latin-1

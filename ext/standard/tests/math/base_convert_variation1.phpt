@@ -10,9 +10,6 @@ abc
 xyz
 EOT;
 
-// get a resource variable
-$fp = fopen(__FILE__, "r");
-
 $inputs = array(
        // int data
 /*1*/  0,
@@ -37,15 +34,10 @@ $inputs = array(
        // empty data
 /*17*/ "",
        '',
-       array(),
-
        // string data
 /*20*/ "abcxyz",
        'abcxyz',
        $heredoc,
-
-       // resource variable
-/*25*/ $fp
 );
 
 // loop through each element of $inputs to check the behaviour of base_convert()
@@ -59,7 +51,6 @@ foreach($inputs as $input) {
     }
     $iterator++;
 }
-fclose($fp);
 ?>
 --EXPECTF--
 *** Testing base_convert() : usage variations ***
@@ -113,16 +104,10 @@ string(1) "0"
 string(1) "0"
 
 -- Iteration 17 --
-TypeError: base_convert(): Argument #1 ($num) must be of type string, array given
+Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 18 --
 Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 19 --
 Exception: Invalid characters passed for attempted conversion
-
--- Iteration 20 --
-Exception: Invalid characters passed for attempted conversion
-
--- Iteration 21 --
-TypeError: base_convert(): Argument #1 ($num) must be of type string, resource given

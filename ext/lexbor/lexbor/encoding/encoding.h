@@ -197,14 +197,11 @@ lxb_encoding_decode_finish(lxb_encoding_decode_t *decode)
 {
     lxb_status_t status;
 
+    if (decode->encoding_data->encoding == LXB_ENCODING_ISO_2022_JP) {
+        return lxb_encoding_decode_iso_2022_jp_eof(decode);
+    }
+
     if (decode->status != LXB_STATUS_OK) {
-
-        if (decode->encoding_data->encoding == LXB_ENCODING_ISO_2022_JP
-            && decode->u.iso_2022_jp.state == LXB_ENCODING_DECODE_2022_JP_ASCII)
-        {
-            return LXB_STATUS_OK;
-        }
-
         if (decode->replace_to == NULL) {
             return LXB_STATUS_ERROR;
         }
@@ -285,6 +282,23 @@ lxb_encoding_encode_finish_single(lxb_encoding_encode_t *encode,
 {
     if (encode->encoding_data->encoding == LXB_ENCODING_ISO_2022_JP) {
         return lxb_encoding_encode_iso_2022_jp_eof_single(encode, data, end);
+    }
+
+    return 0;
+}
+
+lxb_inline int8_t
+lxb_encoding_encode_error_single(lxb_encoding_encode_t *encode,
+                                 lxb_char_t **data, const lxb_char_t *end,
+                                 lxb_codepoint_t cp, lxb_codepoint_t *error)
+{
+    if (encode->encoding_data->encoding == LXB_ENCODING_ISO_2022_JP) {
+        return lxb_encoding_encode_iso_2022_jp_error_single(encode, data, end,
+                                                            cp, error);
+    }
+
+    if (error != NULL) {
+        *error = cp;
     }
 
     return 0;
@@ -418,6 +432,11 @@ lxb_encoding_encode_init_single_noi(lxb_encoding_encode_t *encode,
 LXB_API int8_t
 lxb_encoding_encode_finish_single_noi(lxb_encoding_encode_t *encode,
                                       lxb_char_t **data, const lxb_char_t *end);
+
+LXB_API int8_t
+lxb_encoding_encode_error_single_noi(lxb_encoding_encode_t *encode,
+                                     lxb_char_t **data, const lxb_char_t *end,
+                                     lxb_codepoint_t cp, lxb_codepoint_t *error);
 
 LXB_API lxb_status_t
 lxb_encoding_decode_init_single_noi(lxb_encoding_decode_t *decode,

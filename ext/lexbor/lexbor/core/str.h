@@ -156,6 +156,9 @@ lexbor_str_data_nupcmp_right(const lxb_char_t *first, const lxb_char_t *sec,
 LXB_API bool
 lexbor_str_data_casecmp(const lxb_char_t *first, const lxb_char_t *sec);
 
+LXB_API const lxb_char_t *
+lexbor_str_data_ncmp_first(const lxb_char_t *first, const lxb_char_t *sec,
+                           size_t sec_size);
 LXB_API bool
 lexbor_str_data_ncmp_end(const lxb_char_t *first, const lxb_char_t *sec,
                          size_t size);

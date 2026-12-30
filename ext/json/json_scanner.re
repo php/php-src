@@ -401,7 +401,7 @@ std:
 	}
 	<STR_P2_UTF>ANY          { PHP_JSON_CONDITION_GOTO(STR_P2_UTF); }
 
-	<*>ANY                   {
+	<*>*                     {
 		s->errcode = PHP_JSON_ERROR_SYNTAX;
 		return PHP_JSON_T_ERROR;
 	}

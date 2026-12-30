@@ -2,10 +2,7 @@
 Extension loading
 --SKIPIF--
 <?php
-$extDir = ini_get('extension_dir');
-if (!file_exists($extDir . '/opcache.so') && !file_exists($extDir . '/php_opcache.dll')) {
-    die('skip Opcache shared object not found in extension_dir');
-}
+require dirname(__DIR__, 3) . '/ext/dl_test/tests/skip.inc';
 ?>
 --FILE--
 <?php
@@ -22,10 +19,10 @@ function loadZendExt($extension) {
 }
 
 echo "Only extension name:\n";
-loadZendExt('opcache');
+loadZendExt('dl_test');
 
 echo "Name with file extension:\n";
-$name = PHP_OS_FAMILY == 'Windows' ? 'php_opcache.dll' : 'opcache.so';
+$name = PHP_OS_FAMILY == 'Windows' ? 'php_dl_test.dll' : 'dl_test.so';
 loadZendExt($name);
 
 echo "Absolute path:\n";

@@ -8,7 +8,10 @@ include 'skipif-nocaddy.inc';
 ?>
 --FILE--
 <?php
-$ch = curl_init("https://localhost/show_upload_size");
+
+include __DIR__ . "/caddy.inc";
+
+$ch = curl_init(caddy_url("/show_upload_size"));
 $f = fopen(__FILE__,"r");
 var_dump(curl_setopt_array($ch, [
     CURLOPT_RETURNTRANSFER => true,

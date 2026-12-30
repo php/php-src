@@ -513,7 +513,7 @@ static zend_string *xml_utf8_decode(const XML_Char *s, size_t len, const XML_Cha
 	ZSTR_LEN(str) = 0;
 	while (pos < len) {
 		zend_result status = FAILURE;
-		c = php_next_utf8_char((const unsigned char*)s, len, &pos, &status);
+		c = php_next_utf8_char_fast((const unsigned char*)s, len, &pos, &status);
 
 		if (status == FAILURE || c > 0xFFU) {
 			c = '?';
@@ -760,6 +760,11 @@ void xml_endElementHandler(void *userData, const XML_Char *name)
 		zval_ptr_dtor_str(&args[1]);
 	}
 
+	if (parser->level <= 0) {
+		zend_string_release_ex(tag_name, false);
+		return;
+	}
+
 	if (!Z_ISUNDEF(parser->data) && !EG(exception)) {
 		zval tag;
 
@@ -857,7 +862,7 @@ void xml_characterDataHandler(void *userData, const XML_Char *s, int len)
 		zval *myval;
 		/* check if the current tag already has a value - if yes append to that! */
 		if ((myval = zend_hash_find(Z_ARRVAL_P(ctag), ZSTR_KNOWN(ZEND_STR_VALUE))) && Z_TYPE_P(myval) == IS_STRING) {
-			Z_STR_P(myval) = zend_string_safe_realloc(Z_STR_P(myval), 1, Z_STRLEN_P(myval), ZSTR_LEN(decoded_value), false);
+			ZVAL_NEW_STR(myval, zend_string_safe_realloc(Z_STR_P(myval), 1, Z_STRLEN_P(myval), ZSTR_LEN(decoded_value), false));
 			strncpy(Z_STRVAL_P(myval) + Z_STRLEN_P(myval) - ZSTR_LEN(decoded_value),
 					ZSTR_VAL(decoded_value), ZSTR_LEN(decoded_value) + 1);
 			zend_string_release_ex(decoded_value, false);
@@ -883,7 +888,7 @@ void xml_characterDataHandler(void *userData, const XML_Char *s, int len)
 				if (EXPECTED(Z_TYPE_P(mytype) == IS_STRING) && zend_string_equals_literal(Z_STR_P(mytype), "cdata")) {
 					SEPARATE_ARRAY(curtag);
 					if ((myval = zend_hash_find(Z_ARRVAL_P(curtag), ZSTR_KNOWN(ZEND_STR_VALUE)))) {
-						Z_STR_P(myval) = zend_string_safe_realloc(Z_STR_P(myval), 1, Z_STRLEN_P(myval), ZSTR_LEN(decoded_value), false);
+						ZVAL_NEW_STR(myval, zend_string_safe_realloc(Z_STR_P(myval), 1, Z_STRLEN_P(myval), ZSTR_LEN(decoded_value), false));
 						strncpy(Z_STRVAL_P(myval) + Z_STRLEN_P(myval) - ZSTR_LEN(decoded_value),
 								ZSTR_VAL(decoded_value), ZSTR_LEN(decoded_value) + 1);
 						zend_string_release_ex(decoded_value, false);
@@ -1280,7 +1285,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSF!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!F!", &pind, xml_parser_ce, &start_method_name, &end_fci, &end_fcc) == SUCCESS) {
 		parser = Z_XMLPARSER_P(pind);
 
 		php_error_docref(NULL, E_DEPRECATED, "Passing non-callable strings is deprecated since 8.4");
@@ -1296,7 +1301,7 @@ PHP_FUNCTION(xml_set_element_handler)
 			zend_release_fcall_info_cache(&end_fcc);
 			RETURN_THROWS();
 		}
-	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OSS", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
+	} else if (zend_parse_parameters_ex(ZEND_PARSE_PARAMS_QUIET, ZEND_NUM_ARGS(), "OS!S", &pind, xml_parser_ce, &start_method_name, &end_method_name) == SUCCESS) {
 		zend_release_fcall_info_cache(&start_fcc);
 		zend_release_fcall_info_cache(&end_fcc);
 
@@ -1329,8 +1334,10 @@ PHP_FUNCTION(xml_set_element_handler)
 				case IS_STRING:
 					break;
 				default:
-					zend_argument_type_error(2, "must be of type callable|string|null");
-					RETURN_THROWS();
+					if (!zend_is_callable(dummy_start, 0, NULL)) {
+						zend_argument_type_error(2, "must be of type callable|string|null");
+						RETURN_THROWS();
+					}
 			}
 			zend_argument_type_error(3, "must be of type callable|string|null");
 			RETURN_THROWS();
@@ -1476,8 +1483,8 @@ PHP_FUNCTION(xml_parse_into_struct)
 		ZVAL_COPY(&parser->info, info);
 	}
 
-	parser->level = 0;
 	xml_parser_free_ltags(parser);
+	parser->level = 0;
 	parser->ltags = ecalloc(XML_MAXLEVEL, sizeof(zend_string *));
 
 	XML_SetElementHandler(parser->parser, xml_startElementHandler, xml_endElementHandler);

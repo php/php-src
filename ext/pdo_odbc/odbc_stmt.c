@@ -383,7 +383,10 @@ static int odbc_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *p
 				}
 
 				rc = SQLDescribeParam(S->stmt, (SQLUSMALLINT) param->paramno+1, &sqltype, &precision, &scale, &nullable);
-				if (rc != SQL_SUCCESS && rc != SQL_SUCCESS_WITH_INFO) {
+				if (
+					(rc != SQL_SUCCESS && rc != SQL_SUCCESS_WITH_INFO)
+					|| sqltype == SQL_UNKNOWN_TYPE
+				) {
 					/* MS Access, for instance, doesn't support SQLDescribeParam,
 					 * so we need to guess */
 					switch (PDO_PARAM_TYPE(param->param_type)) {
@@ -774,9 +777,7 @@ static int odbc_stmt_get_col(pdo_stmt_t *stmt, int colno, zval *result, enum pdo
 			 * changed from 256 byte to LONG_COLUMN_BUFFER_SIZE.
 			 */
 			ssize_t to_fetch_len;
-			if (orig_fetched_len == SQL_NO_TOTAL && C->datalen > (LONG_COLUMN_BUFFER_SIZE - 1)) {
-				to_fetch_len = C->datalen;
-			} else if (orig_fetched_len > 0) {
+			if (orig_fetched_len > 0) {
 				/* implicitly not SQL_NO_TOTAL, should be OK */
 				to_fetch_len = orig_fetched_len;
 			} else {
@@ -915,7 +916,7 @@ static int odbc_stmt_get_attr(pdo_stmt_t *stmt, zend_long attr, zval *val)
 			rc = SQLGetCursorName(S->stmt, (SQLCHAR *) buf, sizeof(buf), &len);
 
 			if (rc == SQL_SUCCESS || rc == SQL_SUCCESS_WITH_INFO) {
-				ZVAL_STRINGL(val, buf, len);
+				ZVAL_STRINGL(val, buf, zend_strnlen(buf, sizeof(buf)));
 				return 1;
 			}
 			pdo_odbc_stmt_error("SQLGetCursorName");

@@ -231,24 +231,22 @@ static void zend_unclean_zval_ptr_dtor(zval *zv) /* {{{ */
 }
 /* }}} */
 
-static ZEND_COLD void zend_throw_or_error(uint32_t fetch_type, zend_class_entry *exception_ce, const char *format, ...) /* {{{ */
+static ZEND_COLD void zend_throw_or_error(uint32_t fetch_type, zend_class_entry *exception_ce, const char *format, ...)
 {
 	va_list va;
-	char *message = NULL;
 
 	va_start(va, format);
-	zend_vspprintf(&message, 0, format, va);
+	zend_string *message = zend_vstrpprintf(0, format, va);
 
 	if (fetch_type & ZEND_FETCH_CLASS_EXCEPTION) {
-		zend_throw_error(exception_ce, "%s", message);
+		zend_throw_error(exception_ce, "%pS", message);
 	} else {
-		zend_error_noreturn(E_ERROR, "%s", message);
+		zend_error_noreturn(E_ERROR, "%pS", message);
 	}
 
-	efree(message);
+	zend_string_release(message);
 	va_end(va);
 }
-/* }}} */
 
 void shutdown_destructors(void) /* {{{ */
 {
@@ -708,6 +706,18 @@ ZEND_API zend_string *zend_get_executed_filename_ex(void) /* {{{ */
 }
 /* }}} */
 
+static bool zend_is_frame_opline(const zend_op_array *op_array, const zend_op *opline)
+{
+	/* Trampolines and dummy frames (e.g. for attributes) point outside their opcodes */
+	if (op_array->fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE) {
+		return opline != NULL;
+	}
+	if (opline >= op_array->opcodes && opline < op_array->opcodes + op_array->last) {
+		return true;
+	}
+	return opline >= EG(exception_op) && opline < EG(exception_op) + sizeof(EG(exception_op)) / sizeof(zend_op);
+}
+
 ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 {
 	zend_long lineno_override = EG(lineno_override);
@@ -721,7 +731,7 @@ ZEND_API uint32_t zend_get_executed_lineno(void) /* {{{ */
 		ex = ex->prev_execute_data;
 	}
 	if (ex) {
-		if (!ex->opline) {
+		if (!zend_is_frame_opline(&ex->func->op_array, ex->opline)) {
 			/* Missing SAVE_OPLINE()? Falling back to first line of function */
 			return ex->func->op_array.opcodes[0].lineno;
 		}
@@ -1120,7 +1130,8 @@ cleanup_args:
 		}
 	}
 
-	if (UNEXPECTED(atomic_exchange(&EG(vm_interrupt), false))) {
+	if (UNEXPECTED(atomic_load_explicit(&EG(vm_interrupt), memory_order_relaxed))
+	 && EXPECTED(atomic_exchange(&EG(vm_interrupt), false))) {
 		if (atomic_load(&EG(timed_out))) {
 			zend_timeout();
 		} else if (ZEND_HAS_OOM()) {
@@ -1240,10 +1251,10 @@ ZEND_API bool zend_is_valid_class_name(const zend_string *name) {
 	for (size_t i = 0; i < ZSTR_LEN(name); i++) {
 		unsigned char c = ZSTR_VAL(name)[i];
 		if (!ZEND_BIT_TEST(valid_chars, c)) {
-			return 0;
+			return false;
 		}
 	}
-	return 1;
+	return true;
 }
 
 ZEND_API zend_class_entry *zend_lookup_class_ex(zend_string *name, zend_string *key, uint32_t flags) /* {{{ */
@@ -1581,6 +1592,9 @@ static void zend_timeout_handler(int dummy) /* {{{ */
 		if (output_len > 0) {
 			zend_quiet_write(2, log_buffer, MIN(output_len, sizeof(log_buffer)));
 		}
+		if (zend_on_hard_exit) {
+			zend_on_hard_exit();
+		}
 		_exit(124);
 	}
 #endif
@@ -1694,24 +1708,21 @@ static void zend_set_timeout_ex(zend_long seconds, bool reset_signals) /* {{{ */
 # endif
 
 		if (reset_signals) {
-# ifdef ZEND_SIGNALS
-			zend_signal(signo, zend_timeout_handler);
-# else
 			sigset_t sigset;
-#  ifdef HAVE_SIGACTION
+# ifdef HAVE_SIGACTION
 			struct sigaction act;
 
 			act.sa_handler = zend_timeout_handler;
 			sigemptyset(&act.sa_mask);
-			act.sa_flags = SA_ONSTACK | SA_RESETHAND | SA_NODEFER;
+			/* Not SA_RESETHAND: callers re-arm the timer without reinstalling the handler */
+			act.sa_flags = SA_ONSTACK | SA_NODEFER;
 			sigaction(signo, &act, NULL);
-#  else
+# else
 			signal(signo, zend_timeout_handler);
-#  endif /* HAVE_SIGACTION */
+# endif /* HAVE_SIGACTION */
 			sigemptyset(&sigset);
 			sigaddset(&sigset, signo);
 			sigprocmask(SIG_UNBLOCK, &sigset, NULL);
-# endif /* ZEND_SIGNALS */
 		}
 	}
 #endif /* HAVE_SETITIMER */

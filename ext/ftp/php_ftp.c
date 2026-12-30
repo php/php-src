@@ -856,7 +856,7 @@ PHP_FUNCTION(ftp_nb_continue)
 		ftp->stream = NULL;
 	}
 
-	if (ret == PHP_FTP_FAILED) {
+	if (ret == PHP_FTP_FAILED && *ftp->inbuf) {
 		php_error_docref(NULL, E_WARNING, "%s", ftp->inbuf);
 	}
 

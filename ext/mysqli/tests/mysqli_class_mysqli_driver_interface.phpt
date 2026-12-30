@@ -32,7 +32,7 @@ if (empty($expected_methods) && empty($methods)) {
 }
 
 printf("\nClass variables:\n");
-$variables = array_keys(get_class_vars(get_class($driver)));
+$variables = array_map(fn($p) => $p->name, (new ReflectionClass($driver))->getProperties());
 sort($variables);
 foreach ($variables as $var) {
     printf("%s\n", $var);
@@ -88,7 +88,6 @@ driver_version
 report_mode
 
 Object variables:
-report_mode
 
 Magic, magic properties:
 driver->client_info = '%s'

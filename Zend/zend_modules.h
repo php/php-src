@@ -37,11 +37,21 @@
 #define USING_ZTS 0
 #endif
 
-#define STANDARD_MODULE_HEADER_EX sizeof(zend_module_entry), ZEND_MODULE_API_NO, ZEND_DEBUG, USING_ZTS
+#define STANDARD_MODULE_HEADER_EX \
+	.size = sizeof(zend_module_entry), \
+	.zend_api = ZEND_MODULE_API_NO, \
+	.zend_debug = ZEND_DEBUG, \
+	.zts = USING_ZTS
+
 #define STANDARD_MODULE_HEADER \
-	STANDARD_MODULE_HEADER_EX, NULL, NULL
+	STANDARD_MODULE_HEADER_EX, \
+	.ini_entry = NULL, \
+	.deps = NULL
+
 #define ZE2_STANDARD_MODULE_HEADER \
-	STANDARD_MODULE_HEADER_EX, ini_entries, NULL
+	STANDARD_MODULE_HEADER_EX, \
+	.ini_entry = ini_entries, \
+	.deps = NULL
 
 #define ZEND_MODULE_BUILD_ID "API" ZEND_TOSTR(ZEND_MODULE_API_NO) ZEND_BUILD_TS ZEND_BUILD_DEBUG ZEND_BUILD_SYSTEM ZEND_BUILD_EXTRA
 
@@ -52,17 +62,40 @@
 	.module_number = 0, \
 	.build_id = ZEND_MODULE_BUILD_ID
 
-#define NO_MODULE_GLOBALS 0, NULL, NULL, NULL
-
 #ifdef ZTS
-# define ZEND_MODULE_GLOBALS(module_name) sizeof(zend_##module_name##_globals), &module_name##_globals_id
+# define GLOBALS_PTR_INITIALIZER(nts, zts) .globals_id_ptr = zts
 #else
-# define ZEND_MODULE_GLOBALS(module_name) sizeof(zend_##module_name##_globals), &module_name##_globals
+# define GLOBALS_PTR_INITIALIZER(nts, zts) .globals_ptr = nts
 #endif
 
-#define STANDARD_MODULE_PROPERTIES \
-	NO_MODULE_GLOBALS, NULL, STANDARD_MODULE_PROPERTIES_EX
+#define NO_MODULE_GLOBALS \
+	.globals_size = 0, \
+	GLOBALS_PTR_INITIALIZER(NULL, NULL), \
+	.request_globals_offset = 0, \
+	.request_globals_size = 0, \
+	.globals_ctor = NULL, \
+	.globals_dtor = NULL
 
+# define _ZEND_MODULE_GLOBALS(module_name) \
+	.globals_size = sizeof(zend_##module_name##_globals), \
+	GLOBALS_PTR_INITIALIZER(&module_name##_globals, &module_name##_globals_id)
+
+#define ZEND_MODULE_GLOBALS(module_name) \
+	_ZEND_MODULE_GLOBALS(module_name), \
+	.request_globals_offset = 0, \
+	.request_globals_size = 0
+
+#define ZEND_MODULE_GLOBALS_EX(module_name) \
+	_ZEND_MODULE_GLOBALS(module_name), \
+	.request_globals_offset = offsetof(zend_##module_name##_globals, ___begin_request_globals), \
+	.request_globals_size = sizeof(zend_##module_name##_globals) - offsetof(zend_##module_name##_globals, ___begin_request_globals)
+
+#define STANDARD_MODULE_PROPERTIES \
+	NO_MODULE_GLOBALS, \
+	.post_deactivate_func = NULL, \
+	STANDARD_MODULE_PROPERTIES_EX
+
+/* Used as a value or struct initializer */
 #define NO_VERSION_YET NULL
 
 C23_ENUM(zend_module_type, uint8_t) {
@@ -95,6 +128,8 @@ struct _zend_module_entry {
 #else
 	void* globals_ptr;
 #endif
+	size_t request_globals_offset;
+	size_t request_globals_size;
 	void (*globals_ctor)(void *global);
 	void (*globals_dtor)(void *global);
 	zend_result (*post_deactivate_func)(void);

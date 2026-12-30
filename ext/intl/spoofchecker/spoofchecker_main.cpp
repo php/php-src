@@ -18,8 +18,10 @@
 
 #if __cplusplus >= 201703L
 #include <string_view>
-#include <unicode/unistr.h>
 #endif
+
+#include <unicode/uniset.h>
+#include <unicode/uspoof.h>
 
 #include "php_intl.h"
 #include "intl_convert.h"
@@ -116,6 +118,25 @@ PHP_METHOD(Spoofchecker, setAllowedLocales)
 }
 /* }}} */
 
+/* {{{ Get the configured list of allowed locales. */
+PHP_METHOD(Spoofchecker, getAllowedLocales)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	const char *locales = uspoof_getAllowedLocales(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (UNEXPECTED(locales == nullptr)) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve allowed locales", SPOOFCHECKER_ERROR_CODE(co));
+		RETURN_THROWS();
+	}
+	RETURN_STRING(locales);
+}
+/* }}} */
+
 /* {{{ Set the checks to run */
 PHP_METHOD(Spoofchecker, setChecks)
 {
@@ -134,6 +155,25 @@ PHP_METHOD(Spoofchecker, setChecks)
 		intl_error_set_code(NULL, SPOOFCHECKER_ERROR_CODE(co));
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 	}
+}
+/* }}} */
+
+/* {{{ Get the enabled checks as a bitmask. */
+PHP_METHOD(Spoofchecker, getChecks)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	int32_t checks = uspoof_getChecks(co->uspoof, SPOOFCHECKER_ERROR_CODE_P(co));
+	if (U_FAILURE(SPOOFCHECKER_ERROR_CODE(co))) {
+		intl_error_set_code(nullptr, SPOOFCHECKER_ERROR_CODE(co));
+		zend_throw_exception(IntlException_ce_ptr, "Failed to retrieve enabled checks", SPOOFCHECKER_ERROR_CODE(co));
+		RETURN_THROWS();
+	}
+	RETURN_LONG(checks);
 }
 /* }}} */
 
@@ -239,6 +279,39 @@ PHP_METHOD(Spoofchecker, setAllowedChars)
 		php_error_docref(NULL, E_WARNING, "(%d) %s", SPOOFCHECKER_ERROR_CODE(co), u_errorName(SPOOFCHECKER_ERROR_CODE(co)));
 	}
 }
+
+/* {{{ Get the allowed character set as a UnicodeSet pattern. */
+PHP_METHOD(Spoofchecker, getAllowedChars)
+{
+	SPOOFCHECKER_METHOD_INIT_VARS;
+
+	ZEND_PARSE_PARAMETERS_NONE();
+
+	SPOOFCHECKER_METHOD_FETCH_OBJECT;
+
+	UErrorCode status = U_ZERO_ERROR;
+	const icu::UnicodeSet *allowed = uspoof_getAllowedUnicodeSet(co->uspoof, &status);
+	if (U_SUCCESS(status)) {
+		// Generate a pattern from the actual elements. ICU can cache a pattern
+		// whose meaning depends on the options originally passed to setAllowedChars().
+		icu::UnicodeSet chars;
+		icu::UnicodeString pattern;
+		chars.addAll(*allowed).toPattern(pattern, /* escapeUnprintable */ true);
+		if (chars.isBogus() || pattern.isBogus()) {
+			status = U_MEMORY_ALLOCATION_ERROR;
+		} else {
+			zend_string *result = intl_convert_utf16_to_utf8(pattern.getBuffer(), pattern.length(), &status);
+			if (result != nullptr) {
+				RETURN_STR(result);
+			}
+		}
+	}
+
+	intl_errors_set_code(SPOOFCHECKER_ERROR_P(co), status);
+	zend_throw_exception(IntlException_ce_ptr, "Failed to export allowed characters", status);
+	RETURN_THROWS();
+}
+/* }}} */
 
 /* {{{ Runs an ICU skeleton generator over a UTF-8 string, preflighting the result buffer */
 template <typename F>

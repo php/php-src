@@ -80,7 +80,6 @@
 #include "zend_smart_string.h"
 #include "zend_smart_str.h"
 
-#include "php_content_types.h"
 #include "php_ticks.h"
 #include "php_streams.h"
 #include "php_open_temporary_file.h"
@@ -389,7 +388,7 @@ static PHP_INI_MH(OnChangeMaxMemoryLimit)
 
 	PG(memory_limit) = value;
 	PG(max_memory_limit) = value;
-	
+
 	return SUCCESS;
 }
 
@@ -1534,8 +1533,20 @@ static ZEND_COLD void php_error_cb(int orig_type, zend_string *error_filename, c
 					ctr.line_len = sizeof("HTTP/1.0 500 Internal Server Error") - 1;
 					sapi_header_op(SAPI_HEADER_REPLACE, &ctr);
 				}
-				/* the parser would return 1 (failure), we can bail out nicely */
-				if (!(orig_type & E_DONT_BAIL)) {
+				if (orig_type & E_UNWIND) {
+					EG(exception) = zend_create_unwind_exit();
+					if (EG(current_execute_data)) {
+						EG(opline_before_exception) = EG(current_execute_data)->opline;
+						EG(current_execute_data)->opline = EG(exception_op);
+					}
+
+					zend_set_memory_limit(PG(memory_limit));
+					zend_objects_store_mark_destructed(&EG(objects_store));
+					gc_protect(1);
+					CG(unclean_shutdown) = 1;
+				} else if (!(orig_type & E_DONT_BAIL)) {
+					/* the parser would return 1 (failure), we can bail out nicely */
+
 					/* restore memory limit */
 					zend_set_memory_limit(PG(memory_limit));
 					zend_objects_store_mark_destructed(&EG(objects_store));
@@ -1924,10 +1935,6 @@ zend_result php_request_startup(void)
 		php_basic_early_rinit();
 		sapi_activate();
 
-#ifdef ZEND_SIGNALS
-		zend_signal_activate();
-#endif
-
 		if (PG(max_input_time) == -1) {
 			zend_set_timeout(EG(timeout_seconds), 1);
 		} else {
@@ -1963,6 +1970,14 @@ zend_result php_request_startup(void)
 		PG(modules_activated)=1;
 	} zend_catch {
 		retval = FAILURE;
+		/* cgi, fpm and litespeed skip php_request_shutdown() when startup fails */
+		if (SG(rfc1867_uploaded_files)) {
+			destroy_uploaded_files_hash();
+		}
+		if (SG(request_info).request_body) {
+			php_stream_close(SG(request_info).request_body);
+			SG(request_info).request_body = NULL;
+		}
 	} zend_end_try();
 
 	SG(sapi_started) = 1;
@@ -2080,16 +2095,12 @@ void php_request_shutdown(void *dummy)
 	zend_try {
 		shutdown_memory_manager(CG(unclean_shutdown) || !report_memleaks, 0);
 	} zend_end_try();
+	zend_reset_request_globals();
 	EG(delayed_oom).state = ZEND_OOM_STATE_NONE;
 
 	/* Reset memory limit, as the reset during INI_STAGE_DEACTIVATE may have failed.
 	 * At this point, no memory beyond a single chunk should be in use. */
 	zend_set_memory_limit(PG(memory_limit));
-
-	/* 17. Deactivate Zend signals */
-#ifdef ZEND_SIGNALS
-	zend_signal_deactivate();
-#endif
 
 #ifdef PHP_WIN32
 	if (PG(com_initialized)) {
@@ -2282,6 +2293,7 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	zuf.random_bytes_function = php_random_bytes_ex;
 	zuf.random_bytes_insecure_function = php_random_bytes_insecure_for_zend;
 	zend_startup(&zuf);
+	php_startup_tracked_temporary_files();
 	zend_reset_lc_ctype_locale();
 	zend_update_current_locale();
 
@@ -2358,7 +2370,9 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	zuv.html_errors = 1;
 	php_startup_auto_globals();
 	zend_set_utility_values(&zuv);
-	php_startup_sapi_content_types();
+
+	sapi_register_treat_data(php_default_treat_data);
+	sapi_register_input_filter(php_default_input_filter, NULL);
 
 	/* Begin to fingerprint the process state */
 	zend_startup_system_id();
@@ -2495,6 +2509,7 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	/* Don't leak errors from startup into the per-request phase. */
 	clear_last_error();
 	shutdown_memory_manager(1, 0);
+	zend_reset_request_globals();
 	virtual_cwd_activate();
 
 	zend_interned_strings_switch_storage(1);
@@ -2551,6 +2566,8 @@ void php_module_shutdown(void)
 
 	/* Destroys filter & transport registries too */
 	php_shutdown_stream_wrappers(module_number);
+
+	php_shutdown_tracked_temporary_files();
 
 	zend_unregister_ini_entries_ex(module_number, MODULE_PERSISTENT);
 

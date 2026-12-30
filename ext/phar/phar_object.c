@@ -164,14 +164,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 	const char *cwd;
 	zend_syntax_highlighter_ini syntax_highlighter_ini;
 	sapi_header_line ctr = {0};
-	size_t got;
+	ssize_t got;
 	zval dummy;
 	size_t name_len;
 	zend_file_handle file_handle;
 	zend_op_array *new_op_array;
 	zval result;
 	php_stream *fp;
-	zend_off_t position;
+	uint32_t position;
 
 	switch (code) {
 		case PHAR_MIME_PHPS:
@@ -217,16 +217,14 @@ static phar_action_status phar_file_action(phar_archive_data *phar, phar_entry_i
 			position = 0;
 			phar_seek_efp(info, 0, SEEK_SET, 0, true);
 
-			do {
+			while (position < info->uncompressed_filesize) {
 				got = php_stream_read(fp, buf, MIN(8192, info->uncompressed_filesize - position));
-				if (got > 0) {
-					PHPWRITE(buf, got);
-					position += got;
-					if (position == (zend_off_t) info->uncompressed_filesize) {
-						break;
-					}
+				if (got <= 0) {
+					break;
 				}
-			} while (1);
+				PHPWRITE(buf, (size_t) got);
+				position += (uint32_t) got;
+			}
 
 			return PHAR_ACT_DO_EXIT;
 		case PHAR_MIME_PHP:
@@ -646,33 +644,34 @@ PHP_METHOD(Phar, webPhar)
 			pt = estrndup(Z_STRVAL_P(z_script_name), Z_STRLEN_P(z_script_name));
 
 		} else {
-			char *testit = sapi_getenv("SCRIPT_NAME", sizeof("SCRIPT_NAME")-1);
+			zend_string *testit = sapi_getenv("SCRIPT_NAME", sizeof("SCRIPT_NAME")-1);
 			if (!testit) {
 				goto finish;
 			}
 
-			pt = strstr(testit, basename);
+			pt = strstr(ZSTR_VAL(testit), basename);
 			if (!pt) {
-				efree(testit);
+				zend_string_release(testit);
 				goto finish;
 			}
 
-			path_info = sapi_getenv("PATH_INFO", sizeof("PATH_INFO")-1);
+			zend_string *zs_path_info = sapi_getenv("PATH_INFO", sizeof("PATH_INFO")-1);
 
-			if (path_info) {
-				entry = path_info;
-				entry_len = strlen(entry);
-				spprintf(&path_info, 0, "%s%s", testit, path_info);
+			if (zs_path_info) {
+				entry = estrdup(ZSTR_VAL(zs_path_info));
+				entry_len = strlen(entry); /* not ZSTR_LEN, b/c strdup truncates on nul */
+				spprintf(&path_info, 0, "%s%s", ZSTR_VAL(testit), ZSTR_VAL(zs_path_info));
 				free_pathinfo = 1;
+				zend_string_release(zs_path_info);
 			} else {
-				path_info = estrdup(testit);
+				path_info = estrdup(ZSTR_VAL(testit));
 				free_pathinfo = 1;
 				entry = estrndup("", 0);
 				entry_len = 0;
 			}
 
-			pt = estrndup(testit, (pt - testit) + (fname_len - (basename - fname)));
-			efree(testit);
+			pt = estrndup(ZSTR_VAL(testit), (pt - ZSTR_VAL(testit)) + (fname_len - (basename - fname)));
+			zend_string_release(testit);
 		}
 		not_cgi = 0;
 	} else {
@@ -2106,7 +2105,7 @@ static zend_object *phar_rename_archive(phar_archive_data **sphar, char *ext) /*
 				phar = pphar;
 				/* NOTE: this phar is now reused, so the refcount must be increased. */
 				phar->refcount++;
-				newpath = old_path;
+				newpath = phar->fname;
 				goto its_ok;
 			}
 		}
@@ -4463,7 +4462,7 @@ PHP_METHOD(PharFileInfo, __construct)
 
 	if (phar_open_from_filename(ZSTR_VAL(arch), ZSTR_LEN(arch), NULL, REPORT_ERRORS, &phar_data, &error) == FAILURE) {
 		zend_string_release_ex(arch, false);
-		efree(entry);
+		zend_string_release_ex(entry, false);
 		if (error) {
 			zend_throw_exception_ex(spl_ce_RuntimeException, 0,
 				"Cannot open phar file '%s': %s", fname, error);

@@ -154,13 +154,14 @@ ZEND_ATTRIBUTE_NONNULL static bool get_reason_from_error_type(const lxb_url_erro
 }
 
 ZEND_ATTRIBUTE_NONNULL static bool append_validation_error(
-	HashTable *errors, lxb_url_error_type_t error_type, const char *context, const char **reason
+	HashTable *errors, lxb_url_error_type_t error_type, const char *context, bool fatal, const char **reason
 ) {
 	zval error;
 	object_init_ex(&error, php_uri_ce_whatwg_url_validation_error);
 	zend_update_property_string(php_uri_ce_whatwg_url_validation_error, Z_OBJ(error), ZEND_STRL("context"), context);
 
-	bool failure = get_reason_from_error_type(error_type, reason);
+	/* DomainToAscii is also logged for hosts that are not strictly valid but still accepted. */
+	bool failure = get_reason_from_error_type(error_type, reason) && (fatal || error_type != LXB_URL_ERROR_TYPE_DOMAIN_TO_ASCII);
 	zval type;
 	ZVAL_OBJ(&type, zend_enum_get_case_cstr(php_uri_ce_whatwg_url_validation_error_type, *reason));
 	zend_update_property_ex(php_uri_ce_whatwg_url_validation_error, Z_OBJ(error), ZSTR_KNOWN(ZEND_STR_TYPE), &type);
@@ -175,7 +176,7 @@ ZEND_ATTRIBUTE_NONNULL static bool append_validation_error(
  * https://url.spec.whatwg.org/#writing to a Uri\WhatWg\UrlValidationErrorType enum.
  * The result is passed by reference to the errors parameter.
  */
-ZEND_ATTRIBUTE_NONNULL static const char *fill_errors_inner(HashTable *errors)
+ZEND_ATTRIBUTE_NONNULL static const char *fill_errors_inner(HashTable *errors, bool failed)
 {
 	const char *result = NULL;
 	lexbor_plog_t *log = lexbor_parser.log;
@@ -184,7 +185,7 @@ ZEND_ATTRIBUTE_NONNULL static const char *fill_errors_inner(HashTable *errors)
 	for (size_t i = 0; i < length; i++) {
 		const lexbor_plog_entry_t *lxb_error = lexbor_array_obj_get(&log->list, i);
 		const char *reason;
-		if (append_validation_error(errors, lxb_error->id, (const char *) lxb_error->data, &reason) && result == NULL) {
+		if (append_validation_error(errors, lxb_error->id, (const char *) lxb_error->data, failed && i == length - 1, &reason) && result == NULL) {
 			result = reason;
 		}
 
@@ -202,7 +203,7 @@ ZEND_ATTRIBUTE_NONNULL static const char *fill_errors_inner(HashTable *errors)
  * https://url.spec.whatwg.org/#writing to a Uri\WhatWg\UrlValidationErrorType enum.
  * The result is passed by reference to the errors parameter.
  */
-ZEND_ATTRIBUTE_NONNULL static const char *fill_errors(zval *errors)
+ZEND_ATTRIBUTE_NONNULL static const char *fill_errors(zval *errors, bool failed)
 {
 	size_t log_len;
 	if (lexbor_parser.log == NULL || (log_len = lexbor_plog_length(lexbor_parser.log)) == 0) {
@@ -212,7 +213,7 @@ ZEND_ATTRIBUTE_NONNULL static const char *fill_errors(zval *errors)
 
 	array_init_size(errors, log_len);
 
-	return fill_errors_inner(Z_ARRVAL_P(errors));
+	return fill_errors_inner(Z_ARRVAL_P(errors), failed);
 }
 
 static void throw_invalid_url_exception_with_reason(zval *errors, const char *component, const char *reason, zval *err)
@@ -243,7 +244,7 @@ static void throw_invalid_url_exception_with_reason(zval *errors, const char *co
 static void throw_invalid_url_exception_during_write(zval *errors, const char *component)
 {
 	zval err;
-	const char *reason = fill_errors(&err);
+	const char *reason = fill_errors(&err, true);
 
 	throw_invalid_url_exception_with_reason(errors, component, reason, &err);
 }
@@ -649,7 +650,7 @@ lxb_url_t *php_uri_parser_whatwg_parse_ex(const char *uri_str, const size_t uri_
 
 	if ((url == NULL && !silent) || errors != NULL) {
 		zval err;
-		const char *reason = fill_errors(&err);
+		const char *reason = fill_errors(&err, url == NULL);
 		if (ZEND_HAS_OOM()) {
 			zval_ptr_dtor(&err);
 			zend_handle_delayed_oom();
@@ -808,7 +809,7 @@ ZEND_ATTRIBUTE_NONNULL static zend_always_inline zend_result php_uri_parser_what
 
 	const char *reason = NULL;
 	if (error_type != LXB_URL_ERROR_TYPE__LAST_ENTRY) {
-		append_validation_error(Z_ARRVAL(errors), error_type, "", &reason);
+		append_validation_error(Z_ARRVAL(errors), error_type, "", true, &reason);
 	}
 
 	zend_object *exception = zend_throw_exception_ex(php_uri_ce_whatwg_invalid_url_exception,
@@ -1030,7 +1031,7 @@ ZEND_ATTRIBUTE_NONNULL static const char *php_uri_parser_whatwg_build_errors(Has
 		return NULL;
 	}
 
-	return fill_errors_inner(errors);
+	return fill_errors_inner(errors, false);
 }
 
 ZEND_ATTRIBUTE_NONNULL static void php_uri_parser_whatwg_build_errors_into_exception(HashTable *errors)
@@ -1153,7 +1154,7 @@ ZEND_ATTRIBUTE_NONNULL_ARGS(1, 2, 3, 4, 5, 6, 7, 8, 9) lxb_url_t *php_uri_parser
 				smart_str_appends(&reference, "%23");
 				const char *reason;
 				append_validation_error(
-					Z_ARRVAL(errors), LXB_URL_ERROR_TYPE_INVALID_URL_UNIT, p, &reason
+					Z_ARRVAL(errors), LXB_URL_ERROR_TYPE_INVALID_URL_UNIT, p, true, &reason
 				);
 			} else {
 				smart_str_appendc(&reference, *p);

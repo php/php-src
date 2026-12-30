@@ -40,6 +40,8 @@ static void php_converter_resolve_callback(
 static void php_converter_free_object(zend_object *obj) {
 	php_converter_object *objval = php_converter_fetch_object(obj);
 
+	objval->convert_depth++;
+
 	if (objval->src) {
 		ucnv_close(objval->src);
 	}

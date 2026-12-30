@@ -44,7 +44,7 @@ static void zend_extension_op_array_dtor_handler(zend_extension *extension, zend
 	}
 }
 
-void init_op_array(zend_op_array *op_array, zend_function_type type, int initial_ops_size)
+void init_op_array(zend_op_array *op_array, zend_function_type type, uint32_t initial_ops_size)
 {
 	op_array->type = type;
 	op_array->arg_flags[0] = 0;
@@ -54,7 +54,7 @@ void init_op_array(zend_op_array *op_array, zend_function_type type, int initial
 	op_array->refcount = (uint32_t *) emalloc(sizeof(uint32_t));
 	*op_array->refcount = 1;
 	op_array->last = 0;
-	op_array->opcodes = emalloc(initial_ops_size * sizeof(zend_op));
+	op_array->opcodes = safe_emalloc(initial_ops_size, sizeof(zend_op), 0);
 
 	op_array->last_var = 0;
 	op_array->vars = NULL;

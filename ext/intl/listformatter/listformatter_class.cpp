@@ -121,7 +121,7 @@ PHP_METHOD(IntlListFormatter, __construct)
 
     if (U_FAILURE(status)) {
         intl_error_set(nullptr, status, "Constructor failed");
-        zend_throw_exception(IntlException_ce_ptr, "Constructor failed", 0);
+        zend_throw_exception(IntlException_ce_ptr, "Constructor failed", status);
         RETURN_THROWS();
     }
 }
@@ -136,6 +136,11 @@ PHP_METHOD(IntlListFormatter, format)
     ZEND_PARSE_PARAMETERS_END();
 
     intl_errors_reset(LISTFORMATTER_ERROR_P(obj));
+
+    if (UNEXPECTED(LISTFORMATTER_OBJECT(obj) == NULL)) {
+        zend_throw_error(NULL, "Found unconstructed IntlListFormatter");
+        RETURN_THROWS();
+    }
 
     const uint32_t count = zend_hash_num_elements(ht);
     if (count == 0) {

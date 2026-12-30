@@ -2070,6 +2070,11 @@ static zend_never_inline ZEND_COLD void soap_real_error_handler(int error_num, z
 		SG(sapi_headers).http_status_line = NULL;
 		zend_try {
 			old_error_handler(error_num, error_filename, error_lineno, message);
+			if (!SG(sapi_headers).http_status_line) {
+				SG(sapi_headers).http_status_line = _old_http_status_line;
+			} else if (_old_http_status_line) {
+				efree(_old_http_status_line);
+			}
 		} zend_catch {
 			CG(in_compilation) = _old_in_compilation;
 			EG(current_execute_data) = _old_current_execute_data;
@@ -2082,8 +2087,28 @@ static zend_never_inline ZEND_COLD void soap_real_error_handler(int error_num, z
 		PG(display_errors) = old;
 
 		if (fault) {
+			/* EG(exception) may be set if this is an E_UNWIND error. Clear it
+			 * temporarily so that output-related callbacks may execute. */
+			zend_object *exception = EG(exception);
+			const zend_op *opline_before_exception = EG(opline_before_exception);
+			if (!ZEND_HAS_OOM()) {
+				EG(exception) = NULL;
+			}
+
 			soap_server_fault_ex(NULL, &fault_obj, NULL);
-			zend_bailout();
+
+			if (error_num & E_UNWIND) {
+				if (!ZEND_HAS_OOM()) {
+					ZEND_ASSERT(!EG(exception));
+					EG(exception) = exception;
+					EG(opline_before_exception) = opline_before_exception;
+					if (EG(current_execute_data) && ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+						EG(current_execute_data)->opline = EG(exception_op);
+					}
+				}
+			} else {
+				zend_bailout();
+			}
 		}
 	}
 }
@@ -2556,7 +2581,7 @@ static void do_soap_call(zend_execute_data *execute_data,
 	}
 
 	zend_try {
-	 	if (sdl != NULL) {
+		if (sdl != NULL) {
 			fn = get_function(sdl, ZSTR_VAL(function), ZSTR_LEN(function));
 			if (fn != NULL) {
 				sdlBindingPtr binding = fn->binding;
@@ -2580,7 +2605,7 @@ static void do_soap_call(zend_execute_data *execute_data,
 					request = serialize_function_call(this_ptr, fn, NULL, fnb->input.ns, real_args, arg_count, soap_version, soap_headers);
 					ret = do_request(this_ptr, request, location_c_str, fnb->soapAction, soap_version, one_way, &response);
 				} else {
-	 				request = serialize_function_call(this_ptr, fn, NULL, sdl->target_ns, real_args, arg_count, soap_version, soap_headers);
+					request = serialize_function_call(this_ptr, fn, NULL, sdl->target_ns, real_args, arg_count, soap_version, soap_headers);
 					ret = do_request(this_ptr, request, location_c_str, NULL, soap_version, one_way, &response);
 				}
 
@@ -2605,12 +2630,12 @@ static void do_soap_call(zend_execute_data *execute_data,
 
 				zval_ptr_dtor(&response);
 
-	 		} else {
-	 			smart_str error = {0};
-	 			smart_str_appends(&error,"Function (\"");
+			} else {
+				smart_str error = {0};
+				smart_str_appends(&error,"Function (\"");
 				smart_str_append(&error,function);
-	 			smart_str_appends(&error,"\") is not a valid method for this service");
-	 			smart_str_0(&error);
+				smart_str_appends(&error,"\") is not a valid method for this service");
+				smart_str_0(&error);
 				add_soap_fault_en(this_ptr, "Client", ZSTR_VAL(error.s));
 				smart_str_free(&error);
 			}
@@ -2626,7 +2651,7 @@ static void do_soap_call(zend_execute_data *execute_data,
 				}
 				request = serialize_function_call(this_ptr, NULL, ZSTR_VAL(function), ZSTR_VAL(call_uri), real_args, arg_count, soap_version, soap_headers);
 
-		 		if (soap_action == NULL) {
+				if (soap_action == NULL) {
 					smart_str_append(&action, call_uri);
 					smart_str_appendc(&action, '#');
 					smart_str_append(&action, function);
@@ -2637,7 +2662,7 @@ static void do_soap_call(zend_execute_data *execute_data,
 
 				ret = do_request(this_ptr, request, ZSTR_VAL(location), ZSTR_VAL(action.s), soap_version, 0, &response);
 
-		 		smart_str_free(&action);
+				smart_str_free(&action);
 				xmlFreeDoc(request);
 				request = NULL;
 
@@ -2659,7 +2684,7 @@ static void do_soap_call(zend_execute_data *execute_data,
 
 				zval_ptr_dtor(&response);
 			}
-	 	}
+		}
 
 		zval *fault = Z_CLIENT_SOAP_FAULT_P(this_ptr);
 		if (!ret) {
@@ -3155,7 +3180,7 @@ static void set_soap_fault(zval *obj, const char *fault_code_ns, const char *fau
 				if (strcmp(fault_code,"Client") == 0 ||
 				    strcmp(fault_code,"Server") == 0 ||
 				    strcmp(fault_code,"VersionMismatch") == 0 ||
-			  	  strcmp(fault_code,"MustUnderstand") == 0) {
+				    strcmp(fault_code,"MustUnderstand") == 0) {
 					ZVAL_STRING(Z_FAULT_CODENS_P(obj), SOAP_1_1_ENV_NAMESPACE);
 				}
 			} else if (soap_version == SOAP_1_2) {
@@ -4182,7 +4207,7 @@ static xmlDocPtr serialize_function_call(zval *this_ptr, sdlFunctionPtr function
 		ns = xmlNewNs(envelope, BAD_CAST(SOAP_1_2_ENV_NAMESPACE), BAD_CAST(SOAP_1_2_ENV_NS_PREFIX));
 		xmlSetNs(envelope, ns);
 	} else {
-		soap_error0(E_ERROR, "Unknown SOAP version");
+		php_error_docref(NULL, E_ERROR, "Unknown SOAP version");
 	}
 	xmlDocSetRootElement(doc, envelope);
 

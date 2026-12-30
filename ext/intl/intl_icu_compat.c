@@ -16,6 +16,7 @@
 #include <config.h>
 #endif
 
+#include <stdbool.h>
 #include <stddef.h>
 
 #include "intl_icu_compat.h"
@@ -89,7 +90,7 @@ UBool intl_icu_compat_uspoof_check_result_mismatch(IntlIcuSpoofCheckResult *chec
 	(void) check_result;
 	(void) status;
 	*result_checks = checks;
-	return 0;
+	return false;
 #endif
 }
 

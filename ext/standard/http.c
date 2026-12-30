@@ -340,6 +340,11 @@ PHP_FUNCTION(request_parse_body)
 		Z_PARAM_ARRAY_HT_OR_NULL(options)
 	ZEND_PARSE_PARAMETERS_END();
 
+	if (SG(request_parse_body_context).throw_exceptions) {
+		zend_throw_error(NULL, "Cannot call request_parse_body() recursively");
+		RETURN_THROWS();
+	}
+
 	SG(request_parse_body_context).throw_exceptions = true;
 	if (options) {
 		if (cache_request_parse_body_options(options) == FAILURE) {

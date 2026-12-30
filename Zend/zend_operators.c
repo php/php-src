@@ -816,11 +816,11 @@ ZEND_API bool ZEND_FASTCALL _try_convert_to_string(zval *op) /* {{{ */
 	ZEND_ASSERT(Z_TYPE_P(op) != IS_STRING);
 	str = zval_try_get_string_func(op);
 	if (UNEXPECTED(!str)) {
-		return 0;
+		return false;
 	}
 	zval_ptr_dtor(op);
 	ZVAL_STR(op, str);
-	return 1;
+	return true;
 }
 /* }}} */
 
@@ -2547,13 +2547,13 @@ static int hash_zval_identical_function(const zval *z1, const zval *z2) /* {{{ *
 ZEND_API bool ZEND_FASTCALL zend_is_identical(const zval *op1, const zval *op2) /* {{{ */
 {
 	if (Z_TYPE_P(op1) != Z_TYPE_P(op2)) {
-		return 0;
+		return false;
 	}
 	switch (Z_TYPE_P(op1)) {
 		case IS_NULL:
 		case IS_FALSE:
 		case IS_TRUE:
-			return 1;
+			return true;
 		case IS_LONG:
 			return (Z_LVAL_P(op1) == Z_LVAL_P(op2));
 		case IS_RESOURCE:
@@ -2568,7 +2568,7 @@ ZEND_API bool ZEND_FASTCALL zend_is_identical(const zval *op1, const zval *op2) 
 		case IS_OBJECT:
 			return (Z_OBJ_P(op1) == Z_OBJ_P(op2));
 		default:
-			return 0;
+			return false;
 	}
 }
 /* }}} */
@@ -2624,11 +2624,11 @@ ZEND_API bool ZEND_FASTCALL zend_class_implements_interface(const zend_class_ent
 		ZEND_ASSERT(class_ce->ce_flags & ZEND_ACC_RESOLVED_INTERFACES);
 		for (i = 0; i < class_ce->num_interfaces; i++) {
 			if (class_ce->interfaces[i] == interface_ce) {
-				return 1;
+				return true;
 			}
 		}
 	}
-	return 0;
+	return false;
 }
 /* }}} */
 
@@ -2642,19 +2642,19 @@ ZEND_API bool ZEND_FASTCALL instanceof_function_slow(const zend_class_entry *ins
 			ZEND_ASSERT(instance_ce->ce_flags & ZEND_ACC_RESOLVED_INTERFACES);
 			for (i = 0; i < instance_ce->num_interfaces; i++) {
 				if (instance_ce->interfaces[i] == ce) {
-					return 1;
+					return true;
 				}
 			}
 		}
-		return 0;
+		return false;
 	} else {
 		while (1) {
 			instance_ce = instance_ce->parent;
 			if (instance_ce == ce) {
-				return 1;
+				return true;
 			}
 			if (instance_ce == NULL) {
-				return 0;
+				return false;
 			}
 		}
 	}
@@ -2705,12 +2705,11 @@ static bool ZEND_FASTCALL increment_string(zval *str) /* {{{ */
 	}
 
 	if (!Z_REFCOUNTED_P(str)) {
-		Z_STR_P(str) = zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0);
-		Z_TYPE_INFO_P(str) = IS_STRING_EX;
+		ZVAL_NEW_STR(str, zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0));
 	} else if (Z_REFCOUNT_P(str) > 1) {
 		/* Only release string after allocation succeeded. */
 		zend_string *orig_str = Z_STR_P(str);
-		Z_STR_P(str) = zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0);
+		ZVAL_NEW_STR(str, zend_string_init(Z_STRVAL_P(str), Z_STRLEN_P(str), 0));
 		GC_DELREF(orig_str);
 	} else {
 		zend_string_forget_hash_val(Z_STR_P(str));
@@ -3466,12 +3465,12 @@ ZEND_API bool ZEND_FASTCALL zendi_smart_streq(const zend_string *s1, const zend_
 			if (ret1 != IS_DOUBLE) {
 				if (oflow2) {
 					/* 2nd operand is integer > LONG_MAX (oflow2==1) or < LONG_MIN (-1) */
-					return 0;
+					return false;
 				}
 				dval1 = (double) lval1;
 			} else if (ret2 != IS_DOUBLE) {
 				if (oflow1) {
-					return 0;
+					return false;
 				}
 				dval2 = (double) lval2;
 			} else if (dval1 == dval2 && !zend_finite(dval1)) {

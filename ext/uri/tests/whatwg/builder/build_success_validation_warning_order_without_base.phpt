@@ -17,7 +17,7 @@ $url = new Uri\WhatWg\UrlBuilder()
 var_dump($url->toAsciiString());
 var_dump($url);
 var_dump($errors);
-var_dump($errors == $referenceErrors);
+var_dump(array_column($errors, "type") == array_column($referenceErrors, "type"));
 var_dump($url->equals(new Uri\WhatWg\Url($url->toAsciiString())));
 var_dump($url->equals($reference, Uri\UriComparisonMode::IncludeFragment));
 
@@ -42,8 +42,17 @@ object(Uri\WhatWg\Url)#%d (%d) {
   ["fragment"]=>
   NULL
 }
-array(2) {
+array(3) {
   [0]=>
+  object(Uri\WhatWg\UrlValidationError)#%d (%d) {
+    ["context"]=>
+    string(10) "127.0.0.1."
+    ["type"]=>
+    enum(Uri\WhatWg\UrlValidationErrorType::DomainToAscii)
+    ["failure"]=>
+    bool(false)
+  }
+  [1]=>
   object(Uri\WhatWg\UrlValidationError)#%d (%d) {
     ["context"]=>
     string(0) ""
@@ -52,7 +61,7 @@ array(2) {
     ["failure"]=>
     bool(false)
   }
-  [1]=>
+  [2]=>
   object(Uri\WhatWg\UrlValidationError)#%d (%d) {
     ["context"]=>
     string(8) "\newPath"

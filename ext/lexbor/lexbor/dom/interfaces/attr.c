@@ -75,7 +75,7 @@ lxb_dom_attr_interface_clone(lxb_dom_document_t *document,
                 goto failed;
             }
 
-            new->qualified_name = (lxb_dom_attr_id_t) data;
+            new->qualified_name = data->attr_id;
         }
     }
 
@@ -139,6 +139,8 @@ lxb_dom_attr_set_name(lxb_dom_attr_t *attr, const lxb_char_t *name,
     }
 
     attr->node.local_name = data->attr_id;
+    attr->node.prefix = LXB_NS__UNDEF;
+    attr->qualified_name = 0;
 
     if (to_lowercase == false) {
         data = lxb_dom_attr_qualified_name_append(doc->attrs, name, length);
@@ -146,7 +148,7 @@ lxb_dom_attr_set_name(lxb_dom_attr_t *attr, const lxb_char_t *name,
             return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
         }
 
-        attr->qualified_name = (lxb_dom_attr_id_t) data;
+        attr->qualified_name = data->attr_id;
     }
 
     return LXB_STATUS_OK;
@@ -186,7 +188,7 @@ lxb_dom_attr_set_name_ns(lxb_dom_attr_t *attr, const lxb_char_t *link,
         return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
     }
 
-    attr->node.local_name = (lxb_dom_attr_id_t) data;
+    attr->node.local_name = data->attr_id;
 
     /* qualified name */
     data = lxb_dom_attr_qualified_name_append(doc->attrs, name, name_length);
@@ -194,7 +196,7 @@ lxb_dom_attr_set_name_ns(lxb_dom_attr_t *attr, const lxb_char_t *link,
         return LXB_STATUS_ERROR;
     }
 
-    attr->qualified_name = (lxb_dom_attr_id_t) data;
+    attr->qualified_name = data->attr_id;
 
     /* prefix */
     attr->node.prefix = (lxb_ns_prefix_id_t) lxb_ns_prefix_append(doc->ns, name,
@@ -211,15 +213,8 @@ lxb_dom_attr_set_value(lxb_dom_attr_t *attr,
                        const lxb_char_t *value, size_t value_len)
 {
     lxb_status_t status;
+    lexbor_str_t old_value, *new_value;
     lxb_dom_document_t *doc = lxb_dom_interface_node(attr)->owner_document;
-
-    if (doc->node_cb->set_value != NULL) {
-        status = doc->node_cb->set_value(lxb_dom_interface_node(attr),
-                                         value, value_len);
-        if (status != LXB_STATUS_OK) {
-            return status;
-        }
-    }
 
     if (attr->value == NULL) {
         attr->value = lexbor_mraw_calloc(doc->mraw, sizeof(lexbor_str_t));
@@ -228,31 +223,37 @@ lxb_dom_attr_set_value(lxb_dom_attr_t *attr,
         }
     }
 
-    if (attr->value->data == NULL) {
-        lexbor_str_init(attr->value, doc->text, value_len);
-        if (attr->value->data == NULL) {
-            return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
-        }
-    }
-    else {
-        attr->value->length = 0;
+    old_value = *attr->value;
+    new_value = attr->value;
 
-        if (lexbor_str_size(attr->value) <= value_len) {
-            const lxb_char_t *tmp;
+    lexbor_str_init(new_value, doc->text, value_len);
+    if (new_value->data == NULL) {
+        *new_value = old_value;
 
-            tmp = lexbor_str_realloc(attr->value, doc->text, (value_len + 1));
-            if (tmp == NULL) {
-                return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
-            }
-        }
+        return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
     }
 
-    memcpy(attr->value->data, value, sizeof(lxb_char_t) * value_len);
+    memcpy(new_value->data, value, sizeof(lxb_char_t) * value_len);
 
-    attr->value->data[value_len] = 0x00;
-    attr->value->length = value_len;
+    new_value->data[value_len] = 0x00;
+    new_value->length = value_len;
 
-    return LXB_STATUS_OK;
+    status = LXB_STATUS_OK;
+
+    if (!(lxb_dom_document_opt(doc) & LXB_DOM_DOCUMENT_OPT_WO_EVENTS)
+        && doc->attr_mutation->change != NULL && attr->owner != NULL)
+    {
+        status = doc->attr_mutation->change(attr->owner, attr->node.local_name,
+                                            old_value.data, old_value.length,
+                                            new_value->data, new_value->length,
+                                            LXB_NS__UNDEF);
+    }
+
+    if (old_value.data != NULL) {
+        lexbor_mraw_free(doc->text, old_value.data);
+    }
+
+    return status;
 }
 
 lxb_status_t
@@ -329,12 +330,20 @@ lxb_dom_attr_compare(lxb_dom_attr_t *first, lxb_dom_attr_t *second)
 void
 lxb_dom_attr_remove(lxb_dom_attr_t *attr)
 {
-    lxb_dom_element_t *element = attr->owner;
-    lxb_dom_document_t *doc = lxb_dom_interface_node(attr)->owner_document;
+    size_t old_value_len;
+    const lxb_char_t *old_value;
+    lxb_dom_element_t *element;
+    lxb_dom_document_t *doc;
 
-    if (doc->node_cb->remove != NULL) {
-        doc->node_cb->remove(lxb_dom_interface_node(attr));
+    element = attr->owner;
+    if (element == NULL) {
+        return;
     }
+
+    doc = lxb_dom_interface_node(attr)->owner_document;
+
+    old_value = NULL;
+    old_value_len = 0;
 
     if (element->attr_id == attr) {
         element->attr_id = NULL;
@@ -360,6 +369,19 @@ lxb_dom_attr_remove(lxb_dom_attr_t *attr)
     attr->next = NULL;
     attr->prev = NULL;
     attr->owner = NULL;
+
+    if (!(lxb_dom_document_opt(doc) & LXB_DOM_DOCUMENT_OPT_WO_EVENTS)
+        && doc->attr_mutation->remove != NULL)
+    {
+        if (attr->value != NULL && attr->value->data != NULL) {
+            old_value = attr->value->data;
+            old_value_len = attr->value->length;
+        }
+
+        doc->attr_mutation->remove(element, attr->node.local_name,
+                                   old_value, old_value_len, NULL, 0,
+                                   LXB_NS__UNDEF);
+    }
 }
 
 lxb_dom_attr_data_t *
@@ -394,9 +416,16 @@ lxb_dom_attr_qualified_name_append(lexbor_hash_t *hash, const lxb_char_t *name,
                                    size_t length)
 {
     lxb_dom_attr_data_t *data;
+    const lexbor_shs_entry_t *entry;
 
     if (name == NULL || length == 0) {
         return NULL;
+    }
+
+    entry = lexbor_shs_entry_get_static(lxb_dom_attr_res_shs_data,
+                                        name, length);
+    if (entry != NULL) {
+        return entry->value;
     }
 
     data = lexbor_hash_insert(hash, lexbor_hash_insert_raw, name, length);
@@ -468,7 +497,7 @@ lxb_dom_attr_data_by_qualified_name(lexbor_hash_t *hash,
 }
 
 const lxb_char_t *
-lxb_dom_attr_qualified_name(lxb_dom_attr_t *attr, size_t *len)
+lxb_dom_attr_qualified_name(const lxb_dom_attr_t *attr, size_t *len)
 {
     const lxb_dom_attr_data_t *data;
 
@@ -486,6 +515,47 @@ lxb_dom_attr_qualified_name(lxb_dom_attr_t *attr, size_t *len)
     }
 
     return lexbor_hash_entry_str(&data->entry);
+}
+
+const lxb_char_t *
+lxb_dom_attr_local_name(const lxb_dom_attr_t *attr, size_t *len)
+{
+    size_t length;
+    const lxb_char_t *name;
+    const lxb_dom_attr_data_t *data;
+    const lxb_ns_prefix_data_t *prefix;
+
+    if (attr->qualified_name == 0) {
+        data = lxb_dom_attr_data_by_id(attr->node.owner_document->attrs,
+                                       attr->node.local_name);
+
+        if (len != NULL) {
+            *len = data->entry.length;
+        }
+
+        return lexbor_hash_entry_str(&data->entry);
+    }
+
+    data = lxb_dom_attr_data_by_id(attr->node.owner_document->attrs,
+                                   attr->qualified_name);
+
+    name = lexbor_hash_entry_str(&data->entry);
+    length = data->entry.length;
+
+    if (attr->node.prefix != LXB_NS__UNDEF) {
+        prefix = lxb_ns_prefix_data_by_id(attr->node.owner_document->prefix,
+                                          attr->node.prefix);
+        if (prefix != NULL) {
+            name += prefix->entry.length + 1;
+            length -= prefix->entry.length + 1;
+        }
+    }
+
+    if (len != NULL) {
+        *len = length;
+    }
+
+    return name;
 }
 
 /*
