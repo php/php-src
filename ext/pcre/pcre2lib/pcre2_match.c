@@ -63,7 +63,6 @@ information, and fields within it. */
 #define NLBLOCK mb            /* Block containing newline information */
 #define PSSTART start_subject /* Field containing processed string start */
 #define PSEND   end_subject   /* Field containing processed string end */
-#define PSCHECK check_subject /* Field containing UTF-checked string start */
 
 #define RECURSE_UNSET 0xffffffffu /* Bigger than max group number */
 

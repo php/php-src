@@ -160,12 +160,17 @@ PRIV(is_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR endptr, uint32_t *len
 /* This function is called only via the WAS_NEWLINE macro, which does so only
 when the newline type is NLTYPE_ANY or NLTYPE_ANYCRLF. The case of a fixed
 newline (NLTYPE_FIXED) is handled inline. It is guaranteed that the initial
-value of ptr is greater than checkptr. Nothing before checkptr is inspected.
+value of ptr is greater than the start of the string that is being processed.
+
+The code units before ptr may not have been UTF-checked when matching starts at
+an offset, so they must not be decoded with BACKCHAR and GETCHAR. Instead, the
+few newlines that are longer than one code unit are compared unit by unit, and
+nothing before startptr is inspected.
 
 Arguments:
   ptr          pointer to possible newline
   type         the newline type
-  checkptr     pointer to start of validated subject
+  startptr     pointer to the start of the string
   lenptr       where to return the length
   utf          TRUE if in utf mode
 
@@ -173,32 +178,32 @@ Returns:       TRUE or FALSE
 */
 
 BOOL
-PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR checkptr, uint32_t *lenptr, BOOL utf)
+PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR startptr, uint32_t *lenptr, BOOL utf)
 {
   uint32_t c;
   ptr--;
+  c = *ptr;
 
-#ifdef SUPPORT_UNICODE
-  if (utf)
+#if defined SUPPORT_UNICODE && PCRE2_CODE_UNIT_WIDTH == 8
+  if (utf && c >= 0x80)
   {
-    BACKCHAR(ptr);
-    GETCHAR(c, ptr);
-  }
-  else
-  {
-    c = *ptr;
+    if (c == 0x85 && ptr > startptr && ptr[-1] == 0xc2)
+      c = CHAR_NEL;
+    else if ((c == 0xa8 || c == 0xa9) && ptr - startptr >= 2 && ptr[-1] == 0x80 && ptr[-2] == 0xe2)
+      c = (c == 0xa8) ? 0x2028 : 0x2029;
+    else
+      return FALSE;
   }
 #else
   (void)utf;
-  c = *ptr;
-#endif /* SUPPORT_UNICODE */
+#endif
 
   if (type == NLTYPE_ANYCRLF)
   {
     switch (c)
     {
     case CHAR_LF:
-      *lenptr = (ptr > checkptr && ptr[-1] == CHAR_CR) ? 2 : 1;
+      *lenptr = (ptr > startptr && ptr[-1] == CHAR_CR) ? 2 : 1;
       return TRUE;
 
     case CHAR_CR:
@@ -217,7 +222,7 @@ PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR checkptr, uint32_t *
     switch (c)
     {
     case CHAR_LF:
-      *lenptr = (ptr > checkptr && ptr[-1] == CHAR_CR) ? 2 : 1;
+      *lenptr = (ptr > startptr && ptr[-1] == CHAR_CR) ? 2 : 1;
       return TRUE;
 
 #ifdef EBCDIC

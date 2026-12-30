@@ -42,3 +42,6 @@ mv pcre2_chartables.c.dist pcre2_chartables.c
 
 # add extra files
 git restore config.h # based on config.h.generic but with many changes
+
+# patch customized files
+git apply -v ../../../.github/scripts/download-bundled/pcre2.was-newline.patch
