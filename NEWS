@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- OpenSSL:
+  . Fixed bug GH-26549 (Double free when an invalid SNI_server_certs entry
+    follows a valid one). (Graham Campbell)
+  . Fixed bug GH-26550 (No warning when OpenSSL rejects the "ciphers" SSL
+    context option). (Graham Campbell)
 
 14 Jan 2027, PHP 8.5.15
 
