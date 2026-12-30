@@ -1952,10 +1952,17 @@ static void soap_server_fault_ex(sdlFunctionPtr function, zval* fault, soapHeade
 	xmlDocPtr doc_return;
 	zval *agent_name;
 	int use_http_error_status = 1;
+	zend_object *orig_exception = EG(exception);
 
 	soap_version = SOAP_GLOBAL(soap_version);
 
 	doc_return = serialize_response_call(function, NULL, NULL, fault, hdr, soap_version);
+
+	if (EG(exception) && EG(exception) != orig_exception && zend_is_fatal_error(EG(exception))) {
+		xmlFreeDoc(doc_return);
+		zend_exception_error(EG(exception), E_ERROR);
+		return;
+	}
 
 	xmlDocDumpMemory(doc_return, &buf, &size);
 
@@ -1990,7 +1997,7 @@ static void soap_server_fault_ex(sdlFunctionPtr function, zval* fault, soapHeade
 	xmlFreeDoc(doc_return);
 	xmlFree(buf);
 
-	if (!ZEND_HAS_OOM()) {
+	if (!ZEND_HAS_OOM() && EG(exception) && !zend_is_uncatchable(EG(exception))) {
 		zend_clear_exception();
 	}
 }
