@@ -5019,6 +5019,21 @@ struct bucketindex {
 	unsigned int i;
 };
 
+/* Delete an element from a result array that may be the argument itself (in_place). A comparison may retain
+ * the argument through reentrant user code, so it may no longer be safe to modify it in place. */
+static void php_array_delete_from_result(zval *return_value, const Bucket *p, bool *in_place)
+{
+	if (*in_place && !zend_may_modify_arg_in_place(return_value)) {
+		RETVAL_ARR(zend_array_dup(Z_ARRVAL_P(return_value)));
+		*in_place = false;
+	}
+	if (p->key == NULL) {
+		zend_hash_index_del(Z_ARRVAL_P(return_value), p->h);
+	} else {
+		zend_hash_del(Z_ARRVAL_P(return_value), p->key);
+	}
+}
+
 static void array_bucketindex_swap(void *p, void *q)
 {
 	struct bucketindex *f = (struct bucketindex *)p;
@@ -5139,11 +5154,7 @@ PHP_FUNCTION(array_unique)
 			} else {
 				p = &cmpdata->b;
 			}
-			if (p->key == NULL) {
-				zend_hash_index_del(Z_ARRVAL_P(return_value), p->h);
-			} else {
-				zend_hash_del(Z_ARRVAL_P(return_value), p->key);
-			}
+			php_array_delete_from_result(return_value, p, &in_place);
 		}
 	}
 
@@ -5468,11 +5479,7 @@ static void php_array_intersect(INTERNAL_FUNCTION_PARAMETERS, int behavior, int 
 					if (Z_TYPE(p->val) == IS_UNDEF) {
 						goto out;
 					}
-					if (p->key == NULL) {
-						zend_hash_index_del(Z_ARRVAL_P(return_value), p->h);
-					} else {
-						zend_hash_del(Z_ARRVAL_P(return_value), p->key);
-					}
+					php_array_delete_from_result(return_value, p, &in_place);
 				}
 			}
 			if (c) /* here we get if not all are equal */
@@ -5484,11 +5491,7 @@ static void php_array_intersect(INTERNAL_FUNCTION_PARAMETERS, int behavior, int 
 			/* with value < value of ptrs[i] */
 			for (;;) {
 				p = ptrs[0];
-				if (p->key == NULL) {
-					zend_hash_index_del(Z_ARRVAL_P(return_value), p->h);
-				} else {
-					zend_hash_del(Z_ARRVAL_P(return_value), p->key);
-				}
+				php_array_delete_from_result(return_value, p, &in_place);
 				if (Z_TYPE((++ptrs[0])->val) == IS_UNDEF) {
 					goto out;
 				}
