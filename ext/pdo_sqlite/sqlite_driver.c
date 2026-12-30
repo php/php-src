@@ -100,6 +100,86 @@ static void pdo_sqlite_fetch_error_func(pdo_dbh_t *dbh, pdo_stmt_t *stmt, zval *
 	}
 }
 
+static void pdo_sqlite_func_dtor(struct pdo_sqlite_func *func)
+{
+	zend_string_release(func->funcname);
+	if (ZEND_FCC_INITIALIZED(func->func)) {
+		zend_fcc_dtor(&func->func);
+	}
+	if (ZEND_FCC_INITIALIZED(func->step)) {
+		zend_fcc_dtor(&func->step);
+	}
+	if (ZEND_FCC_INITIALIZED(func->fini)) {
+		zend_fcc_dtor(&func->fini);
+	}
+	efree(func);
+}
+
+static void pdo_sqlite_collation_dtor(struct pdo_sqlite_collation *collation)
+{
+	zend_string_release(collation->name);
+	if (ZEND_FCC_INITIALIZED(collation->callback)) {
+		zend_fcc_dtor(&collation->callback);
+	}
+	efree(collation);
+}
+
+/* SQLite replaces an existing function or collation when it is registered
+ * again under the same (case-insensitive) name, and for functions the same
+ * number of arguments. Free the replaced entries instead of retaining them
+ * until the connection is closed. Entries are unlinked before they are
+ * freed, as freeing a callback may run userland destructors that register
+ * new callbacks on the same connection. */
+static void pdo_sqlite_remove_replaced_funcs(pdo_sqlite_db_handle *H, struct pdo_sqlite_func *keep)
+{
+	struct pdo_sqlite_func **ptr = &H->funcs;
+	struct pdo_sqlite_func *retired = NULL;
+
+	while (*ptr) {
+		struct pdo_sqlite_func *func = *ptr;
+		if (func != keep && func->argc == keep->argc
+				&& zend_binary_strcasecmp(ZSTR_VAL(func->funcname), ZSTR_LEN(func->funcname),
+					ZSTR_VAL(keep->funcname), ZSTR_LEN(keep->funcname)) == 0) {
+			*ptr = func->next;
+			func->next = retired;
+			retired = func;
+		} else {
+			ptr = &func->next;
+		}
+	}
+
+	while (retired) {
+		struct pdo_sqlite_func *func = retired;
+		retired = func->next;
+		pdo_sqlite_func_dtor(func);
+	}
+}
+
+static void pdo_sqlite_remove_replaced_collations(pdo_sqlite_db_handle *H, struct pdo_sqlite_collation *keep)
+{
+	struct pdo_sqlite_collation **ptr = &H->collations;
+	struct pdo_sqlite_collation *retired = NULL;
+
+	while (*ptr) {
+		struct pdo_sqlite_collation *collation = *ptr;
+		if (collation != keep
+				&& zend_binary_strcasecmp(ZSTR_VAL(collation->name), ZSTR_LEN(collation->name),
+					ZSTR_VAL(keep->name), ZSTR_LEN(keep->name)) == 0) {
+			*ptr = collation->next;
+			collation->next = retired;
+			retired = collation;
+		} else {
+			ptr = &collation->next;
+		}
+	}
+
+	while (retired) {
+		struct pdo_sqlite_collation *collation = retired;
+		retired = collation->next;
+		pdo_sqlite_collation_dtor(collation);
+	}
+}
+
 static void pdo_sqlite_cleanup_callbacks(pdo_sqlite_db_handle *H)
 {
 	struct pdo_sqlite_func *func;
@@ -122,17 +202,7 @@ static void pdo_sqlite_cleanup_callbacks(pdo_sqlite_db_handle *H)
 				NULL, NULL, NULL);
 		}
 
-		zend_string_release(func->funcname);
-		if (ZEND_FCC_INITIALIZED(func->func)) {
-			zend_fcc_dtor(&func->func);
-		}
-		if (ZEND_FCC_INITIALIZED(func->step)) {
-			zend_fcc_dtor(&func->step);
-		}
-		if (ZEND_FCC_INITIALIZED(func->fini)) {
-			zend_fcc_dtor(&func->fini);
-		}
-		efree(func);
+		pdo_sqlite_func_dtor(func);
 	}
 
 	while (H->collations) {
@@ -149,11 +219,7 @@ static void pdo_sqlite_cleanup_callbacks(pdo_sqlite_db_handle *H)
 				NULL);
 		}
 
-		zend_string_release(collation->name);
-		if (ZEND_FCC_INITIALIZED(collation->callback)) {
-			zend_fcc_dtor(&collation->callback);
-		}
-		efree(collation);
+		pdo_sqlite_collation_dtor(collation);
 	}
 }
 
@@ -587,6 +653,7 @@ void pdo_sqlite_create_function_internal(INTERNAL_FUNCTION_PARAMETERS)
 
 		func->next = H->funcs;
 		H->funcs = func;
+		pdo_sqlite_remove_replaced_funcs(H, func);
 
 		RETURN_TRUE;
 	}
@@ -646,6 +713,7 @@ void pdo_sqlite_create_aggregate_internal(INTERNAL_FUNCTION_PARAMETERS)
 
 		func->next = H->funcs;
 		H->funcs = func;
+		pdo_sqlite_remove_replaced_funcs(H, func);
 
 		RETURN_TRUE;
 	}
@@ -713,6 +781,7 @@ void pdo_sqlite_create_collation_internal(INTERNAL_FUNCTION_PARAMETERS, pdo_sqli
 
 		collation->next = H->collations;
 		H->collations = collation;
+		pdo_sqlite_remove_replaced_collations(H, collation);
 
 		RETURN_TRUE;
 	}
