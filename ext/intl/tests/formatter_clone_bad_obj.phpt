@@ -7,6 +7,7 @@ intl
 
 class A extends NumberFormatter {
     function __construct() {}
+    function __clone(): void { echo "unexpected callback\n"; }
 }
 
 $a = new A;

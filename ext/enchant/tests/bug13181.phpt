@@ -23,7 +23,8 @@ if (!enchant_broker_list_dicts($broker)) {
 <?php
 function get_dictionary() {
     $rBroker = enchant_broker_init();
-    $t = enchant_broker_request_dict($rBroker, 'en');
+    $dicts = enchant_broker_list_dicts($rBroker);
+    $t = enchant_broker_request_dict($rBroker, $dicts[0]['lang_tag']);
     var_dump($t);
     return $t;
 }
@@ -41,7 +42,8 @@ $rbroker = get_broker();
 var_dump($rbroker);
 
 function get_dict($broker) {
-    $t = enchant_broker_request_dict($broker, 'en');
+    $dicts = enchant_broker_list_dicts($broker);
+    $t = enchant_broker_request_dict($broker, $dicts[0]['lang_tag']);
     var_dump($t);
     return $t;
 }

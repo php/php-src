@@ -5356,6 +5356,7 @@ ZEND_VM_C_LABEL(send_again):
 					Z_TRY_ADDREF_P(arg);
 
 					if (ARG_MUST_BE_SENT_BY_REF(EX(call)->func, arg_num)) {
+						ZVAL_NEW_REF(top, arg);
 						zend_error(
 							E_WARNING, "Cannot pass by-reference argument %d of %s%s%s()"
 							" by unpacking a Traversable, passing by-value instead", arg_num,
@@ -5363,7 +5364,10 @@ ZEND_VM_C_LABEL(send_again):
 							EX(call)->func->common.scope ? "::" : "",
 							ZSTR_VAL(EX(call)->func->common.function_name)
 						);
-						ZVAL_NEW_REF(top, arg);
+						if (UNEXPECTED(EG(exception) != NULL)) {
+							zend_string_release(name);
+							break;
+						}
 					} else {
 						ZVAL_COPY_VALUE(top, arg);
 					}
@@ -5380,8 +5384,10 @@ ZEND_VM_C_LABEL(send_again):
 					top = ZEND_CALL_ARG(EX(call), arg_num);
 					ZVAL_DEREF(arg);
 					Z_TRY_ADDREF_P(arg);
+					ZEND_CALL_NUM_ARGS(EX(call))++;
 
 					if (ARG_MUST_BE_SENT_BY_REF(EX(call)->func, arg_num)) {
+						ZVAL_NEW_REF(top, arg);
 						zend_error(
 							E_WARNING, "Cannot pass by-reference argument %d of %s%s%s()"
 							" by unpacking a Traversable, passing by-value instead", arg_num,
@@ -5389,12 +5395,12 @@ ZEND_VM_C_LABEL(send_again):
 							EX(call)->func->common.scope ? "::" : "",
 							ZSTR_VAL(EX(call)->func->common.function_name)
 						);
-						ZVAL_NEW_REF(top, arg);
+						if (UNEXPECTED(EG(exception) != NULL)) {
+							break;
+						}
 					} else {
 						ZVAL_COPY_VALUE(top, arg);
 					}
-
-					ZEND_CALL_NUM_ARGS(EX(call))++;
 				}
 
 				funcs->move_forward(iter);
@@ -8141,7 +8147,7 @@ ZEND_VM_HANDLER(149, ZEND_HANDLE_EXCEPTION, ANY, ANY)
 	const zend_op *throw_op = EG(opline_before_exception);
 
 	/* Exception was thrown before executing any op, or between two ops (see
-	 * zend_handle_delayed_oom()). */
+	 * zend_interrupt_helper). */
 	if (UNEXPECTED(!throw_op)) {
 		free_unfinished_calls(execute_data);
 		ZEND_VM_DISPATCH_TO_HELPER(zend_dispatch_try_catch_finally_helper, try_catch_offset, -1, op_num, -1);
@@ -10437,6 +10443,7 @@ ZEND_VM_HELPER(zend_interrupt_helper, ANY, ANY)
 		zend_timeout();
 	} else if (ZEND_HAS_OOM()) {
 		zend_handle_delayed_oom();
+		EG(opline_before_exception) = NULL;
 		HANDLE_EXCEPTION();
 	} else if (zend_interrupt_function) {
 		zend_interrupt_function(execute_data);

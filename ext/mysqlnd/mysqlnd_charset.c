@@ -498,20 +498,8 @@ static unsigned int mysqlnd_mbcharlen_utf32(const unsigned int utf32 __attribute
 
 static unsigned int mysqlnd_mbcharlen_gb18030(const unsigned int c)
 {
-	if (c <= 0xFF) {
-		return !is_gb18030_odd(c);
-	}
-	if (c > 0xFFFF || !is_gb18030_odd((c >> 8) & 0xFF)) {
-		return 0;
-	}
-	if (is_gb18030_even_2((c & 0xFF))) {
-	    return 2;
-	}
-	if (is_gb18030_even_4((c & 0xFF))) {
-		return 4;
-	}
-
-	return 0;
+	/* A lead byte starts a 2 or 4 byte character. */
+	return (is_gb18030_odd(c)) ? 2 : 1;
 }
 
 

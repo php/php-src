@@ -866,8 +866,7 @@ struct _phar_zip_pass {
 	php_stream *centralfp;
 	php_stream *old;
 	char **error;
-	bool free_fp;
-	bool free_ufp;
+	uint32_t count;
 };
 /* perform final modification of zip contents for each file in the manifest before saving */
 static int phar_zip_changed_apply_int(phar_entry_info *entry, void *arg) /* {{{ */
@@ -971,7 +970,12 @@ static int phar_zip_changed_apply_int(phar_entry_info *entry, void *arg) /* {{{ 
 		efp = phar_get_efp(entry, 0);
 		newcrc32 = php_crc32_bulk_init();
 
-		php_crc32_stream_bulk_update(&newcrc32, efp, entry->uncompressed_filesize);
+		if (php_crc32_stream_bulk_update(&newcrc32, efp, entry->uncompressed_filesize) == FAILURE) {
+			if (p->error) {
+				spprintf(p->error, 0, "unable to read file \"%s\" to zip-based phar \"%s\"", entry->filename, entry->phar->fname);
+			}
+			return ZEND_HASH_APPLY_STOP;
+		}
 
 		entry->crc32 = php_crc32_bulk_end(newcrc32);
 		PHAR_SET_32(central.uncompsize, entry->uncompressed_filesize);
@@ -1141,18 +1145,6 @@ continue_dir:
 		entry->is_modified = 0;
 	} else {
 		entry->is_modified = 0;
-		if (entry->fp_refcount) {
-			/* open file pointers refer to this fp, do not free the stream */
-			switch (entry->fp_type) {
-				case PHAR_FP:
-					p->free_fp = 0;
-					break;
-				case PHAR_UFP:
-					p->free_ufp = 0;
-				default:
-					break;
-			}
-		}
 
 		if (!entry->is_dir && entry->compressed_filesize && (!p->old || SUCCESS != php_stream_copy_to_stream_ex(p->old, p->filefp, entry->compressed_filesize, NULL))) {
 			spprintf(p->error, 0, "unable to copy contents of file \"%s\" while creating zip-based phar \"%s\"", entry->filename, entry->phar->fname);
@@ -1170,6 +1162,8 @@ continue_dir:
 			return ZEND_HASH_APPLY_STOP;
 		}
 	}
+
+	p->count++;
 
 	return ZEND_HASH_APPLY_KEEP;
 }
@@ -1428,19 +1422,12 @@ fperror:
 		goto fperror;
 	}
 
-	pass.free_fp = pass.free_ufp = 1;
+	pass.count = 0;
 	memset(&eocd, 0, sizeof(eocd));
 
 	memcpy(eocd.signature, "PK\5\6", 4);
 	if (!phar->is_data && !phar->sig_flags) {
 		phar->sig_flags = PHAR_SIG_SHA256;
-	}
-	if (phar->sig_flags) {
-		PHAR_SET_16(eocd.counthere, zend_hash_num_elements(&phar->manifest) + 1);
-		PHAR_SET_16(eocd.count, zend_hash_num_elements(&phar->manifest) + 1);
-	} else {
-		PHAR_SET_16(eocd.counthere, zend_hash_num_elements(&phar->manifest));
-		PHAR_SET_16(eocd.count, zend_hash_num_elements(&phar->manifest));
 	}
 	zend_hash_apply_with_argument(&phar->manifest, phar_zip_changed_apply, (void *) &pass);
 
@@ -1464,6 +1451,9 @@ nocentralerror:
 	if (FAILURE == phar_zip_applysignature(phar, &pass)) {
 		goto temperror;
 	}
+
+	PHAR_SET_16(eocd.counthere, pass.count);
+	PHAR_SET_16(eocd.count, pass.count);
 
 	/* save zip */
 	cdir_size = php_stream_tell(pass.centralfp);
@@ -1512,12 +1502,12 @@ nocentralerror:
 		}
 	}
 
-	if (phar->fp && pass.free_fp) {
+	if (phar->fp && !phar_fp_in_use(phar, phar->fp)) {
 		php_stream_close(phar->fp);
 	}
 
 	if (phar->ufp) {
-		if (pass.free_ufp) {
+		if (!phar_fp_in_use(phar, phar->ufp)) {
 			php_stream_close(phar->ufp);
 		}
 		phar->ufp = NULL;

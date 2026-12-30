@@ -381,6 +381,14 @@ static void php_hash_do_hash(
 
 	context = php_hash_alloc_context(ops);
 	ops->hash_init(context, args);
+	if (UNEXPECTED(EG(exception))) {
+		/* The options were rejected, the context is not usable */
+		php_hash_free_context(ops, context);
+		if (stream) {
+			php_stream_close(stream);
+		}
+		RETURN_THROWS();
+	}
 
 	if (isfilename) {
 		char buf[1024];
@@ -540,6 +548,7 @@ static void php_hash_do_hash_hmac(
 		php_stream_close(stream);
 		if (n < 0) {
 			php_hash_free_context(ops, context);
+			ZEND_SECURE_ZERO(K, ops->block_size);
 			efree(K);
 			zend_string_release(digest);
 			RETURN_FALSE;

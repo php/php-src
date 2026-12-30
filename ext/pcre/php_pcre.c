@@ -480,7 +480,7 @@ static PHP_RINIT_FUNCTION(pcre)
 }
 /* }}} */
 
-static PHP_RSHUTDOWN_FUNCTION(pcre)
+static ZEND_MODULE_POST_ZEND_DEACTIVATE_D(pcre)
 {
 	pcre_cache_entry *pce;
 	ZEND_HASH_MAP_FOREACH_PTR(&PCRE_G(pcre_cache), pce) {
@@ -490,6 +490,11 @@ static PHP_RSHUTDOWN_FUNCTION(pcre)
 		}
 	} ZEND_HASH_FOREACH_END();
 
+	return SUCCESS;
+}
+
+static PHP_RSHUTDOWN_FUNCTION(pcre)
+{
 	pcre2_general_context_free(PCRE_G(gctx_zmm));
 	PCRE_G(gctx_zmm) = NULL;
 
@@ -591,6 +596,8 @@ PHPAPI pcre_cache_entry* pcre_get_compiled_regex_cache_ex(zend_string *regex, bo
 	uint32_t			 coptions = 0;
 #endif
 	uint32_t			 eoptions = PHP_PCRE_DEFAULT_EXTRA_COPTIONS;
+	uint32_t			 all_options;
+	uint32_t			 has_backslash_c;
 	PCRE2_UCHAR	         error[128];
 	PCRE2_SIZE           erroffset;
 	int                  errnumber;
@@ -784,6 +791,22 @@ PHPAPI pcre_cache_entry* pcre_get_compiled_regex_cache_ex(zend_string *regex, bo
 
 	/* Compile pattern and display a warning if compilation failed. */
 	re = pcre2_compile((PCRE2_SPTR)pattern, pattern_len, coptions, &errnumber, &erroffset, cctx);
+
+	/* In-pattern verbs such as (*UTF) can enable PCRE2_UTF, in which \C is unsafe. */
+	if (re != NULL && !(coptions & PCRE2_NEVER_BACKSLASH_C)
+			&& pcre2_pattern_info(re, PCRE2_INFO_HASBACKSLASHC, &has_backslash_c) >= 0
+			&& has_backslash_c
+			&& pcre2_pattern_info(re, PCRE2_INFO_ALLOPTIONS, &all_options) >= 0
+			&& (all_options & PCRE2_UTF)) {
+		pcre2_code_free(re);
+		if (key != regex) {
+			zend_string_release_ex(key, 0);
+		}
+		php_error_docref(NULL, E_WARNING, "Compilation failed: using \\C is incompatible with UTF-8 mode");
+		pcre_handle_exec_error(PCRE2_ERROR_INTERNAL);
+		efree(pattern);
+		return NULL;
+	}
 
 	if (re == NULL) {
 		if (key != regex) {
@@ -3173,7 +3196,7 @@ zend_module_entry pcre_module_entry = {
 	PHP_MODULE_GLOBALS(pcre),
 	PHP_GINIT(pcre),
 	PHP_GSHUTDOWN(pcre),
-	NULL,
+	ZEND_MODULE_POST_ZEND_DEACTIVATE_N(pcre),
 	STANDARD_MODULE_PROPERTIES_EX
 };
 

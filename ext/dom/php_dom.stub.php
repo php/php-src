@@ -1661,7 +1661,6 @@ namespace Dom
 
         /** @implementation-alias DOMElement::setIdAttribute */
         public function setIdAttribute(string $qualifiedName, bool $isId): void {}
-        /** @implementation-alias DOMElement::setIdAttributeNS */
         public function setIdAttributeNS(?string $namespace, string $qualifiedName, bool $isId): void {}
         public function setIdAttributeNode(Attr $attr, bool $isId): void {}
 

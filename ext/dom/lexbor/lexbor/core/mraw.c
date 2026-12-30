@@ -11,6 +11,15 @@
     #include <sanitizer/asan_interface.h>
 #endif
 
+#ifndef LEXBOR_MRAW_CACHE_SIZE
+    #define LEXBOR_MRAW_CACHE_SIZE 64
+#endif
+
+/*
+ * One bit of uint64_t for each list.
+ */
+#define LEXBOR_MRAW_LISTS 64
+
 
 #define lexbor_mraw_meta_set(data, size)                                       \
     do {                                                                       \
@@ -20,6 +29,15 @@
 
 #define lexbor_mraw_data_begin(data)                                           \
     &((uint8_t *) (data))[ lexbor_mraw_meta_size() ]
+
+
+typedef struct {
+    lexbor_bst_t bst;
+
+    uint64_t     map;
+    void         *lists[LEXBOR_MRAW_LISTS];
+}
+lexbor_mraw_cache_t;
 
 
 lxb_inline void *
@@ -60,9 +78,9 @@ lexbor_mraw_init(lexbor_mraw_t *mraw, size_t chunk_size)
 #endif
 
     /* Cache */
-    mraw->cache = lexbor_bst_create();
+    mraw->cache = lexbor_calloc(1, sizeof(lexbor_mraw_cache_t));
 
-    status = lexbor_bst_init(mraw->cache, 512);
+    status = lexbor_bst_init(mraw->cache, LEXBOR_MRAW_CACHE_SIZE);
     if (status) {
         return status;
     }
@@ -75,9 +93,18 @@ lexbor_mraw_init(lexbor_mraw_t *mraw, size_t chunk_size)
 void
 lexbor_mraw_clean(lexbor_mraw_t *mraw)
 {
+    lexbor_mraw_cache_t *cache;
+
     if (mraw != NULL) {
         lexbor_mem_clean(mraw->mem);
         lexbor_bst_clean(mraw->cache);
+
+        cache = (lexbor_mraw_cache_t *) mraw->cache;
+
+        if (cache != NULL && cache->map != 0) {
+            cache->map = 0;
+            memset(cache->lists, 0x00, sizeof(cache->lists));
+        }
 
         mraw->ref_count = 0;
     }
@@ -100,6 +127,115 @@ lexbor_mraw_destroy(lexbor_mraw_t *mraw, bool destroy_self)
     return mraw;
 }
 
+lxb_inline unsigned
+lexbor_mraw_first_bit(uint64_t map)
+{
+#if defined(__GNUC__)
+    return (unsigned) __builtin_ctzll(map);
+#else
+    unsigned bit, step;
+
+    bit = 0;
+
+    for (step = 32; step != 0; step /= 2) {
+        if ((map & ((UINT64_C(1) << step) - 1)) == 0) {
+            map >>= step;
+            bit += step;
+        }
+    }
+
+    return bit;
+#endif
+}
+
+static void
+lexbor_mraw_cache_insert(lexbor_mraw_t *mraw, void *data, size_t size)
+{
+    void *meta;
+    size_t index;
+    lexbor_mraw_cache_t *cache;
+
+    index = size / LEXBOR_MEM_ALIGN_STEP;
+    meta = (uint8_t *) data - lexbor_mraw_meta_size();
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    ASAN_UNPOISON_MEMORY_REGION(meta, lexbor_mraw_meta_size());
+#endif
+
+    if (index < LEXBOR_MRAW_LISTS) {
+        cache = (lexbor_mraw_cache_t *) mraw->cache;
+
+        memcpy(meta, &cache->lists[index], sizeof(void *));
+
+        cache->lists[index] = data;
+        cache->map |= UINT64_C(1) << index;
+        cache->bst.tree_length++;
+    }
+    else {
+        lexbor_mraw_meta_set(meta, &size);
+        lexbor_bst_insert(mraw->cache, lexbor_bst_root_ref(mraw->cache),
+                          size, data);
+    }
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    ASAN_POISON_MEMORY_REGION(meta, size + lexbor_mraw_meta_size());
+#endif
+}
+
+lxb_inline void *
+lexbor_mraw_cache_remove(lexbor_mraw_t *mraw, size_t size)
+{
+    void *data, *meta;
+    size_t index;
+    uint64_t map;
+    lexbor_mraw_cache_t *cache;
+
+    index = size / LEXBOR_MEM_ALIGN_STEP;
+
+    if (index < LEXBOR_MRAW_LISTS) {
+        cache = (lexbor_mraw_cache_t *) mraw->cache;
+        map = cache->map >> index;
+
+        if (map != 0) {
+            index += lexbor_mraw_first_bit(map);
+            size = index * LEXBOR_MEM_ALIGN_STEP;
+
+            data = cache->lists[index];
+            meta = (uint8_t *) data - lexbor_mraw_meta_size();
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+            ASAN_UNPOISON_MEMORY_REGION(meta, size + lexbor_mraw_meta_size());
+#endif
+
+            memcpy(&cache->lists[index], meta, sizeof(void *));
+            lexbor_mraw_meta_set(meta, &size);
+
+            if (cache->lists[index] == NULL) {
+                cache->map ^= UINT64_C(1) << index;
+            }
+
+            cache->bst.tree_length--;
+
+            return data;
+        }
+    }
+
+    data = lexbor_bst_remove_close(mraw->cache,
+                                   lexbor_bst_root_ref(mraw->cache),
+                                   size, NULL);
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+    if (data != NULL) {
+        meta = (uint8_t *) data - lexbor_mraw_meta_size();
+
+        ASAN_UNPOISON_MEMORY_REGION(meta, lexbor_mraw_meta_size());
+        ASAN_UNPOISON_MEMORY_REGION(data, lexbor_mraw_data_size(data));
+    }
+#endif
+
+    return data;
+}
+
 lxb_inline void *
 lexbor_mraw_mem_alloc(lexbor_mraw_t *mraw, size_t length)
 {
@@ -119,7 +255,10 @@ lexbor_mraw_mem_alloc(lexbor_mraw_t *mraw, size_t length)
 
         if (chunk->length == 0) {
             lexbor_mem_chunk_destroy(mem, chunk, false);
-            lexbor_mem_chunk_init(mem, chunk, length);
+
+            if (lexbor_mem_chunk_init(mem, chunk, length) == NULL) {
+                return NULL;
+            }
 
             chunk->length = length;
 
@@ -136,21 +275,9 @@ lexbor_mraw_mem_alloc(lexbor_mraw_t *mraw, size_t length)
         if (diff > lexbor_mraw_meta_size()) {
             diff -= lexbor_mraw_meta_size();
 
-#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-            ASAN_UNPOISON_MEMORY_REGION(&chunk->data[chunk->length],
-                                        lexbor_mraw_meta_size());
-#endif
-
-            lexbor_mraw_meta_set(&chunk->data[chunk->length], &diff);
-
-#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-            ASAN_POISON_MEMORY_REGION(&chunk->data[chunk->length],
-                                      diff + lexbor_mraw_meta_size());
-#endif
-
-            lexbor_bst_insert(mraw->cache,
-                              lexbor_bst_root_ref(mraw->cache), diff,
-                              lexbor_mraw_data_begin(&chunk->data[chunk->length]));
+            lexbor_mraw_cache_insert(mraw,
+                          lexbor_mraw_data_begin(&chunk->data[chunk->length]),
+                          diff);
 
             chunk->length = chunk->size;
         }
@@ -184,23 +311,8 @@ lexbor_mraw_alloc(lexbor_mraw_t *mraw, size_t size)
     size = lexbor_mem_align(size);
 
     if (mraw->cache->tree_length != 0) {
-        data = lexbor_bst_remove_close(mraw->cache,
-                                       lexbor_bst_root_ref(mraw->cache),
-                                       size, NULL);
+        data = lexbor_mraw_cache_remove(mraw, size);
         if (data != NULL) {
-
-#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-            uint8_t *real_data = ((uint8_t *) data) - lexbor_mraw_meta_size();
-
-            /* Set unpoison for current data size */
-            ASAN_UNPOISON_MEMORY_REGION(real_data, lexbor_mraw_meta_size());
-
-            size_t cur_size = lexbor_mraw_data_size(data);
-
-            ASAN_UNPOISON_MEMORY_REGION(real_data,
-                                        (cur_size + lexbor_mraw_meta_size()));
-#endif
-
             mraw->ref_count++;
 
             return data;
@@ -251,6 +363,12 @@ lexbor_mraw_realloc_tail(lexbor_mraw_t *mraw, void *data, void *begin,
         *is_valid = true;
 
         if (new_size == 0) {
+            mraw->ref_count--;
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+            ASAN_POISON_MEMORY_REGION(begin, size + lexbor_mraw_meta_size());
+#endif
+
             chunk->length = begin_len - lexbor_mraw_meta_size();
             return NULL;
         }
@@ -277,10 +395,14 @@ lexbor_mraw_realloc_tail(lexbor_mraw_t *mraw, void *data, void *begin,
         length = lexbor_mem_align(new_size + lexbor_mraw_meta_size()
                                   + mraw->mem->chunk_min_size);
 
-        tmp = lexbor_realloc(chunk->data, length);
+        tmp = lexbor_realloc(chunk->data, length + LEXBOR_MEM_CHUNK_GUARD);
         if (tmp == NULL) {
             return NULL;
         }
+
+#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
+        ASAN_POISON_MEMORY_REGION(tmp + length, LEXBOR_MEM_CHUNK_GUARD);
+#endif
 
         chunk->data = tmp;
         chunk->size = length;
@@ -336,15 +458,7 @@ lexbor_mraw_realloc(lexbor_mraw_t *mraw, void *data, size_t new_size)
 
     if (new_size < size) {
         if (new_size == 0) {
-
-#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-            ASAN_POISON_MEMORY_REGION(begin, size + lexbor_mraw_meta_size());
-#endif
-            mraw->ref_count--;
-
-            lexbor_bst_insert(mraw->cache, lexbor_bst_root_ref(mraw->cache),
-                              size, data);
-            return NULL;
+            return lexbor_mraw_free(mraw, data);
         }
 
         size_t diff = lexbor_mem_align_floor(size - new_size);
@@ -352,16 +466,11 @@ lexbor_mraw_realloc(lexbor_mraw_t *mraw, void *data, size_t new_size)
         if (diff > lexbor_mraw_meta_size()) {
             memcpy(begin, &new_size, sizeof(size_t));
 
+            begin = &((uint8_t *) data)[new_size];
             new_size = diff - lexbor_mraw_meta_size();
-            begin = &((uint8_t *) data)[diff];
 
-            lexbor_mraw_meta_set(begin, &new_size);
-
-#if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-            ASAN_POISON_MEMORY_REGION(begin, new_size + lexbor_mraw_meta_size());
-#endif
-            lexbor_bst_insert(mraw->cache, lexbor_bst_root_ref(mraw->cache),
-                              new_size, lexbor_mraw_data_begin(begin));
+            lexbor_mraw_cache_insert(mraw, lexbor_mraw_data_begin(begin),
+                                     new_size);
         }
 
         return data;
@@ -384,16 +493,32 @@ lexbor_mraw_realloc(lexbor_mraw_t *mraw, void *data, size_t new_size)
 void *
 lexbor_mraw_free(lexbor_mraw_t *mraw, void *data)
 {
-    size_t size = lexbor_mraw_data_size(data);
+    lexbor_mraw_cache_insert(mraw, data, lexbor_mraw_data_size(data));
+
+    mraw->ref_count--;
+
+    return NULL;
+}
+
+void *
+lexbor_mraw_free_last(lexbor_mraw_t *mraw, void *data)
+{
+    size_t size;
+    lexbor_mem_chunk_t *chunk;
+
+    size = lexbor_mraw_data_size(data);
+    chunk = mraw->mem->chunk;
+
+    if (chunk->length < size || &chunk->data[chunk->length - size] != data) {
+        return lexbor_mraw_free(mraw, data);
+    }
 
 #if defined(LEXBOR_HAVE_ADDRESS_SANITIZER)
-    uint8_t *real_data = ((uint8_t *) data) - lexbor_mraw_meta_size();
-    ASAN_POISON_MEMORY_REGION(real_data, size + lexbor_mraw_meta_size());
+    ASAN_POISON_MEMORY_REGION(((uint8_t *) data) - lexbor_mraw_meta_size(),
+                              size + lexbor_mraw_meta_size());
 #endif
 
-    lexbor_bst_insert(mraw->cache, lexbor_bst_root_ref(mraw->cache),
-                      size, data);
-
+    chunk->length -= size + lexbor_mraw_meta_size();
     mraw->ref_count--;
 
     return NULL;
@@ -418,4 +543,10 @@ void *
 lexbor_mraw_dup_noi(lexbor_mraw_t *mraw, const void *src, size_t size)
 {
     return lexbor_mraw_dup(mraw, src, size);
+}
+
+bool
+lexbor_mraw_join_noi(lexbor_mraw_t *mraw, void *data, void *next)
+{
+    return lexbor_mraw_join(mraw, data, next);
 }

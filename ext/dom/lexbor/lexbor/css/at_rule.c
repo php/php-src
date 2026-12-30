@@ -130,7 +130,7 @@ lxb_css_at_rule_convert_to_undef(lxb_css_parser_t *parser,
 
     undef->type = at->type;
 
-    (void) lxb_css_at_rule_destroy(parser->memory, at, undef->type, false);
+    (void) lxb_css_at_rule_destroy(parser->memory, at->u.user, at->type, true);
 
     at->type = LXB_CSS_AT_RULE__UNDEF;
     at->u.undef = undef;
@@ -232,15 +232,20 @@ void *
 lxb_css_at_rule__undef_destroy(lxb_css_memory_t *memory,
                                void *style, bool self_destroy)
 {
-    if (style == NULL) {
+    lxb_css_at_rule__undef_t *undef = style;
+
+    if (undef == NULL) {
         return NULL;
     }
 
+    (void) lexbor_str_destroy(&undef->prelude, memory->mraw, false);
+    undef->block = lxb_css_rule_list_destroy(undef->block, true);
+
     if (self_destroy) {
-        return lexbor_mraw_free(memory->mraw, style);
+        return lexbor_mraw_free(memory->mraw, undef);
     }
 
-    return style;
+    return undef;
 }
 
 lxb_status_t
@@ -311,15 +316,21 @@ void *
 lxb_css_at_rule__custom_destroy(lxb_css_memory_t *memory,
                                 void *style, bool self_destroy)
 {
-    if (style == NULL) {
+    lxb_css_at_rule__custom_t *custom = style;
+
+    if (custom == NULL) {
         return NULL;
     }
 
+    (void) lexbor_str_destroy(&custom->name, memory->mraw, false);
+    (void) lexbor_str_destroy(&custom->prelude, memory->mraw, false);
+    custom->block = lxb_css_rule_list_destroy(custom->block, true);
+
     if (self_destroy) {
-        return lexbor_mraw_free(memory->mraw, style);
+        return lexbor_mraw_free(memory->mraw, custom);
     }
 
-    return style;
+    return custom;
 }
 
 lxb_status_t
@@ -375,7 +386,19 @@ void *
 lxb_css_at_rule_media_destroy(lxb_css_memory_t *memory,
                               void *style, bool self_destroy)
 {
-    return lxb_css_at_rule__undef_destroy(memory, style, self_destroy);
+    lxb_css_at_rule_media_t *media = style;
+
+    if (media == NULL) {
+        return NULL;
+    }
+
+    media->block = lxb_css_rule_list_destroy(media->block, true);
+
+    if (self_destroy) {
+        return lexbor_mraw_free(memory->mraw, media);
+    }
+
+    return media;
 }
 
 lxb_status_t
@@ -398,7 +421,15 @@ void *
 lxb_css_at_rule_namespace_destroy(lxb_css_memory_t *memory,
                                   void *style, bool self_destroy)
 {
-    return lxb_css_at_rule__undef_destroy(memory, style, self_destroy);
+    if (style == NULL) {
+        return NULL;
+    }
+
+    if (self_destroy) {
+        return lexbor_mraw_free(memory->mraw, style);
+    }
+
+    return style;
 }
 
 lxb_status_t
@@ -421,7 +452,19 @@ void *
 lxb_css_at_rule_font_face_destroy(lxb_css_memory_t *memory,
                                   void *style, bool self_destroy)
 {
-    return lxb_css_at_rule__undef_destroy(memory, style, self_destroy);
+    lxb_css_at_rule_font_face_t *ff = style;
+
+    if (ff == NULL) {
+        return NULL;
+    }
+
+    ff->block = lxb_css_rule_list_destroy(ff->block, true);
+
+    if (self_destroy) {
+        return lexbor_mraw_free(memory->mraw, ff);
+    }
+
+    return ff;
 }
 
 lxb_status_t

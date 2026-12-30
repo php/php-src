@@ -216,64 +216,33 @@ lxb_css_selectors_done(lxb_css_parser_t *parser)
 }
 
 lxb_inline void
-lxb_css_selectors_state_specificity_set_b(lxb_css_selectors_t *selectors)
+lxb_css_selectors_state_specificity_add_a(lxb_css_selectors_t *selectors)
 {
     lxb_css_selector_list_t *last = selectors->list_last;
 
-    if (selectors->parent == NULL) {
-        lxb_css_selector_sp_set_b(last->specificity,
-                                  lxb_css_selector_sp_b(last->specificity) + 1);
-    }
-    else if (last->specificity > LXB_CSS_SELECTOR_SP_B_MAX) {
-        if (selectors->combinator == LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            lxb_css_selector_sp_set_b(last->specificity, 1);
-        }
-    }
-    else {
-        if (selectors->combinator != LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            last->specificity = 0;
-        }
-
-        lxb_css_selector_sp_set_b(last->specificity, 1);
+    if (lxb_css_selector_sp_a(last->specificity) < LXB_CSS_SELECTOR_SP_C_MAX) {
+        lxb_css_selector_sp_add_a(last->specificity, 1);
     }
 }
 
 lxb_inline void
-lxb_css_selectors_state_specificity_set_c(lxb_css_selectors_t *selectors)
+lxb_css_selectors_state_specificity_add_b(lxb_css_selectors_t *selectors)
 {
     lxb_css_selector_list_t *last = selectors->list_last;
 
-    if (selectors->parent == NULL) {
-        lxb_css_selector_sp_set_c(last->specificity,
-                                  lxb_css_selector_sp_c(last->specificity) + 1);
-    }
-    else if (last->specificity > LXB_CSS_SELECTOR_SP_C_MAX) {
-        if (selectors->combinator == LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            lxb_css_selector_sp_set_c(last->specificity, 1);
-        }
-    }
-    else {
-        if (selectors->combinator != LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            last->specificity = 0;
-        }
-
-        lxb_css_selector_sp_set_c(last->specificity, 1);
+    if (lxb_css_selector_sp_b(last->specificity) < LXB_CSS_SELECTOR_SP_C_MAX) {
+        lxb_css_selector_sp_add_b(last->specificity, 1);
     }
 }
 
 lxb_inline void
-lxb_css_selectors_state_func_specificity(lxb_css_selectors_t *selectors)
+lxb_css_selectors_state_specificity_add_c(lxb_css_selectors_t *selectors)
 {
-    lxb_css_selector_list_t *prev, *last;
+    lxb_css_selector_list_t *last = selectors->list_last;
 
-    last = selectors->list_last;
-    prev = last->prev;
-
-    if (prev->specificity > last->specificity) {
-        last->specificity = prev->specificity;
+    if (lxb_css_selector_sp_c(last->specificity) < LXB_CSS_SELECTOR_SP_C_MAX) {
+        lxb_css_selector_sp_add_c(last->specificity, 1);
     }
-
-    prev->specificity = 0;
 }
 
 /*
@@ -1055,23 +1024,10 @@ lxb_css_selectors_state_hash(lxb_css_parser_t *parser,
     lxb_status_t status;
     lxb_css_selector_t *selector;
     lxb_css_selectors_t *selectors;
-    lxb_css_selector_list_t *last;
 
     selectors = parser->selectors;
-    last = selectors->list_last;
 
-    if (selectors->parent == NULL) {
-        lxb_css_selector_sp_set_a(last->specificity,
-                                  lxb_css_selector_sp_a(last->specificity) + 1);
-    }
-    else if (lxb_css_selector_sp_a(last->specificity) == 0) {
-        if (selectors->combinator != LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            last->specificity = 0;
-        }
-
-        lxb_css_selector_sp_set_a(last->specificity, 1);
-    }
-
+    lxb_css_selectors_state_specificity_add_a(selectors);
     lxb_css_selectors_state_append(parser, selectors, selector);
 
     selector->type = LXB_CSS_SELECTOR_TYPE_ID;
@@ -1096,7 +1052,7 @@ lxb_css_selectors_state_class(lxb_css_parser_t *parser,
     if (token->type == LXB_CSS_SYNTAX_TOKEN_IDENT) {
         selectors = parser->selectors;
 
-        lxb_css_selectors_state_specificity_set_b(selectors);
+        lxb_css_selectors_state_specificity_add_b(selectors);
         lxb_css_selectors_state_append(parser, selectors, selector);
 
         selector->type = LXB_CSS_SELECTOR_TYPE_CLASS;
@@ -1138,6 +1094,9 @@ lxb_css_selectors_state_element_ns(lxb_css_parser_t *parser,
         return lxb_css_selectors_state_ns(parser, selector);
     }
 
+    selector->name.data[0] = '\0';
+    selector->name.length = 0;
+
     lxb_css_syntax_parser_consume(parser);
 
     return lxb_css_selectors_state_ns_ident(parser, selector);
@@ -1152,8 +1111,6 @@ lxb_css_selectors_state_element(lxb_css_parser_t *parser,
     lxb_css_selectors_t *selectors;
 
     selectors = parser->selectors;
-
-    lxb_css_selectors_state_specificity_set_c(selectors);
 
     lxb_css_selectors_state_append(parser, selectors, selector);
 
@@ -1197,14 +1154,13 @@ lxb_css_selectors_state_attribute(lxb_css_parser_t *parser)
 
             selector->type = LXB_CSS_SELECTOR_TYPE_ATTRIBUTE;
 
-            selector->ns.data = lexbor_mraw_alloc(parser->memory->mraw, 2);
+            selector->ns.data = lexbor_mraw_alloc(parser->memory->mraw, 1);
             if (selector->ns.data == NULL) {
                 return LXB_STATUS_ERROR_MEMORY_ALLOCATION;
             }
 
-            selector->ns.data[0] = '*';
-            selector->ns.data[1] = '\0';
-            selector->ns.length = 1;
+            selector->ns.data[0] = '\0';
+            selector->ns.length = 0;
 
             lxb_css_selectors_state_string_dup_m(parser->selectors,
                                                  &selector->name);
@@ -1299,6 +1255,9 @@ lxb_css_selectors_state_attribute(lxb_css_parser_t *parser)
 
             break;
 
+        case LXB_CSS_SYNTAX_TOKEN__END:
+            goto done_eof;
+
         default:
             goto failed;
     }
@@ -1327,22 +1286,34 @@ string_or_ident:
     lxb_css_syntax_parser_consume(parser);
     lxb_css_parser_token_status_wo_ws_m(parser, token);
 
-    if (token->type == LXB_CSS_SYNTAX_TOKEN_RS_BRACKET) {
-        goto done;
-    }
+    switch (token->type) {
+        case LXB_CSS_SYNTAX_TOKEN_RS_BRACKET:
+            goto done;
 
-    if (token->type != LXB_CSS_SYNTAX_TOKEN_IDENT) {
-        goto failed;
+        case LXB_CSS_SYNTAX_TOKEN_IDENT:
+            if (lxb_css_syntax_token_string(token)->length != 1) {
+                goto failed;
+            }
+
+            break;
+
+        case LXB_CSS_SYNTAX_TOKEN__END:
+            goto done_eof;
+
+        default:
+            goto failed;
     }
 
     modifier = *lxb_css_syntax_token_string(token)->data;
 
     switch (modifier) {
         case 'i':
+        case 'I':
             attribute->modifier = LXB_CSS_SELECTOR_MODIFIER_I;
             break;
 
         case 's':
+        case 'S':
             attribute->modifier = LXB_CSS_SELECTOR_MODIFIER_S;
             break;
 
@@ -1354,13 +1325,27 @@ string_or_ident:
     lxb_css_parser_token_status_wo_ws_m(parser, token);
 
     if (token->type != LXB_CSS_SYNTAX_TOKEN_RS_BRACKET) {
+        if (token->type == LXB_CSS_SYNTAX_TOKEN__END) {
+            goto done_eof;
+        }
+
         goto failed;
     }
 
 done:
 
-    lxb_css_selectors_state_specificity_set_b(selectors);
+    lxb_css_selectors_state_specificity_add_b(selectors);
     lxb_css_syntax_parser_consume(parser);
+
+    return LXB_STATUS_OK;
+
+done_eof:
+
+    (void) lxb_css_log_format(parser->log, LXB_CSS_LOG_SYNTAX_ERROR,
+                              "%s. End Of File in attribute selector",
+                              lxb_css_selectors_module_name);
+
+    lxb_css_selectors_state_specificity_add_b(selectors);
 
     return LXB_STATUS_OK;
 
@@ -1384,6 +1369,10 @@ lxb_css_selectors_state_ns(lxb_css_parser_t *parser,
         return lxb_css_selectors_state_ns_ident(parser, selector);
     }
 
+    if (selector->type == LXB_CSS_SELECTOR_TYPE_ELEMENT) {
+        lxb_css_selectors_state_specificity_add_c(parser->selectors);
+    }
+
     return LXB_STATUS_OK;
 }
 
@@ -1400,7 +1389,7 @@ lxb_css_selectors_state_ns_ident(lxb_css_parser_t *parser,
     if (token->type == LXB_CSS_SYNTAX_TOKEN_IDENT) {
         selectors = parser->selectors;
 
-        lxb_css_selectors_state_specificity_set_c(selectors);
+        lxb_css_selectors_state_specificity_add_c(selectors);
 
         selector->type = LXB_CSS_SELECTOR_TYPE_ELEMENT;
 
@@ -1497,6 +1486,7 @@ lxb_css_selectors_state_pseudo_class(lxb_css_parser_t *parser,
     selector->u.pseudo.type = pseudo->id;
     selector->u.pseudo.data = NULL;
 
+    lxb_css_selectors_state_specificity_add_b(selectors);
     lxb_css_syntax_parser_consume(parser);
 
     return LXB_STATUS_OK;
@@ -1541,9 +1531,13 @@ lxb_css_selectors_state_pseudo_class_function(lxb_css_parser_t *parser,
 
             return lxb_css_parser_unexpected_status(parser);
 
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_CURRENT:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_LEXBOR_CONTAINS:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
         case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD:
-            lxb_css_selectors_state_specificity_set_b(selectors);
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_OF_TYPE:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_OF_TYPE:
+            lxb_css_selectors_state_specificity_add_b(selectors);
             break;
 
         default:
@@ -1793,12 +1787,6 @@ lxb_css_selectors_state_forgiving_cb(lxb_css_parser_t *parser,
         goto empty;
     }
 
-    if (selectors->parent->u.pseudo.type
-        == LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_WHERE)
-    {
-        selectors->list_last->specificity = 0;
-    }
-
     lxb_css_selectors_state_restore_parent(selectors, ctx);
 
     return LXB_STATUS_OK;
@@ -1828,30 +1816,59 @@ empty:
 }
 
 static void
+lxb_css_selectors_state_function_args(lxb_css_selector_list_t *last,
+                                      const lxb_css_selector_list_t *list)
+{
+    uint32_t a, b, c;
+    lxb_css_selector_pseudo_t *pseudo;
+    lxb_css_selector_specificity_t spec;
+
+    spec = 0;
+    pseudo = &last->last->u.pseudo;
+
+    while (list != NULL) {
+        if (list->specificity > spec) {
+            spec = list->specificity;
+        }
+
+        if (!pseudo->featureless && list->last != NULL) {
+            pseudo->featureless =
+                          lxb_css_selector_compound_featureless(list->last);
+        }
+
+        list = list->prev;
+    }
+
+    switch (pseudo->type) {
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_HAS:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_IS:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NOT:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_CHILD:
+        case LXB_CSS_SELECTOR_PSEUDO_CLASS_FUNCTION_NTH_LAST_CHILD:
+            break;
+
+        default:
+            return;
+    }
+
+    a = lxb_css_selector_sp_a(last->specificity) + lxb_css_selector_sp_a(spec);
+    b = lxb_css_selector_sp_b(last->specificity) + lxb_css_selector_sp_b(spec);
+    c = lxb_css_selector_sp_c(last->specificity) + lxb_css_selector_sp_c(spec);
+
+    lxb_css_selector_sp_set_a(last->specificity,
+                              lexbor_min(a, LXB_CSS_SELECTOR_SP_C_MAX));
+    lxb_css_selector_sp_set_b(last->specificity,
+                              lexbor_min(b, LXB_CSS_SELECTOR_SP_C_MAX));
+    lxb_css_selector_sp_set_c(last->specificity,
+                              lexbor_min(c, LXB_CSS_SELECTOR_SP_C_MAX));
+}
+
+static void
 lxb_css_selectors_state_restore_parent(lxb_css_selectors_t *selectors,
                                        lxb_css_selector_list_t *last)
 {
-    uint32_t src, dst;
-
     if (selectors->list_last != NULL && selectors->list_last != last) {
-        dst = last->specificity;
-        src = selectors->list_last->specificity;
-
-        selectors->list_last = 0;
-
-        if (last->parent == NULL) {
-            lxb_css_selector_sp_add_a(dst, lxb_css_selector_sp_a(src));
-            lxb_css_selector_sp_add_b(dst, lxb_css_selector_sp_b(src));
-            lxb_css_selector_sp_add_c(dst, lxb_css_selector_sp_c(src));
-        }
-        else if (selectors->combinator == LXB_CSS_SELECTOR_COMBINATOR_CLOSE) {
-            dst |= src;
-        }
-        else if (src > dst) {
-            dst = src;
-        }
-
-        last->specificity = dst;
+        lxb_css_selectors_state_function_args(last, selectors->list_last);
     }
 
     if (selectors->list != NULL) {
@@ -1889,12 +1906,6 @@ lxb_css_selectors_state_list_end(lxb_css_parser_t *parser,
     else if (token->type == LXB_CSS_SYNTAX_TOKEN_WHITESPACE) {
         lxb_css_syntax_parser_consume(parser);
         lxb_css_parser_token_status_m(parser, token);
-    }
-
-    if (selectors->parent != NULL && selectors->list_last &&
-        selectors->list_last->prev != NULL)
-    {
-        lxb_css_selectors_state_func_specificity(selectors);
     }
 
     if (token->type != LXB_CSS_SYNTAX_TOKEN_COMMA) {

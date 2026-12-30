@@ -146,14 +146,14 @@ static int phar_file_action(phar_archive_data *phar, phar_entry_info *info, char
 	const char *cwd;
 	zend_syntax_highlighter_ini syntax_highlighter_ini;
 	sapi_header_line ctr = {0};
-	size_t got;
+	ssize_t got;
 	zval dummy;
 	size_t name_len;
 	zend_file_handle file_handle;
 	zend_op_array *new_op_array;
 	zval result;
 	php_stream *fp;
-	zend_off_t position;
+	uint32_t position;
 
 	switch (code) {
 		case PHAR_MIME_PHPS:
@@ -204,16 +204,14 @@ static int phar_file_action(phar_archive_data *phar, phar_entry_info *info, char
 			position = 0;
 			phar_seek_efp(info, 0, SEEK_SET, 0, 1);
 
-			do {
+			while (position < info->uncompressed_filesize) {
 				got = php_stream_read(fp, buf, MIN(8192, info->uncompressed_filesize - position));
-				if (got > 0) {
-					PHPWRITE(buf, got);
-					position += got;
-					if (position == (zend_off_t) info->uncompressed_filesize) {
-						break;
-					}
+				if (got <= 0) {
+					break;
 				}
-			} while (1);
+				PHPWRITE(buf, (size_t) got);
+				position += (uint32_t) got;
+			}
 
 			zend_bailout();
 		case PHAR_MIME_PHP:
@@ -2138,7 +2136,7 @@ static zend_object *phar_rename_archive(phar_archive_data **sphar, char *ext) /*
 				phar = pphar;
 				/* NOTE: this phar is now reused, so the refcount must be increased. */
 				phar->refcount++;
-				newpath = oldpath;
+				newpath = phar->fname;
 				goto its_ok;
 			}
 		}
@@ -3051,10 +3049,10 @@ PHP_METHOD(Phar, setDefaultStub)
 PHP_METHOD(Phar, setSignatureAlgorithm)
 {
 	zend_long algo;
-	char *error, *key = NULL;
-	size_t key_len = 0;
+	char *error;
+	zend_string *key = NULL;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|s!", &algo, &key, &key_len) != SUCCESS) {
+	if (zend_parse_parameters(ZEND_NUM_ARGS(), "l|S!", &algo, &key) != SUCCESS) {
 		RETURN_THROWS();
 	}
 
@@ -3080,8 +3078,10 @@ PHP_METHOD(Phar, setSignatureAlgorithm)
 			}
 			phar_obj->archive->sig_flags = (uint32_t)algo;
 			phar_obj->archive->is_modified = 1;
-			PHAR_G(openssl_privatekey) = key;
-			PHAR_G(openssl_privatekey_len) = key_len;
+			if (PHAR_G(openssl_privatekey)) {
+				zend_string_release(PHAR_G(openssl_privatekey));
+			}
+			PHAR_G(openssl_privatekey) = key ? zend_string_copy(key) : NULL;
 
 			phar_flush(phar_obj->archive, &error);
 			if (error) {

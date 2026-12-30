@@ -82,10 +82,15 @@ ZEND_API void zend_{%EXECUTOR_NAME%}(zend_op_array *op_array, zval *return_value
 
 {%EXTERNAL_EXECUTOR%}
 
+static void init_opcode_serialiser(void);
+
 void {%INITIALIZER_NAME%}(void)
 {
 	{%EXTERNAL_LABELS%}
 	VM_TRACE_START();
+#ifdef ZTS
+	init_opcode_serialiser();
+#endif
 }
 
 static HashTable *zend_handlers_table = NULL;

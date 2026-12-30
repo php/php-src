@@ -86,6 +86,8 @@ PHP_FUNCTION( msgfmt_parse_message )
 	MessageFormatter_object mf;
 	MessageFormatter_object *mfo = &mf;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(3, 3)
 		Z_PARAM_STRING(slocale, slocale_len)
 		Z_PARAM_STRING(pattern, pattern_len)

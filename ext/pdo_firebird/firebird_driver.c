@@ -588,7 +588,7 @@ void php_firebird_set_error(pdo_dbh_t *dbh, pdo_stmt_t *stmt, const char *state,
 end:
 	einfo->sqlcode = sqlcode;
 	if (!dbh->methods) {
-		pdo_throw_exception(0, einfo->errmsg, error_code);
+		pdo_throw_exception(0, einfo->errmsg ? einfo->errmsg : "", error_code);
 	}
 }
 /* }}} */
@@ -737,20 +737,20 @@ static zend_long firebird_handle_doer(pdo_dbh_t *dbh, const zend_string *sql) /*
 	static char const info_count[] = { isc_info_sql_records };
 	char result[64];
 	int ret = 0;
-	XSQLDA in_sqlda, out_sqlda;
+	XSQLDA in_sqlda;
 
 	/* TODO no placeholders in exec() for now */
-	in_sqlda.version = out_sqlda.version = PDO_FB_SQLDA_VERSION;
-	in_sqlda.sqld = out_sqlda.sqld = 0;
-	out_sqlda.sqln = 1;
+	in_sqlda.version = PDO_FB_SQLDA_VERSION;
+	in_sqlda.sqld = 0;
 
-	/* allocate and prepare statement */
-	if (!php_firebird_alloc_prepare_stmt(dbh, sql, &out_sqlda, &stmt, 0)) {
+	/* allocate and prepare statement; exec() discards any values the statement
+	 * returns, so it passes no output descriptor to Firebird */
+	if (!php_firebird_alloc_prepare_stmt(dbh, sql, NULL, &stmt, 0)) {
 		return -1;
 	}
 
 	/* execute the statement */
-	if (isc_dsql_execute2(H->isc_status, &H->tr, &stmt, PDO_FB_SQLDA_VERSION, &in_sqlda, &out_sqlda)) {
+	if (isc_dsql_execute2(H->isc_status, &H->tr, &stmt, PDO_FB_SQLDA_VERSION, &in_sqlda, NULL)) {
 		php_firebird_error(dbh);
 		ret = -1;
 		goto free_statement;
@@ -1451,6 +1451,10 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 			break;
 		}
 
+		if (dbh->auto_commit && !php_firebird_begin_transaction(dbh, true)) {
+			break;
+		}
+
 		dbh->methods = &firebird_methods;
 		dbh->native_case = PDO_CASE_UPPER;
 		dbh->alloc_own_columns = 1;
@@ -1471,10 +1475,6 @@ static int pdo_firebird_handle_factory(pdo_dbh_t *dbh, zval *driver_options) /* 
 		fb_interpret(errmsg, sizeof(errmsg),&s);
 		zend_throw_exception_ex(php_pdo_get_exception(), H->isc_status[1], "SQLSTATE[%s] [%ld] %s",
 				"HY000", H->isc_status[1], errmsg);
-	}
-
-	if (ret && dbh->auto_commit && !H->tr) {
-		ret = php_firebird_begin_transaction(dbh, /* auto commit mode */ true);
 	}
 
 	if (!ret) {

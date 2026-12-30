@@ -693,6 +693,12 @@ zend_jit_trace_stop ZEND_FASTCALL zend_jit_trace_execute(zend_execute_data  *ex,
 	}
 
 	while (1) {
+		if ((opline->opcode == ZEND_FE_FETCH_R || opline->opcode == ZEND_FE_FETCH_RW)
+		 /* The taken branch of a FE_FETCH_R[W] trace with two identical branches is unidentifiable. */
+		 && UNEXPECTED(ZEND_OFFSET_TO_OPLINE(opline, opline->extended_value) == opline + 1)) {
+			stop = ZEND_JIT_TRACE_STOP_INTERPRETER;
+			break;
+		}
 		ce1 = ce2 = NULL;
 		op1_type = op2_type = op3_type = IS_UNKNOWN;
 		if ((opline->op1_type & (IS_TMP_VAR|IS_VAR|IS_CV))

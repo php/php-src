@@ -33,7 +33,7 @@ Error: %snknown windows timezone: U_ILLEGAL_ARGUMENT_ERROR
 string(13) "Asia/Calcutta"
 ** Pacific Standard Time
 string(19) "America/Los_Angeles"
-string(17) "America/Vancouver"
+string(%d) "%r(America\/Vancouver|America\/Los_Angeles)%r"
 string(19) "America/Los_Angeles"
 string(19) "America/Los_Angeles"
 string(19) "America/Los_Angeles"

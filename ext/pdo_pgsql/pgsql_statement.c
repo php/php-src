@@ -105,6 +105,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		&& IS_OBJ_VALID(EG(objects_store).object_buckets[Z_OBJ_HANDLE(stmt->database_object_handle)])
 		&& !(OBJ_FLAGS(Z_OBJ(stmt->database_object_handle)) & IS_OBJ_FREE_CALLED);
 
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 1;
+	}
+
 	if (S->result) {
 		/* free the resource */
 		PQclear(S->result);
@@ -167,6 +171,10 @@ static int pgsql_stmt_dtor(pdo_stmt_t *stmt)
 		}
 		efree(S->cursor_name);
 		S->cursor_name = NULL;
+	}
+
+	if (server_obj_usable) {
+		S->H->in_stmt_dtor = 0;
 	}
 
 	if(S->cols) {
@@ -338,6 +346,11 @@ static int pgsql_stmt_param_hook(pdo_stmt_t *stmt, struct pdo_bound_param_data *
 	if (stmt->supports_placeholders == PDO_PLACEHOLDER_NAMED && param->is_param) {
 		switch (event_type) {
 			case PDO_PARAM_EVT_FREE:
+				if (S->param_values && param->paramno >= 0
+						&& param->paramno < zend_hash_num_elements(stmt->bound_param_map)) {
+					S->param_values[param->paramno] = NULL;
+					S->param_lengths[param->paramno] = 0;
+				}
 				if (param->driver_data) {
 					efree(param->driver_data);
 				}

@@ -628,6 +628,8 @@ U_CFUNC PHP_FUNCTION(intltz_get_windows_id)
 		Z_PARAM_STR(id)
 	ZEND_PARSE_PARAMETERS_END();
 
+	intl_error_reset(NULL);
+
 	error = U_ZERO_ERROR;
 	if (intl_stringFromChar(uID, id->val, id->len, &error) == FAILURE) {
 		intl_error_set(NULL, error,
@@ -665,6 +667,8 @@ U_CFUNC PHP_FUNCTION(intltz_get_id_for_windows_id)
 		Z_PARAM_OPTIONAL
 		Z_PARAM_STR_OR_NULL(region)
 	ZEND_PARSE_PARAMETERS_END();
+
+	intl_error_reset(NULL);
 
 	error = U_ZERO_ERROR;
 	if (intl_stringFromChar(uWinID, winID->val, winID->len, &error) == FAILURE) {

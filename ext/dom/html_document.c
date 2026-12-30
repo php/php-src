@@ -432,7 +432,7 @@ static dom_character_encoding_data dom_determine_encoding(const char *source, si
 	if (entry == NULL) {
 		goto fallback;
 	}
-	result.encoding_data = lxb_encoding_data_by_pre_name(entry->name, entry->end - entry->name);
+	result.encoding_data = lxb_encoding_data_prescan_validate(entry->name, entry->end - entry->name);
 	if (!result.encoding_data) {
 		goto fallback;
 	}
@@ -535,6 +535,11 @@ static bool dom_decode_encode_fast_path(
 		lxb_char_t buf[4];
 		lxb_char_t *buf_ptr = buf;
 		lxb_codepoint_t codepoint = lxb_encoding_decode_utf_8_single(&decoding_encoding_ctx->decode, &buf_ref, buf_end);
+		if (codepoint == LXB_ENCODING_DECODE_CONTINUE) {
+			ZEND_ASSERT(buf_ref == buf_end);
+			*buf_ref_ref = buf_ref;
+			return true;
+		}
 		if (lxb_encoding_encode_utf_8_single(&decoding_encoding_ctx->encode, &buf_ptr, buf + sizeof(buf), codepoint) > sizeof(buf)) {
 			buf_ptr = zend_mempcpy(buf, LXB_ENCODING_REPLACEMENT_BYTES, LXB_ENCODING_REPLACEMENT_SIZE);
 		}

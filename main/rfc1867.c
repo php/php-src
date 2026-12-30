@@ -165,6 +165,7 @@ static bool register_http_post_files_variable_ex(char *var, zval *val, zval *htt
 
 static void free_filename(zval *el) {
 	zend_string *filename = Z_STR_P(el);
+	php_untrack_temporary_file(filename);
 	zend_string_release_ex(filename, 0);
 }
 
@@ -694,7 +695,6 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler)
 	size_t array_len = 0;
 	int64_t total_bytes = 0, max_file_size = 0;
 	int skip_upload = 0, anonymous_index = 0;
-	HashTable *uploaded_files = NULL;
 	multipart_buffer *mbuff;
 	zval *array_ptr = (zval *) arg;
 	bool throw_exceptions = SG(request_parse_body_context).throw_exceptions;
@@ -792,9 +792,11 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler)
 	/* Initialize $_FILES[] */
 	zend_hash_init(&PG(rfc1867_protected_variables), 8, NULL, NULL, 0);
 
-	ALLOC_HASHTABLE(uploaded_files);
-	zend_hash_init(uploaded_files, 8, NULL, free_filename, 0);
-	SG(rfc1867_uploaded_files) = uploaded_files;
+	/* request_parse_body() may parse the body again, keep tracking earlier uploads */
+	if (!SG(rfc1867_uploaded_files)) {
+		ALLOC_HASHTABLE(SG(rfc1867_uploaded_files));
+		zend_hash_init(SG(rfc1867_uploaded_files), 8, NULL, free_filename, 0);
+	}
 
 	if (Z_TYPE(PG(http_globals)[TRACK_VARS_FILES]) != IS_ARRAY) {
 		/* php_auto_globals_create_files() might have already done that */
@@ -1108,7 +1110,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler)
 				/* in non-debug mode we have no problem with 0-length files */
 				{
 #endif
-					fd = php_open_temporary_fd_ex(PG(upload_tmp_dir), "php", &temp_filename, PHP_TMP_FILE_OPEN_BASEDIR_CHECK_ON_FALLBACK);
+					fd = php_open_temporary_fd_ex(PG(upload_tmp_dir), "php", &temp_filename, PHP_TMP_FILE_OPEN_BASEDIR_CHECK_ON_FALLBACK | PHP_TMP_FILE_TRACK);
 					upload_cnt--;
 					if (fd == -1) {
 						EMIT_WARNING_OR_ERROR("File upload error - unable to create a temporary file");
@@ -1210,6 +1212,7 @@ SAPI_API SAPI_POST_HANDLER_FUNC(rfc1867_post_handler)
 				if (temp_filename) {
 					if (cancel_upload != PHP_UPLOAD_ERROR_E) { /* file creation failed */
 						unlink(ZSTR_VAL(temp_filename));
+						php_untrack_temporary_file(temp_filename);
 					}
 					zend_string_release_ex(temp_filename, 0);
 				}

@@ -367,6 +367,12 @@ ZEND_INI_END()
 static int filename_is_in_cache(zend_string *filename)
 {
 	zend_string *key;
+	int ret = 0;
+
+	/* The hash may be cleaned by a restart: only look it up while holding the read lock */
+	if (!ZCG(accelerator_enabled) || accelerator_shm_read_lock() != SUCCESS) {
+		return 0;
+	}
 
 	key = accel_make_persistent_key(filename);
 	if (key != NULL) {
@@ -374,20 +380,20 @@ static int filename_is_in_cache(zend_string *filename)
 		if (persistent_script && !persistent_script->corrupted) {
 			if (ZCG(accel_directives).validate_timestamps) {
 				zend_file_handle handle;
-				int ret;
 
 				zend_stream_init_filename_ex(&handle, filename);
 				ret = validate_timestamp_and_record_ex(persistent_script, &handle) == SUCCESS
 					? 1 : 0;
 				zend_destroy_file_handle(&handle);
-				return ret;
+			} else {
+				ret = 1;
 			}
-
-			return 1;
 		}
 	}
 
-	return 0;
+	accelerator_shm_read_unlock();
+
+	return ret;
 }
 
 static int accel_file_in_cache(INTERNAL_FUNCTION_PARAMETERS)
@@ -616,14 +622,13 @@ static int accelerator_get_scripts(zval *return_value)
 
 	array_init(return_value);
 	for (i = 0; i<ZCSG(hash).max_num_entries; i++) {
-		for (cache_entry = ZCSG(hash).hash_table[i]; cache_entry; cache_entry = cache_entry->next) {
+		for (cache_entry = zend_accel_hash_load_entry(&ZCSG(hash).hash_table[i]); cache_entry; cache_entry = cache_entry->next) {
 			zend_persistent_script *script;
 			char *str;
 			size_t len;
 
-			if (cache_entry->indirect) continue;
-
-			script = (zend_persistent_script *)cache_entry->data;
+			script = zend_accel_hash_direct_data(cache_entry);
+			if (!script) continue;
 
 			array_init(&persistent_script_report);
 			add_assoc_str(&persistent_script_report, "full_path", zend_string_dup(script->script.filename, 0));

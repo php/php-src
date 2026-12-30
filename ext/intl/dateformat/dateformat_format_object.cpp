@@ -77,6 +77,8 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 	DateFormat::EStyle	dateStyle = DateFormat::kDefault,
 						timeStyle = DateFormat::kDefault;
 
+	intl_error_reset(NULL);
+
 	ZEND_PARSE_PARAMETERS_START(1, 3)
 		Z_PARAM_OBJECT(object)
 		Z_PARAM_OPTIONAL
@@ -149,6 +151,13 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		timeStyle = (DateFormat::EStyle)(timeStyle & ~DateFormat::kRelative);
 	}
 
+	Locale locale = Locale::createFromName(locale_str);
+	if (locale.isBogus()) {
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR,
+				"datefmt_format_object: invalid locale", 0);
+		RETURN_FALSE;
+	}
+
 	zend_class_entry *instance_ce = Z_OBJCE_P(object);
 	if (instanceof_function(instance_ce, Calendar_ce_ptr)) {
 		Calendar *obj_cal = calendar_fetch_native_calendar(Z_OBJ_P(object));
@@ -173,7 +182,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 				"datefmt_format_object") == FAILURE) {
 			RETURN_FALSE;
 		}
-		cal = new GregorianCalendar(Locale::createFromName(locale_str), status);
+		cal = new GregorianCalendar(locale, status);
 		if (U_FAILURE(status)) {
 			intl_error_set(NULL, status,
 					"datefmt_format_object: could not create GregorianCalendar",
@@ -182,7 +191,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 			goto cleanup;
 		}
 	} else {
-		intl_error_set(NULL, status, "datefmt_format_object: the passed object "
+		intl_error_set(NULL, U_ILLEGAL_ARGUMENT_ERROR, "datefmt_format_object: the passed object "
 				"must be an instance of either IntlCalendar or DateTimeInterface",
 				0);
 		RETURN_FALSE;
@@ -192,7 +201,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		StringPiece sp(Z_STRVAL_P(format));
 		df = new SimpleDateFormat(
 			UnicodeString::fromUTF8(sp),
-			Locale::createFromName(locale_str),
+			locale,
 			status);
 
 		if (U_FAILURE(status)) {
@@ -204,7 +213,7 @@ U_CFUNC PHP_FUNCTION(datefmt_format_object)
 		}
 	} else {
 		df = DateFormat::createDateTimeInstance(dateStyle, timeStyle,
-				Locale::createFromName(locale_str));
+				locale);
 
 		if (df == NULL) { /* according to ICU sources, this should never happen */
 			intl_error_set(NULL, status,
