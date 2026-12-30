@@ -1672,7 +1672,7 @@ static zend_always_inline bool is_phar_file(const zend_string *filename)
 		!strstr(ZSTR_VAL(filename), "://");
 }
 
-static zend_persistent_script *store_script_in_file_cache(zend_persistent_script *new_persistent_script)
+static zend_persistent_script *store_script_in_file_cache(zend_persistent_script *new_persistent_script, bool *cached)
 {
 	uint32_t memory_used;
 
@@ -1714,12 +1714,12 @@ static zend_persistent_script *store_script_in_file_cache(zend_persistent_script
 			(size_t)ZCG(mem));
 	}
 
-	zend_file_cache_script_store(new_persistent_script, /* is_shm */ false);
+	*cached = zend_file_cache_script_store(new_persistent_script, /* is_shm */ false) == SUCCESS;
 
 	return new_persistent_script;
 }
 
-static zend_persistent_script *cache_script_in_file_cache(zend_persistent_script *new_persistent_script, bool *from_shared_memory)
+static zend_persistent_script *cache_script_in_file_cache(zend_persistent_script *new_persistent_script, bool *from_shared_memory, bool *cached)
 {
 	uint32_t orig_compiler_options;
 
@@ -1730,10 +1730,10 @@ static zend_persistent_script *cache_script_in_file_cache(zend_persistent_script
 	CG(compiler_options) = orig_compiler_options;
 
 	*from_shared_memory = true;
-	return store_script_in_file_cache(new_persistent_script);
+	return store_script_in_file_cache(new_persistent_script, cached);
 }
 
-static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_script *new_persistent_script, zend_string *key, bool *from_shared_memory)
+static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_script *new_persistent_script, zend_string *key, bool *from_shared_memory, bool *cached)
 {
 	zend_accel_hash_entry *bucket;
 	uint32_t memory_used;
@@ -1768,6 +1768,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 			/* prefer the script already stored in SHM */
 			free_persistent_script(new_persistent_script, 1);
 			*from_shared_memory = true;
+			*cached = true;
 			return existing_persistent_script;
 #else
 			return new_persistent_script;
@@ -1781,7 +1782,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 		zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_HASH);
 		zend_shared_alloc_unlock();
 		if (ZCG(accel_directives).file_cache) {
-			new_persistent_script = store_script_in_file_cache(new_persistent_script);
+			new_persistent_script = store_script_in_file_cache(new_persistent_script, cached);
 			*from_shared_memory = true;
 		}
 		return new_persistent_script;
@@ -1799,7 +1800,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 		zend_accel_schedule_restart_if_necessary(ACCEL_RESTART_OOM);
 		zend_shared_alloc_unlock();
 		if (ZCG(accel_directives).file_cache) {
-			new_persistent_script = store_script_in_file_cache(new_persistent_script);
+			new_persistent_script = store_script_in_file_cache(new_persistent_script, cached);
 			*from_shared_memory = true;
 		}
 		return new_persistent_script;
@@ -1863,6 +1864,7 @@ static zend_persistent_script *cache_script_in_shared_memory(zend_persistent_scr
 	}
 
 	*from_shared_memory = true;
+	*cached = true;
 	return new_persistent_script;
 }
 
@@ -1899,7 +1901,71 @@ static void zend_accel_set_auto_globals(int mask)
 	ZCG(auto_globals_mask) |= mask;
 }
 
-static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handle, int type, zend_op_array **op_array_p)
+/* With declare=false nothing may reach the symbol tables. A script that cannot be cached is then not
+ * worth compiling. */
+static zend_op_array *compile_uncached(zend_file_handle *file_handle, int type, bool declare)
+{
+	return declare ? accelerator_orig_compile_file(file_handle, type) : NULL;
+}
+
+static zend_op_array *load_script(zend_persistent_script *persistent_script, bool from_shared_memory, bool cached, bool declare)
+{
+	if (EXPECTED(declare)) {
+		return zend_accel_load_script(persistent_script, from_shared_memory);
+	}
+
+	if (!from_shared_memory) {
+		free_persistent_script(persistent_script, true);
+		return NULL;
+	}
+	if (!cached) {
+		return NULL;
+	}
+
+	/* The caller only checks for success and destroys the op_array. */
+	zend_op_array *op_array = emalloc(sizeof(zend_op_array));
+	*op_array = persistent_script->script.main_op_array;
+	return op_array;
+}
+
+/* Compile against internal functions only, so that a function the request has already declared does
+ * not conflict with one in the script. */
+static HashTable *isolate_function_table(HashTable *function_table)
+{
+	HashTable *orig_function_table = CG(function_table);
+	zend_string *name;
+	zend_function *function;
+
+	zend_hash_init(function_table, zend_hash_num_elements(orig_function_table), NULL, NULL, 0);
+	zend_hash_real_init_mixed(function_table);
+	ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(orig_function_table, name, function) {
+		if (function->type == ZEND_INTERNAL_FUNCTION) {
+			_zend_hash_append_ptr(function_table, name, function);
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	CG(function_table) = EG(function_table) = function_table;
+	return orig_function_table;
+}
+
+static void restore_function_table(HashTable *orig_function_table)
+{
+	HashTable *function_table = CG(function_table);
+	zval *zv;
+
+	/* A failed compilation leaves its functions behind. */
+	ZEND_HASH_MAP_REVERSE_FOREACH_VAL(function_table, zv) {
+		if (Z_FUNC_P(zv)->type == ZEND_INTERNAL_FUNCTION) {
+			break;
+		}
+		zend_function_dtor(zv);
+	} ZEND_HASH_FOREACH_END();
+	zend_hash_destroy(function_table);
+
+	CG(function_table) = EG(function_table) = orig_function_table;
+}
+
+static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handle, int type, zend_op_array **op_array_p, bool declare)
 {
 	zend_persistent_script *new_persistent_script;
 	uint32_t orig_functions_count, orig_class_count;
@@ -1908,6 +1974,8 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	bool do_bailout = false;
 	accel_time_t timestamp = 0;
 	uint32_t orig_compiler_options = 0;
+	HashTable function_table;
+	HashTable *orig_function_table = NULL;
 
 	/* Try to open file */
 	if (file_handle->type == ZEND_HANDLE_FILENAME) {
@@ -1929,7 +1997,7 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 		SHM_UNPROTECT();
 		ZCSG(blacklist_misses)++;
 		SHM_PROTECT();
-		*op_array_p = accelerator_orig_compile_file(file_handle, type);
+		*op_array_p = compile_uncached(file_handle, type, declare);
 		return NULL;
 	}
 
@@ -1947,14 +2015,14 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 		 *  we won't cache it
 		 */
 		if (timestamp == 0) {
-			*op_array_p = accelerator_orig_compile_file(file_handle, type);
+			*op_array_p = compile_uncached(file_handle, type, declare);
 			return NULL;
 		}
 
 		/* check if file is too new (may be it's not written completely yet) */
 		if (ZCG(accel_directives).file_update_protection &&
 		    ((accel_time_t)(ZCG(request_time) - ZCG(accel_directives).file_update_protection) < timestamp)) {
-			*op_array_p = accelerator_orig_compile_file(file_handle, type);
+			*op_array_p = compile_uncached(file_handle, type, declare);
 			return NULL;
 		}
 
@@ -1962,8 +2030,18 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 			SHM_UNPROTECT();
 			ZCSG(blacklist_misses)++;
 			SHM_PROTECT();
-			*op_array_p = accelerator_orig_compile_file(file_handle, type);
+			*op_array_p = compile_uncached(file_handle, type, declare);
 			return NULL;
+		}
+	}
+
+	if (!declare) {
+		char *buf;
+		size_t len;
+
+		/* A userland stream wrapper needs the functions of the request, so read the file first. */
+		if (zend_stream_fixup(file_handle, &buf, &len) == SUCCESS) {
+			orig_function_table = isolate_function_table(&function_table);
 		}
 	}
 
@@ -2003,6 +2081,9 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 
 	if (!op_array) {
 		/* compilation failed */
+		if (orig_function_table) {
+			restore_function_table(orig_function_table);
+		}
 		if (do_bailout) {
 			EG(record_errors) = false;
 			zend_free_recorded_errors();
@@ -2018,6 +2099,9 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	new_persistent_script = create_persistent_script();
 	new_persistent_script->script.main_op_array = *op_array;
 	zend_accel_move_user_functions(CG(function_table), CG(function_table)->nNumUsed - orig_functions_count, &new_persistent_script->script);
+	if (orig_function_table) {
+		restore_function_table(orig_function_table);
+	}
 	zend_accel_move_user_classes(CG(class_table), CG(class_table)->nNumUsed - orig_class_count, &new_persistent_script->script);
 	zend_accel_build_delayed_early_binding_list(new_persistent_script);
 
@@ -2048,15 +2132,16 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	return new_persistent_script;
 }
 
-static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int type)
+static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int type, bool declare)
 {
 	zend_persistent_script *persistent_script;
 	zend_op_array *op_array = NULL;
 	bool from_memory; /* if the script we've got is stored in SHM */
+	bool cached = false;
 
 	if (php_is_stream_path(ZSTR_VAL(file_handle->filename)) &&
 	    !is_cacheable_stream_path(file_handle->filename)) {
-		return accelerator_orig_compile_file(file_handle, type);
+		return compile_uncached(file_handle, type, declare);
 	}
 
 	if (!file_handle->opened_path) {
@@ -2078,7 +2163,7 @@ static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int
 	SHM_PROTECT();
 	if (persistent_script) {
 		/* see bug #15471 (old BTS) */
-		if (persistent_script->script.filename) {
+		if (declare && persistent_script->script.filename) {
 			if (!EG(current_execute_data) || !EG(current_execute_data)->opline ||
 			    !EG(current_execute_data)->func ||
 			    !ZEND_USER_CODE(EG(current_execute_data)->func->common.type) ||
@@ -2105,12 +2190,12 @@ static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int
 			zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
 		}
 
-		return zend_accel_load_script(persistent_script, 1);
+		return load_script(persistent_script, true, true, declare);
 	}
 
 	zend_begin_record_errors();
 
-	persistent_script = opcache_compile_file(file_handle, type, &op_array);
+	persistent_script = opcache_compile_file(file_handle, type, &op_array, declare);
 
 	if (persistent_script) {
 		if (ZCG(accel_directives).record_warnings) {
@@ -2119,12 +2204,12 @@ static zend_op_array *file_cache_compile_file(zend_file_handle *file_handle, int
 		}
 
 		from_memory = false;
-		persistent_script = cache_script_in_file_cache(persistent_script, &from_memory);
+		persistent_script = cache_script_in_file_cache(persistent_script, &from_memory, &cached);
 
 		zend_emit_recorded_errors();
 		zend_free_recorded_errors();
 
-		return zend_accel_load_script(persistent_script, from_memory);
+		return load_script(persistent_script, from_memory, cached, declare);
 	}
 
 	zend_emit_recorded_errors();
@@ -2369,12 +2454,13 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 	SHM_UNPROTECT();
 
 	bool from_shared_memory;
+	bool cached;
 	/* See GH-17246: we disable GC so that user code cannot be executed during the optimizer run. */
 	bool orig_gc_state = gc_enable(false);
 	char *orig_file_cache = ZCG(accel_directives).file_cache;
 	/* Disable file_cache temporarily, as we can't guarantee consistency. */
 	ZCG(accel_directives).file_cache = NULL;
-	new_persistent_script = cache_script_in_shared_memory(new_persistent_script, NULL, &from_shared_memory);
+	new_persistent_script = cache_script_in_shared_memory(new_persistent_script, NULL, &from_shared_memory, &cached);
 	ZCG(accel_directives).file_cache = orig_file_cache;
 	gc_enable(orig_gc_state);
 
@@ -2394,11 +2480,12 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 }
 
 /* zend_compile() replacement */
-zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
+zend_op_array *accel_compile_file(zend_file_handle *file_handle, int type, bool declare)
 {
 	zend_persistent_script *persistent_script = NULL;
 	zend_string *key = NULL;
 	bool from_shared_memory; /* if the script we've got is stored in SHM */
+	bool cached = true;
 
 	if (!file_handle->filename || !ZCG(accelerator_enabled)) {
 		/* The Accelerator is disabled, act as if without the Accelerator */
@@ -2407,20 +2494,20 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		if (file_handle->filename
 		 && ZCG(accel_directives).file_cache
 		 && ZCG(enabled) && accel_startup_ok) {
-			return file_cache_compile_file(file_handle, type);
+			return file_cache_compile_file(file_handle, type, declare);
 		}
-		return accelerator_orig_compile_file(file_handle, type);
+		return compile_uncached(file_handle, type, declare);
 	} else if (file_cache_only) {
 		ZCG(cache_opline) = NULL;
 		ZCG(cache_persistent_script) = NULL;
-		return file_cache_compile_file(file_handle, type);
+		return file_cache_compile_file(file_handle, type, declare);
 	} else if ((ZCSG(restart_in_progress) && accel_restart_is_active())) {
 		if (ZCG(accel_directives).file_cache) {
-			return file_cache_compile_file(file_handle, type);
+			return file_cache_compile_file(file_handle, type, declare);
 		}
 		ZCG(cache_opline) = NULL;
 		ZCG(cache_persistent_script) = NULL;
-		return accelerator_orig_compile_file(file_handle, type);
+		return compile_uncached(file_handle, type, declare);
 	}
 
 	/* In case this callback is called from include_once, require_once or it's
@@ -2447,13 +2534,13 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 			if (!key) {
 				ZCG(cache_opline) = NULL;
 				ZCG(cache_persistent_script) = NULL;
-				return accelerator_orig_compile_file(file_handle, type);
+				return compile_uncached(file_handle, type, declare);
 			}
 			persistent_script = zend_accel_hash_find(&ZCSG(hash), key);
 		} else if (UNEXPECTED(php_is_stream_path(ZSTR_VAL(file_handle->filename)) && !is_cacheable_stream_path(file_handle->filename))) {
 			ZCG(cache_opline) = NULL;
 			ZCG(cache_persistent_script) = NULL;
-			return accelerator_orig_compile_file(file_handle, type);
+			return compile_uncached(file_handle, type, declare);
 		}
 
 		if (!persistent_script) {
@@ -2506,9 +2593,9 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 	if (!ZCG(counted)) {
 		if (accel_activate_add() == FAILURE) {
 			if (ZCG(accel_directives).file_cache) {
-				return file_cache_compile_file(file_handle, type);
+				return file_cache_compile_file(file_handle, type, declare);
 			}
-			return accelerator_orig_compile_file(file_handle, type);
+			return compile_uncached(file_handle, type, declare);
 		}
 		ZCG(counted) = true;
 	}
@@ -2555,15 +2642,15 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		if (ZSMMG(memory_exhausted) || ZCSG(restart_pending)) {
 			SHM_PROTECT();
 			if (ZCG(accel_directives).file_cache) {
-				return file_cache_compile_file(file_handle, type);
+				return file_cache_compile_file(file_handle, type, declare);
 			}
-			return accelerator_orig_compile_file(file_handle, type);
+			return compile_uncached(file_handle, type, declare);
 		}
 
 		zend_begin_record_errors();
 
 		SHM_PROTECT();
-		persistent_script = opcache_compile_file(file_handle, type, &op_array);
+		persistent_script = opcache_compile_file(file_handle, type, &op_array, declare);
 		SHM_UNPROTECT();
 
 		/* Try and cache the script and assume that it is returned from_shared_memory.
@@ -2578,7 +2665,8 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 
 			/* See GH-17246: we disable GC so that user code cannot be executed during the optimizer run. */
 			bool orig_gc_state = gc_enable(false);
-			persistent_script = cache_script_in_shared_memory(persistent_script, key, &from_shared_memory);
+			cached = false;
+			persistent_script = cache_script_in_shared_memory(persistent_script, key, &from_shared_memory, &cached);
 			gc_enable(orig_gc_state);
 		}
 
@@ -2627,7 +2715,7 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 #endif
 
 		/* see bug #15471 (old BTS) */
-		if (persistent_script->script.filename) {
+		if (declare && persistent_script->script.filename) {
 			if (!EG(current_execute_data) ||
 			    !EG(current_execute_data)->func ||
 			    !ZEND_USER_CODE(EG(current_execute_data)->func->common.type) ||
@@ -2661,7 +2749,12 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		zend_accel_set_auto_globals(persistent_script->ping_auto_globals_mask & ~ZCG(auto_globals_mask));
 	}
 
-	return zend_accel_load_script(persistent_script, from_shared_memory);
+	return load_script(persistent_script, from_shared_memory, cached, declare);
+}
+
+zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
+{
+	return accel_compile_file(file_handle, type, true);
 }
 
 static zend_always_inline zend_inheritance_cache_entry* zend_accel_inheritance_cache_find(zend_inheritance_cache_entry *entry, const zend_class_entry *ce, const zend_class_entry *parent, zend_class_entry **traits_and_interfaces, bool *needs_autoload_ptr)
