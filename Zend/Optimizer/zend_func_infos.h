@@ -590,9 +590,7 @@ static const func_info_t func_infos[] = {
 	F1("uniqid", MAY_BE_STRING),
 #endif
 	F1("parse_url", MAY_BE_LONG|MAY_BE_STRING|MAY_BE_ARRAY|MAY_BE_ARRAY_KEY_STRING|MAY_BE_ARRAY_OF_LONG|MAY_BE_ARRAY_OF_STRING|MAY_BE_NULL|MAY_BE_FALSE),
-	F1("urlencode", MAY_BE_STRING),
 	F1("urldecode", MAY_BE_STRING),
-	F1("rawurlencode", MAY_BE_STRING),
 	F1("rawurldecode", MAY_BE_STRING),
 	F1("get_headers", MAY_BE_ARRAY|MAY_BE_ARRAY_KEY_LONG|MAY_BE_ARRAY_KEY_STRING|MAY_BE_ARRAY_OF_STRING|MAY_BE_ARRAY_OF_ARRAY|MAY_BE_FALSE),
 	F1("stream_bucket_make_writeable", MAY_BE_OBJECT|MAY_BE_NULL),

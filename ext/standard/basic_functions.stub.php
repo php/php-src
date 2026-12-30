@@ -3762,10 +3762,7 @@ function uniqid(string $prefix = "", bool $more_entropy = false): string {}
  */
 function parse_url(string $url, int $component = -1): int|string|array|null|false {}
 
-/**
- * @compile-time-eval
- * @refcount 1
- */
+/** @compile-time-eval */
 function urlencode(string $string): string {}
 
 /**
@@ -3774,10 +3771,7 @@ function urlencode(string $string): string {}
  */
 function urldecode(string $string): string {}
 
-/**
- * @compile-time-eval
- * @refcount 1
- */
+/** @compile-time-eval */
 function rawurlencode(string $string): string {}
 
 /**
