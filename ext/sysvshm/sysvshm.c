@@ -90,9 +90,10 @@ ZEND_GET_MODULE(sysvshm)
 /* TODO: Make this thread-safe. */
 sysvshm_module php_sysvshm;
 
+static bool php_check_shm_head(const sysvshm_chunk_head *ptr, size_t shm_size);
 static bool php_put_shm_data(sysvshm_chunk_head *ptr, zend_long key, const zend_string *data);
 static ssize_t php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key);
-static void php_remove_shm_data(sysvshm_chunk_head *ptr, size_t shm_varpos);
+static bool php_remove_shm_data(sysvshm_chunk_head *ptr, size_t shm_varpos);
 
 /* {{{ PHP_MINIT_FUNCTION */
 PHP_MINIT_FUNCTION(sysvshm)
@@ -196,6 +197,10 @@ PHP_FUNCTION(shm_attach)
 		chunk_ptr->end = chunk_ptr->start;
 		chunk_ptr->total = shm_size;
 		chunk_ptr->free = shm_size-chunk_ptr->end;
+	} else if (!php_check_shm_head(chunk_ptr, (size_t) shm_size)) {
+		php_error_docref(NULL, E_WARNING, "Failed for key 0x" ZEND_XLONG_FMT ": segment header is corrupted", shm_key);
+		shmdt(shm_ptr);
+		RETURN_FALSE;
 	}
 
 	object_init_ex(return_value, sysvshm_ce);
@@ -333,10 +338,17 @@ PHP_FUNCTION(shm_get_var)
 		RETURN_FALSE;
 	}
 	shm_var = (sysvshm_chunk*) ((char *)shm_list_ptr->ptr + shm_varpos);
+	size_t shm_end = shm_list_ptr->ptr->end;
+	size_t shm_data_pos = (size_t) shm_varpos + sizeof(sysvshm_chunk);
+	size_t shm_len = shm_var->length;
+	if (shm_end < shm_data_pos || shm_len > shm_end - shm_data_pos) {
+		php_error_docref(NULL, E_WARNING, "Variable data in shared memory is corrupted");
+		RETURN_FALSE;
+	}
 	shm_data = &shm_var->mem;
 
 	PHP_VAR_UNSERIALIZE_INIT(var_hash);
-	int res = php_var_unserialize(return_value, (const unsigned char **) &shm_data, (unsigned char *) shm_data + shm_var->length, &var_hash);
+	int res = php_var_unserialize(return_value, (const unsigned char **) &shm_data, (unsigned char *) shm_data + shm_len, &var_hash);
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 	if (res != 1) {
 		php_error_docref(NULL, E_WARNING, "Variable data in shared memory is corrupted");
@@ -394,10 +406,30 @@ PHP_FUNCTION(shm_remove_var)
 		php_error_docref(NULL, E_WARNING, "Variable key " ZEND_LONG_FMT " doesn't exist", shm_key);
 		RETURN_FALSE;
 	}
-	php_remove_shm_data((shm_list_ptr->ptr), shm_varpos);
+	if (!php_remove_shm_data((shm_list_ptr->ptr), shm_varpos)) {
+		php_error_docref(NULL, E_WARNING, "Variable data in shared memory is corrupted");
+		RETURN_FALSE;
+	}
 	RETURN_TRUE;
 }
 /* }}} */
+
+static bool php_check_shm_head(const sysvshm_chunk_head *ptr, size_t shm_size)
+{
+	if (ptr->total < sizeof(sysvshm_chunk_head) || ptr->total > shm_size) {
+		return false;
+	}
+	if (ptr->start < sizeof(sysvshm_chunk_head) || ptr->start > ptr->total) {
+		return false;
+	}
+	if (ptr->end < ptr->start || ptr->end > ptr->total) {
+		return false;
+	}
+	if (ptr->free > ptr->total - ptr->end) {
+		return false;
+	}
+	return true;
+}
 
 /* {{{
  * inserts an ascii-string into shared memory */
@@ -436,37 +468,43 @@ static ssize_t php_check_shm_data(sysvshm_chunk_head *ptr, zend_long key)
 	size_t pos = ptr->start;
 
 	for (;;) {
-		if (pos >= ptr->end) {
+		if (pos >= ptr->end || ptr->end - pos < sizeof(sysvshm_chunk)) {
 			return -1;
 		}
 		shm_var = (sysvshm_chunk*) ((char *) ptr + pos);
 		if (shm_var->key == key) {
 			return pos;
 		}
-		pos += shm_var->next;
-
-		if (shm_var->next <= 0 || pos < ptr->start) {
+		size_t next = shm_var->next;
+		if (next == 0 || next > ptr->end - pos) {
 			return -1;
 		}
+		pos += next;
 	}
 	return -1;
 }
 
-static void php_remove_shm_data(sysvshm_chunk_head *ptr, size_t shm_varpos)
+static bool php_remove_shm_data(sysvshm_chunk_head *ptr, size_t shm_varpos)
 {
 	sysvshm_chunk *chunk_ptr, *next_chunk_ptr;
 
 	ZEND_ASSERT(ptr);
 
 	chunk_ptr = (sysvshm_chunk *) ((char *) ptr + shm_varpos);
-	next_chunk_ptr = (sysvshm_chunk *) ((char *) ptr + shm_varpos + chunk_ptr->next);
+	size_t next = chunk_ptr->next;
+	size_t end = ptr->end;
+	if (next == 0 || end < shm_varpos || next > end - shm_varpos) {
+		return false;
+	}
+	next_chunk_ptr = (sysvshm_chunk *) ((char *) ptr + shm_varpos + next);
 
-	size_t memcpy_len = ptr->end-shm_varpos - chunk_ptr->next;
-	ptr->free += chunk_ptr->next;
-	ptr->end -= chunk_ptr->next;
+	size_t memcpy_len = end - shm_varpos - next;
+	ptr->free += next;
+	ptr->end -= next;
 	if (memcpy_len > 0) {
 		memmove(chunk_ptr, next_chunk_ptr, memcpy_len);
 	}
+	return true;
 }
 
 #endif /* HAVE_SYSVSHM */
