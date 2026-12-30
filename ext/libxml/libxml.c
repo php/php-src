@@ -1151,12 +1151,12 @@ PHP_FUNCTION(libxml_set_streams_context)
 
 	php_stream_context *context = php_stream_context_from_zval(arg, true);
 	if (context != NULL) {
-		if (LIBXML(stream_context)) {
-			/* Close resource associated to stream context, which will take
-			 * care of freeing the rest of the stream context. */
-			zend_list_close(LIBXML(stream_context)->res);
-		}
+		php_stream_context *old = LIBXML(stream_context);
+		GC_ADDREF(context->res);
 		LIBXML(stream_context) = context;
+		if (old) {
+			zend_list_delete(old->res);
+		}
 	}
 }
 /* }}} */
