@@ -115,7 +115,7 @@ require_once 'skipifconnectfailure.inc';
 
     $expected_object_variables = [];
 
-    $variables = get_class_vars(get_class($mysqli));
+    $variables = array_flip(array_map(fn($p) => $p->name, (new ReflectionClass($mysqli))->getProperties()));
     foreach ($variables as $var => $v) {
         if (isset($expected_class_variables[$var])) {
             unset($expected_class_variables[$var]);

@@ -13,7 +13,7 @@ require_once 'skipifconnectfailure.inc';
     function dump_properties($mysqli) {
 
         printf("\nClass variables:\n");
-        $variables = array_keys(get_class_vars(get_class($mysqli)));
+        $variables = array_map(fn($p) => $p->name, (new ReflectionClass($mysqli))->getProperties());
         sort($variables);
         foreach ($variables as $var) {
             try {
