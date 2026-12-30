@@ -1313,7 +1313,7 @@ void fcgi_close(fcgi_request *req, int force, int destroy)
 
 int fcgi_is_closed(fcgi_request *req)
 {
-	return (req->fd < 0);
+	return (req->fd < 0 || req->ended);
 }
 
 static int fcgi_is_allowed(void) {
@@ -1517,6 +1517,10 @@ int fcgi_flush(fcgi_request *req, int end)
 {
 	int len;
 
+	if (req->ended) {
+		return 1;
+	}
+
 	close_packet(req);
 
 	len = (int)(req->out_pos - req->out_buf);
@@ -1549,6 +1553,10 @@ int fcgi_write(fcgi_request *req, fcgi_request_type type, const char *str, int l
 
 	if (len <= 0) {
 		return 0;
+	}
+
+	if (req->ended) {
+		return len;
 	}
 
 	if (req->out_hdr && req->out_hdr->type != type) {
