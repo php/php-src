@@ -134,6 +134,7 @@ static bool serialize(void *state, HashTable *data)
 static bool unserialize(void *state, HashTable *data)
 {
 	php_random_status_state_xoshiro256starstar *s = state;
+	uint64_t u[4];
 	zval *t;
 
 	/* Verify the expected number of elements, this implicitly ensures that no additional elements are present. */
@@ -146,14 +147,16 @@ static bool unserialize(void *state, HashTable *data)
 		if (!t || Z_TYPE_P(t) != IS_STRING || Z_STRLEN_P(t) != (2 * sizeof(uint64_t))) {
 			return false;
 		}
-		if (!php_random_hex2bin_le(Z_STR_P(t), &s->state[i])) {
+		if (!php_random_hex2bin_le(Z_STR_P(t), &u[i])) {
 			return false;
 		}
 	}
 
-	if (UNEXPECTED(s->state[0] == 0 && s->state[1] == 0 && s->state[2] == 0 && s->state[3] == 0)) {
+	if (UNEXPECTED(u[0] == 0 && u[1] == 0 && u[2] == 0 && u[3] == 0)) {
 		return false;
 	}
+
+	php_random_xoshiro256starstar_seed256(s, u[0], u[1], u[2], u[3]);
 
 	return true;
 }
