@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Standard:
+  . Fixed leaked buckets when a stream filter appends output and then returns
+    PSFS_FEED_ME or PSFS_ERR_FATAL. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
