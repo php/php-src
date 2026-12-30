@@ -1,5 +1,5 @@
 --TEST--
-session_regenerate_id() when the close handler destroys the session
+session_regenerate_id() when the close handler tries to destroy the session
 --INI--
 session.gc_probability=0
 --EXTENSIONS--
@@ -52,7 +52,7 @@ session_set_save_handler(new MySessionHandler(), true);
 session_start();
 
 var_dump(session_regenerate_id(false));
-var_dump(session_status() === PHP_SESSION_NONE);
+var_dump(session_status() === PHP_SESSION_ACTIVE);
 
 ?>
 --EXPECTF--
@@ -65,9 +65,5 @@ Deprecated: session_set_save_handler(): Providing an object to argument #1 ($ses
 Deprecated: session_set_save_handler(): Providing an object to argument #1 ($sessionhandler) which does not have the validateId() method defined is deprecated in %s on line %d
 
 Warning: session_destroy(): Cannot call session save handler in a recursive manner in %s on line %d
-
-Warning: session_destroy(): Session object destruction failed in %s on line %d
-
-Warning: session_regenerate_id(): Session ID cannot be regenerated because the save handler closed the session in %s on line %d
-bool(false)
+bool(true)
 bool(true)

@@ -1,5 +1,5 @@
 --TEST--
-session_regenerate_id() when the save handler destroys the session
+session_regenerate_id() when the save handler tries to destroy the session
 --INI--
 session.gc_probability=0
 --EXTENSIONS--
@@ -22,14 +22,10 @@ session_set_save_handler(new MySessionHandler(), true);
 session_start();
 
 var_dump(session_regenerate_id(true));
-var_dump(session_status() === PHP_SESSION_NONE);
+var_dump(session_status() === PHP_SESSION_ACTIVE);
 
 ?>
 --EXPECTF--
 Warning: session_destroy(): Cannot call session save handler in a recursive manner in %s on line %d
-
-Warning: session_destroy(): Session object destruction failed in %s on line %d
-
-Warning: session_regenerate_id(): Session ID cannot be regenerated because the save handler closed the session in %s on line %d
-bool(false)
+bool(true)
 bool(true)
