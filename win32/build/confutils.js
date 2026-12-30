@@ -1245,6 +1245,22 @@ function is_pgo_desired(mod)
 	return eval("!!" + varname);
 }
 
+function add_clang_pgo_flags(module, target)
+{
+	if (PHP_DEBUG == "yes" || !is_pgo_desired(module)) {
+		return;
+	}
+	if (PHP_PGI == "yes") {
+		ADD_FLAG("CFLAGS_" + module, '-fprofile-generate="$(BUILD_DIR)/' + target + '.profdir"');
+	} else if (PHP_PGO != "no") {
+		var dir = !PHP_PGO || PHP_PGO == "yes" ? get_define("BUILD_DIR") : PHP_PGO;
+		var profile = dir + "/" + target + ".profdata";
+		if (module == "PHP" || FSO.FileExists(profile)) {
+			ADD_FLAG("CFLAGS_" + module, '-fprofile-use="' + profile + '"');
+		}
+	}
+}
+
 function SAPI(sapiname, file_list, makefiletarget, cflags, obj_dir, duplicate_sources)
 {
 	var SAPI = sapiname.toUpperCase();
@@ -1307,7 +1323,9 @@ function SAPI(sapiname, file_list, makefiletarget, cflags, obj_dir, duplicate_so
 		}
 	}
 
-	if(is_pgo_desired(sapiname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
+	if (CLANG_TOOLSET) {
+		add_clang_pgo_flags(SAPI, makefiletarget);
+	} else if (is_pgo_desired(sapiname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
 		// Add compiler and link flags if PGO options are selected
 		if (PHP_DEBUG != "yes" && PHP_PGI == "yes") {
 			ADD_FLAG('CFLAGS_' + SAPI, "/GL /O2");
@@ -1523,7 +1541,9 @@ function EXTENSION(extname, file_list, shared, cflags, dllname, obj_dir, cxx_mod
 		var manifest_name = generate_version_info_manifest(dllname);
 
 		ldflags = "";
-		if (is_pgo_desired(extname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
+		if (CLANG_TOOLSET) {
+			add_clang_pgo_flags(EXT, dllname);
+		} else if (is_pgo_desired(extname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
 			// Add compiler and link flags if PGO options are selected
 			if (PHP_DEBUG != "yes" && PHP_PGI == "yes") {
 				ADD_FLAG('LDFLAGS_' + EXT, "/LTCG /GENPROFILE");
@@ -1567,7 +1587,7 @@ function EXTENSION(extname, file_list, shared, cflags, dllname, obj_dir, cxx_mod
 		ADD_FLAG("STATIC_EXT_LIBS", "$(LIBS_" + EXT + ")");
 		ADD_FLAG("STATIC_EXT_LDFLAGS", "$(LDFLAGS_" + EXT + ")");
 		ADD_FLAG("STATIC_EXT_CFLAGS", "$(CFLAGS_" + EXT + ")");
-		if (is_pgo_desired(extname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
+		if (!CLANG_TOOLSET && is_pgo_desired(extname) && (PHP_PGI == "yes" || PHP_PGO != "no")) {
 			if (!static_pgo_enabled) {
 				if (PHP_DEBUG != "yes" && PHP_PGI == "yes") {
 					ADD_FLAG('STATIC_EXT_LDFLAGS', "/LTCG:PGINSTRUMENT");
@@ -3389,7 +3409,7 @@ function toolset_setup_common_cflags()
 	} else if (CLANG_TOOLSET) {
 		ADD_FLAG("CFLAGS", "-Wno-deprecated-declarations -Wno-microsoft-enum-forward-reference");
 		if (TARGET_ARCH == 'x86') {
-			ADD_FLAG('CFLAGS', '-m32');
+			ADD_FLAG('CFLAGS', '-m32 /D_USE_32BIT_TIME_T=1');
 		} else {
 			ADD_FLAG('CFLAGS', '-m64');
 		}
