@@ -1057,31 +1057,26 @@ ZEND_VM_C_LABEL(assign_op_object):
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_NULL(EX_VAR(opline->result.var));
 				}
-			} else {
-				zend_reference *ref;
-
-				do {
-					if (UNEXPECTED(Z_ISREF_P(zptr))) {
-						ref = Z_REF_P(zptr);
-						zptr = Z_REFVAL_P(zptr);
-						if (UNEXPECTED(ZEND_REF_HAS_TYPE_SOURCES(ref))) {
-							zend_binary_assign_op_typed_ref(ref, value OPLINE_CC EXECUTE_DATA_CC);
-							break;
-						}
+			} else if (EXPECTED(!Z_ISREF_P(zptr))
+					&& EXPECTED(zend_binary_assign_op_is_simple(zptr, value OPLINE_CC))) {
+				prop_info = (zend_property_info*)CACHED_PTR_EX(cache_slot + 2);
+				if (prop_info && ZEND_TYPE_IS_SET(prop_info->type)) {
+					if (UNEXPECTED(!zend_binary_assign_op_typed_is_simple(zptr, value OPLINE_CC))) {
+						ZEND_VM_C_GOTO(assign_obj_op_slow);
 					}
-
-					prop_info = (zend_property_info*)CACHED_PTR_EX(cache_slot + 2);
-					if (prop_info && ZEND_TYPE_IS_SET(prop_info->type)) {
-						/* special case for typed properties */
-						zend_binary_assign_op_typed_prop(prop_info, zptr, value OPLINE_CC EXECUTE_DATA_CC);
-					} else {
-						zend_binary_op(zptr, zptr, value OPLINE_CC);
-					}
-				} while (0);
-
+					zend_binary_assign_op_typed_prop(prop_info, zptr, value OPLINE_CC EXECUTE_DATA_CC);
+				} else {
+					zend_binary_op(zptr, zptr, value OPLINE_CC);
+				}
 				if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
 					ZVAL_COPY(EX_VAR(opline->result.var), zptr);
 				}
+			} else {
+ZEND_VM_C_LABEL(assign_obj_op_slow):
+				/* References, typed properties, and operations that may run
+				 * user code that changes or releases the object. */
+				zend_binary_assign_op_obj_user_code(zobj, name, cache_slot, zptr, value,
+					RETURN_VALUE_USED(opline) ? EX_VAR(opline->result.var) : NULL OPLINE_CC EXECUTE_DATA_CC);
 			}
 		} else {
 			zend_assign_op_overloaded_property(zobj, name, cache_slot, value OPLINE_CC EXECUTE_DATA_CC);
@@ -1189,20 +1184,27 @@ ZEND_VM_C_LABEL(assign_dim_op_new_array):
 
 		value = get_op_data_zval_ptr_r((opline+1)->op1_type, (opline+1)->op1);
 
-		do {
-			if (OP2_TYPE != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
-				zend_reference *ref = Z_REF_P(var_ptr);
-				var_ptr = Z_REFVAL_P(var_ptr);
-				if (UNEXPECTED(ZEND_REF_HAS_TYPE_SOURCES(ref))) {
-					zend_binary_assign_op_typed_ref(ref, value OPLINE_CC EXECUTE_DATA_CC);
-					break;
-				}
-			}
-			zend_binary_op(var_ptr, var_ptr, value OPLINE_CC);
-		} while (0);
+		if (OP2_TYPE != IS_UNUSED && UNEXPECTED(Z_ISREF_P(var_ptr))) {
+			zend_reference *ref = Z_REF_P(var_ptr);
 
-		if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
-			ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+			if (EXPECTED(!ZEND_REF_HAS_TYPE_SOURCES(ref))
+			 && EXPECTED(zend_binary_assign_op_is_simple(&ref->val, value OPLINE_CC))) {
+				var_ptr = &ref->val;
+				ZEND_VM_C_GOTO(assign_dim_op_simple);
+			}
+			zend_binary_assign_op_ref_slow(ref, value,
+				RETURN_VALUE_USED(opline) ? EX_VAR(opline->result.var) : NULL OPLINE_CC EXECUTE_DATA_CC);
+		} else if (EXPECTED(zend_binary_assign_op_is_simple(var_ptr, value OPLINE_CC))) {
+ZEND_VM_C_LABEL(assign_dim_op_simple):
+			zend_binary_op(var_ptr, var_ptr, value OPLINE_CC);
+			if (UNEXPECTED(RETURN_VALUE_USED(opline))) {
+				ZVAL_COPY(EX_VAR(opline->result.var), var_ptr);
+			}
+		} else {
+			/* The operation may run user code that changes the array. */
+			zend_binary_assign_op_dim_user_code(OP1_TYPE == IS_CV, ht, var_ptr,
+				OP2_TYPE == IS_UNUSED ? NULL : dim, value,
+				RETURN_VALUE_USED(opline) ? EX_VAR(opline->result.var) : NULL OPLINE_CC EXECUTE_DATA_CC);
 		}
 		FREE_OP((opline+1)->op1_type, (opline+1)->op1.var);
 	} else {

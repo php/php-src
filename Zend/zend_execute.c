@@ -1722,6 +1722,210 @@ static zend_never_inline void zend_binary_assign_op_typed_prop(const zend_proper
 	}
 }
 
+static zend_never_inline zval* ZEND_FASTCALL zend_fetch_dimension_address_inner_W(HashTable *ht, const zval *dim EXECUTE_DATA_DC);
+
+/* Whether a compound assignment with these operands can be done in place
+ * without running user code. Anything else may call __toString(), an error
+ * handler or a destructor, which can modify or release the container that
+ * holds op1 while the operation runs. */
+static zend_always_inline bool zend_binary_assign_op_is_simple(const zval *op1, const zval *op2 OPLINE_DC)
+{
+	uint8_t t1 = Z_TYPE_P(op1);
+	uint8_t t2 = Z_TYPE_P(op2);
+
+	if (opline->extended_value == ZEND_CONCAT) {
+		return (t1 == IS_STRING || t1 == IS_LONG || t1 == IS_NULL)
+			&& (t2 == IS_STRING || t2 == IS_LONG || t2 == IS_NULL);
+	}
+	if ((t1 == IS_LONG || t1 == IS_NULL) && (t2 == IS_LONG || t2 == IS_NULL)) {
+		return true;
+	}
+	/* %, <<, >>, |, & and ^ on floats can emit a deprecation for lossy int conversion. */
+	return (t1 == IS_LONG || t1 == IS_DOUBLE || t1 == IS_NULL)
+		&& (t2 == IS_LONG || t2 == IS_DOUBLE || t2 == IS_NULL)
+		&& (opline->extended_value <= ZEND_DIV || opline->extended_value == ZEND_POW);
+}
+
+/* For a typed property, whether the result of a simple operation can be
+ * stored without a coercion that emits a deprecation (a float with a
+ * fractional part assigned to an int property). */
+static zend_always_inline bool zend_binary_assign_op_typed_is_simple(const zval *op1, const zval *op2 OPLINE_DC)
+{
+	if (opline->extended_value == ZEND_CONCAT) {
+		return true;
+	}
+	return Z_TYPE_P(op1) == IS_LONG && Z_TYPE_P(op2) == IS_LONG
+		&& opline->extended_value != ZEND_DIV && opline->extended_value != ZEND_POW;
+}
+
+static zend_always_inline void zend_assign_op_store(zval *target, zval *result)
+{
+	zval garbage;
+
+	ZVAL_COPY_VALUE(&garbage, target);
+	ZVAL_COPY_VALUE(target, result);
+	zval_ptr_dtor(&garbage);
+}
+
+/* Compound assignment to a reference whose container may be changed by user
+ * code during the operation. The reference itself does not move, so keep it
+ * alive and operate on it in place. */
+static zend_never_inline void zend_binary_assign_op_ref_slow(zend_reference *ref, zval *value, zval *ret OPLINE_DC EXECUTE_DATA_DC)
+{
+	zval tmp;
+
+	GC_ADDREF(ref);
+	if (UNEXPECTED(ZEND_REF_HAS_TYPE_SOURCES(ref))) {
+		zend_binary_assign_op_typed_ref(ref, value OPLINE_CC EXECUTE_DATA_CC);
+	} else {
+		zend_binary_op(&ref->val, &ref->val, value OPLINE_CC);
+	}
+	if (ret) {
+		ZVAL_COPY(ret, &ref->val);
+	}
+	ZVAL_REF(&tmp, ref);
+	zval_ptr_dtor(&tmp);
+}
+
+/* Path of ZEND_ASSIGN_DIM_OP when the operation may run user code.
+ * var_ptr points into ht. Keep ht alive and compute into a temporary, so that
+ * user code which writes to the array separates it instead of reallocating ht
+ * under us. Then store the result the way $a[k] = $a[k] op $v would: into the
+ * array the container holds now. */
+static zend_never_inline void zend_binary_assign_op_dim_user_code(bool container_is_cv, HashTable *ht, zval *var_ptr, zval *dim, zval *value, zval *ret OPLINE_DC EXECUTE_DATA_DC)
+{
+	zval result;
+	zval *target = NULL;
+	zval *container = NULL;
+	bool destroy;
+
+	GC_ADDREF(ht);
+	ZVAL_UNDEF(&result);
+	if (UNEXPECTED(zend_binary_op(&result, var_ptr, value OPLINE_CC) != SUCCESS)) {
+		zval_ptr_dtor(&result);
+		ZVAL_UNDEF(&result);
+	}
+
+	destroy = GC_DELREF(ht) == 0;
+	if (container_is_cv) {
+		/* The CV slot itself is stable, look the container up again. */
+		container = EX_VAR(opline->op1.var);
+		if (Z_ISREF_P(container)) {
+			container = Z_REFVAL_P(container);
+		}
+	}
+	if (Z_TYPE(result) != IS_UNDEF) {
+		if (!destroy && GC_REFCOUNT(ht) == 1
+		 && (!container_is_cv || (Z_TYPE_P(container) == IS_ARRAY && Z_ARR_P(container) == ht))) {
+			/* Nothing else got hold of the array: var_ptr is still the slot. */
+			target = var_ptr;
+		} else if (container_is_cv) {
+			if (Z_TYPE_P(container) == IS_ARRAY) {
+				HashTable *new_ht;
+
+				SEPARATE_ARRAY(container);
+				new_ht = Z_ARRVAL_P(container);
+				if (dim == NULL) {
+					target = zend_hash_next_index_insert(new_ht, &EG(uninitialized_zval));
+					if (UNEXPECTED(!target)) {
+						zend_cannot_add_element();
+					}
+				} else {
+					target = zend_fetch_dimension_address_inner_W(new_ht, dim EXECUTE_DATA_CC);
+				}
+				if (target && Z_ISREF_P(target)) {
+					target = Z_REFVAL_P(target);
+				}
+			}
+		} else if (!destroy) {
+			/* The container is reached through another variable that user code
+			 * may have changed as well, so it cannot be looked up again safely.
+			 * The slot is still allocated, keep the previous behavior. */
+			target = var_ptr;
+		}
+	}
+
+	if (ret) {
+		if (Z_TYPE(result) != IS_UNDEF) {
+			ZVAL_COPY(ret, &result);
+		} else {
+			ZVAL_NULL(ret);
+		}
+	}
+	if (target) {
+		zend_assign_op_store(target, &result);
+	} else {
+		zval_ptr_dtor(&result);
+	}
+	if (destroy) {
+		zend_array_destroy(ht);
+	}
+}
+
+/* Path of ZEND_ASSIGN_OBJ_OP when the operation may run user code. Keep
+ * the object alive. A declared property lives in the object and does not
+ * move. A dynamic property lives in the property table, which user code may
+ * grow, separate or drop: compute into a temporary and, if the table changed,
+ * store the result as $o->p = $o->p op $v would. */
+static zend_never_inline void zend_binary_assign_op_obj_user_code(zend_object *zobj, zend_string *name, void **cache_slot, zval *zptr, zval *value, zval *ret OPLINE_DC EXECUTE_DATA_DC)
+{
+	zend_property_info *prop_info;
+
+	GC_ADDREF(zobj);
+
+	if (UNEXPECTED(Z_ISREF_P(zptr))) {
+		zend_binary_assign_op_ref_slow(Z_REF_P(zptr), value, ret OPLINE_CC EXECUTE_DATA_CC);
+	} else if (!zobj->properties
+			|| (Bucket*)zptr < zobj->properties->arData
+			|| (Bucket*)zptr >= zobj->properties->arData + zobj->properties->nNumUsed) {
+		/* Not a dynamic property of zobj: a declared property slot, which
+		 * stays put while the object is alive, or a property of the instance
+		 * behind a lazy proxy, which the proxy keeps alive. */
+		prop_info = (zend_property_info*)CACHED_PTR_EX(cache_slot + 2);
+		if (prop_info && ZEND_TYPE_IS_SET(prop_info->type)) {
+			zend_binary_assign_op_typed_prop(prop_info, zptr, value OPLINE_CC EXECUTE_DATA_CC);
+		} else {
+			zend_binary_op(zptr, zptr, value OPLINE_CC);
+		}
+		if (ret) {
+			ZVAL_COPY(ret, zptr);
+		}
+	} else {
+		HashTable *properties = zobj->properties;
+		zval result;
+		bool destroy;
+
+		GC_ADDREF(properties);
+		ZVAL_UNDEF(&result);
+		if (UNEXPECTED(zend_binary_op(&result, zptr, value OPLINE_CC) != SUCCESS)) {
+			zval_ptr_dtor(&result);
+			ZVAL_UNDEF(&result);
+		}
+		destroy = GC_DELREF(properties) == 0;
+
+		if (ret) {
+			if (Z_TYPE(result) != IS_UNDEF) {
+				ZVAL_COPY(ret, &result);
+			} else {
+				ZVAL_NULL(ret);
+			}
+		}
+		if (Z_TYPE(result) == IS_UNDEF) {
+			/* The operation failed, nothing to store. */
+		} else if (!destroy && zobj->properties == properties && GC_REFCOUNT(properties) == 1) {
+			zend_assign_op_store(zptr, &result);
+		} else {
+			zobj->handlers->write_property(zobj, name, &result, NULL);
+			zval_ptr_dtor(&result);
+		}
+		if (destroy) {
+			zend_array_destroy(properties);
+		}
+	}
+
+	OBJ_RELEASE(zobj);
+}
+
 static zend_never_inline zend_long zend_check_string_offset(const zval *dim, int type EXECUTE_DATA_DC)
 {
 	zend_long offset;
