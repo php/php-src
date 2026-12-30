@@ -45,6 +45,10 @@ PHP                                                                        NEWS
   . Fixed GHSA-8mvj-9vcm-2r68 (Session files handler leaks path existence in
     strict mode). (CVE-2026-150728) (Alexandre Daubois)
 
+- FPM:
+  . Fixed bug GH-26067 (NULL dereference in fpm_status_export_to_zval() when
+    the scoreboard copy returns NULL). (Deepak Jain)
+
 - SOAP:
   . Fixed bug GH-25628 (SOAP crashes when importing the XMLDSIG schema).
     (Jakub Zelenka, ndossche)
