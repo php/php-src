@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Streams:
+  . Fixed bug GH-26162 (Heap buffer overflow when a stream is read from its
+    own notification callback). (Graham Campbell)
+  . Fixed bug GH-26163 (Use-after-free when a stream filter reads from its
+    stream during stream_filter_append()). (Graham Campbell)
 
 14 Jan 2027, PHP 8.5.15
 
