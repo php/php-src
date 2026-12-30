@@ -8090,7 +8090,11 @@ ZEND_VM_HELPER(zend_dispatch_try_catch_finally_helper, ANY, ANY, uint32_t try_ca
 			Z_OBJ_P(fast_call) = EG(exception);
 			EG(exception) = NULL;
 			Z_OPLINE_NUM_P(fast_call) = (uint32_t)-1;
-			ZEND_VM_JMP_EX(&EX(func)->op_array.opcodes[try_catch->finally_op], 0);
+			/* Don't handle interrupts here: an exception thrown at the first
+			 * opline of the finally block would skip it. They are handled at
+			 * the next check, in or after the finally block. */
+			ZEND_VM_SET_OPCODE_NO_INTERRUPT(&EX(func)->op_array.opcodes[try_catch->finally_op]);
+			ZEND_VM_CONTINUE();
 
 		} else if (op_num <= try_catch->finally_end) {
 			/* Exception thrown in the finally block, or at its FAST_RET
@@ -8581,7 +8585,12 @@ ZEND_VM_HANDLER(162, ZEND_FAST_CALL, JMP_ADDR, ANY)
 	Z_OBJ_P(fast_call) = NULL;
 	/* set return address */
 	Z_OPLINE_NUM_P(fast_call) = opline - EX(func)->op_array.opcodes;
-	ZEND_VM_JMP_EX(OP_JMP_ADDR(opline, opline->op1), 0);
+	/* Handle interrupts before jumping: an exception thrown at FAST_CALL
+	 * belongs to the try block, so the finally block still runs. Thrown at
+	 * the first opline of the finally block, it would skip it. */
+	ZEND_VM_INTERRUPT_CHECK();
+	ZEND_VM_SET_OPCODE_NO_INTERRUPT(OP_JMP_ADDR(opline, opline->op1));
+	ZEND_VM_CONTINUE();
 }
 
 ZEND_VM_HANDLER(163, ZEND_FAST_RET, ANY, TRY_CATCH)
