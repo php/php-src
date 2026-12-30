@@ -15,6 +15,7 @@ runs:
   using: composite
   steps:
     - name: Get cache key
+      if: &if_push_or_pull_event ${{ github.event_name == 'push' || github.event_name == 'pull_request' }}
       shell: bash
       id: cache_key
       run: |
@@ -26,6 +27,7 @@ runs:
         echo "key=$prefix-$week" >> $GITHUB_OUTPUT
         echo "prefix=$prefix-" >> $GITHUB_OUTPUT
     - name: ccache
+      if: *if_push_or_pull_event
       uses: hendrikmuhs/ccache-action@v1.2
       with:
         key: "${{ steps.cache_key.outputs.key }}"
@@ -33,6 +35,7 @@ runs:
         restore-keys: "${{ steps.cache_key.outputs.prefix }}"
         save: ${{ github.event_name != 'pull_request' }}
     - name: Export CC/CXX
+      if: *if_push_or_pull_event
       shell: bash
       run: |
         echo "CC=ccache ${{ inputs.cc }}" >> $GITHUB_ENV
