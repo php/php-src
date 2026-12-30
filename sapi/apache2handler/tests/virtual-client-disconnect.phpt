@@ -22,6 +22,7 @@ $code = [
     file_put_contents(__DIR__ . '/result', json_encode([$result, connection_aborted()]));
     EOT,
     'child.php' => '<?php file_put_contents(__DIR__ . "/child-ran", "yes");',
+    'done.php' => '<?php echo "done";',
 ];
 $tester = new Apache2Handler\Tester('', $code);
 $tester->start();
@@ -37,6 +38,8 @@ for ($i = 0; $i < 100 && !file_exists($result); $i++) {
     usleep(50000);
     clearstatcache();
 }
+// The only prefork worker serves this after the first request has fully shut down.
+$tester->request(uri: '/done.php')->expectBody('done');
 if (!file_exists($result) || file_get_contents($result) !== '[true,1]'
         || !file_exists($tester->getDocRoot() . '/child-ran')) {
     $tester->error('virtual() did not run after the ignored disconnect');
