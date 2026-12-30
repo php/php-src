@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Standard:
+  . Fixed stream_set_timeout() overflowing the platform timeout range when
+    combining seconds and microseconds. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
