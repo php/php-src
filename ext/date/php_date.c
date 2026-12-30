@@ -4487,7 +4487,7 @@ PHP_FUNCTION(timezone_transitions_get)
 				if (transitions.times[j] < timestamp_begin) {
 					continue;
 				}
-				if (transitions.times[j] > timestamp_end) {
+				if (transitions.times[j] >= timestamp_end) {
 					return;
 				}
 				add_by_index(transitions.types[j], transitions.times[j]);
