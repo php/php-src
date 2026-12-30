@@ -252,6 +252,8 @@ PHP                                                                        NEWS
     names with open_basedir). (lazerg, br1p4v3s1)
 
 - Standard:
+  . Fixed copy() ignoring errors when closing the destination stream, which
+    could cause rename() across filesystems to delete the source on failure.
   . Fixed URL rewriting dropping an explicit port 0. (Ilia Alshanetsky)
   . Fixed bug GH-25959 ("consumed" stream filter loses or repeats data).
     (Artem Ukrainskiy)
