@@ -79,7 +79,6 @@ in others, so I abandoned this code. */
 #define NLBLOCK mb             /* Block containing newline information */
 #define PSSTART start_subject  /* Field containing processed string start */
 #define PSEND   end_subject    /* Field containing processed string end */
-#define PSCHECK check_subject  /* Field containing UTF-checked string start */
 
 #include "pcre2_internal.h"
 
