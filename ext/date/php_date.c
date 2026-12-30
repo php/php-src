@@ -1688,12 +1688,12 @@ static void date_period_it_rewind(zend_object_iterator *iter)
 	date_period_it *iterator = (date_period_it *)iter;
 
 	iterator->current_index = 0;
-	if (iterator->object->current) {
-		timelib_time_dtor(iterator->object->current);
-	}
-	if (!iterator->object->start) {
+	if (!iterator->object->initialized) {
 		date_throw_uninitialized_error(date_ce_period);
 		return;
+	}
+	if (iterator->object->current) {
+		timelib_time_dtor(iterator->object->current);
 	}
 
 	iterator->object->current = timelib_time_clone(iterator->object->start);
