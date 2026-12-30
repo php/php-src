@@ -28,6 +28,7 @@
 #ifdef LIBXML_SCHEMAS_ENABLED
 #include <libxml/relaxng.h>
 #include <libxml/xmlschemas.h>
+#include <libxml/xmlschemastypes.h>
 #endif
 
 /*
@@ -1898,6 +1899,70 @@ PHP_METHOD(DOMDocument, validate)
 /* }}} */
 
 #ifdef LIBXML_SCHEMAS_ENABLED
+
+/* libxml registers an xs:ID value, and so detects duplicates, only for attributes that are not
+ * marked as ID yet. Modern DOM marks id attributes without registering them, so unmark those
+ * during schema validation. */
+typedef struct {
+	HashTable attrs;
+	bool active;
+} dom_validate_id_guard;
+
+static bool dom_attr_is_registered_id(xmlDocPtr docp, xmlAttrPtr attr)
+{
+	xmlChar *value = xmlNodeListGetString(docp, attr->children, 1);
+	if (value == NULL) {
+		return false;
+	}
+
+	bool registered = xmlGetID(docp, value) == attr;
+	if (!registered) {
+		/* Schema validation registers the value with its whitespace collapsed. */
+		xmlChar *collapsed = xmlSchemaCollapseString(value);
+		if (collapsed != NULL) {
+			registered = xmlGetID(docp, collapsed) == attr;
+			xmlFree(collapsed);
+		}
+	}
+
+	xmlFree(value);
+	return registered;
+}
+
+static void dom_validate_id_guard_begin(dom_validate_id_guard *guard, xmlDocPtr docp)
+{
+	const xmlNode *base = (const xmlNode *) docp;
+
+	guard->active = php_dom_follow_spec_node(base);
+	if (!guard->active) {
+		return;
+	}
+
+	zend_hash_init(&guard->attrs, 0, NULL, NULL, false);
+	for (const xmlNode *node = base->children; node != NULL; node = php_dom_next_in_tree_order(node, base)) {
+		if (node->type != XML_ELEMENT_NODE) {
+			continue;
+		}
+		for (xmlAttrPtr attr = node->properties; attr != NULL; attr = attr->next) {
+			if (attr->atype == XML_ATTRIBUTE_ID && !dom_attr_is_registered_id(docp, attr)) {
+				attr->atype = 0;
+				zend_hash_next_index_insert_ptr(&guard->attrs, attr);
+			}
+		}
+	}
+}
+
+static void dom_validate_id_guard_end(dom_validate_id_guard *guard)
+{
+	if (guard->active) {
+		xmlAttrPtr attr;
+		ZEND_HASH_FOREACH_PTR(&guard->attrs, attr) {
+			attr->atype = XML_ATTRIBUTE_ID;
+		} ZEND_HASH_FOREACH_END();
+		zend_hash_destroy(&guard->attrs);
+	}
+}
+
 static void dom_document_schema_validate(INTERNAL_FUNCTION_PARAMETERS, int type) /* {{{ */
 {
 	zval *id;
@@ -1984,7 +2049,10 @@ static void dom_document_schema_validate(INTERNAL_FUNCTION_PARAMETERS, int type)
 	xmlSchemaSetValidErrors(vptr, php_libxml_error_handler, php_libxml_error_handler, vptr);
 	dom_validate_ns_guard guard;
 	dom_validate_ns_guard_begin(&guard, docp);
+	dom_validate_id_guard id_guard;
+	dom_validate_id_guard_begin(&id_guard, docp);
 	is_valid = xmlSchemaValidateDoc(vptr, docp);
+	dom_validate_id_guard_end(&id_guard);
 	dom_validate_ns_guard_end(&guard);
 	xmlSchemaFree(sptr);
 	xmlSchemaFreeValidCtxt(vptr);
@@ -2085,7 +2153,10 @@ static void dom_document_relaxNG_validate(INTERNAL_FUNCTION_PARAMETERS, int type
 	xmlRelaxNGSetValidErrors(vptr, php_libxml_error_handler, php_libxml_error_handler, vptr);
 	dom_validate_ns_guard guard;
 	dom_validate_ns_guard_begin(&guard, docp);
+	dom_validate_id_guard id_guard;
+	dom_validate_id_guard_begin(&id_guard, docp);
 	is_valid = xmlRelaxNGValidateDoc(vptr, docp);
+	dom_validate_id_guard_end(&id_guard);
 	dom_validate_ns_guard_end(&guard);
 	xmlRelaxNGFree(sptr);
 	xmlRelaxNGFreeValidCtxt(vptr);
