@@ -98,6 +98,10 @@ You must use one of the issue templates or the issue will be automatically
 closed. If this is the first time you've filed a bug, we suggest reading the
 [guide to reporting a bug](https://bugs.php.net/how-to-report.php).
 
+Avoid duplicates by searching for existing issues first. Do not create new
+issues for mutated global state in error handlers, destructors and
+`__toString()`. These are well-known and need a comprehensive fix.
+
 Where possible, please include a self-contained reproduction case!
 
 ## Feature requests
