@@ -5097,7 +5097,7 @@ PHP_FUNCTION(array_unique)
 		bool has_int = false;
 		ZEND_HASH_FOREACH_KEY_VAL(Z_ARRVAL_P(array), num_key, str_key, val) {
 			zval *retval;
-			if (EXPECTED(Z_TYPE_P(val) == IS_STRING)) {
+			if (Z_TYPE_P(val) == IS_STRING) {
 				retval = php_array_unique_add_string(&seen, Z_STR_P(val), has_int);
 			} else {
 				zval *lookup_val = val;
