@@ -250,6 +250,10 @@ PHP                                                                        NEWS
   . Fixed bug GH-26085 (NULL dereference in upload progress when
     session.serialize_handler is invalid). (br1p4v3s1, lazerg)
 
+- SOAP:
+  . Fixed SoapClient not restoring EG(vm_stack_top) after catching a bailout
+    from a call that grew the VM stack. (Valery Ivashchanka)
+
 - SQLite3:
   . Fixed bug GH-26084 (Out-of-bounds read in the authorizer for short ATTACH
     names with open_basedir). (lazerg, br1p4v3s1)
