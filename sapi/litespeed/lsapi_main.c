@@ -74,13 +74,6 @@ static char * argv0 = NULL;
 static int  engine = 1;
 static int  parse_user_ini   = 0;
 
-#ifdef ZTS
-zend_compiler_globals    *compiler_globals;
-zend_executor_globals    *executor_globals;
-php_core_globals         *core_globals;
-sapi_globals_struct      *sapi_globals;
-#endif
-
 zend_module_entry litespeed_module_entry;
 
 static void init_sapi_from_env(sapi_module_struct *sapi_module)
@@ -1498,11 +1491,6 @@ int main( int argc, char * argv[] )
     sapi_startup(&lsapi_sapi_module);
 
 #ifdef ZTS
-    compiler_globals = ts_resource(compiler_globals_id);
-    executor_globals = ts_resource(executor_globals_id);
-    core_globals = ts_resource(core_globals_id);
-    sapi_globals = ts_resource(sapi_globals_id);
-
     SG(request_info).path_translated = NULL;
 #endif
 
@@ -1694,9 +1682,6 @@ PHP_FUNCTION(litespeed_response_headers)
 	    RETURN_FALSE;
     }
 
-    if (!&SG(sapi_headers).headers) {
-        RETURN_FALSE;
-    }
     array_init(return_value);
 
     h = zend_llist_get_first_ex(&SG(sapi_headers).headers, &pos);
