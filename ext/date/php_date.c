@@ -1876,20 +1876,20 @@ static zend_object *date_object_clone_date(zend_object *this_ptr) /* {{{ */
 	php_date_obj *old_obj = php_date_obj_from_obj(this_ptr);
 	php_date_obj *new_obj = php_date_obj_from_obj(date_object_new_date(old_obj->std.ce));
 
-	zend_objects_clone_members(&new_obj->std, &old_obj->std);
-	if (!old_obj->time) {
-		return &new_obj->std;
+	if (old_obj->time) {
+		/* this should probably moved to a new `timelib_time *timelime_time_clone(timelib_time *)` */
+		new_obj->time = timelib_time_ctor();
+		*new_obj->time = *old_obj->time;
+		if (old_obj->time->tz_abbr) {
+			new_obj->time->tz_abbr = timelib_strdup(old_obj->time->tz_abbr);
+		}
+		if (old_obj->time->tz_info) {
+			new_obj->time->tz_info = old_obj->time->tz_info;
+		}
 	}
 
-	/* this should probably moved to a new `timelib_time *timelime_time_clone(timelib_time *)` */
-	new_obj->time = timelib_time_ctor();
-	*new_obj->time = *old_obj->time;
-	if (old_obj->time->tz_abbr) {
-		new_obj->time->tz_abbr = timelib_strdup(old_obj->time->tz_abbr);
-	}
-	if (old_obj->time->tz_info) {
-		new_obj->time->tz_info = old_obj->time->tz_info;
-	}
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_obj->std, &old_obj->std);
 
 	return &new_obj->std;
 } /* }}} */
@@ -2036,26 +2036,26 @@ static zend_object *date_object_clone_timezone(zend_object *this_ptr) /* {{{ */
 	php_timezone_obj *old_obj = php_timezone_obj_from_obj(this_ptr);
 	php_timezone_obj *new_obj = php_timezone_obj_from_obj(date_object_new_timezone(old_obj->std.ce));
 
-	zend_objects_clone_members(&new_obj->std, &old_obj->std);
-	if (!old_obj->initialized) {
-		return &new_obj->std;
+	if (old_obj->initialized) {
+		new_obj->type = old_obj->type;
+		new_obj->initialized = 1;
+		switch (new_obj->type) {
+			case TIMELIB_ZONETYPE_ID:
+				new_obj->tzi.tz = old_obj->tzi.tz;
+				break;
+			case TIMELIB_ZONETYPE_OFFSET:
+				new_obj->tzi.utc_offset = old_obj->tzi.utc_offset;
+				break;
+			case TIMELIB_ZONETYPE_ABBR:
+				new_obj->tzi.z.utc_offset = old_obj->tzi.z.utc_offset;
+				new_obj->tzi.z.dst        = old_obj->tzi.z.dst;
+				new_obj->tzi.z.abbr       = timelib_strdup(old_obj->tzi.z.abbr);
+				break;
+		}
 	}
 
-	new_obj->type = old_obj->type;
-	new_obj->initialized = 1;
-	switch (new_obj->type) {
-		case TIMELIB_ZONETYPE_ID:
-			new_obj->tzi.tz = old_obj->tzi.tz;
-			break;
-		case TIMELIB_ZONETYPE_OFFSET:
-			new_obj->tzi.utc_offset = old_obj->tzi.utc_offset;
-			break;
-		case TIMELIB_ZONETYPE_ABBR:
-			new_obj->tzi.z.utc_offset = old_obj->tzi.z.utc_offset;
-			new_obj->tzi.z.dst        = old_obj->tzi.z.dst;
-			new_obj->tzi.z.abbr       = timelib_strdup(old_obj->tzi.z.abbr);
-			break;
-	}
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_obj->std, &old_obj->std);
 
 	return &new_obj->std;
 } /* }}} */
@@ -2189,7 +2189,6 @@ static zend_object *date_object_clone_interval(zend_object *this_ptr) /* {{{ */
 	php_interval_obj *old_obj = php_interval_obj_from_obj(this_ptr);
 	php_interval_obj *new_obj = php_interval_obj_from_obj(date_object_new_interval(old_obj->std.ce));
 
-	zend_objects_clone_members(&new_obj->std, &old_obj->std);
 	new_obj->civil_or_wall = old_obj->civil_or_wall;
 	new_obj->from_string = old_obj->from_string;
 	if (old_obj->date_string) {
@@ -2199,6 +2198,9 @@ static zend_object *date_object_clone_interval(zend_object *this_ptr) /* {{{ */
 	if (old_obj->diff) {
 		new_obj->diff = timelib_rel_time_clone(old_obj->diff);
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_obj->std, &old_obj->std);
 
 	return &new_obj->std;
 } /* }}} */
@@ -2286,7 +2288,6 @@ static zend_object *date_object_clone_period(zend_object *this_ptr) /* {{{ */
 	php_period_obj *old_obj = php_period_obj_from_obj(this_ptr);
 	php_period_obj *new_obj = php_period_obj_from_obj(date_object_new_period(old_obj->std.ce));
 
-	zend_objects_clone_members(&new_obj->std, &old_obj->std);
 	new_obj->initialized = old_obj->initialized;
 	new_obj->recurrences = old_obj->recurrences;
 	new_obj->include_start_date = old_obj->include_start_date;
@@ -2305,6 +2306,10 @@ static zend_object *date_object_clone_period(zend_object *this_ptr) /* {{{ */
 	if (old_obj->interval) {
 		new_obj->interval = timelib_rel_time_clone(old_obj->interval);
 	}
+
+	/* __clone() must see a complete object, and it may release the original one */
+	zend_objects_clone_members(&new_obj->std, &old_obj->std);
+
 	return &new_obj->std;
 } /* }}} */
 
