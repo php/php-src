@@ -1390,9 +1390,6 @@ void pcntl_signal_dispatch(void)
 {
 	zval params[2], *handle, retval;
 	struct php_pcntl_pending_signal *queue, *next;
-	zend_object *old_exception;
-	const zend_op *old_opline_before_exception = NULL;
-	const zend_op *old_opline = NULL;
 	sigset_t mask;
 	sigset_t old_mask;
 
@@ -1425,14 +1422,8 @@ void pcntl_signal_dispatch(void)
 	 * so set the exception aside while the handlers run. The frame is left as found: depending
 	 * on the caller, the exception may not be registered on it yet, or may already be on its
 	 * way to a catch block, and the caller takes it from there once we return. */
-	old_exception = EG(exception);
-	if (old_exception) {
-		if (EG(current_execute_data)) {
-			old_opline = EG(current_execute_data)->opline;
-		}
-		old_opline_before_exception = EG(opline_before_exception);
-		EG(exception) = NULL;
-	}
+	zend_suppressed_exception suppressed_exception;
+	zend_suppress_exception(&suppressed_exception);
 
 	/* Allocate */
 	while (queue) {
@@ -1464,17 +1455,7 @@ void pcntl_signal_dispatch(void)
 		}
 	}
 
-	if (old_exception) {
-		if (EG(current_execute_data)) {
-			EG(current_execute_data)->opline = old_opline;
-		}
-		EG(opline_before_exception) = old_opline_before_exception;
-		if (EG(exception)) {
-			zend_exception_set_previous(EG(exception), old_exception);
-		} else {
-			EG(exception) = old_exception;
-		}
-	}
+	zend_restore_exception(&suppressed_exception);
 
 	if (UNEXPECTED(queue)) {
 		/* Put back what the throwing handler did not get to, instead of dropping it, and ask

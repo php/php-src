@@ -538,7 +538,9 @@ static bool tokenize_common(
 	} else {
 		int success = tokenize(return_value, source, token_class);
 		/* Normal token_get_all() should not throw. */
-		zend_clear_exception();
+		if (EG(exception) && instanceof_function(EG(exception)->ce, zend_ce_parse_error)) {
+			zend_clear_exception();
+		}
 		return success;
 	}
 }

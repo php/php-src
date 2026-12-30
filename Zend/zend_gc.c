@@ -1960,11 +1960,17 @@ static zend_fiber *gc_create_destructor_fiber(void)
 static void remember_prev_exception(zend_object **prev_exception)
 {
 	if (EG(exception)) {
-		if (*prev_exception) {
-			zend_exception_set_previous(EG(exception), *prev_exception);
-		}
-		*prev_exception = EG(exception);
+		zend_object *exception = EG(exception);
 		EG(exception) = NULL;
+		if (*prev_exception && zend_is_unwind_exit(*prev_exception)) {
+			OBJ_RELEASE(exception);
+			remember_prev_exception(prev_exception);
+		} else {
+			if (*prev_exception) {
+				zend_exception_set_previous(exception, *prev_exception);
+			}
+			*prev_exception = exception;
+		}
 	}
 }
 

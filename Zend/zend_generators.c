@@ -308,18 +308,8 @@ static void zend_generator_dtor_storage(zend_object *object) /* {{{ */
 
 			zend_generator_cleanup_unfinished_execution(generator, ex, try_catch->finally_op);
 
-			zend_object *old_exception = NULL;
-			const zend_op *old_opline_before_exception = NULL;
-			if (EG(exception)) {
-				if (EG(current_execute_data)
-				 && EG(current_execute_data)->opline
-				 && EG(current_execute_data)->opline->opcode == ZEND_HANDLE_EXCEPTION) {
-					EG(current_execute_data)->opline = EG(opline_before_exception);
-					old_opline_before_exception = EG(opline_before_exception);
-				}
-				old_exception = EG(exception);
-				EG(exception) = NULL;
-			}
+			zend_suppressed_exception suppressed_exception;
+			zend_suppress_exception(&suppressed_exception);
 
 			Z_OBJ_P(fast_call) = NULL;
 			Z_OPLINE_NUM_P(fast_call) = (uint32_t)-1;
@@ -329,17 +319,7 @@ static void zend_generator_dtor_storage(zend_object *object) /* {{{ */
 			generator->flags |= ZEND_GENERATOR_FORCED_CLOSE;
 			zend_generator_resume(generator);
 
-			if (old_exception) {
-				if (old_opline_before_exception) {
-					EG(current_execute_data)->opline = EG(exception_op);
-					EG(opline_before_exception) = old_opline_before_exception;
-				}
-				if (EG(exception)) {
-					zend_exception_set_previous(EG(exception), old_exception);
-				} else {
-					EG(exception) = old_exception;
-				}
-			}
+			zend_restore_exception(&suppressed_exception);
 
 			/* TODO: If we hit another yield inside try/finally,
 			 * should we also jump to the next finally block? */

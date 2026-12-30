@@ -6805,6 +6805,9 @@ static zend_always_inline void php_array_binop_apply(
 	zend_result status = op(return_value, return_value, entry);
 	if (status == FAILURE) {
 		ZEND_ASSERT(EG(exception));
+		if (UNEXPECTED(zend_is_uncatchable(EG(exception)))) {
+			return;
+		}
 		zend_clear_exception();
 		/* BC resources: previously resources were cast to int */
 		if (Z_TYPE_P(entry) == IS_RESOURCE) {
@@ -6846,6 +6849,9 @@ static zend_always_inline void php_array_binop(INTERNAL_FUNCTION_PARAMETERS, con
 				continue;
 			}
 			php_array_binop_apply(return_value, entry, op_name, op);
+			if (UNEXPECTED(EG(exception))) {
+				break;
+			}
 		} ZEND_HASH_FOREACH_END();
 	} else if (op == mul_function) {
 		zval *entry;
@@ -6863,11 +6869,17 @@ static zend_always_inline void php_array_binop(INTERNAL_FUNCTION_PARAMETERS, con
 				continue;
 			}
 			php_array_binop_apply(return_value, entry, op_name, op);
+			if (UNEXPECTED(EG(exception))) {
+				break;
+			}
 		} ZEND_HASH_FOREACH_END();
 	} else {
 		zval *entry;
 		ZEND_HASH_FOREACH_VAL(input, entry) {
 			php_array_binop_apply(return_value, entry, op_name, op);
+			if (UNEXPECTED(EG(exception))) {
+				break;
+			}
 		} ZEND_HASH_FOREACH_END();
 	}
 }

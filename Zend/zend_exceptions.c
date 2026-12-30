@@ -98,6 +98,55 @@ ZEND_API zend_class_entry *zend_get_exception_base(const zend_object *object) /*
 }
 /* }}} */
 
+ZEND_API void zend_suppress_exception(zend_suppressed_exception *buf)
+{
+	buf->exception = EG(exception);
+	buf->opline_before_exception = EG(opline_before_exception);
+	buf->opline = NULL;
+
+	if (!EG(exception)) {
+		return;
+	}
+
+	zend_execute_data *ex = EG(current_execute_data);
+	if (ex && ex->func && ZEND_USER_CODE(ex->func->common.type)) {
+		buf->opline = ex->opline;
+		if (ex->opline->opcode == ZEND_HANDLE_EXCEPTION) {
+			ex->opline = EG(opline_before_exception);
+		}
+	}
+
+	EG(exception) = NULL;
+}
+
+ZEND_API void zend_restore_exception(zend_suppressed_exception *old)
+{
+	zend_object *exception = EG(exception);
+
+	if (!old->exception) {
+		if (exception && EG(current_execute_data) && EG(current_execute_data)->func
+				&& ZEND_USER_CODE(EG(current_execute_data)->func->common.type)) {
+			/* New exception may have been thrown in another fiber, out of reach of zend_call_function()'s rethrow */
+			zend_rethrow_exception(EG(current_execute_data));
+		}
+		return;
+	}
+
+	if (old->opline) {
+		EG(current_execute_data)->opline = old->opline;
+	}
+	EG(opline_before_exception) = old->opline_before_exception;
+
+	if (!exception) {
+		EG(exception) = old->exception;
+	} else if (zend_is_unwind_exit(old->exception)) {
+		EG(exception) = old->exception;
+		OBJ_RELEASE(exception);
+	} else {
+		zend_exception_set_previous(exception, old->exception);
+	}
+}
+
 void zend_exception_set_previous(zend_object *exception, zend_object *add_previous) /* {{{ */
 {
 	zval *previous, *ancestor, *ex;
@@ -1116,4 +1165,9 @@ ZEND_API bool zend_is_unwind_exit(const zend_object *ex)
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex)
 {
 	return ex->ce == &zend_ce_graceful_exit;
+}
+
+ZEND_API bool zend_is_uncatchable(const zend_object *ex)
+{
+	return zend_is_unwind_exit(ex) || zend_is_graceful_exit(ex);
 }
