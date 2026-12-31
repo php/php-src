@@ -605,19 +605,30 @@ static void php_session_save_current_state(int write)
 	}
 }
 
-static void php_session_normalize_vars(void)
+/* Move the decoded values to $_SESSION. This happens only after everything has
+ * been decoded, so that user code never observes unfinished values. The replaced
+ * values are handed over to var_hash, their destructors run when it is destroyed. */
+static void php_session_store_decoded_vars(HashTable *decoded_vars, php_unserialize_data_t *var_hash)
 {
-	PS_ENCODE_VARS;
+	zend_string *key;
+	zval *current;
 
 	IF_SESSION_VARS() {
-		PS_ENCODE_LOOP(
-			if (Z_TYPE_P(struc) == IS_PTR) {
-				zval *zv = (zval *)Z_PTR_P(struc);
-				ZVAL_COPY_VALUE(struc, zv);
-				ZVAL_UNDEF(zv);
+		zval *sess_var = Z_REFVAL(PS(http_session_vars));
+		SEPARATE_ARRAY(sess_var);
+		ZEND_HASH_MAP_FOREACH_STR_KEY_PTR(decoded_vars, key, current) {
+			zval *old = zend_hash_find(Z_ARRVAL_P(sess_var), key);
+			if (old) {
+				zval *garbage = var_tmp_var(var_hash);
+				ZVAL_COPY_VALUE(garbage, old);
+				ZVAL_COPY_VALUE(old, current);
+			} else {
+				zend_hash_add_new(Z_ARRVAL_P(sess_var), key, current);
 			}
-		);
+			ZVAL_UNDEF(current);
+		} ZEND_HASH_FOREACH_END();
 	}
+	zend_hash_destroy(decoded_vars);
 }
 
 /* *************************
@@ -1088,14 +1099,17 @@ PS_SERIALIZER_DECODE_FUNC(php_binary)
 	const char *endptr = val + vallen;
 	zend_string *name;
 	php_unserialize_data_t var_hash;
-	zval *current, rv;
+	zval *current;
+	HashTable decoded_vars;
 
 	php_session_unserialize_init(&var_hash);
+	zend_hash_init(&decoded_vars, 8, NULL, NULL, false);
 
 	for (p = val; p < endptr; ) {
 		size_t namelen = ((unsigned char)(*p)) & (~PS_BIN_UNDEF);
 
 		if (namelen > PS_BIN_MAX || (p + namelen) >= endptr) {
+			php_session_store_decoded_vars(&decoded_vars, &var_hash);
 			PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 			return FAILURE;
 		}
@@ -1105,18 +1119,17 @@ PS_SERIALIZER_DECODE_FUNC(php_binary)
 		current = var_tmp_var(&var_hash);
 
 		if (php_var_unserialize(current, (const unsigned char **) &p, (const unsigned char *) endptr, &var_hash)) {
-			ZVAL_PTR(&rv, current);
-			php_set_session_var(name, &rv, &var_hash);
+			zend_hash_update_ptr(&decoded_vars, name, current);
 		} else {
 			zend_string_release_ex(name, 0);
-			php_session_normalize_vars();
+			php_session_store_decoded_vars(&decoded_vars, &var_hash);
 			PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 			return FAILURE;
 		}
 		zend_string_release_ex(name, 0);
 	}
 
-	php_session_normalize_vars();
+	php_session_store_decoded_vars(&decoded_vars, &var_hash);
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 
 	return SUCCESS;
@@ -1164,9 +1177,11 @@ PS_SERIALIZER_DECODE_FUNC(php)
 	zend_string *name;
 	zend_result retval = SUCCESS;
 	php_unserialize_data_t var_hash;
-	zval *current, rv;
+	zval *current;
+	HashTable decoded_vars;
 
 	php_session_unserialize_init(&var_hash);
+	zend_hash_init(&decoded_vars, 8, NULL, NULL, false);
 
 	p = val;
 
@@ -1185,8 +1200,7 @@ PS_SERIALIZER_DECODE_FUNC(php)
 
 		current = var_tmp_var(&var_hash);
 		if (php_var_unserialize(current, (const unsigned char **)&q, (const unsigned char *)endptr, &var_hash)) {
-			ZVAL_PTR(&rv, current);
-			php_set_session_var(name, &rv, &var_hash);
+			zend_hash_update_ptr(&decoded_vars, name, current);
 		} else {
 			zend_string_release_ex(name, 0);
 			retval = FAILURE;
@@ -1197,7 +1211,7 @@ PS_SERIALIZER_DECODE_FUNC(php)
 	}
 
 break_outer_loop:
-	php_session_normalize_vars();
+	php_session_store_decoded_vars(&decoded_vars, &var_hash);
 
 	PHP_VAR_UNSERIALIZE_DESTROY(var_hash);
 

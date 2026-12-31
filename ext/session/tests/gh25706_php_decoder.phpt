@@ -38,15 +38,7 @@ var_dump($_SESSION);
 session_destroy();
 ?>
 --EXPECT--
-array(2) {
-  ["b"]=>
-  int(2)
-  ["c"]=>
-  int(3)
+array(0) {
 }
-array(2) {
-  ["b"]=>
-  int(2)
-  ["c"]=>
-  int(3)
+array(0) {
 }
