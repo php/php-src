@@ -123,7 +123,8 @@ static ssize_t php_bz2iop_write(php_stream *stream, const char *buf, size_t coun
 static int php_bz2iop_close(php_stream *stream, int close_handle)
 {
 	struct php_bz2_stream_data_t *self = (struct php_bz2_stream_data_t *)stream->abstract;
-	int ret = EOF;
+	/* BZ2_bzclose() returns void, so there is no failure to report */
+	int ret = 0;
 
 	if (close_handle) {
 		BZ2_bzclose(self->bz_file);

@@ -22,6 +22,10 @@ PHP                                                                        NEWS
     (Yudai Takada)
   . Fixed ZTS build on OpenBSD. (Ostap Brehin)
 
+- BZ2:
+  . Fixed closing a bz2 stream reporting failure even when it succeeded.
+    (oleksiisavenkov)
+
 - Curl:
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
     (Ilia Alshanetsky)
