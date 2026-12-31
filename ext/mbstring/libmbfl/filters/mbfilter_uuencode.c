@@ -290,7 +290,21 @@ static void mb_wchar_to_uuencode(uint32_t *in, size_t len, mb_convert_buf *buf, 
 		*len_byte = MIN(bytes_encoded + len + (n_cached_bits ? (n_cached_bits == 2 ? 1 : 2) : 0), 45) + 32;
 
 		if (n_cached_bits) {
-			/* Flush out bits which remained from previous call */
+			/* Flush out bits which remained from previous call
+			 * If this is not the last call, only flush a complete group of 3 input bytes;
+			 * the next call may supply the rest of the group */
+			if (!end && len < ((n_cached_bits == 2) ? 2 : 1)) {
+				if (len) {
+					/* 2 cached bits and 1 more byte: emit one more output byte and
+					 * keep the remaining 4 bits */
+					uint32_t w2 = *in++;
+					len--;
+					out = mb_convert_buf_add(out, uuencode_six_bits((cached_bits << 4) + ((w2 >> 4) & 0xF)));
+					cached_bits = w2 & 0xF;
+					n_cached_bits = 4;
+				}
+				goto save_state;
+			}
 			if (n_cached_bits == 2) {
 				uint32_t w = cached_bits;
 				uint32_t w2 = 0, w3 = 0;
@@ -365,6 +379,7 @@ possible_line_break:
 		out = mb_convert_buf_add(out, '\n');
 	}
 
+save_state:
 	buf->state = ((cached_bits & 0xFF) << 16) | ((n_cached_bits & 0xFF) << 8) | ((bytes_encoded & 0x7F) << 1) | (buf->state & 1);
 	MB_CONVERT_BUF_STORE(buf, out, limit);
 }
