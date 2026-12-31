@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- MBString:
+  . Fixed use-after-free when the callback of mb_ereg_replace_callback()
+    compiles the same pattern with other options. (Anthony14FR)
+
 
 14 Jan 2027, PHP 8.5.15
 

@@ -53,6 +53,7 @@ struct _zend_mb_regex_globals {
 	OnigEncoding current_mbctype;
 	const mbfl_encoding *current_mbctype_mbfl_encoding;
 	HashTable ht_rc;
+	HashTable ht_in_use; /* address of a regex => number of running callback replacements */
 	zval search_str;
 	zval *search_str_val;
 	size_t search_pos;
@@ -134,6 +135,7 @@ PHP_RINIT_FUNCTION(mb_regex)
 {
 	if (!MBSTRG(mb_regex_globals)) return FAILURE;
 	zend_hash_init(&MBREX(ht_rc), 0, NULL, php_mb_regex_free_cache, 0);
+	zend_hash_init(&MBREX(ht_in_use), 0, NULL, NULL, 0);
 	return SUCCESS;
 }
 /* }}} */
@@ -156,6 +158,7 @@ PHP_RSHUTDOWN_FUNCTION(mb_regex)
 		MBREX(search_regs) = (OnigRegion *)NULL;
 	}
 	zend_hash_destroy(&MBREX(ht_rc));
+	zend_hash_destroy(&MBREX(ht_in_use));
 
 	return SUCCESS;
 }
@@ -456,6 +459,28 @@ const char *php_mb_regex_get_default_mbctype(void)
 /*
  * regex cache
  */
+/* {{{ php_mb_regex_addref */
+static void php_mb_regex_addref(php_mb_regex_t *re)
+{
+	zval *count = zend_hash_index_lookup(&MBREX(ht_in_use), (zend_ulong)(uintptr_t)re);
+	ZVAL_LONG(count, Z_TYPE_P(count) == IS_LONG ? Z_LVAL_P(count) + 1 : 1);
+}
+/* }}} */
+
+/* {{{ php_mb_regex_delref */
+static void php_mb_regex_delref(php_mb_regex_t *re)
+{
+	zend_ulong key = (zend_ulong)(uintptr_t)re;
+	zval *count = zend_hash_index_find(&MBREX(ht_in_use), key);
+
+	if (--Z_LVAL_P(count) == 0) {
+		zend_hash_index_del(&MBREX(ht_in_use), key);
+		/* Frees the regex if it was replaced in the cache in the meantime */
+		zend_hash_index_del(&MBREX(ht_rc), key);
+	}
+}
+/* }}} */
+
 /* {{{ php_mbregex_compile_pattern */
 static php_mb_regex_t *php_mbregex_compile_pattern(const char *pattern, size_t patlen, OnigOptionType options, OnigSyntaxType *syntax)
 {
@@ -486,7 +511,14 @@ static php_mb_regex_t *php_mbregex_compile_pattern(const char *pattern, size_t p
 				MBREX(search_regs) = NULL;
 			}
 		}
-		zend_hash_str_update_ptr(&MBREX(ht_rc), (char *)pattern, patlen, retval);
+		if (rc && zend_hash_index_exists(&MBREX(ht_in_use), (zend_ulong)(uintptr_t)rc)) {
+			/* A callback replacement still needs the old regex, so move it to
+			 * its address as key, where php_mb_regex_delref() will free it. */
+			zend_hash_index_add_new_ptr(&MBREX(ht_rc), (zend_ulong)(uintptr_t)rc, rc);
+			ZVAL_PTR(zend_hash_str_find(&MBREX(ht_rc), pattern, patlen), retval);
+		} else {
+			zend_hash_str_update_ptr(&MBREX(ht_rc), (char *)pattern, patlen, retval);
+		}
 	} else {
 		retval = rc;
 	}
@@ -1065,6 +1097,8 @@ static void _php_mb_regex_ereg_replace_exec(INTERNAL_FUNCTION_PARAMETERS, OnigOp
 	}
 
 	if (is_callable) {
+		/* The callback may compile the same pattern with other options */
+		php_mb_regex_addref(re);
 		pbuf = &eval_buf;
 		description = zend_make_compiled_string_description("mbregex replace");
 	} else {
@@ -1142,6 +1176,9 @@ static void _php_mb_regex_ereg_replace_exec(INTERNAL_FUNCTION_PARAMETERS, OnigOp
 		onig_region_free(regs, 0);
 	}
 
+	if (is_callable) {
+		php_mb_regex_delref(re);
+	}
 	if (description) {
 		efree(description);
 	}
