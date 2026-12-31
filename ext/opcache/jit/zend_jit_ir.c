@@ -17757,15 +17757,19 @@ static int zend_jit_trace_start(zend_jit_ctx        *jit,
 
 	zend_jit_preserve_parent_regs(jit, ssa, parent, exit_num);
 
+#ifdef ZTS
+	if (!tsrm_ls_cache_tcb_offset) {
+		/* The entry block dominates the whole trace, so its TLS lookup can be reused everywhere. */
+		(void) jit_TLS_ADDR(jit, 0);
+		jit->tls_in_entry = true;
+	}
+#endif
+
 #ifdef ZREG_TRACE_NUM
 	jit->ctx.fixed_regset |= 1u << ZREG_TRACE_NUM;
 	ir_RSTORE(ZREG_TRACE_NUM, ir_CONST_U32(trace_num));
 #else
 	ir_STORE(jit_EG(jit_trace_num), ir_CONST_U32(trace_num));
-# ifdef ZTS
-	/* The entry block dominates the whole trace, so its TLS lookup can be reused everywhere. */
-	jit->tls_in_entry = jit->tls != IR_UNUSED;
-# endif
 #endif
 
 	return 1;
