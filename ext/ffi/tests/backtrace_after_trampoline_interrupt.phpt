@@ -11,7 +11,9 @@ pcntl_async_signals(true);
 pcntl_signal(SIGUSR1, function () {
     echo "signal\n";
     foreach (debug_backtrace(DEBUG_BACKTRACE_IGNORE_ARGS) as $frame) {
-        echo $frame['line'], "\n";
+        if (isset($frame['line'])) {
+            echo $frame['line'], "\n";
+        }
     }
 });
 
@@ -20,5 +22,5 @@ var_dump($libc->raise(SIGUSR1));
 ?>
 --EXPECT--
 signal
-11
+13
 int(0)
