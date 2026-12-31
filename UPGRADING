@@ -327,6 +327,11 @@ PHP 8.7 UPGRADE NOTES
     accepts values up to 1048793 (previously 1000000), and logs a warning for
     values other than 223, 463, 983, 1979, 3907, 7963, 16229, 32531, 65407,
     130987, 262237, 524521 and 1048793.
+  . opcache.max_accelerated_files now only limits the number of scripts. The
+    additional keys stored for scripts included using unresolved paths have a
+    separate limit of the same size. They are no longer part of num_cached_keys
+    in opcache_get_status(), but reported as num_unresolved_path_keys and
+    max_unresolved_path_keys.
 
 ========================================
 12. Windows Support
