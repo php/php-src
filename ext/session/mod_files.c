@@ -227,6 +227,7 @@ static void ps_files_open(ps_files *data, /* const */ zend_string *key)
 static zend_result ps_files_write(ps_files *data, zend_string *key, zend_string *val)
 {
 	size_t n = 0;
+	int write_errno = 0;
 
 	/* PS(id) may be changed by calling session_regenerate_id().
 	   Re-initialization should be tried here. ps_files_open() checks
@@ -236,38 +237,69 @@ static zend_result ps_files_write(ps_files *data, zend_string *key, zend_string 
 		return FAILURE;
 	}
 
-	if (ftruncate(data->fd, 0) != 0) {
-		php_error_docref(NULL, E_WARNING, "ftruncate() failed: %s (%d)", strerror(errno), errno);
-		return FAILURE;
+	while (ftruncate(data->fd, 0) != 0) {
+		if (errno != EINTR) {
+			php_error_docref(NULL, E_WARNING, "ftruncate() failed: %s (%d)", strerror(errno), errno);
+			return FAILURE;
+		}
 	}
 
 #ifdef HAVE_PWRITE
-	n = pwrite(data->fd, ZSTR_VAL(val), ZSTR_LEN(val), 0);
+	while (n < ZSTR_LEN(val)) {
+		ssize_t wrote = pwrite(data->fd, ZSTR_VAL(val) + n, ZSTR_LEN(val) - n, (off_t) n);
+
+		if (wrote == -1) {
+			if (errno == EINTR) {
+				continue;
+			}
+			write_errno = errno;
+			break;
+		}
+		if (wrote == 0) {
+			break;
+		}
+		n += (size_t) wrote;
+	}
 #else
 	lseek(data->fd, 0, SEEK_SET);
 #ifdef PHP_WIN32
-	{
-		unsigned int to_write = SESS_FILE_BUF_SIZE(ZSTR_LEN(val));
-		char *buf = ZSTR_VAL(val);
-		int wrote;
+	while (n < ZSTR_LEN(val)) {
+		int wrote = _write(data->fd, ZSTR_VAL(val) + n, SESS_FILE_BUF_SIZE(ZSTR_LEN(val) - n));
 
-		do {
-			wrote = _write(data->fd, buf, to_write);
-
-			n += wrote;
-			buf = wrote > -1 ? buf + wrote : 0;
-			to_write = wrote > -1 ? SESS_FILE_BUF_SIZE(ZSTR_LEN(val) - n) : 0;
-
-		} while(wrote > 0);
+		if (wrote == -1) {
+			if (errno == EINTR) {
+				continue;
+			}
+			write_errno = errno;
+			break;
+		}
+		if (wrote == 0) {
+			break;
+		}
+		n += (size_t) wrote;
 	}
 #else
-	n = write(data->fd, ZSTR_VAL(val), ZSTR_LEN(val));
+	while (n < ZSTR_LEN(val)) {
+		ssize_t wrote = write(data->fd, ZSTR_VAL(val) + n, ZSTR_LEN(val) - n);
+
+		if (wrote == -1) {
+			if (errno == EINTR) {
+				continue;
+			}
+			write_errno = errno;
+			break;
+		}
+		if (wrote == 0) {
+			break;
+		}
+		n += (size_t) wrote;
+	}
 #endif
 #endif
 
 	if (n != ZSTR_LEN(val)) {
-		if (n == (size_t)-1) {
-			php_error_docref(NULL, E_WARNING, "Write failed: %s (%d)", strerror(errno), errno);
+		if (write_errno != 0) {
+			php_error_docref(NULL, E_WARNING, "Write failed: %s (%d)", strerror(write_errno), write_errno);
 		} else {
 			php_error_docref(NULL, E_WARNING, "Write wrote less bytes than requested");
 		}

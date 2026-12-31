@@ -6,6 +6,11 @@ PHP                                                                        NEWS
   . Fixed use-after-free when the callback of mb_ereg_replace_callback()
     compiles the same pattern with other options. (Anthony14FR)
 
+- Session:
+  . Fixed the files save handler leaving an empty or partial session file when
+    a write is interrupted or stores fewer bytes than requested.
+    (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 
