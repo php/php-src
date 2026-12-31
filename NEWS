@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- OpenSSL:
+  . Fixed openssl_pkcs7_verify() and openssl_cms_verify() truncating output
+    files when verification fails. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 

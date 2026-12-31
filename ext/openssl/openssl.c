@@ -37,6 +37,7 @@
 #include "ext/standard/php_fopen_wrappers.h"
 #include "ext/standard/md5.h" /* For make_digest_ex() */
 #include "ext/standard/base64.h"
+#include "main/php_open_temporary_file.h"
 #ifdef PHP_WIN32
 # include "win32/winutil.h"
 #endif
@@ -2486,6 +2487,55 @@ PHP_FUNCTION(openssl_pbkdf2)
 
 /* {{{ PKCS7 S/MIME functions */
 
+/* Verified content goes to a temporary file first, so a failed verification leaves the output file alone. */
+static BIO *php_openssl_bio_new_tmp_file(zend_string **path)
+{
+	int fd = php_open_temporary_fd(NULL, "php", path);
+	if (fd == -1) {
+		php_error_docref(NULL, E_WARNING, "Unable to create temporary file");
+		return NULL;
+	}
+	close(fd);
+
+	/* Opened by name because BIO_new_fp() needs OPENSSL_Applink in the executable on Windows. */
+	BIO *bio = BIO_new_file(ZSTR_VAL(*path), "w+b");
+	if (bio == NULL) {
+		php_openssl_store_errors();
+	}
+	return bio;
+}
+
+static void php_openssl_bio_free_tmp_file(BIO *bio, zend_string *path)
+{
+	BIO_free(bio);
+	if (path) {
+		VCWD_UNLINK(ZSTR_VAL(path));
+		zend_string_release_ex(path, false);
+	}
+}
+
+static bool php_openssl_bio_copy_to_file(BIO *from, const char *filename, size_t filename_len, const char *mode)
+{
+	BIO *to = php_openssl_bio_new_file(filename, filename_len, 6, mode);
+	if (to == NULL) {
+		php_error_docref(NULL, E_WARNING, "Signature OK, but cannot open %s for writing", filename);
+		return false;
+	}
+
+	char buf[8192];
+	int len = -1;
+	if (BIO_flush(from) > 0 && BIO_reset(from) == 0) {
+		while ((len = BIO_read(from, buf, sizeof(buf))) > 0 && BIO_write(to, buf, len) == len);
+	}
+	bool ok = len == 0 && BIO_flush(to) > 0;
+	if (!ok) {
+		php_openssl_store_errors();
+		php_error_docref(NULL, E_WARNING, "Failed to write verified data to %s", filename);
+	}
+	BIO_free(to);
+	return ok;
+}
+
 /* {{{ Verifys that the data block is intact, the signer is who they say they are, and returns the CERTs of the signers */
 PHP_FUNCTION(openssl_pkcs7_verify)
 {
@@ -2504,6 +2554,7 @@ PHP_FUNCTION(openssl_pkcs7_verify)
 	size_t signersfilename_len = 0;
 	char * datafilename = NULL;
 	size_t datafilename_len = 0;
+	zend_string *tmpfilename = NULL;
 	char * p7bfilename = NULL;
 	size_t p7bfilename_len = 0;
 
@@ -2544,16 +2595,8 @@ PHP_FUNCTION(openssl_pkcs7_verify)
 		goto clean_exit;
 	}
 	if (datafilename) {
-		dataout = php_openssl_bio_new_file(
-				datafilename, datafilename_len, 6, PHP_OPENSSL_BIO_MODE_W(PKCS7_BINARY));
+		dataout = php_openssl_bio_new_tmp_file(&tmpfilename);
 		if (dataout == NULL) {
-			goto clean_exit;
-		}
-	}
-	if (p7bfilename) {
-		p7bout = php_openssl_bio_new_file(
-				p7bfilename, p7bfilename_len, 7, PHP_OPENSSL_BIO_MODE_W(PKCS7_BINARY));
-		if (p7bout == NULL) {
 			goto clean_exit;
 		}
 	}
@@ -2564,6 +2607,11 @@ PHP_FUNCTION(openssl_pkcs7_verify)
 	if (PKCS7_verify(p7, others, store, datain, dataout, (int)flags)) {
 
 		RETVAL_TRUE;
+
+		if (datafilename && !php_openssl_bio_copy_to_file(
+				dataout, datafilename, datafilename_len, PHP_OPENSSL_BIO_MODE_W(PKCS7_BINARY))) {
+			RETVAL_LONG(-1);
+		}
 
 		if (signersfilename) {
 			BIO *certout;
@@ -2595,11 +2643,18 @@ PHP_FUNCTION(openssl_pkcs7_verify)
 				RETVAL_LONG(-1);
 			}
 
-			if (p7bout) {
-				if (PEM_write_bio_PKCS7(p7bout, p7) == 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to write PKCS7 to file");
-					php_openssl_store_errors();
-					RETVAL_FALSE;
+			if (p7bfilename) {
+				p7bout = php_openssl_bio_new_file(
+						p7bfilename, p7bfilename_len, 7, PHP_OPENSSL_BIO_MODE_W(PKCS7_BINARY));
+				if (p7bout) {
+					if (PEM_write_bio_PKCS7(p7bout, p7) == 0) {
+						php_error_docref(NULL, E_WARNING, "Failed to write PKCS7 to file");
+						php_openssl_store_errors();
+						RETVAL_FALSE;
+					}
+				} else {
+					php_error_docref(NULL, E_WARNING, "Signature OK, but cannot open %s for writing", p7bfilename);
+					RETVAL_LONG(-1);
 				}
 			}
 		}
@@ -2614,7 +2669,7 @@ clean_exit:
 	X509_STORE_free(store);
 	BIO_free(datain);
 	BIO_free(in);
-	BIO_free(dataout);
+	php_openssl_bio_free_tmp_file(dataout, tmpfilename);
 	PKCS7_free(p7);
 	sk_X509_pop_free(others, X509_free);
 }
@@ -3085,6 +3140,7 @@ PHP_FUNCTION(openssl_cms_verify)
 	size_t signersfilename_len = 0;
 	char * datafilename = NULL;
 	size_t datafilename_len = 0;
+	zend_string *tmpfilename = NULL;
 	char * p7bfilename = NULL;
 	size_t p7bfilename_len = 0;
 	char * sigfile = NULL;
@@ -3157,17 +3213,8 @@ PHP_FUNCTION(openssl_cms_verify)
 	}
 
 	if (datafilename) {
-		dataout = php_openssl_bio_new_file(
-				datafilename, datafilename_len, 6, PHP_OPENSSL_BIO_MODE_W(CMS_BINARY));
+		dataout = php_openssl_bio_new_tmp_file(&tmpfilename);
 		if (dataout == NULL) {
-			goto clean_exit;
-		}
-	}
-
-	if (p7bfilename) {
-		p7bout = php_openssl_bio_new_file(
-				p7bfilename, p7bfilename_len, 7, PHP_OPENSSL_BIO_MODE_W(CMS_BINARY));
-		if (p7bout == NULL) {
 			goto clean_exit;
 		}
 	}
@@ -3176,6 +3223,11 @@ PHP_FUNCTION(openssl_cms_verify)
 #endif
 	if (CMS_verify(cms, others, store, datain, dataout, (unsigned int)flags)) {
 		RETVAL_TRUE;
+
+		if (datafilename && !php_openssl_bio_copy_to_file(
+				dataout, datafilename, datafilename_len, PHP_OPENSSL_BIO_MODE_W(CMS_BINARY))) {
+			RETVAL_FALSE;
+		}
 
 		if (signersfilename) {
 			certout = php_openssl_bio_new_file(
@@ -3203,10 +3255,17 @@ PHP_FUNCTION(openssl_cms_verify)
 				RETVAL_FALSE;
 			}
 
-			if (p7bout) {
-				if (PEM_write_bio_CMS(p7bout, cms) == 0) {
-					php_error_docref(NULL, E_WARNING, "Failed to write CMS to file");
-					php_openssl_store_errors();
+			if (p7bfilename) {
+				p7bout = php_openssl_bio_new_file(
+						p7bfilename, p7bfilename_len, 7, PHP_OPENSSL_BIO_MODE_W(CMS_BINARY));
+				if (p7bout) {
+					if (PEM_write_bio_CMS(p7bout, cms) == 0) {
+						php_error_docref(NULL, E_WARNING, "Failed to write CMS to file");
+						php_openssl_store_errors();
+						RETVAL_FALSE;
+					}
+				} else {
+					php_error_docref(NULL, E_WARNING, "Signature OK, but cannot open %s for writing", p7bfilename);
 					RETVAL_FALSE;
 				}
 			}
@@ -3227,7 +3286,7 @@ clean_exit:
 		BIO_free(sigbio);
 	}
 	BIO_free(in);
-	BIO_free(dataout);
+	php_openssl_bio_free_tmp_file(dataout, tmpfilename);
 	BIO_free(certout);
 	if (cms) {
 		CMS_ContentInfo_free(cms);
