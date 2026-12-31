@@ -28,7 +28,7 @@ class Service {
     }
 }
 
-$server = new SoapServer(__DIR__ . '/classmap.wsdl');
+$server = new SoapServer(__DIR__ . '/../classmap.wsdl');
 $server->setClass('Service');
 $server->handle($request);
 echo "Not reached (main)\n";
