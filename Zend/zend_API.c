@@ -2500,7 +2500,7 @@ void zend_reset_request_globals(void)
 	ZEND_HASH_FOREACH_PTR(&module_registry, zend_module_entry *module) {
 		if (module->request_globals_size) {
 #ifdef ZTS
-			void *globals = TSRMG_BULK(*module->globals_id_ptr, void*);
+			void *globals = TSRMG_BULK_STATIC(*module->globals_id_ptr, void*);
 #else
 			void *globals = module->globals_ptr;
 #endif
