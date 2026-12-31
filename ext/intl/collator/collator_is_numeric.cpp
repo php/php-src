@@ -15,6 +15,12 @@
 
 #include "collator_is_numeric.h"
 
+static zend_always_inline bool collator_is_space(UChar c)
+{
+	/* Neither the terminator nor visible ASCII characters are whitespace. */
+	return c != 0 && (c < 0x21 || c > 0x7e) && u_isspace(c);
+}
+
 /* {{{ Taken from PHP6:zend_u_strtod() */
 static double collator_u_strtod(const UChar *nptr, UChar **endptr) /* {{{ */
 {
@@ -22,7 +28,7 @@ static double collator_u_strtod(const UChar *nptr, UChar **endptr) /* {{{ */
 	UChar c = *u;
 	int any = 0;
 
-	while (u_isspace(c)) {
+	while (collator_is_space(c)) {
 		c = *++u;
 	}
 	nstart = u;
@@ -133,7 +139,7 @@ static zend_long collator_u_strtol(const UChar *nptr, UChar **endptr, int base)
 	 */
 	do {
 		c = *s++;
-	} while (u_isspace(c));
+	} while (collator_is_space(c));
 	if (c == 0x2D /*'-'*/) {
 		neg = 1;
 		c = *s++;
@@ -203,7 +209,7 @@ static zend_long collator_u_strtol(const UChar *nptr, UChar **endptr, int base)
 /* Consume (trailing) whitespace just like collator_u_strtol() consumes leading whitespace */
 static zend_always_inline UChar *collator_skip_ws(UChar *end_ptr)
 {
-	while (u_isspace(*end_ptr)) {
+	while (collator_is_space(*end_ptr)) {
 		end_ptr++;
 	}
 	return end_ptr;
