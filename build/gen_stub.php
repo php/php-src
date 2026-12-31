@@ -28,6 +28,7 @@ const PHP_83_VERSION_ID = 80300;
 const PHP_84_VERSION_ID = 80400;
 const PHP_85_VERSION_ID = 80500;
 const PHP_86_VERSION_ID = 80600;
+const PHP_87_VERSION_ID = 80700;
 const ALL_PHP_VERSION_IDS = [
     PHP_70_VERSION_ID,
     PHP_80_VERSION_ID,
@@ -37,6 +38,7 @@ const ALL_PHP_VERSION_IDS = [
     PHP_84_VERSION_ID,
     PHP_85_VERSION_ID,
     PHP_86_VERSION_ID,
+    PHP_87_VERSION_ID,
 ];
 
 // file_put_contents() but with a success message printed after saving
@@ -1675,7 +1677,10 @@ class FuncInfo {
         }
 
         if ($this->isGenerator) {
-            $flags->addForVersionsAbove("ZEND_ACC_GENERATOR", PHP_86_VERSION_ID);
+            // zend_generator_init_native() was added in PHP 8.7. Older engines
+            // do not support internal generators, e.g. observers skip the
+            // begin handler of calls to functions with ZEND_ACC_GENERATOR.
+            $flags->addForVersionsAbove("ZEND_ACC_GENERATOR", PHP_87_VERSION_ID);
         }
 
         return $flags;
@@ -3081,6 +3086,7 @@ class StringBuilder {
         }
         $include = self::PHP_80_KNOWN;
         switch ($minPhp) {
+            case PHP_87_VERSION_ID:
             case PHP_86_VERSION_ID:
                 $include = array_merge($include, self::PHP_86_KNOWN);
                 // Intentional fall through
@@ -4330,6 +4336,7 @@ class FileInfo {
                         "Legacy PHP version must be one of: \"" . PHP_70_VERSION_ID . "\" (PHP 7.0), \"" . PHP_80_VERSION_ID . "\" (PHP 8.0), " .
                         "\"" . PHP_81_VERSION_ID . "\" (PHP 8.1), \"" . PHP_82_VERSION_ID . "\" (PHP 8.2), \"" . PHP_83_VERSION_ID . "\" (PHP 8.3), " .
                         "\"" . PHP_84_VERSION_ID . "\" (PHP 8.4), \"" . PHP_85_VERSION_ID . "\" (PHP 8.5), \"" . PHP_86_VERSION_ID . "\" (PHP 8.6), " .
+                        "\"" . PHP_87_VERSION_ID . "\" (PHP 8.7), " .
                         $tag->value . "\" provided"
                     );
                 }
@@ -4973,6 +4980,9 @@ function parseFunctionLike(
             $tentativeReturnType = array_key_exists('tentative-return-type', $tagMap);
             $supportsCompileTimeEval = array_key_exists('compile-time-eval', $tagMap);
             $forbidDynamicCalls = array_key_exists('forbid-dynamic-calls', $tagMap);
+            // Cannot be derived from the return type: functions such as
+            // ReflectionGenerator::getExecutingGenerator() return a Generator
+            // without being one.
             $isGenerator = array_key_exists('generator', $tagMap);
             $isUndocumentable = $isUndocumentable || array_key_exists('undocumentable', $tagMap);
 

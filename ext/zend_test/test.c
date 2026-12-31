@@ -1772,7 +1772,7 @@ static bool zend_test_native_map_resume(zend_generator *generator, void *data)
 			map->iter = ce->get_iterator(ce, &map->source, 0);
 			if (!map->iter || EG(exception)) {
 				if (!EG(exception)) {
-					zend_throw_error(NULL, "Object of type %s did not create an Iterator", ZSTR_VAL(ce->name));
+					zend_throw_error(NULL, "Object of type %pS did not create an Iterator", ce->name);
 				}
 				return false;
 			}
@@ -1913,6 +1913,9 @@ static const zend_native_generator_funcs zend_test_native_range_funcs = {
 };
 
 typedef struct zend_test_native_context {
+	/* 0: not started, 1: suspended after yielding "ctx", 2: suspended after
+	 * yielding the int the callback returned for an exception thrown in at 1.
+	 * The generator is closed instead of entering any other state. */
 	int state;
 	zend_fcall_info_cache fcc;
 } zend_test_native_context;

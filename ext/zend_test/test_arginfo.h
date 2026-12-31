@@ -808,7 +808,7 @@ static const zend_function_entry ext_functions[] = {
 #endif
 	ZEND_FE(zend_test_is_pcre_bundled, arginfo_zend_test_is_pcre_bundled)
 #if (PHP_VERSION_ID >= 80400)
-#if (PHP_VERSION_ID >= 80600)
+#if (PHP_VERSION_ID >= 80700)
 	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, ZEND_ACC_GENERATOR, NULL, NULL)
 #elif (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, 0, NULL, NULL)
@@ -817,7 +817,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_RAW_FENTRY("zend_test_native_generator_map", zif_zend_test_native_generator_map, arginfo_zend_test_native_generator_map, 0)
 #endif
 #if (PHP_VERSION_ID >= 80400)
-#if (PHP_VERSION_ID >= 80600)
+#if (PHP_VERSION_ID >= 80700)
 	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, ZEND_ACC_GENERATOR, NULL, NULL)
 #elif (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0, NULL, NULL)
@@ -826,7 +826,7 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_RAW_FENTRY("zend_test_native_generator_range", zif_zend_test_native_generator_range, arginfo_zend_test_native_generator_range, 0)
 #endif
 #if (PHP_VERSION_ID >= 80400)
-#if (PHP_VERSION_ID >= 80600)
+#if (PHP_VERSION_ID >= 80700)
 	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, ZEND_ACC_GENERATOR, NULL, NULL)
 #elif (PHP_VERSION_ID >= 80400)
 	ZEND_RAW_FENTRY("zend_test_native_generator_context", zif_zend_test_native_generator_context, arginfo_zend_test_native_generator_context, 0, NULL, NULL)
@@ -920,7 +920,7 @@ static const zend_function_entry class__ZendTestClass_methods[] = {
 	ZEND_ME(_ZendTestClass, is_object, arginfo_class__ZendTestClass_is_object, ZEND_ACC_PUBLIC|ZEND_ACC_STATIC)
 	ZEND_ME(_ZendTestClass, __toString, arginfo_class__ZendTestClass___toString, ZEND_ACC_PUBLIC|ZEND_ACC_DEPRECATED)
 	ZEND_ME(_ZendTestClass, returnsStatic, arginfo_class__ZendTestClass_returnsStatic, ZEND_ACC_PUBLIC)
-#if (PHP_VERSION_ID >= 80600)
+#if (PHP_VERSION_ID >= 80700)
 	ZEND_ME(_ZendTestClass, nativeGeneratorMap, arginfo_class__ZendTestClass_nativeGeneratorMap, ZEND_ACC_PUBLIC|ZEND_ACC_GENERATOR)
 #elif (PHP_VERSION_ID >= 80000)
 	ZEND_ME(_ZendTestClass, nativeGeneratorMap, arginfo_class__ZendTestClass_nativeGeneratorMap, ZEND_ACC_PUBLIC)
