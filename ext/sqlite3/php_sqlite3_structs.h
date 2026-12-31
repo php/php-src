@@ -119,6 +119,7 @@ struct _php_sqlite3_stmt_object  {
 	php_sqlite3_db_object *db_obj;
 
 	bool initialised;
+	unsigned int stepping;
 
 	/* Keep track of the zvals for bound parameters */
 	HashTable *bound_params;
