@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Streams:
+  . Fixed bug GH-22845 (Use-after-free when a user filter stashes its bucket
+    brigade resource). (Klimenok Vadim, Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 

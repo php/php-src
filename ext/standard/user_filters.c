@@ -149,7 +149,8 @@ static php_stream_filter_status_t userfilter_filter(
 	zval func_name;
 	zval retval;
 	zval args[4];
-	int call_result;
+	int call_result = FAILURE;
+	bool bailout = false;
 
 	/* the userfilter object probably doesn't exist anymore */
 	if (CG(unclean_shutdown)) {
@@ -216,13 +217,21 @@ static php_stream_filter_status_t userfilter_filter(
 
 	ZVAL_BOOL(&args[3], flags & PSFS_FLAG_FLUSH_CLOSE);
 
-	call_result = call_user_function(NULL,
-			obj,
-			&func_name,
-			&retval,
-			4, args);
+	zend_try {
+		call_result = call_user_function(NULL,
+				obj,
+				&func_name,
+				&retval,
+				4, args);
+	} zend_catch {
+		bailout = true;
+	} zend_end_try();
 
 	zval_ptr_dtor(&func_name);
+
+	if (bailout) {
+		goto cleanup;
+	}
 
 	if (call_result == SUCCESS && Z_TYPE(retval) != IS_UNDEF) {
 		convert_to_long(&retval);
@@ -264,7 +273,11 @@ static php_stream_filter_status_t userfilter_filter(
 		zend_update_property_null(Z_OBJCE_P(obj), Z_OBJ_P(obj), ZSTR_VAL(stream_name), ZSTR_LEN(stream_name));
 	}
 
+cleanup:
 	zend_string_release(stream_name);
+
+	zend_list_close(Z_RES(args[1]));
+	zend_list_close(Z_RES(args[0]));
 
 	zval_ptr_dtor(&args[3]);
 	zval_ptr_dtor(&args[2]);
@@ -273,6 +286,10 @@ static php_stream_filter_status_t userfilter_filter(
 
 	stream->flags &= ~PHP_STREAM_FLAG_NO_FCLOSE;
 	stream->flags |= orig_no_fclose;
+
+	if (bailout) {
+		zend_bailout();
+	}
 
 	return ret;
 }
