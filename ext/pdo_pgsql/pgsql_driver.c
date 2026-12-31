@@ -547,9 +547,15 @@ static int pdo_pgsql_get_attribute(pdo_dbh_t *dbh, zend_long attr, zval *return_
 			break;
 		}
 
-		case PDO_ATTR_SERVER_VERSION:
-			ZVAL_STRING(return_value, (char*)PQparameterStatus(H->server, "server_version"));
+		case PDO_ATTR_SERVER_VERSION: {
+			const char *server_version = PQparameterStatus(H->server, "server_version");
+			if (server_version) {
+				ZVAL_STRING(return_value, server_version);
+			} else {
+				ZVAL_NULL(return_value);
+			}
 			break;
+		}
 
 		case PDO_ATTR_CONNECTION_STATUS:
 			switch (PQstatus(H->server)) {

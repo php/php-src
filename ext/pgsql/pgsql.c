@@ -775,8 +775,7 @@ static void php_pgsql_do_connect(INTERNAL_FUNCTION_PARAMETERS, int persistent)
 				}
 			}
 			pgsql = (PGconn *) le->ptr;
-			/* consider to use php_version_compare() here */
-			if (zend_strtod(PQparameterStatus(pgsql, "server_version"), NULL) >= 7.2) {
+			if (PQserverVersion(pgsql) >= 70200) {
 				pg_result = PQexec(pgsql, "RESET ALL;");
 				PQclear(pg_result);
 			}
@@ -4347,20 +4346,21 @@ PHP_FUNCTION(pg_get_notify)
 		/* no notify message */
 		RETURN_FALSE;
 	}
+	/* PQserverVersion() returns 0 once the server has closed the connection. */
+	const char *server_version = PQparameterStatus(pgsql, "server_version");
+	bool has_payload = server_version && zend_strtod(server_version, NULL) >= 9.0;
 	array_init(return_value);
 	if (result_type & PGSQL_NUM) {
 		add_index_string(return_value, 0, pgsql_notify->relname);
 		add_index_long(return_value, 1, pgsql_notify->be_pid);
-		/* consider to use php_version_compare() here */
-		if (zend_strtod(PQparameterStatus(pgsql, "server_version"), NULL) >= 9.0) {
+		if (has_payload) {
 			add_index_string(return_value, 2, pgsql_notify->extra);
 		}
 	}
 	if (result_type & PGSQL_ASSOC) {
 		add_assoc_string(return_value, "message", pgsql_notify->relname);
 		add_assoc_long(return_value, "pid", pgsql_notify->be_pid);
-		/* consider to use php_version_compare() here */
-		if (zend_strtod(PQparameterStatus(pgsql, "server_version"), NULL) >= 9.0) {
+		if (has_payload) {
 			add_assoc_string(return_value, "payload", pgsql_notify->extra);
 		}
 	}
