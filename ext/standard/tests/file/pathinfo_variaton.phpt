@@ -27,10 +27,7 @@ $paths = array (
   1234,
   -1234,
   2.3456,
-
-  /* pathname as boolean */
-  TRUE,
-  FALSE,
+  "1",
 
   /* pathname as an array */
   "./array(1, 2)",
@@ -143,42 +140,44 @@ string(1) "1"
 string(0) ""
 string(1) "1"
 -- Iteration 6 --
-array(2) {
+array(3) {
+  ["dirname"]=>
+  string(1) "."
   ["basename"]=>
-  string(0) ""
+  string(11) "array(1, 2)"
   ["filename"]=>
-  string(0) ""
+  string(11) "array(1, 2)"
 }
+string(1) "."
+string(11) "array(1, 2)"
 string(0) ""
-string(0) ""
-string(0) ""
-string(0) ""
+string(11) "array(1, 2)"
 -- Iteration 7 --
 array(3) {
   ["dirname"]=>
   string(1) "."
   ["basename"]=>
-  string(11) "array(1, 2)"
+  string(21) "array( array(), null)"
   ["filename"]=>
-  string(11) "array(1, 2)"
+  string(21) "array( array(), null)"
 }
 string(1) "."
-string(11) "array(1, 2)"
+string(21) "array( array(), null)"
 string(0) ""
-string(11) "array(1, 2)"
+string(21) "array( array(), null)"
 -- Iteration 8 --
 array(3) {
   ["dirname"]=>
   string(1) "."
   ["basename"]=>
-  string(21) "array( array(), null)"
+  string(1) " "
   ["filename"]=>
-  string(21) "array( array(), null)"
+  string(1) " "
 }
 string(1) "."
-string(21) "array( array(), null)"
+string(1) " "
 string(0) ""
-string(21) "array( array(), null)"
+string(1) " "
 -- Iteration 9 --
 array(3) {
   ["dirname"]=>
@@ -193,18 +192,16 @@ string(1) " "
 string(0) ""
 string(1) " "
 -- Iteration 10 --
-array(3) {
-  ["dirname"]=>
-  string(1) "."
+array(2) {
   ["basename"]=>
-  string(1) " "
+  string(0) ""
   ["filename"]=>
-  string(1) " "
+  string(0) ""
 }
-string(1) "."
-string(1) " "
 string(0) ""
-string(1) " "
+string(0) ""
+string(0) ""
+string(0) ""
 -- Iteration 11 --
 array(2) {
   ["basename"]=>
@@ -217,17 +214,6 @@ string(0) ""
 string(0) ""
 string(0) ""
 -- Iteration 12 --
-array(2) {
-  ["basename"]=>
-  string(0) ""
-  ["filename"]=>
-  string(0) ""
-}
-string(0) ""
-string(0) ""
-string(0) ""
-string(0) ""
--- Iteration 13 --
 array(4) {
   ["dirname"]=>
   string(1) "."
@@ -242,7 +228,7 @@ string(1) "."
 string(11) "www.foo.com"
 string(3) "com"
 string(7) "www.foo"
--- Iteration 14 --
+-- Iteration 13 --
 array(4) {
   ["dirname"]=>
   string(17) "/var/html/testdir"
@@ -257,7 +243,7 @@ string(17) "/var/html/testdir"
 string(12) "example.html"
 string(4) "html"
 string(7) "example"
--- Iteration 15 --
+-- Iteration 14 --
 array(3) {
   ["dirname"]=>
   string(12) "/testdir/foo"
@@ -270,7 +256,7 @@ string(12) "/testdir/foo"
 string(4) "test"
 string(0) ""
 string(4) "test"
--- Iteration 16 --
+-- Iteration 15 --
 array(4) {
   ["dirname"]=>
   string(4) "/foo"
@@ -285,7 +271,7 @@ string(4) "/foo"
 string(12) "symlink.link"
 string(4) "link"
 string(7) "symlink"
--- Iteration 17 --
+-- Iteration 16 --
 array(3) {
   ["dirname"]=>
   string(1) "."
@@ -298,7 +284,7 @@ string(1) "."
 string(5) "12345"
 string(0) ""
 string(5) "12345"
--- Iteration 18 --
+-- Iteration 17 --
 array(4) {
   ["dirname"]=>
   string(1) "."
@@ -313,7 +299,7 @@ string(1) "."
 string(15) "www.example.com"
 string(3) "com"
 string(11) "www.example"
--- Iteration 19 --
+-- Iteration 18 --
 array(3) {
   ["dirname"]=>
   string(12) "/testdir/foo"
@@ -326,7 +312,7 @@ string(12) "/testdir/foo"
 string(4) "test"
 string(0) ""
 string(4) "test"
--- Iteration 20 --
+-- Iteration 19 --
 array(4) {
   ["dirname"]=>
   string(6) "../foo"
@@ -341,7 +327,7 @@ string(6) "../foo"
 string(9) "test.link"
 string(4) "link"
 string(4) "test"
--- Iteration 21 --
+-- Iteration 20 --
 array(4) {
   ["dirname"]=>
   string(76) "./test/work/scratch/mydir/yourdir/ourdir/test1/test2/test3/test4/test5/test6"
@@ -356,7 +342,7 @@ string(76) "./test/work/scratch/mydir/yourdir/ourdir/test1/test2/test3/test4/tes
 string(8) "test.tmp"
 string(3) "tmp"
 string(4) "test"
--- Iteration 22 --
+-- Iteration 21 --
 array(4) {
   ["dirname"]=>
   string(1) "."

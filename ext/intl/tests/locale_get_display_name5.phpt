@@ -90,7 +90,7 @@ function ut_main()
         foreach( $disp_locales as $disp_locale )
         {
             $scr = ut_loc_get_display_name( $locale ,$disp_locale );
-        $scr = str_replace(array('(', ')'), '#', $scr);
+        $scr = $scr === false ? 'false' : str_replace(array('(', ')'), '#', $scr);
             $res_str .= "disp_locale=$disp_locale :  display_name=$scr";
             $res_str .= "\n";
         }
@@ -162,9 +162,9 @@ disp_locale=fr :  display_name=slovène #Italie, dialecte de Resia, [Dd]evise=eu
 disp_locale=de :  display_name=Slowenisch #Italien, (ROZAJ|Resianisch), Währung=Euro#
 -----------------
 locale='uk-ua_CALIFORNIA@currency=;currency=GRN'
-disp_locale=en :  display_name=
-disp_locale=fr :  display_name=
-disp_locale=de :  display_name=
+disp_locale=en :  display_name=false
+disp_locale=fr :  display_name=false
+disp_locale=de :  display_name=false
 -----------------
 locale='root'
 disp_locale=en :  display_name=Root

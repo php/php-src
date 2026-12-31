@@ -112,7 +112,7 @@ if (defined('MYSQLI_DEBUG_TRACE_ENABLED') && !MYSQLI_DEBUG_TRACE_ENABLED)
 
     // omitting t
     $trace = try_control_string($link, 'n:O,' . $trace_file, $trace_file, 80);
-    $lines = explode("\n", $trace);
+    $lines = $trace === false ? [] : explode("\n", $trace);
     foreach ($lines as $line) {
         $line = trim($line);
         if (preg_match("@^[|\s]*>[\w]+@ism", $line, $matches)) {

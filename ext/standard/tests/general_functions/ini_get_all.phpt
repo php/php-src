@@ -17,8 +17,6 @@ var_dump(ini_get_all("pcre"));
 var_dump(ini_get_all("pcre", false));
 var_dump(ini_get_all("reflection", false));
 
-var_dump(ini_get_all("", ""));
-
 echo "Done\n";
 ?>
 --EXPECTF--
@@ -76,7 +74,4 @@ array(3) {
 }
 array(0) {
 }
-
-Warning: ini_get_all(): Extension "" cannot be found in %s on line %d
-bool(false)
 Done

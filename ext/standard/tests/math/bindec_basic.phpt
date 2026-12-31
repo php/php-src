@@ -24,8 +24,8 @@ $values = array(111000111,
                 31.1013e5,
                 0x111ABC,
                 011237,
-                true,
-                false,
+                "1",
+                "",
                 );
 
 for ($i = 0; $i < count($values); $i++) {

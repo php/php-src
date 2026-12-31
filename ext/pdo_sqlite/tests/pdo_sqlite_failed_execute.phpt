@@ -28,17 +28,20 @@ $db->sqliteCreateFunction('fail_execute', function (bool $fail): string {
     return 'first';
 });
 $stmt = $db->prepare('SELECT fail_execute(?) AS value UNION ALL SELECT 2');
-$stmt->execute([false]);
+$stmt->bindValue(1, false, PDO::PARAM_BOOL);
+$stmt->execute();
 var_dump($stmt->fetchColumn());
 
 try {
-    $stmt->execute([true]);
+    $stmt->bindValue(1, true, PDO::PARAM_BOOL);
+    $stmt->execute();
 } catch (RuntimeException $e) {
     echo $e::class, ': ', $e->getMessage(), PHP_EOL;
 }
 var_dump($stmt->fetchColumn());
 
-$stmt->execute([false]);
+$stmt->bindValue(1, false, PDO::PARAM_BOOL);
+$stmt->execute();
 var_dump($stmt->fetchAll(PDO::FETCH_COLUMN));
 
 $db->exec('CREATE TABLE failed_execute (value INTEGER UNIQUE)');

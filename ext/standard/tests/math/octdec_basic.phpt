@@ -20,8 +20,8 @@ $values = array(01234567,
                 '12345',
                 31101.3,
                 31.1013e5,
-                true,
-                false,
+                "1",
+                "",
                 );
 
 for ($i = 0; $i < count($values); $i++) {

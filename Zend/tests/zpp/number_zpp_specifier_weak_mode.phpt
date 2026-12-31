@@ -72,22 +72,54 @@ Deprecated: zend_number_slow_zpp(): Passing null to parameter #1 ($param) of typ
 int(0)
 NULL
 Using false:
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
+
+Deprecated: Implicit conversion from false to int in %s on line %d
 int(0)
 Using true:
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
+
+Deprecated: Implicit conversion from true to int in %s on line %d
 int(1)
 Using 42:
 int(42)

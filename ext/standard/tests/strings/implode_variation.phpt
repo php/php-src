@@ -33,8 +33,7 @@ $pieces = array(
 );
 $glues = array(
   "TRUE",
-  true,
-  false,
+  "1",
   array("key1", "key2"),
   "",
   " ",
@@ -183,18 +182,16 @@ string(59) "2TRUE0TRUE-639TRUE1TRUEPHPTRUETRUETRUE TRUEstring%0with%0...%0"
 -- Iteration 2 --
 string(35) "2101-639111PHP111 1string%0with%0...%0"
 -- Iteration 3 --
-string(27) "20-6391PHP string%0with%0...%0"
--- Iteration 4 --
 TypeError: implode(): Argument #1 ($separator) must be of type string, array given
--- Iteration 5 --
+-- Iteration 4 --
 string(27) "20-6391PHP string%0with%0...%0"
--- Iteration 6 --
+-- Iteration 5 --
 string(35) "2 0 -639 1 PHP     string%0with%0...%0"
--- Iteration 7 --
+-- Iteration 6 --
 string(139) "2string%0between0string%0between-639string%0between1string%0betweenPHPstring%0betweenstring%0betweenstring%0between string%0betweenstring%0with%0...%0"
--- Iteration 8 --
+-- Iteration 7 --
 string(35) "2000-639010PHP000 0string%0with%0...%0"
--- Iteration 9 --
+-- Iteration 8 --
 string(43) "2\00\0-639\01\0PHP\0\0\0 \0string%0with%0...%0"
 
 *** Testing implode() on empty string ***

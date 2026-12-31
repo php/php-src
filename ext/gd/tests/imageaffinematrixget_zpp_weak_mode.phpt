@@ -45,8 +45,12 @@ null:
 Deprecated: imageaffinematrixget(): Passing null to parameter #2 ($options) of type array|float is deprecated in %s on line %d
 accepted
 false:
+
+Deprecated: Implicit conversion from false to float in %s on line %d
 accepted
 true:
+
+Deprecated: Implicit conversion from true to float in %s on line %d
 accepted
 int:
 accepted

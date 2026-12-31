@@ -18,7 +18,7 @@ class MySessionHandler implements SessionHandlerInterface, SessionIdInterface, S
 
     public function gc($maxlifetime): int|false
     {
-        return true;
+        return 0;
     }
 
     public function open($save_path, $session_name): bool

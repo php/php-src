@@ -24,8 +24,7 @@ $file_path = realpath($file_path);
 $names_arr = array(
     /* Valid args (casting)*/
     -1,
-    TRUE,
-    FALSE,
+    "1",
     "",
     " ",
     "\0",
@@ -45,7 +44,6 @@ $res_arr = array(
     true,
     true,
     true,
-    true,
     false,
 
     /* prefix with path separator of a non existing directory*/
@@ -59,6 +57,10 @@ for( $i=0; $i<count($names_arr); $i++ ) {
         $file_name = tempnam($file_path, $names_arr[$i]);
     } catch (Error $e) {
         echo $e->getMessage(), "\n";
+        continue;
+    }
+    if ($file_name === false) {
+        echo "tempnam() returned false\n";
         continue;
     }
 
@@ -95,17 +97,14 @@ OK
 -- Iteration 2 --
 OK
 -- Iteration 3 --
-OK
--- Iteration 4 --
 
 Notice: tempnam(): file created in the system's temporary directory in %stempnam_variation3-win32.php on line %d
-Failed, not created in the correct directory %s vs %s
-0
--- Iteration 5 --
+tempnam() returned false
+-- Iteration 4 --
 tempnam(): Argument #2 ($prefix) must not contain any null bytes
--- Iteration 6 --
+-- Iteration 5 --
 tempnam(): Argument #2 ($prefix) must be of type string, array given
--- Iteration 7 --
+-- Iteration 6 --
 OK
--- Iteration 8 --
+-- Iteration 7 --
 OK

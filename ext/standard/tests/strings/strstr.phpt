@@ -38,11 +38,10 @@ $needles = array(
   "NULL",
   "0",
   0,
-  TRUE,
   "TRUE",
   "1",
   1,
-  FALSE,
+  "",
   "FALSE",
   " ",
   "     ",
@@ -130,7 +129,7 @@ var_dump( strstr("Hello, worldS", "{$needle}S") );  // works
 
 echo "\n*** Testing error conditions ***";
 var_dump( strstr($string, ""));
-var_dump( strstr("a", "b", "c") );  // args > expected
+var_dump( strstr("a", "b", true) );
 
 ?>
 
@@ -225,12 +224,12 @@ string(73) "012033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 abcd$:Hello world"
 
 -- Iteration 15 --
-string(72) "12033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
+string(49) "TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
 -- Iteration 16 --
-string(49) "TRUE FALSE%0 abcd\xxyz %00 octal
+string(72) "12033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
@@ -240,52 +239,47 @@ string(72) "12033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 abcd$:Hello world"
 
 -- Iteration 18 --
-string(72) "12033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
-
-abcd$:Hello world"
-
--- Iteration 19 --
 string(85) "Hello world,012033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 20 --
+-- Iteration 19 --
 string(44) "FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 21 --
+-- Iteration 20 --
 string(80) " world,012033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 22 --
+-- Iteration 21 --
 string(59) "     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 23 --
+-- Iteration 22 --
 string(36) "bcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 24 --
+-- Iteration 23 --
 bool(false)
 
--- Iteration 25 --
+-- Iteration 24 --
 string(19) "
 
 abcd$:Hello world"
 
--- Iteration 26 --
+-- Iteration 25 --
 string(72) "12033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"
 
--- Iteration 27 --
+-- Iteration 26 --
 bool(false)
 
--- Iteration 28 --
+-- Iteration 27 --
 string(85) "Hello world,012033 -3.3445     NULL TRUE FALSE%0 abcd\xxyz %00 octal
 
 abcd$:Hello world"

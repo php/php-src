@@ -13,8 +13,8 @@ $values = array(23,
                 "23",
                 "23.45",
                 "2.345e1",
-                true,
-                false);
+                1.0,
+                0.0);
 
 echo "\n LOG tests...no base\n";
 for ($i = 0; $i < count($values); $i++) {

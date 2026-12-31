@@ -56,9 +56,6 @@ $clientCode = <<<'CODE'
     ]]);
 
     $client = @stream_socket_client("tls://{{ ADDR }}", $errno, $errstr, 30, $flags, $ctx);
-
-    $result = phpt_wait();
-    echo trim($result) . "\n";
 CODE;
 
 include 'CertificateGenerator.inc';

@@ -29,10 +29,18 @@ Deprecated: zend_string_or_object(): Passing null to parameter #1 ($param) of ty
 string(0) ""
 NULL
 Using false:
+
+Deprecated: Implicit conversion from false to string in %s on line %d
 string(0) ""
+
+Deprecated: Implicit conversion from false to string in %s on line %d
 string(0) ""
 Using true:
+
+Deprecated: Implicit conversion from true to string in %s on line %d
 string(1) "1"
+
+Deprecated: Implicit conversion from true to string in %s on line %d
 string(1) "1"
 Using 42:
 string(2) "42"
