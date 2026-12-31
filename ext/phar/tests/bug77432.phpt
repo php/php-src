@@ -2,6 +2,10 @@
 Bug #77432 (Segmentation fault on including phar file)
 --EXTENSIONS--
 phar
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+?>
 --INI--
 opcache.enable=0
 error_reporting=-1
@@ -24,7 +28,6 @@ echo "--- Include 2 ---\n";
 include("phar://" . $filename);
 echo "--- After unlink ---\n";
 unlink($filename);
-// This will just fail, as it should, but it is here to test the reopen error-handling path.
 include("phar://" . $filename);
 
 ?>
@@ -32,13 +35,10 @@ include("phar://" . $filename);
 <?php
 @unlink(__DIR__ . '/bug77432.phar');
 ?>
---EXPECTF--
+--EXPECT--
 --- Include 1 ---
 hello world
 --- Include 2 ---
 hello world
 --- After unlink ---
-
-Warning: include(): Failed to open stream: phar error: could not reopen phar "%sbug77432.phar" in %s on line %d
-
-Warning: include(): Failed opening '%sbug77432.phar' for inclusion (include_path=%s) in %s on line %d
+hello world

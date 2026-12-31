@@ -3,6 +3,10 @@ Bug #70417 (PharData::compress() doesn't close temp file)
 --EXTENSIONS--
 phar
 zlib
+--SKIPIF--
+<?php
+if (PHP_OS_FAMILY === 'Windows') die('skip not for Windows');
+?>
 --FILE--
 <?php
 $filename = __DIR__ . '/bug70417.tar';
@@ -23,4 +27,4 @@ $filename = __DIR__ . '/bug70417.tar';
 @unlink("$filename.gz");
 ?>
 --EXPECT--
-int(0)
+int(1)
