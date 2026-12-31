@@ -239,10 +239,13 @@ PHPAPI int TSendMail(const char *host, int *error, char **error_message,
 
 			found = 1;
 
-			/* Real offset is memaddress from the original headers + difference of
-			 * string found in the lowercase headers + 5 characters to jump over
+			/* headers_lc is a lowercased copy of headers_trim, not of the
+			 * original headers: php_win32_mail_trim_header() turns every bare
+			 * "\r" or "\n" into "\r\n", so offsets of the former do not match
+			 * the latter. Take the value from headers_trim (to keep its case)
+			 * at the offset found in headers_lc, + 5 characters to jump over
 			 * the from: */
-			pos1 = headers + (pos1 - lookup) + 5;
+			pos1 = ZSTR_VAL(headers_trim) + (pos1 - ZSTR_VAL(headers_lc)) + 5;
 			if (NULL == (pos2 = strstr(pos1, "\r\n"))) {
 				RPath = estrndup(pos1, strlen(pos1));
 			} else {
