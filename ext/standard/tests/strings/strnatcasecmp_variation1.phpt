@@ -30,7 +30,7 @@ function str_dump($a, $b) {
 
 echo "*** Testing strnatcasecmp() : variation ***\n";
 
-str_dump('0', false);
+str_dump('0', '');
 str_dump('fooBar', '');
 str_dump('', -1);
 str_dump("Hello\0world", "Helloworld");

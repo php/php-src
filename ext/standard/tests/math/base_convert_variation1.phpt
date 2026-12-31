@@ -25,17 +25,11 @@ $inputs = array(
        1.234567E-2,
        .5,
 
-       // boolean data
-/*13*/ true,
-       false,
-       TRUE,
-       FALSE,
-
        // empty data
-/*17*/ "",
+/*13*/ "",
        '',
        // string data
-/*20*/ "abcxyz",
+/*16*/ "abcxyz",
        'abcxyz',
        $heredoc,
 );
@@ -86,28 +80,16 @@ Exception: Invalid characters passed for attempted conversion
 Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 11 --
-string(1) "1"
+string(1) "0"
 
 -- Iteration 12 --
 string(1) "0"
 
 -- Iteration 13 --
-string(1) "1"
+Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 14 --
-string(1) "0"
+Exception: Invalid characters passed for attempted conversion
 
 -- Iteration 15 --
-string(1) "0"
-
--- Iteration 16 --
-string(1) "0"
-
--- Iteration 17 --
-Exception: Invalid characters passed for attempted conversion
-
--- Iteration 18 --
-Exception: Invalid characters passed for attempted conversion
-
--- Iteration 19 --
 Exception: Invalid characters passed for attempted conversion

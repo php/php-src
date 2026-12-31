@@ -13,7 +13,7 @@ var_dump( trim($null_var) );
 
 /* second argument charlist as empty - does not trim any white spaces */
 var_dump( trim("\ttesting trim", "") );
-var_dump( trim("\ttesting trim  ", true) );
+var_dump( trim("\ttesting trim  ", "1") );
 
 /* Use of class and objects */
 echo "\n*** Testing with OBJECTS ***\n";

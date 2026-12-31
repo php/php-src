@@ -22,14 +22,8 @@ $inputs = [
        // float data
 /* 7*/ 12.3456789000e10,
 
-       // boolean data
-/* 8*/ true,
-       false,
-       TRUE,
-       FALSE,
-
        // empty data
-/*12*/ "",
+/* 8*/ "",
        '',
 ];
 
@@ -70,19 +64,7 @@ decoct(): Argument #1 ($num) must be of type int, float given
 decoct(): Argument #1 ($num) must be of type int, float given
 
 -- Iteration 8 --
-string(1) "1"
-
--- Iteration 9 --
-string(1) "0"
-
--- Iteration 10 --
-string(1) "1"
-
--- Iteration 11 --
-string(1) "0"
-
--- Iteration 12 --
 decoct(): Argument #1 ($num) must be of type int, string given
 
--- Iteration 13 --
+-- Iteration 9 --
 decoct(): Argument #1 ($num) must be of type int, string given

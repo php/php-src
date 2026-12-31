@@ -37,11 +37,6 @@ try {
     echo $e::class, ': ', $e->getMessage(), "\n";
 }
 try {
-    var_dump($rc->getMethod(true));
-} catch (Throwable $e) {
-    echo $e::class, ': ', $e->getMessage(), "\n";
-}
-try {
     var_dump($rc->getMethod(array(1,2,3)));
 } catch (Throwable $e) {
     echo $e::class, ': ', $e->getMessage(), "\n";
@@ -63,6 +58,5 @@ Deprecated: ReflectionClass::getMethod(): Passing null to parameter #1 ($name) o
 ReflectionException: Method C::() does not exist
 ReflectionException: Method C::1() does not exist
 ReflectionException: Method C::1.5() does not exist
-ReflectionException: Method C::1() does not exist
 TypeError: ReflectionClass::getMethod(): Argument #1 ($name) must be of type string, array given
 TypeError: ReflectionClass::getMethod(): Argument #1 ($name) must be of type string, C given

@@ -35,7 +35,7 @@ $patterns = array (
   '$file_path/glob_variation私はガラスを食べられます/wonder5',
   "$file_path/glob_variation私はガラスを食べられます/?wonder?",
   "$file_path/glob_variation私はガラスを食べられます/wonder?",
-  TRUE  // boolean true
+  "1"  // boolean true
 );
 $counter = 1;
 /* loop through $patterns to match each $pattern with the files created

@@ -12,9 +12,6 @@ $inputs = [
 	255,
 	// float values
 	10.5,
-	// bool values
-	true,
-	false,
 ];
 
 // loop through with each element of the $inputs array to test chr() function
@@ -38,7 +35,3 @@ string(2) "ff"
 
 Deprecated: Implicit conversion from float 10.5 to int loses precision in %s on line %d
 string(2) "0a"
--- Iteration 5 --
-string(2) "01"
--- Iteration 6 --
-string(2) "00"

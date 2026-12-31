@@ -23,7 +23,8 @@ $variation_array = array(
   'string DQ' => "string",
   'string SQ' => 'string',
   'mixed case string' => "sTrInG",
-  'heredoc' => $heredoc
+  'heredoc' => $heredoc,
+  'empty string' => ''
   );
 
 
@@ -33,6 +34,7 @@ foreach ( $variation_array as $var ) {
 ?>
 --EXPECT--
 *** Test substituting argument 1 with unknown string values ***
+bool(false)
 bool(false)
 bool(false)
 bool(false)

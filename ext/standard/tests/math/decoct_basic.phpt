@@ -12,8 +12,8 @@ $values = array(10,
                 "3.9505e3",
                 "039",
                 "0x5F",
-                true,
-                false,
+                1,
+                0,
                 );
 
 foreach ($values as $value) {
