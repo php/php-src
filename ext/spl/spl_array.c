@@ -1486,6 +1486,11 @@ PHP_METHOD(ArrayObject, __unserialize)
 		RETURN_THROWS();
 	}
 
+	if (intern->nApplyCount > 0) {
+		zend_throw_error(NULL, "Modification of ArrayObject during sorting is prohibited");
+		RETURN_THROWS();
+	}
+
 	flags = Z_LVAL_P(flags_zv);
 	intern->ar_flags &= ~SPL_ARRAY_CLONE_MASK;
 	intern->ar_flags |= flags & SPL_ARRAY_CLONE_MASK;
