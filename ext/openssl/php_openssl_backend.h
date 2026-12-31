@@ -312,6 +312,19 @@ struct php_openssl_pem_password {
 EVP_PKEY *php_openssl_pkey_from_zval(
 		zval *val, int public_key, char *passphrase, size_t passphrase_len, uint32_t arg_num);
 EVP_PKEY *php_openssl_generate_private_key(struct php_x509_request * req);
+
+static inline bool php_openssl_is_pkcs11_uri(const char *str, size_t len)
+{
+	return len >= sizeof("pkcs11:") - 1 && strncasecmp(str, "pkcs11:", sizeof("pkcs11:") - 1) == 0;
+}
+
+X509 *php_openssl_pkcs11_load_x509(
+		const char *uri, size_t uri_len, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream);
+EVP_PKEY *php_openssl_pkcs11_load_pkey(
+		const char *uri, size_t uri_len, bool public_key, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream);
+
 void php_openssl_add_bn_to_array(zval *ary, const BIGNUM *bn, const char *name);
 
 void php_openssl_add_bn_to_array(zval *ary, const BIGNUM *bn, const char *name);

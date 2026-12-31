@@ -762,6 +762,31 @@ EVP_PKEY *php_openssl_pem_read_bio_private_key(BIO *in, pem_password_cb *cb, voi
 	return PEM_read_bio_PrivateKey(in, NULL, cb, u);
 }
 
+static void php_openssl_pkcs11_not_supported(php_stream *stream)
+{
+	if (stream != NULL) {
+		php_stream_warn(stream, NotImplemented, "PKCS#11 URIs require OpenSSL 3.0 or later");
+	} else {
+		php_error_docref(NULL, E_WARNING, "PKCS#11 URIs require OpenSSL 3.0 or later");
+	}
+}
+
+X509 *php_openssl_pkcs11_load_x509(
+		const char *uri, size_t uri_len, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream)
+{
+	php_openssl_pkcs11_not_supported(stream);
+	return NULL;
+}
+
+EVP_PKEY *php_openssl_pkcs11_load_pkey(
+		const char *uri, size_t uri_len, bool public_key, char *pin, size_t pin_len, uint32_t arg_num,
+		php_stream *stream)
+{
+	php_openssl_pkcs11_not_supported(stream);
+	return NULL;
+}
+
 PKCS7 *php_openssl_pem_read_bio_pkcs7(BIO *in)
 {
 	return PEM_read_bio_PKCS7(in, NULL, NULL, NULL);
