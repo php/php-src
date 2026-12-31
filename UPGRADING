@@ -216,7 +216,7 @@ PHP 8.7 UPGRADE NOTES
   . opcache_compile_file() has a new optional $declare parameter. With
     $declare: false the file is only cached: its functions and classes are not
     declared, the file is not marked as included, and false is returned if it
-    cannot be cached. Preloading ignores the parameter.
+    cannot be cached. Passing false during preloading throws a ValueError.
 
 - Sockets:
   . socket_accept() now records a failure on the listening socket, so that

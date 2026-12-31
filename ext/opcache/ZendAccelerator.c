@@ -132,6 +132,7 @@ static zend_class_entry* (*accelerator_orig_inheritance_cache_get)(zend_class_en
 static zend_class_entry* (*accelerator_orig_inheritance_cache_add)(zend_class_entry *ce, zend_class_entry *proto, zend_class_entry *parent, zend_class_entry **traits_and_interfaces, HashTable *dependencies);
 static zend_result (*accelerator_orig_zend_stream_open_function)(zend_file_handle *handle );
 static zend_string *(*accelerator_orig_zend_resolve_path)(zend_string *filename);
+static void (*accelerator_orig_error_cb)(int type, zend_string *error_filename, const uint32_t error_lineno, zend_string *message);
 static zif_handler orig_chdir = NULL;
 static ZEND_INI_MH((*orig_include_path_on_modify)) = NULL;
 static zend_result (*orig_post_startup_cb)(void);
@@ -1929,8 +1930,9 @@ static zend_op_array *load_script(zend_persistent_script *persistent_script, boo
 }
 
 /* Compile against internal functions only, so that a function the request has already declared does
- * not conflict with one in the script. */
-static HashTable *isolate_function_table(HashTable *function_table)
+ * not conflict with one in the script. User code must not run until restore_function_table(): the
+ * caller disables GC, non-fatal errors are recorded, and accel_error_cb() handles fatal ones. */
+static void isolate_function_table(HashTable *function_table)
 {
 	HashTable *orig_function_table = CG(function_table);
 	zend_string *name;
@@ -1944,14 +1946,16 @@ static HashTable *isolate_function_table(HashTable *function_table)
 		}
 	} ZEND_HASH_FOREACH_END();
 
+	ZCG(request_function_table) = orig_function_table;
 	CG(function_table) = EG(function_table) = function_table;
-	return orig_function_table;
 }
 
-static void restore_function_table(HashTable *orig_function_table)
+static void restore_function_table(HashTable *orig_function_table, HashTable *function_table)
 {
-	HashTable *function_table = CG(function_table);
 	zval *zv;
+
+	ZCG(request_function_table) = NULL;
+	CG(function_table) = EG(function_table) = orig_function_table;
 
 	/* A failed compilation leaves its functions behind. */
 	ZEND_HASH_MAP_REVERSE_FOREACH_VAL(function_table, zv) {
@@ -1961,8 +1965,24 @@ static void restore_function_table(HashTable *orig_function_table)
 		zend_function_dtor(zv);
 	} ZEND_HASH_FOREACH_END();
 	zend_hash_destroy(function_table);
+}
 
-	CG(function_table) = EG(function_table) = orig_function_table;
+/* Displaying an error may run user code in an output callback. */
+static void accel_error_cb(int type, zend_string *error_filename, const uint32_t error_lineno, zend_string *message)
+{
+	HashTable *request_function_table = ZCG(request_function_table);
+
+	if (EXPECTED(!request_function_table)) {
+		accelerator_orig_error_cb(type, error_filename, error_lineno, message);
+		return;
+	}
+
+	HashTable *function_table = CG(function_table);
+	ZCG(request_function_table) = NULL;
+	CG(function_table) = EG(function_table) = request_function_table;
+	accelerator_orig_error_cb(type, error_filename, error_lineno, message);
+	CG(function_table) = EG(function_table) = function_table;
+	ZCG(request_function_table) = request_function_table;
 }
 
 static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handle, int type, zend_op_array **op_array_p, bool declare)
@@ -1976,6 +1996,7 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	uint32_t orig_compiler_options = 0;
 	HashTable function_table;
 	HashTable *orig_function_table = NULL;
+	bool orig_gc_state = false;
 
 	/* Try to open file */
 	if (file_handle->type == ZEND_HANDLE_FILENAME) {
@@ -2041,7 +2062,9 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 
 		/* A userland stream wrapper needs the functions of the request, so read the file first. */
 		if (zend_stream_fixup(file_handle, &buf, &len) == SUCCESS) {
-			orig_function_table = isolate_function_table(&function_table);
+			orig_function_table = CG(function_table);
+			orig_gc_state = gc_enable(false);
+			isolate_function_table(&function_table);
 		}
 	}
 
@@ -2082,7 +2105,8 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	if (!op_array) {
 		/* compilation failed */
 		if (orig_function_table) {
-			restore_function_table(orig_function_table);
+			restore_function_table(orig_function_table, &function_table);
+			gc_enable(orig_gc_state);
 		}
 		if (do_bailout) {
 			EG(record_errors) = false;
@@ -2100,7 +2124,8 @@ static zend_persistent_script *opcache_compile_file(zend_file_handle *file_handl
 	new_persistent_script->script.main_op_array = *op_array;
 	zend_accel_move_user_functions(CG(function_table), CG(function_table)->nNumUsed - orig_functions_count, &new_persistent_script->script);
 	if (orig_function_table) {
-		restore_function_table(orig_function_table);
+		restore_function_table(orig_function_table, &function_table);
+		gc_enable(orig_gc_state);
 	}
 	zend_accel_move_user_classes(CG(class_table), CG(class_table)->nNumUsed - orig_class_count, &new_persistent_script->script);
 	zend_accel_build_delayed_early_binding_list(new_persistent_script);
@@ -3970,6 +3995,10 @@ file_cache_fallback:
 	accelerator_orig_zend_resolve_path = zend_resolve_path;
 	zend_resolve_path = persistent_zend_resolve_path;
 
+	/* Override the error callback, see accel_error_cb() */
+	accelerator_orig_error_cb = zend_error_cb;
+	zend_error_cb = accel_error_cb;
+
 	/* Override chdir() function */
 	if ((func = zend_hash_str_find_ptr(CG(function_table), "chdir", sizeof("chdir")-1)) != NULL &&
 	    func->type == ZEND_INTERNAL_FUNCTION) {
@@ -4082,6 +4111,9 @@ void accel_shutdown(void)
 	}
 
 	zend_compile_file = accelerator_orig_compile_file;
+	if (zend_error_cb == accel_error_cb) {
+		zend_error_cb = accelerator_orig_error_cb;
+	}
 	zend_inheritance_cache_get = accelerator_orig_inheritance_cache_get;
 	zend_inheritance_cache_add = accelerator_orig_inheritance_cache_add;
 

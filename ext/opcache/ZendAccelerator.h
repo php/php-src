@@ -236,6 +236,9 @@ typedef struct _zend_accel_globals {
 	 * strings by zend_accel_pending_ce_cache_commit() once ZCSG(map_ptr_last)
 	 * covers them. NULL outside a persist window. */
 	HashTable              *pending_ce_cache;
+
+	/* The function table of the request while a script is compiled without declaring its symbols. */
+	HashTable              *request_function_table;
 } zend_accel_globals;
 
 typedef struct _zend_string_table {

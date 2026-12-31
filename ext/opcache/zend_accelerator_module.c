@@ -1017,6 +1017,11 @@ ZEND_FUNCTION(opcache_compile_file)
 		RETURN_FALSE;
 	}
 
+	if (!declare && (CG(compiler_options) & ZEND_COMPILE_PRELOAD)) {
+		zend_argument_value_error(2, "must be true during preloading");
+		RETURN_THROWS();
+	}
+
 	zend_stream_init_filename_ex(&handle, script_name);
 
 	orig_execute_data = EG(current_execute_data);
@@ -1026,8 +1031,8 @@ ZEND_FUNCTION(opcache_compile_file)
 	if (CG(compiler_options) & ZEND_COMPILE_PRELOAD) {
 		/* During preloading, a failure in opcache_compile_file() should result in an overall
 		 * preloading failure. Otherwise we may include partially compiled files in the preload
-		 * state. Preloading collects the declared symbols, so $declare does not apply. */
-		op_array = accel_compile_file(&handle, ZEND_INCLUDE, true);
+		 * state. */
+		op_array = accel_compile_file(&handle, ZEND_INCLUDE, declare);
 	} else {
 		zend_try {
 			op_array = accel_compile_file(&handle, ZEND_INCLUDE, declare);
