@@ -1,0 +1,129 @@
+diff --git a/ext/pcre/pcre2lib/pcre2_dfa_match.c b/ext/pcre/pcre2lib/pcre2_dfa_match.c
+index 3f1ef2e..e9952b8 100644
+--- a/ext/pcre/pcre2lib/pcre2_dfa_match.c
++++ b/ext/pcre/pcre2lib/pcre2_dfa_match.c
+@@ -79,7 +79,6 @@ in others, so I abandoned this code. */
+ #define NLBLOCK mb            /* Block containing newline information */
+ #define PSSTART start_subject /* Field containing processed string start */
+ #define PSEND   end_subject   /* Field containing processed string end */
+-#define PSCHECK check_subject /* Field containing UTF-checked string start */
+ 
+ #define PUBLIC_DFA_MATCH_OPTIONS                                                           \
+   (PCRE2_ANCHORED | PCRE2_ENDANCHORED | PCRE2_NOTBOL | PCRE2_NOTEOL | PCRE2_NOTEMPTY |     \
+diff --git a/ext/pcre/pcre2lib/pcre2_internal.h b/ext/pcre/pcre2lib/pcre2_internal.h
+index 0e5cb83..1be9846 100644
+--- a/ext/pcre/pcre2lib/pcre2_internal.h
++++ b/ext/pcre/pcre2lib/pcre2_internal.h
+@@ -443,10 +443,7 @@ PCRE (both APIs) for a long time. */
+ "any" and "anycrlf" at present). The following macros are used to package up
+ testing for newlines. NLBLOCK, PSSTART, and PSEND are defined in the various
+ modules to indicate in which datablock the parameters exist, and what the
+-start/end of string field names are. Modules that use WAS_NEWLINE also define
+-PSCHECK, the start of the UTF-checked part of the string. A newline other than a
+-fixed one may be a multi-code-unit character, so WAS_NEWLINE does not look for
+-one before PSCHECK. */
++start/end of string field names are. */
+ 
+ #define NLTYPE_FIXED   0 /* Newline is a fixed length string */
+ #define NLTYPE_ANY     1 /* Newline is any Unicode line ending */
+@@ -465,8 +462,8 @@ one before PSCHECK. */
+ 
+ #define WAS_NEWLINE(p)                                                                           \
+   ((NLBLOCK->nltype != NLTYPE_FIXED)                                                             \
+-       ? ((p) > NLBLOCK->PSCHECK &&                                                              \
+-          PRIV(was_newline)((p), NLBLOCK->nltype, NLBLOCK->PSCHECK, &(NLBLOCK->nllen), utf))     \
++       ? ((p) > NLBLOCK->PSSTART &&                                                              \
++          PRIV(was_newline)((p), NLBLOCK->nltype, NLBLOCK->PSSTART, &(NLBLOCK->nllen), utf))     \
+        : ((p) >= NLBLOCK->PSSTART + NLBLOCK->nllen && *(p - NLBLOCK->nllen) == NLBLOCK->nl[0] && \
+           (NLBLOCK->nllen == 1 || *(p - NLBLOCK->nllen + 1) == NLBLOCK->nl[1])))
+ 
+diff --git a/ext/pcre/pcre2lib/pcre2_match.c b/ext/pcre/pcre2lib/pcre2_match.c
+index 9ece73b..d4bca5a 100644
+--- a/ext/pcre/pcre2lib/pcre2_match.c
++++ b/ext/pcre/pcre2lib/pcre2_match.c
+@@ -63,7 +63,6 @@ information, and fields within it. */
+ #define NLBLOCK mb            /* Block containing newline information */
+ #define PSSTART start_subject /* Field containing processed string start */
+ #define PSEND   end_subject   /* Field containing processed string end */
+-#define PSCHECK check_subject /* Field containing UTF-checked string start */
+ 
+ #define RECURSE_UNSET 0xffffffffu /* Bigger than max group number */
+ 
+diff --git a/ext/pcre/pcre2lib/pcre2_newline.c b/ext/pcre/pcre2lib/pcre2_newline.c
+index 904b53a..637bd0b 100644
+--- a/ext/pcre/pcre2lib/pcre2_newline.c
++++ b/ext/pcre/pcre2lib/pcre2_newline.c
+@@ -160,12 +160,17 @@ PRIV(is_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR endptr, uint32_t *len
+ /* This function is called only via the WAS_NEWLINE macro, which does so only
+ when the newline type is NLTYPE_ANY or NLTYPE_ANYCRLF. The case of a fixed
+ newline (NLTYPE_FIXED) is handled inline. It is guaranteed that the initial
+-value of ptr is greater than checkptr. Nothing before checkptr is inspected.
++value of ptr is greater than the start of the string that is being processed.
++
++The code units before ptr may not have been UTF-checked when matching starts at
++an offset, so they must not be decoded with BACKCHAR and GETCHAR. Instead, the
++few newlines that are longer than one code unit are compared unit by unit, and
++nothing before startptr is inspected.
+ 
+ Arguments:
+   ptr          pointer to possible newline
+   type         the newline type
+-  checkptr     pointer to start of validated subject
++  startptr     pointer to the start of the string
+   lenptr       where to return the length
+   utf          TRUE if in utf mode
+ 
+@@ -173,32 +178,32 @@ Returns:       TRUE or FALSE
+ */
+ 
+ BOOL
+-PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR checkptr, uint32_t *lenptr, BOOL utf)
++PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR startptr, uint32_t *lenptr, BOOL utf)
+ {
+   uint32_t c;
+   ptr--;
++  c = *ptr;
+ 
+-#ifdef SUPPORT_UNICODE
+-  if (utf)
++#if defined SUPPORT_UNICODE && PCRE2_CODE_UNIT_WIDTH == 8
++  if (utf && c >= 0x80)
+   {
+-    BACKCHAR(ptr);
+-    GETCHAR(c, ptr);
+-  }
+-  else
+-  {
+-    c = *ptr;
++    if (c == 0x85 && ptr > startptr && ptr[-1] == 0xc2)
++      c = CHAR_NEL;
++    else if ((c == 0xa8 || c == 0xa9) && ptr - startptr >= 2 && ptr[-1] == 0x80 && ptr[-2] == 0xe2)
++      c = (c == 0xa8) ? 0x2028 : 0x2029;
++    else
++      return FALSE;
+   }
+ #else
+   (void)utf;
+-  c = *ptr;
+-#endif /* SUPPORT_UNICODE */
++#endif
+ 
+   if (type == NLTYPE_ANYCRLF)
+   {
+     switch (c)
+     {
+     case CHAR_LF:
+-      *lenptr = (ptr > checkptr && ptr[-1] == CHAR_CR) ? 2 : 1;
++      *lenptr = (ptr > startptr && ptr[-1] == CHAR_CR) ? 2 : 1;
+       return TRUE;
+ 
+     case CHAR_CR:
+@@ -217,7 +222,7 @@ PRIV(was_newline)(PCRE2_SPTR ptr, uint32_t type, PCRE2_SPTR checkptr, uint32_t *
+     switch (c)
+     {
+     case CHAR_LF:
+-      *lenptr = (ptr > checkptr && ptr[-1] == CHAR_CR) ? 2 : 1;
++      *lenptr = (ptr > startptr && ptr[-1] == CHAR_CR) ? 2 : 1;
+       return TRUE;
+ 
+ #ifdef EBCDIC
