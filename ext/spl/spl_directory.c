@@ -474,6 +474,10 @@ static spl_filesystem_object *spl_filesystem_object_create_info(zend_string *fil
 	ZEND_ASSERT(file_path && ZSTR_LEN(file_path) > 0);
 	ZEND_ASSERT(ce != NULL);
 
+	if (UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
+		return NULL;
+	}
+
 	intern = spl_filesystem_from_obj(spl_filesystem_object_new(ce));
 	RETVAL_OBJ(&intern->std);
 
@@ -509,6 +513,10 @@ static spl_filesystem_object *spl_filesystem_object_create_type(int num_args, sp
 		case SPL_FS_INFO:
 			ce = ce ? ce : source->info_class;
 
+			if (UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
+				return NULL;
+			}
+
 			intern = spl_filesystem_from_obj(spl_filesystem_object_new(ce));
 			RETVAL_OBJ(&intern->std);
 
@@ -534,6 +542,10 @@ static spl_filesystem_object *spl_filesystem_object_create_type(int num_args, sp
 			if (zend_parse_parameters(num_args, "|Sbr!",
 				&open_mode, &use_include_path, &resource) == FAILURE
 			) {
+				return NULL;
+			}
+
+			if (UNEXPECTED(zend_update_class_constants(ce) != SUCCESS)) {
 				return NULL;
 			}
 
@@ -1272,6 +1284,11 @@ PHP_METHOD(SplFileInfo, setFileClass)
 		RETURN_THROWS();
 	}
 
+	if (UNEXPECTED(ce->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+		zend_argument_value_error(1, "must be a concrete class");
+		RETURN_THROWS();
+	}
+
 	intern->file_class = ce;
 }
 /* }}} */
@@ -1286,6 +1303,11 @@ PHP_METHOD(SplFileInfo, setInfoClass)
 		RETURN_THROWS();
 	}
 
+	if (UNEXPECTED(ce->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+		zend_argument_value_error(1, "must be a concrete class");
+		RETURN_THROWS();
+	}
+
 	intern->info_class = ce;
 }
 /* }}} */
@@ -1297,6 +1319,11 @@ PHP_METHOD(SplFileInfo, getFileInfo)
 	zend_class_entry *ce = intern->info_class;
 
 	if (zend_parse_parameters(ZEND_NUM_ARGS(), "|C!", &ce) == FAILURE) {
+		RETURN_THROWS();
+	}
+
+	if (UNEXPECTED(ce != NULL && (ce->ce_flags & ZEND_ACC_UNINSTANTIABLE))) {
+		zend_argument_value_error(1, "must be a concrete class");
 		RETURN_THROWS();
 	}
 
@@ -1319,6 +1346,9 @@ PHP_METHOD(SplFileInfo, getPathInfo)
 		ce = intern->info_class;
 	} else if (!instanceof_function(ce, spl_ce_SplFileInfo)) {
 		zend_argument_type_error(1, "must be a class name derived from %pS or null, %pS given", spl_ce_SplFileInfo->name, ce->name);
+		RETURN_THROWS();
+	} else if (UNEXPECTED(ce->ce_flags & ZEND_ACC_UNINSTANTIABLE)) {
+		zend_argument_value_error(1, "must be a concrete class");
 		RETURN_THROWS();
 	}
 

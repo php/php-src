@@ -123,6 +123,15 @@ PHP 8.7 UPGRADE NOTES
     value was appended to the Set-Cookie header verbatim, which let an
     application terminate one attribute and append further ones.
 
+- SPL:
+  . ArrayObject::__construct(), ArrayObject::setIteratorClass(),
+    SplFileInfo::setFileClass(), SplFileInfo::setInfoClass(),
+    SplFileInfo::getFileInfo() and SplFileInfo::getPathInfo() now throw a
+    ValueError when the given class is abstract, and unserializing an
+    ArrayObject whose iterator class is abstract now throws an
+    UnexpectedValueException. Previously an instance of the abstract class was
+    created when it was needed.
+
 - Standard:
   . ini_get_all() now matches extension names case-insensitively using ASCII
     rules, independently of the current locale. Names that differ only in
