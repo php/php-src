@@ -1360,16 +1360,19 @@ static void _php_mb_regex_ereg_search_exec(INTERNAL_FUNCTION_PARAMETERS, int mod
 		syntax = MBREX(regex_default_syntax);
 	}
 
+	if (arg_pattern) {
+		/* create regex pattern buffer */
+		MBREX(search_re) = php_mbregex_compile_pattern(arg_pattern, arg_pattern_len, option, syntax);
+	}
+
+	/* a compile warning may have called a user error handler that started a new search */
 	if (MBREX(search_regs)) {
 		onig_region_free(MBREX(search_regs), 1);
 		MBREX(search_regs) = NULL;
 	}
 
-	if (arg_pattern) {
-		/* create regex pattern buffer */
-		if ((MBREX(search_re) = php_mbregex_compile_pattern(arg_pattern, arg_pattern_len, option, syntax)) == NULL) {
-			RETURN_FALSE;
-		}
+	if (arg_pattern && MBREX(search_re) == NULL) {
+		RETURN_FALSE;
 	}
 
 	pos = MBREX(search_pos);
