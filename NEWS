@@ -12,6 +12,8 @@ PHP                                                                        NEWS
     two digits per step. (Alexander Danilov)
   . Fixed bug GH-25788 (clone() with properties corrupts memory with JIT when
     __clone() keeps a reference and the result is discarded). (Tomasz Kowalczyk)
+  . Zend max execution timers are now reused across requests on Linux
+    instead of being recreated for every request. (henderkes)
   . Updated dtoa.c to the latest version, improving float conversion
     performance. (Alexander Danilov)
   . Added capitalization hints to "Unknown named parameter" errors.

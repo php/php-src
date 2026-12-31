@@ -77,6 +77,7 @@ struct _php_core_globals {
 	zend_long memory_limit;
 	zend_long max_memory_limit;
 	zend_long max_input_time;
+	zend_long max_execution_time;
 
 	zend_string *error_log;
 

@@ -25,12 +25,18 @@ ZEND_API void zend_max_execution_timer_init(void);
 END_EXTERN_C()
 void zend_max_execution_timer_settime(zend_long seconds);
 void zend_max_execution_timer_shutdown(void);
+void zend_max_execution_timer_module_startup(void);
+void zend_max_execution_timer_request_startup(void);
+void zend_max_execution_timer_module_shutdown(void);
 
 # else
 
 #define zend_max_execution_timer_init()
+#define zend_max_execution_timer_request_startup()
 #define zend_max_execution_timer_settime(seconds)
 #define zend_max_execution_timer_shutdown()
+#define zend_max_execution_timer_module_startup()
+#define zend_max_execution_timer_module_shutdown()
 
 # endif
 #endif
