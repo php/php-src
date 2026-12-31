@@ -202,6 +202,9 @@ PHP                                                                        NEWS
   . Fixed NUMERIC/DECIMAL values at the lower BIGINT limit. (mariuz)
   . Fixed exec() of statements that return values. (mariuz)
 
+- PCRE:
+  . Upgraded bundled PCRE2 to 10.50. (Ilia Alshanetsky)
+
 - PDO_PGSQL:
   . Fixed memory leaks when Pdo\Pgsql::setNoticeCallback() callbacks reference
     their own nonpersistent connection. (Ilia Alshanetsky, David Carlier)
