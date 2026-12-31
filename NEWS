@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- PCNTL:
+  . Fixed use-after-free when a destructor of a replaced signal handler calls
+    pcntl_signal(). (Roman Ondráček)
 
 14 Jan 2027, PHP 8.5.15
 

@@ -782,6 +782,17 @@ cleanup_env_vars:
 }
 /* }}} */
 
+/* The old handler is released last, its destructor may call pcntl_signal(). */
+static void pcntl_store_handler(zend_long signo, zval *handle)
+{
+	zval *slot = zend_hash_index_lookup(&PCNTL_G(php_signal_table), signo);
+	zval old_handle;
+
+	ZVAL_COPY_VALUE(&old_handle, slot);
+	ZVAL_COPY(slot, handle);
+	zval_ptr_dtor(&old_handle);
+}
+
 /* {{{ Assigns a system signal handler to a PHP function */
 PHP_FUNCTION(pcntl_signal)
 {
@@ -852,7 +863,7 @@ PHP_FUNCTION(pcntl_signal)
 			php_error_docref(NULL, E_WARNING, "Error assigning signal");
 			RETURN_FALSE;
 		}
-		zend_hash_index_update(&PCNTL_G(php_signal_table), signo, handle);
+		pcntl_store_handler(signo, handle);
 		RETURN_TRUE;
 	}
 
@@ -864,8 +875,7 @@ PHP_FUNCTION(pcntl_signal)
 	}
 
 	/* Add the function name to our signal table */
-	handle = zend_hash_index_update(&PCNTL_G(php_signal_table), signo, handle);
-	Z_TRY_ADDREF_P(handle);
+	pcntl_store_handler(signo, handle);
 	RETURN_TRUE;
 }
 /* }}} */
