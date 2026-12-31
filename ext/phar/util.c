@@ -651,7 +651,7 @@ really_get_entry:
 	if (!phar->is_persistent) {
 		++(entry->fp_refcount);
 		++(entry->phar->refcount);
-		if ((*ret)->fp && ((*ret)->fp == phar->fp || (*ret)->fp == phar->ufp)) {
+		if ((*ret)->fp) {
 			phar_fp_addref(phar, (*ret)->fp);
 		}
 	}
@@ -764,6 +764,7 @@ phar_entry_data *phar_get_or_create_entry_data(char *fname, size_t fname_len, ch
 	++(phar->refcount);
 	ret->phar = phar;
 	ret->fp = entry->fp;
+	phar_fp_addref(phar, ret->fp);
 	ret->position = ret->zero = 0;
 	ret->internal_file = entry;
 
