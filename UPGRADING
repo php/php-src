@@ -277,6 +277,11 @@ PHP 8.7 UPGRADE NOTES
     to set the time zone used for date and time arguments. null restores PHP's
     default time zone.
 
+- Standard:
+  . Added array_transpose(), which transposes the rows and columns of an
+    array of arrays while keeping the keys of both levels.
+    RFC: https://wiki.php.net/rfc/array_transpose
+
 ========================================
 7. New Classes and Interfaces
 ========================================
