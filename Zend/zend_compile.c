@@ -12630,11 +12630,11 @@ static void zend_compile_stmt(zend_ast *ast) /* {{{ */
 			znode result;
 			zend_compile_assign(&result, ast, /* stmt */ true, BP_VAR_R);
 			zend_do_free(&result);
-			return;
+			break;
 		}
 		case ZEND_AST_ASSIGN_REF:
 			zend_compile_assign_ref(NULL, ast, BP_VAR_R);
-			return;
+			break;
 		default:
 		{
 			znode result;
