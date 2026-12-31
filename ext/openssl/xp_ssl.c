@@ -1598,6 +1598,11 @@ static void php_openssl_enable_client_sni(php_stream *stream, php_openssl_netstr
 
 	sni_server_name = sslsock->url_name;
 
+	/* An IPv6 address taken from the URL is not a valid server name (RFC 6066). */
+	if (sni_server_name && strchr(sni_server_name, ':')) {
+		sni_server_name = NULL;
+	}
+
 	GET_VER_OPT_STRING("peer_name", sni_server_name);
 
 	if (sni_server_name) {
@@ -2777,6 +2782,13 @@ static char *php_openssl_get_url_name(const char *resourcename,
 		return NULL;
 	}
 
+	if (resourcenamelen >= 2 && resourcename[0] == '[') {
+		const char *end = memchr(resourcename, ']', resourcenamelen);
+		if (end != NULL && end > resourcename + 1) {
+			return pestrndup(resourcename + 1, end - resourcename - 1, is_persistent);
+		}
+	}
+
 	php_uri_internal *internal_uri = php_uri_parse(uri_parser, resourcename, resourcenamelen, true);
 	if (internal_uri == NULL) {
 		return NULL;
@@ -2792,6 +2804,11 @@ static char *php_openssl_get_url_name(const char *resourcename,
 		/* skip trailing dots */
 		while (len && host[len-1] == '.') {
 			--len;
+		}
+
+		if (len >= 2 && host[0] == '[' && host[len-1] == ']') {
+			host += 1;
+			len -= 2;
 		}
 
 		if (len) {
