@@ -228,8 +228,16 @@ PHPAPI zend_result php_session_destroy(void)
 		}
 	}
 
+	/* Release the session array only after the state has been reset. Destructors
+	 * of its values may use the session API, even start a new session. */
+	zval old_session_vars;
+	ZVAL_COPY_VALUE(&old_session_vars, &PS(http_session_vars));
+	ZVAL_UNDEF(&PS(http_session_vars));
+
 	php_rshutdown_session_globals();
 	php_rinit_session_globals();
+
+	zval_ptr_dtor(&old_session_vars);
 
 	return retval;
 }
