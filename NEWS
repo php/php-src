@@ -6,6 +6,10 @@ PHP                                                                        NEWS
   . Fixed use-after-free when the callback of mb_ereg_replace_callback()
     compiles the same pattern with other options. (Anthony14FR)
 
+- Opcache:
+  . Fixed bug GH-26619 (Tracing JIT skips a default parameter value after a VM
+    interrupt on an observed call with argument unpacking). (azizu06)
+
 
 14 Jan 2027, PHP 8.5.15
 
