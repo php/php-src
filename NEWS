@@ -2,6 +2,12 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- Core:
+  . Fixed bug GH-25700 (Use-after-free when a lazily created auto-global
+    replaces an existing global variable). (Roman Ondráček)
+  . Fixed bug GH-25706 (session_start() / session_decode() with php_serialize:
+    use-after-free when a value added by __unserialize() has a destructor).
+    (Roman Ondráček)
 
 14 Jan 2027, PHP 8.5.15
 

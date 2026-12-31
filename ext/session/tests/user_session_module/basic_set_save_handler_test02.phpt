@@ -101,7 +101,7 @@ object(foo)#4 (2) {
 }
 array(1) {
   [3]=>
-  object(foo)#2 (2) {
+  object(foo)#5 (2) {
     ["bar"]=>
     string(2) "ok"
     ["yes"]=>
@@ -112,7 +112,7 @@ WRITE: test005, baz|O:3:"foo":2:{s:3:"bar";s:2:"ok";s:3:"yes";i:2;}arr|a:1:{i:3;
 CLOSE
 OPEN: PHPSESSID
 READ: test005
-object(foo)#2 (2) {
+object(foo)#5 (2) {
   ["bar"]=>
   string(2) "ok"
   ["yes"]=>
@@ -140,7 +140,7 @@ object(foo)#4 (2) {
 }
 array(1) {
   [3]=>
-  object(foo)#2 (2) {
+  object(foo)#5 (2) {
     ["bar"]=>
     string(2) "ok"
     ["yes"]=>
