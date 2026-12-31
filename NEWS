@@ -6,6 +6,11 @@ PHP                                                                        NEWS
   . Fixed use-after-free when the callback of mb_ereg_replace_callback()
     compiles the same pattern with other options. (Anthony14FR)
 
+- Standard:
+  . Fixed mail.log entries spanning several lines when the recipient or subject
+    contains a line break and no additional headers are given.
+    (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 

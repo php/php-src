@@ -464,9 +464,7 @@ PHPAPI bool php_mail(const char *to, const char *subject, const char *message, c
 
 		spprintf(&logline, 0, "mail() on [%s:%d]: To: %s -- Headers: %s -- Subject: %s", zend_get_executed_filename(), zend_get_executed_lineno(), to, hdr ? hdr : "", subject);
 
-		if (hdr) {
-			php_mail_log_crlf_to_spaces(logline);
-		}
+		php_mail_log_crlf_to_spaces(logline);
 
 		if (!strcmp(mail_log, "syslog")) {
 			php_mail_log_to_syslog(logline);
