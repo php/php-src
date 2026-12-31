@@ -359,6 +359,8 @@ PHP                                                                        NEWS
     (Lazizbek Ergashev)
   . Improved performance of array_unique() with SORT_STRING on
     integer-heavy arrays. (Ilia Alshanetsky, Weilin Du)
+  . Improved performance of array_unshift() on packed arrays without holes.
+    (mehmetcansahin)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC
