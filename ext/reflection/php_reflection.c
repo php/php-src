@@ -5348,8 +5348,13 @@ void reflection_class_new_lazy(INTERNAL_FUNCTION_PARAMETERS,
 	obj = zend_object_make_lazy(obj, ce, &fci.function_name, &fcc,
 			strategy | options);
 
-	if (!obj) {
+	if (!obj || !zend_object_is_lazy(obj)) {
+		/* The initializer was not retained: either an exception was thrown, or
+		 * the object has no lazy properties and is already initialized. */
 		zend_release_fcall_info_cache(&fcc);
+	}
+
+	if (!obj) {
 		RETURN_THROWS();
 	}
 
