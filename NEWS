@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- PDO_SQLite:
+  . Fixed PDOStatement::fetch() running the query again from the first row
+    after a fetch error. (Ilia Alshanetsky)
+
 
 14 Jan 2027, PHP 8.5.15
 

@@ -263,10 +263,9 @@ static int pdo_sqlite_stmt_fetch(pdo_stmt_t *stmt,
 			sqlite3_reset(S->stmt);
 			return 0;
 
-		case SQLITE_ERROR:
-			sqlite3_reset(S->stmt);
-			ZEND_FALLTHROUGH;
 		default:
+			S->done = 1;
+			sqlite3_reset(S->stmt);
 			pdo_sqlite_error_stmt(stmt);
 			return 0;
 	}
