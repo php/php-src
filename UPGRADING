@@ -122,6 +122,9 @@ PHP 8.7 UPGRADE NOTES
     now emits a warning and leaves the setting unchanged. Previously such a
     value was appended to the Set-Cookie header verbatim, which let an
     application terminate one attribute and append further ones.
+  . session_start() now sends the session cookie after the save handler's
+    read() instead of before it. Without output buffering, it now fails if
+    read() produces output, including a displayed warning.
 
 - Standard:
   . ini_get_all() now matches extension names case-insensitively using ASCII
