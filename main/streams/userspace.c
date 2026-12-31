@@ -60,7 +60,8 @@ static const php_stream_wrapper_ops user_stream_wops = {
 	user_wrapper_rename,
 	user_wrapper_mkdir,
 	user_wrapper_rmdir,
-	user_wrapper_metadata
+	user_wrapper_metadata,
+	NULL,
 };
 
 

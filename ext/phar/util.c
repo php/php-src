@@ -55,8 +55,7 @@ static zend_string *phar_get_link_location(phar_entry_info *entry) /* {{{ */
 			ZEND_STRL("/"),
 			ZSTR_VAL(entry->symlink), ZSTR_LEN(entry->symlink)
 		);
-		zend_string_release(entry->filename);
-		entry->filename = new_name;
+		zend_string_release(new_name);
 		return location;
 	}
 	return zend_string_copy(entry->symlink);

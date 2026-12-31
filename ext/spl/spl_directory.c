@@ -1239,17 +1239,23 @@ PHP_METHOD(SplFileInfo, getRealPath)
 		filename = intern->file_name ? ZSTR_VAL(intern->file_name) : NULL;
 	}
 
+	if (!filename) {
+		RETURN_FALSE;
+	}
 
-	if (filename && VCWD_REALPATH(filename, buff)) {
+	if (VCWD_REALPATH(filename, buff)) {
 #ifdef ZTS
 		if (VCWD_ACCESS(buff, F_OK)) {
 			RETURN_FALSE;
-		} else
+		}
 #endif
 		RETURN_STRING(buff);
-	} else {
-		RETURN_FALSE;
 	}
+	zend_string *path = php_stream_wrapper_realpath(filename);
+	if (path) {
+		RETURN_STR(path);
+	}
+	RETURN_FALSE;
 }
 /* }}} */
 

@@ -1925,6 +1925,24 @@ PHPAPI zend_result php_unregister_url_stream_wrapper_volatile(zend_string *proto
 }
 /* }}} */
 
+zend_string *php_stream_wrapper_realpath(const char *path)
+{
+	const char *sep = strstr(path, "://");
+	if (!sep || sep - path <= 1) {
+		return NULL;
+	}
+
+	const HashTable *wrappers = php_stream_get_url_stream_wrappers_hash();
+	php_stream_wrapper *wrapper = zend_hash_str_find_ptr(wrappers, path, sep - path);
+	if (!wrapper) {
+		wrapper = zend_hash_str_find_ptr_lc(wrappers, path, sep - path);
+	}
+	if (!wrapper || wrapper->is_url || !wrapper->wops->url_realpath) {
+		return NULL;
+	}
+	return wrapper->wops->url_realpath(wrapper, path);
+}
+
 /* {{{ php_stream_locate_url_wrapper */
 PHPAPI php_stream_wrapper *php_stream_locate_url_wrapper(const char *path, const char **path_for_open, int options)
 {

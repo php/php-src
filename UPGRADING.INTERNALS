@@ -15,6 +15,9 @@ PHP 8.7 INTERNALS UPGRADE NOTES
 ========================
 
 - Breaking changes:
+  . Added an optional url_realpath callback at the end of php_stream_wrapper_ops.
+    Local wrappers can return a canonical URL as an owned zend_string or NULL
+    on failure. Leave the callback NULL for wrappers without this support.
   . Zend Signals has been removed, along with Zend/zend_signal.h. ZEND_SIGNALS,
     SIGG(), zend_signal_globals_t, HANDLE_BLOCK_INTERRUPTIONS(),
     HANDLE_UNBLOCK_INTERRUPTIONS(), ZEND_SIGNAL_BLOCK_INTERRUPTIONS(),

@@ -256,6 +256,7 @@ static const php_stream_wrapper_ops gzip_stream_wops = {
 	NULL, /* rename */
 	NULL, /* mkdir */
 	NULL, /* rmdir */
+	NULL,
 	NULL
 };
 
