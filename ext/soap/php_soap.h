@@ -205,6 +205,8 @@ extern HashTable php_soap_defEncNs, php_soap_defEnc, php_soap_defEncIndex;
 
 void add_soap_fault(zval *obj, const char *fault_code, const char *fault_string, zend_string *fault_actor, zval *fault_detail, zend_string *lang);
 
+ZEND_COLD void soap_throw_error(const char *format, ...) ZEND_ATTRIBUTE_FORMAT(printf, 1, 2);
+
 static zend_always_inline zval *php_soap_deref(zval *zv) {
 	if (UNEXPECTED(Z_TYPE_P(zv) == IS_REFERENCE)) {
 		return Z_REFVAL_P(zv);
