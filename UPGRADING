@@ -381,6 +381,8 @@ PHP 8.7 UPGRADE NOTES
     string without copying it.
   . Improved performance of Collator::sort() and Collator::asort() with
     Collator::SORT_REGULAR when comparing non-numeric strings.
+  . Improved performance of Collator::sort() and Collator::asort() for numeric
+    strings with Collator::SORT_NUMERIC or Collator::SORT_REGULAR.
   . Improved performance of the Locale getters (Locale::getPrimaryLanguage(),
     Locale::getScript(), Locale::getRegion() and others).
   . Improved performance of the conversions between UTF-8 and UTF-16 used

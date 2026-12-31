@@ -123,6 +123,8 @@ PHP                                                                        NEWS
     8 bytes. (Artem Ukrainskiy)
   . Added MessageFormatter::setTimeZone() and
     MessageFormatter::getTimeZone(). (Chris Abner Herrera Navarro)
+  . Improved performance of Collator::sort() and Collator::asort() for
+    numeric strings. (Weilin Du)
 
 - JSON:
   . Improved performance of json_encode() for strings with non-ASCII
