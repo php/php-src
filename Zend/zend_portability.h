@@ -402,6 +402,16 @@ char *alloca();
 #define ZEND_ELEMENT_COUNT(m)
 #endif
 
+/* Flexible array members are part of C99, but not of C++. MSVC accepts them in
+ * C++ as an extension, but reports warning C4200 for each declaration. Put this
+ * in front of a flexible array member that is declared in a header, on the same
+ * line, to suppress the warning for this declaration only. */
+#if defined(_MSC_VER) && defined(__cplusplus)
+# define ZEND_FLEXIBLE_ARRAY __pragma(warning(suppress: 4200))
+#else
+# define ZEND_FLEXIBLE_ARRAY
+#endif
+
 #if __STDC_VERSION__ >= 202311L
 # define ZEND_TYPEOF(x) typeof(x)
 #elif ZEND_GCC_VERSION

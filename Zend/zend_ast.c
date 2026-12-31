@@ -39,10 +39,6 @@ static inline void *zend_ast_realloc(const void *old, size_t old_size, size_t ne
 	return new;
 }
 
-static inline size_t zend_ast_list_size(uint32_t children) {
-	return sizeof(zend_ast_list) - sizeof(zend_ast *) + sizeof(zend_ast *) * children;
-}
-
 ZEND_API zend_ast * ZEND_FASTCALL zend_ast_create_znode(const znode *node) {
 	zend_ast_znode *ast;
 

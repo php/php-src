@@ -78,7 +78,7 @@ static void zend_persist_ast_calc(zend_ast *ast)
 		zend_persist_zval_calc(&((zend_ast_zval*)(ast))->val);
 	} else if (zend_ast_is_list(ast)) {
 		const zend_ast_list *list = zend_ast_get_list(ast);
-		ADD_SIZE(sizeof(zend_ast_list) - sizeof(zend_ast *) + sizeof(zend_ast *) * list->children);
+		ADD_SIZE(zend_ast_list_size(list->children));
 		for (i = 0; i < list->children; i++) {
 			if (list->child[i]) {
 				zend_persist_ast_calc(list->child[i]);
@@ -579,7 +579,7 @@ void zend_persist_class_entry_calc(zend_class_entry *ce)
 					for (j = 0; j < ce->trait_precedences[i]->num_excludes; j++) {
 						ADD_INTERNED_STRING(ce->trait_precedences[i]->exclude_class_names[j]);
 					}
-					ADD_SIZE(sizeof(zend_trait_precedence) + (ce->trait_precedences[i]->num_excludes - 1) * sizeof(zend_string*));
+					ADD_SIZE(offsetof(zend_trait_precedence, exclude_class_names) + ce->trait_precedences[i]->num_excludes * sizeof(zend_string*));
 					i++;
 				}
 				ADD_SIZE(sizeof(zend_trait_precedence*) * (i + 1));

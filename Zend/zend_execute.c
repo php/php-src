@@ -4167,6 +4167,11 @@ ZEND_API bool ZEND_FASTCALL zend_verify_prop_assignable_by_ref(const zend_proper
 	return zend_verify_prop_assignable_by_ref_ex(prop_info, orig_val, strict, ZEND_VERIFY_PROP_ASSIGNABLE_BY_REF_CONTEXT_ASSIGNMENT);
 }
 
+static zend_always_inline size_t zend_property_info_list_size(size_t num_allocated)
+{
+	return offsetof(zend_property_info_list, ptr) + num_allocated * sizeof(zend_property_info *);
+}
+
 ZEND_API void ZEND_FASTCALL zend_ref_add_type_source(zend_property_info_source_list *source_list, zend_property_info *prop)
 {
 	zend_property_info_list *list;
@@ -4177,13 +4182,13 @@ ZEND_API void ZEND_FASTCALL zend_ref_add_type_source(zend_property_info_source_l
 
 	list = ZEND_PROPERTY_INFO_SOURCE_TO_LIST(source_list->list);
 	if (!ZEND_PROPERTY_INFO_SOURCE_IS_LIST(source_list->list)) {
-		list = emalloc(sizeof(zend_property_info_list) + (4 - 1) * sizeof(zend_property_info *));
+		list = emalloc(zend_property_info_list_size(4));
 		list->ptr[0] = source_list->ptr;
 		list->num_allocated = 4;
 		list->num = 1;
 	} else if (list->num_allocated == list->num) {
 		list->num_allocated = list->num * 2;
-		list = erealloc(list, sizeof(zend_property_info_list) + (list->num_allocated - 1) * sizeof(zend_property_info *));
+		list = erealloc(list, zend_property_info_list_size(list->num_allocated));
 	}
 
 	list->ptr[list->num++] = prop;
@@ -4223,7 +4228,7 @@ ZEND_API void ZEND_FASTCALL zend_ref_del_type_source(zend_property_info_source_l
 
 	if (list->num >= 4 && list->num * 4 == list->num_allocated) {
 		list->num_allocated = list->num * 2;
-		source_list->list = ZEND_PROPERTY_INFO_SOURCE_FROM_LIST(erealloc(list, sizeof(zend_property_info_list) + (list->num_allocated - 1) * sizeof(zend_property_info *)));
+		source_list->list = ZEND_PROPERTY_INFO_SOURCE_FROM_LIST(erealloc(list, zend_property_info_list_size(list->num_allocated)));
 	}
 }
 

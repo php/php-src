@@ -32,7 +32,7 @@ ZEND_API void zend_llist_init(zend_llist *l, size_t size, llist_dtor_func_t dtor
 
 ZEND_API void zend_llist_add_element(zend_llist *l, const void *element)
 {
-	zend_llist_element *tmp = pemalloc(sizeof(zend_llist_element)+l->size-1, l->persistent);
+	zend_llist_element *tmp = pemalloc(offsetof(zend_llist_element, data) + l->size, l->persistent);
 
 	tmp->prev = l->tail;
 	tmp->next = NULL;
@@ -50,7 +50,7 @@ ZEND_API void zend_llist_add_element(zend_llist *l, const void *element)
 
 ZEND_API void zend_llist_prepend_element(zend_llist *l, const void *element)
 {
-	zend_llist_element *tmp = pemalloc(sizeof(zend_llist_element)+l->size-1, l->persistent);
+	zend_llist_element *tmp = pemalloc(offsetof(zend_llist_element, data) + l->size, l->persistent);
 
 	tmp->next = l->head;
 	tmp->prev = NULL;
