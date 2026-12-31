@@ -2,6 +2,9 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.6.3
 
+- Standard:
+  . Fixed bug GH-25611 (Io\Poll\Context shares its backend with a forked
+    child). (David Carlier, alies-dev)
 
 14 Jan 2027, PHP 8.6.2
 
