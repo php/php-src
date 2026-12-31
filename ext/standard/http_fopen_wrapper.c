@@ -649,7 +649,7 @@ finish:
 		if (stream) {
 			php_stream_context *old_context = PHP_STREAM_CONTEXT(stream);
 
-			if (php_stream_xport_crypto_setup(stream, STREAM_CRYPTO_METHOD_SSLv23_CLIENT, NULL) < 0 ||
+			if (php_stream_xport_crypto_setup(stream, STREAM_CRYPTO_METHOD_TLS_ANY_CLIENT, NULL) < 0 ||
 			    php_stream_xport_crypto_enable(stream, 1) < 0) {
 				php_stream_wrapper_log_warn(wrapper, context, options, SslNotSupported,
 					"Cannot connect to HTTPS server through proxy");
