@@ -277,6 +277,8 @@ namespace {
     #[\Deprecated(message: "custom message")]
     function zend_test_deprecated_attr(): void {}
 
+    function zend_test_deprecated_parameter(#[\Deprecated(message: 'omit $legacy', since: '1.0')] ?string $legacy = null, int $value = 0): int {}
+
     #[\NoDiscard(message: "custom message")]
     function zend_test_nodiscard(): int {}
 

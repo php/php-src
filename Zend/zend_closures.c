@@ -37,7 +37,12 @@ typedef struct _zend_closure {
 	zend_function     func;
 	zend_object      *this_ptr;
 	zend_class_entry *called_scope;
-	zif_handler       orig_internal_handler;
+	/* Internal functions use orig_internal_handler. User functions use
+	 * partial_deprecations only when fn_flags2 has ZEND_ACC2_PARTIAL_DEPRECATIONS. */
+	union {
+		zif_handler orig_internal_handler;
+		zend_partial_deprecations *partial_deprecations;
+	};
 } zend_closure;
 
 /* non-static since it needs to be referenced */
@@ -200,6 +205,9 @@ ZEND_METHOD(Closure, call)
 		fake_closure->std.gc.refcount = 1;
 		fake_closure->std.gc.u.type_info = GC_NULL;
 		fake_closure->std.extra_flags = zend_closure_flags(closure);
+		if (closure->func.common.fn_flags2 & ZEND_ACC2_PARTIAL_DEPRECATIONS) {
+			fake_closure->partial_deprecations = closure->partial_deprecations;
+		}
 		fake_closure->this_ptr = NULL;
 		fake_closure->called_scope = NULL;
 		my_function = &fake_closure->func;
@@ -596,8 +604,8 @@ ZEND_API zend_function *zend_get_closure_invoke_method(zend_object *object) /* {
 {
 	zend_closure *closure = (zend_closure *)object;
 	zend_function *invoke = (zend_function*)emalloc(sizeof(zend_function));
-	const uint32_t keep_flags =
-		ZEND_ACC_RETURN_REFERENCE | ZEND_ACC_VARIADIC | ZEND_ACC_HAS_RETURN_TYPE | ZEND_ACC_DEPRECATED;
+	const uint32_t keep_flags = ZEND_ACC_RETURN_REFERENCE | ZEND_ACC_VARIADIC | ZEND_ACC_HAS_RETURN_TYPE
+		| ZEND_ACC_DEPRECATED | ZEND_ACC_DEPRECATED_PARAMETERS;
 
 	invoke->common = closure->func.common;
 	/* We return ZEND_INTERNAL_FUNCTION, but arg_info representation is the
@@ -606,6 +614,7 @@ ZEND_API zend_function *zend_get_closure_invoke_method(zend_object *object) /* {
 	 * and we won't check arguments on internal function. We also set
 	 * ZEND_ACC_USER_ARG_INFO flag to prevent invalid usage by Reflection */
 	invoke->type = ZEND_INTERNAL_FUNCTION;
+	invoke->common.fn_flags2 &= ~ZEND_ACC2_PARTIAL_DEPRECATIONS;
 	invoke->internal_function.fn_flags =
 		ZEND_ACC_PUBLIC | ZEND_ACC_CALL_VIA_HANDLER | ZEND_ACC_NEVER_CACHE | (closure->func.common.fn_flags & keep_flags);
 	if (closure->func.type != ZEND_INTERNAL_FUNCTION || (closure->func.common.fn_flags & ZEND_ACC_USER_ARG_INFO)) {
@@ -649,6 +658,11 @@ static void zend_closure_free_storage(zend_object *object) /* {{{ */
 {
 	zend_closure *closure = (zend_closure *)object;
 
+	if (closure->func.type == ZEND_USER_FUNCTION && (closure->func.common.fn_flags2 & ZEND_ACC2_PARTIAL_DEPRECATIONS)) {
+		if (--closure->partial_deprecations->refcount == 0) {
+			efree(closure->partial_deprecations);
+		}
+	}
 	zend_object_std_dtor(&closure->std);
 
 	if (closure->func.type == ZEND_USER_FUNCTION) {
@@ -880,6 +894,10 @@ static void zend_create_closure_ex(
 
 	if (func->type == ZEND_USER_FUNCTION) {
 		memcpy(&closure->func, func, sizeof(zend_op_array));
+		if (func->common.fn_flags2 & ZEND_ACC2_PARTIAL_DEPRECATIONS) {
+			closure->partial_deprecations = ((zend_closure *) ZEND_CLOSURE_OBJECT(func))->partial_deprecations;
+			closure->partial_deprecations->refcount++;
+		}
 		closure->func.common.fn_flags |= ZEND_ACC_CLOSURE;
 		closure->func.common.fn_flags &= ~ZEND_ACC_IMMUTABLE;
 
@@ -986,6 +1004,44 @@ ZEND_API void zend_create_fake_closure(zval *res, zend_function *func, zend_clas
 	}
 }
 /* }}} */
+
+const zend_partial_deprecations *zend_get_partial_deprecations(const zend_function *func)
+{
+	if ((func->common.fn_flags & ZEND_ACC_CLOSURE)
+			&& (func->common.fn_flags2 & ZEND_ACC2_PARTIAL_DEPRECATIONS)) {
+		return ((zend_closure *) ZEND_CLOSURE_OBJECT(func))->partial_deprecations;
+	}
+	return NULL;
+}
+
+const zend_function *zend_get_partial_deprecation_source(const zend_function *func, const zend_partial_deprecations *map)
+{
+	while (map) {
+		if (map->source) {
+			return map->source;
+		}
+		/* bindTo() may replace the inner closure. Its first lexical binding
+		 * always holds the current target, including for nested partials. */
+		HashTable *vars = ZEND_MAP_PTR_GET(func->op_array.static_variables_ptr);
+		func = zend_get_closure_method_def(Z_OBJ(vars->arData[0].val));
+		map = zend_get_partial_deprecations(func);
+	}
+	return func;
+}
+
+zend_partial_deprecations *zend_init_partial_deprecations(zend_object *obj, const zend_function *source)
+{
+	zend_closure *closure = (zend_closure *) obj;
+	size_t size = zend_safe_address_guarded(source->common.num_args, sizeof(uint32_t),
+		offsetof(zend_partial_deprecations, slots));
+	zend_partial_deprecations *map = ecalloc(1, size);
+	map->source = source->common.fn_flags & ZEND_ACC_CLOSURE ? NULL : source;
+	map->refcount = 1;
+	closure->partial_deprecations = map;
+	closure->func.common.fn_flags |= ZEND_ACC_DEPRECATED_PARAMETERS;
+	closure->func.common.fn_flags2 |= ZEND_ACC2_PARTIAL_DEPRECATIONS;
+	return map;
+}
 
 ZEND_API void zend_create_partial_closure(zval *res, zend_function *func, zend_class_entry *scope, zend_class_entry *called_scope, zend_object *this_ptr, bool partial_of_closure)
 {

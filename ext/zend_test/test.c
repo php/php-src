@@ -167,6 +167,20 @@ static ZEND_FUNCTION(zend_test_deprecated_attr)
 	ZEND_PARSE_PARAMETERS_NONE();
 }
 
+static ZEND_FUNCTION(zend_test_deprecated_parameter)
+{
+	zend_string *legacy = NULL;
+	zend_long value = 0;
+
+	ZEND_PARSE_PARAMETERS_START(0, 2)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_STR_OR_NULL(legacy)
+		Z_PARAM_LONG(value)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_LONG(value);
+}
+
 static ZEND_FUNCTION(zend_test_nodiscard)
 {
 	ZEND_PARSE_PARAMETERS_NONE();

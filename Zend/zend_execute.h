@@ -62,6 +62,7 @@ extern ZEND_API const zend_internal_function zend_pass_function;
 
 ZEND_API zend_never_inline ZEND_COLD void ZEND_FASTCALL zend_missing_arg_error(const zend_execute_data *execute_data);
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_function(const zend_function *fbc);
+ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_call(zend_execute_data *call, uint32_t flags);
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_nodiscard_function(const zend_function *fbc);
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_class_constant(const zend_class_constant *c, const zend_string *constant_name);
 ZEND_API ZEND_COLD void ZEND_FASTCALL zend_deprecated_constant(const zend_constant *c, const zend_string *constant_name);
@@ -567,6 +568,15 @@ zval * ZEND_FASTCALL zend_handle_named_arg(
 		zend_execute_data **call_ptr, zend_string *arg_name,
 		uint32_t *arg_num_ptr, void **cache_slot);
 ZEND_API zend_result ZEND_FASTCALL zend_handle_undef_args(zend_execute_data *call);
+
+static zend_always_inline zend_result ZEND_FASTCALL zend_check_undef_args(zend_execute_data *call)
+{
+	/* Preserve skipped slots until zend_deprecated_call() can record them. */
+	if (UNEXPECTED(call->func->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
+		return SUCCESS;
+	}
+	return zend_handle_undef_args(call);
+}
 
 #define CACHE_ADDR(num) \
 	((void**)((char*)EX(run_time_cache) + (num)))

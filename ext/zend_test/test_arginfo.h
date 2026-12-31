@@ -1,5 +1,5 @@
 /* This is a generated file, edit test.stub.php instead.
- * Stub hash: 6afc9cb5957742a565c3a23bf6806de950fac77e
+ * Stub hash: 8aabb231e3771b2ab23b550ea53d0c06c07f1cae
  * Has decl header: yes */
 
 #include "zend_attributes.h"
@@ -39,6 +39,11 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_deprecated, 0, 0, IS_V
 ZEND_END_ARG_INFO()
 
 #define arginfo_zend_test_deprecated_attr arginfo_zend_test_void_return
+
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_deprecated_parameter, 0, 0, IS_LONG, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, legacy, IS_STRING, 1, "null")
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, value, IS_LONG, 0, "0")
+ZEND_END_ARG_INFO()
 
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_INFO_EX(arginfo_zend_test_nodiscard, 0, 0, IS_LONG, 0)
 ZEND_END_ARG_INFO()
@@ -502,6 +507,7 @@ static ZEND_FUNCTION(zend_test_forward_reference);
 static ZEND_FUNCTION(zend_test_compile_string);
 static ZEND_FUNCTION(zend_test_deprecated);
 static ZEND_FUNCTION(zend_test_deprecated_attr);
+static ZEND_FUNCTION(zend_test_deprecated_parameter);
 static ZEND_FUNCTION(zend_test_nodiscard);
 static ZEND_FUNCTION(zend_test_deprecated_nodiscard);
 static ZEND_FUNCTION(zend_test_child_init_count);
@@ -668,6 +674,7 @@ static const zend_function_entry ext_functions[] = {
 #else
 	ZEND_RAW_FENTRY("zend_test_deprecated_attr", zif_zend_test_deprecated_attr, arginfo_zend_test_deprecated_attr, ZEND_ACC_DEPRECATED)
 #endif
+	ZEND_FE(zend_test_deprecated_parameter, arginfo_zend_test_deprecated_parameter)
 #if (PHP_VERSION_ID >= 80400)
 #if (PHP_VERSION_ID >= 80500)
 	ZEND_RAW_FENTRY("zend_test_nodiscard", zif_zend_test_nodiscard, arginfo_zend_test_nodiscard, ZEND_ACC_NODISCARD, NULL, NULL)
@@ -983,6 +990,16 @@ static void register_test_symbols(int module_number)
 	zend_string *attribute_Deprecated_func_zend_test_deprecated_attr_0_arg0_str = zend_string_init("custom message", strlen("custom message"), 1);
 	ZVAL_STR(&attribute_Deprecated_func_zend_test_deprecated_attr_0->args[0].value, attribute_Deprecated_func_zend_test_deprecated_attr_0_arg0_str);
 	attribute_Deprecated_func_zend_test_deprecated_attr_0->args[0].name = ZSTR_KNOWN(ZEND_STR_MESSAGE);
+
+	zend_string *attribute_name_Deprecated_func_zend_test_deprecated_parameter_arg0_0 = zend_string_init_interned("Deprecated", sizeof("Deprecated") - 1, true);
+	zend_attribute *attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0 = zend_add_parameter_attribute(zend_hash_str_find_ptr(CG(function_table), "zend_test_deprecated_parameter", sizeof("zend_test_deprecated_parameter") - 1), 0, attribute_name_Deprecated_func_zend_test_deprecated_parameter_arg0_0, 2);
+	zend_string_release_ex(attribute_name_Deprecated_func_zend_test_deprecated_parameter_arg0_0, true);
+	zend_string *attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0_arg0_str = zend_string_init("omit $legacy", strlen("omit $legacy"), 1);
+	ZVAL_STR(&attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0->args[0].value, attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0_arg0_str);
+	attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0->args[0].name = ZSTR_KNOWN(ZEND_STR_MESSAGE);
+	zend_string *attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0_arg1_str = zend_string_init("1.0", strlen("1.0"), 1);
+	ZVAL_STR(&attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0->args[1].value, attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0_arg1_str);
+	attribute_Deprecated_func_zend_test_deprecated_parameter_arg0_0->args[1].name = zend_string_init_interned("since", sizeof("since") - 1, true);
 
 	zend_string *attribute_name_NoDiscard_func_zend_test_nodiscard_0 = zend_string_init_interned("NoDiscard", sizeof("NoDiscard") - 1, true);
 	zend_attribute *attribute_NoDiscard_func_zend_test_nodiscard_0 = zend_add_function_attribute(zend_hash_str_find_ptr(CG(function_table), "zend_test_nodiscard", sizeof("zend_test_nodiscard") - 1), attribute_name_NoDiscard_func_zend_test_nodiscard_0, 1);

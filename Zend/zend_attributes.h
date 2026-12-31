@@ -125,6 +125,12 @@ static zend_always_inline zend_attribute *zend_add_function_attribute(zend_funct
 
 static zend_always_inline zend_attribute *zend_add_parameter_attribute(zend_function *func, uint32_t offset, zend_string *name, uint32_t argc)
 {
+	if (zend_string_equals_literal_ci(name, "Deprecated")) {
+		if (offset < func->common.required_num_args || offset >= func->common.num_args) {
+			zend_error_noreturn(E_CORE_ERROR, "Cannot apply #[\\Deprecated] to a required or variadic parameter");
+		}
+		func->common.fn_flags |= ZEND_ACC_DEPRECATED_PARAMETERS;
+	}
 	uint32_t flags = func->common.type != ZEND_USER_FUNCTION ? ZEND_ATTRIBUTE_PERSISTENT : 0;
 	return zend_add_attribute(&func->common.attributes, name, argc, flags, offset + 1, 0);
 }
@@ -148,6 +154,8 @@ static zend_always_inline zend_attribute *zend_add_global_constant_attribute(zen
 }
 
 void zend_register_attribute_ce(void);
+void zend_deprecated_parameter(const zend_function *func, uint32_t offset, zend_attribute *attr);
+
 void zend_attributes_shutdown(void);
 
 void zend_sensitive_parameter_value_init(zend_object *obj, zval *value);

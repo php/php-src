@@ -4150,7 +4150,7 @@ ZEND_API uint8_t zend_get_call_op(const zend_op *init_op, const zend_function *f
 		ZEND_ASSERT(!(fbc->common.fn_flags & ZEND_ACC_CALL_VIA_TRAMPOLINE));
 		if (fbc->type == ZEND_INTERNAL_FUNCTION && !(CG(compiler_options) & ZEND_COMPILE_IGNORE_INTERNAL_FUNCTIONS)) {
 			if (init_op->opcode == ZEND_INIT_FCALL && !zend_execute_internal) {
-				if (!(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
+				if (!(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
 					return ZEND_DO_ICALL;
 				} else {
 					return ZEND_DO_FCALL_BY_NAME;
@@ -4158,7 +4158,7 @@ ZEND_API uint8_t zend_get_call_op(const zend_op *init_op, const zend_function *f
 			}
 		} else if (!(CG(compiler_options) & ZEND_COMPILE_IGNORE_USER_FUNCTIONS)){
 			if (zend_execute_ex == execute_ex) {
-				if (!(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|no_discard))) {
+				if (!(fbc->common.fn_flags & (ZEND_ACC_DEPRECATED|ZEND_ACC_DEPRECATED_PARAMETERS|no_discard))) {
 					return ZEND_DO_UCALL;
 				} else {
 					return ZEND_DO_FCALL_BY_NAME;
@@ -4341,6 +4341,7 @@ static bool zend_compile_call_common(znode *result, zend_ast *args_ast, const ze
 	if (may_have_extra_named_args) {
 		opline->extended_value = ZEND_FCALL_MAY_HAVE_EXTRA_NAMED_PARAMS;
 	}
+	opline->extended_value |= args_ast->attr;
 	opline->lineno = lineno;
 	zend_do_extended_fcall_end();
 	return false;
@@ -5025,7 +5026,7 @@ static uint32_t find_frameless_function_offset(uint32_t arity, const void *handl
 
 static const zend_frameless_function_info *find_frameless_function_info(const zend_ast_list *args, const zend_function *fbc, uint32_t type)
 {
-	if (zend_execute_internal) {
+	if (zend_execute_internal || (fbc->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
 		return NULL;
 	}
 
@@ -5431,6 +5432,23 @@ static zend_result zend_compile_func_array_map(znode *result, zend_ast_list *arg
 	 * TODO: Support PFAs when the function is known to not receive by ref. */
 	zend_ast_fcc *fcc = (zend_ast_fcc*)args_ast;
 	zend_ast_list *fcc_args = zend_ast_get_list(fcc->args);
+	/* Inlining a bound deprecated argument into the loop would report it
+	 * once per element instead of once when creating the partial. */
+	if (fcc_args->children > 1) {
+		zend_ast *name = callback->child[0];
+		if (callback->kind != ZEND_AST_CALL || name->kind != ZEND_AST_ZVAL
+				|| Z_TYPE_P(zend_ast_get_zval(name)) != IS_STRING) {
+			return FAILURE;
+		}
+		bool is_fully_qualified;
+		zend_string *resolved = zend_resolve_function_name(zend_ast_get_str(name), name->attr, &is_fully_qualified);
+		const zend_function *fbc = zend_hash_find_ptr_lc(CG(function_table), resolved);
+		zend_string_release(resolved);
+		if (!fbc || !fbc_is_finalized(fbc) || zend_compile_ignore_function(fbc, CG(active_op_array)->filename)
+				|| (fbc->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
+			return FAILURE;
+		}
+	}
 	for (uint32_t i = 0; i < fcc_args->children; i++) {
 		zend_ast *arg = fcc_args->child[i];
 		if (arg->kind == ZEND_AST_NAMED_ARG) {
@@ -5677,7 +5695,7 @@ static zend_result zend_try_compile_special_func_ex(znode *result, zend_string *
 
 static zend_result zend_try_compile_special_func(znode *result, zend_string *lcname, zend_ast_list *args, const zend_function *fbc, uint32_t type, uint32_t lineno) /* {{{ */
 {
-	if (CG(compiler_options) & ZEND_COMPILE_NO_BUILTINS) {
+	if ((CG(compiler_options) & ZEND_COMPILE_NO_BUILTINS) || (fbc->common.fn_flags & ZEND_ACC_DEPRECATED_PARAMETERS)) {
 		return FAILURE;
 	}
 
@@ -7192,15 +7210,29 @@ static zend_ast *zend_partial_apply(zend_ast *callable_ast, zend_ast *pipe_arg)
 
 	zend_ast *first_placeholder = NULL;
 	bool uses_named_args = false;
+	uint32_t pipe_arg_num = 0;
 
 	for (uint32_t i = 0; i < arg_list->children; i++) {
 		zend_ast *arg = arg_list->child[i];
 		if (arg->kind == ZEND_AST_NAMED_ARG) {
+			/* A named placeholder has no known position. Its notice is already
+			 * last for a direct function with only positional arguments before it. */
+			if (arg->child[1]->kind == ZEND_AST_PLACEHOLDER_ARG && arg_list->children > 1
+					&& (uses_named_args || i + 1 < arg_list->children || callable_ast->kind != ZEND_AST_CALL
+						|| callable_ast->child[0]->kind != ZEND_AST_ZVAL)) {
+				return NULL;
+			}
 			uses_named_args = true;
 			arg = arg->child[1];
 		}
 
 		if (arg->kind == ZEND_AST_PLACEHOLDER_ARG) {
+			if (!uses_named_args && arg_list->children > 1) {
+				if (i + 1 > (UINT16_MAX >> ZEND_FCALL_PIPE_ARG_SHIFT)) {
+					return NULL;
+				}
+				pipe_arg_num = i + 1;
+			}
 			if (first_placeholder == NULL) {
 				first_placeholder = arg;
 			} else {
@@ -7223,6 +7255,7 @@ static zend_ast *zend_partial_apply(zend_ast *callable_ast, zend_ast *pipe_arg)
 	ZEND_ASSERT(first_placeholder);
 
 	zend_ast *new_arg_list = zend_ast_create_list(0, arg_list->kind);
+	new_arg_list->attr = pipe_arg_num << ZEND_FCALL_PIPE_ARG_SHIFT;
 	for (uint32_t i = 0; i < arg_list->children; i++) {
 		zend_ast *arg = arg_list->child[i];
 		if (arg == first_placeholder) {
@@ -8725,6 +8758,23 @@ static void zend_compile_params(zend_ast *ast, zend_ast *return_type_ast, uint32
 			opcode = ZEND_RECV;
 			default_node.op_type = IS_UNUSED;
 			zval_ptr_dtor(&default_node.u.constant);
+		}
+
+		if (attributes_ast) {
+			zend_attribute *attr = zend_get_parameter_attribute_str(
+				op_array->attributes, "deprecated", sizeof("deprecated") - 1, i);
+			if (attr) {
+				if (opcode == ZEND_RECV_INIT) {
+					op_array->fn_flags |= ZEND_ACC_DEPRECATED_PARAMETERS;
+				} else {
+					const char *message = "Cannot apply #[\\Deprecated] to a required or variadic parameter";
+					if (!zend_get_parameter_attribute_str(op_array->attributes,
+							"delayedtargetvalidation", sizeof("delayedtargetvalidation") - 1, i)) {
+						zend_error_noreturn(E_COMPILE_ERROR, "%s", message);
+					}
+					attr->validation_error = zend_string_init(message, strlen(message), false);
+				}
+			}
 		}
 
 		opline = zend_emit_op(NULL, opcode, NULL, &default_node);

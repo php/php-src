@@ -7625,10 +7625,11 @@ ZEND_METHOD(ReflectionAttribute, newInstance)
 		 * more expensive than just an assertion and so we don't worry about it
 		 * for non-debug builds. See discussion on GH-18817. */
 #if ZEND_DEBUG
-		const zend_attribute *delayed_target_validation = zend_get_attribute_str(
+		const zend_attribute *delayed_target_validation = zend_get_attribute_str_ex(
 			attr->attributes,
 			"delayedtargetvalidation",
-			strlen("delayedtargetvalidation")
+			strlen("delayedtargetvalidation"),
+			attr->data->offset
 		);
 		ZEND_ASSERT(delayed_target_validation != NULL);
 #endif

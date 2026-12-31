@@ -1,5 +1,5 @@
 --TEST--
-array_map(): foreach optimization - PFAs with literal args are optimizable
+array_map(): foreach optimization - preserve bound arguments for a runtime declaration
 --EXTENSIONS--
 opcache
 --INI--
@@ -22,7 +22,7 @@ var_dump(array_map(plusn(?, 2), range(1, 2)));
 ?>
 --EXPECTF--
 $_main:
-     ; (lines=%d, args=0, vars=%d, tmps=%d)
+     ; (lines=21, args=0, vars=0, tmps=%d)
      ; (after optimizer)
      ; %s
 0000 INIT_FCALL 1 %d string("getenv")
@@ -31,28 +31,21 @@ $_main:
 0003 JMPZ T0 0005
 0004 DECLARE_FUNCTION string("plusn") 0
 0005 INIT_FCALL 1 %d string("var_dump")
-0006 INIT_FCALL 2 %d string("range")
-0007 SEND_VAL int(1) 1
-0008 SEND_VAL int(2) 2
-0009 T3 = DO_ICALL
-0010 TYPE_ASSERT 131079 string("array_map") T3
-0011 T0 = INIT_ARRAY 0 (packed) NEXT
-0012 V1 = FE_RESET_R T3 0020
-0013 T3 = FE_FETCH_R V1 T2 0020
-0014 INIT_FCALL_BY_NAME 2 string("plusn")
-0015 SEND_VAL_EX T2 1
-0016 SEND_VAL_EX int(2) 2
-0017 T2 = DO_FCALL_BY_NAME
-0018 T0 = ADD_ARRAY_ELEMENT T2 T3
-0019 JMP 0013
-0020 FE_FREE V1
-0021 SEND_VAL T0 1
-0022 DO_ICALL
-0023 RETURN int(1)
-LIVE RANGES:
-     3: 0010 - 0012 (tmp/var)
-     0: 0012 - 0021 (tmp/var)
-     1: 0013 - 0020 (loop)
+0006 INIT_FCALL 2 %d string("array_map")
+0007 INIT_FCALL_BY_NAME 2 string("plusn")
+0008 SEND_PLACEHOLDER 1
+0009 SEND_VAL_EX int(2) 2
+0010 T0 = CALLABLE_CONVERT_PARTIAL %d string("{closure:pfa:%sarray_map_foreach_optimization_014.php:9}")
+0011 SEND_VAL T0 1
+0012 INIT_FCALL 2 %d string("range")
+0013 SEND_VAL int(1) 1
+0014 SEND_VAL int(2) 2
+0015 T0 = DO_ICALL
+0016 SEND_VAL T0 2
+0017 T0 = DO_ICALL
+0018 SEND_VAL T0 1
+0019 DO_ICALL
+0020 RETURN int(1)
 
 plusn:
      ; (lines=4, args=2, vars=2, tmps=%d)
@@ -62,6 +55,29 @@ plusn:
 0001 CV1($n) = RECV 2
 0002 T2 = ADD CV0($x) CV1($n)
 0003 RETURN T2
+
+$_main:
+     ; (lines=4, args=0, vars=1, tmps=%d)
+     ; (after optimizer)
+     ; %s
+0000 T1 = DECLARE_LAMBDA_FUNCTION 4294967295 0
+0001 BIND_LEXICAL T1 CV0($n)
+0002 FREE T1
+0003 RETURN int(1)
+LIVE RANGES:
+     1: 0001 - 0002 (tmp/var)
+
+{closure:pfa:%sarray_map_foreach_optimization_014.php:9}:
+     ; (lines=7, args=1, vars=2, tmps=%d)
+     ; (after optimizer)
+     ; %s
+0000 CV0($x) = RECV 1
+0001 BIND_STATIC CV1($n)
+0002 INIT_FCALL 2 %d string("plusn")
+0003 SEND_VAR CV0($x) 1
+0004 SEND_VAR CV1($n) 2
+0005 T2 = DO_UCALL
+0006 RETURN T2
 array(2) {
   [0]=>
   int(3)
