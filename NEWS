@@ -359,6 +359,8 @@ PHP                                                                        NEWS
     (Lazizbek Ergashev)
   . Improved performance of array_unique() with SORT_STRING on
     integer-heavy arrays. (Ilia Alshanetsky, Weilin Du)
+  . Fixed bug GH-24113 (ftp:// wrapper connects to the host advertised in the
+    PASV reply). (Robson Pereira)
 
 - URI:
   . Fix casing of enum cases in UriHostType and UrlHostType to match the RFC

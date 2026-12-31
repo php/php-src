@@ -348,8 +348,31 @@ connect_errexit:
 }
 /* }}} */
 
+/* {{{ php_ftp_get_peer_ip */
+/* Stores the IP address the control connection is connected to, with an IPv6
+ * address in brackets, so that a port can be appended to it. */
+static bool php_ftp_get_peer_ip(php_stream *stream, char *ip, size_t ip_size)
+{
+	zend_string *peer = NULL;
+
+	if (php_stream_xport_get_name(stream, 1, &peer, NULL, NULL) != 0 || !peer) {
+		return false;
+	}
+
+	const char *port = strrchr(ZSTR_VAL(peer), ':');
+	bool fits = port && (size_t)(port - ZSTR_VAL(peer)) < ip_size;
+	if (fits) {
+		memcpy(ip, ZSTR_VAL(peer), port - ZSTR_VAL(peer));
+		ip[port - ZSTR_VAL(peer)] = '\0';
+	}
+	zend_string_release(peer);
+
+	return fits;
+}
+/* }}} */
+
 /* {{{ php_fopen_do_pasv */
-static unsigned short php_fopen_do_pasv(php_stream *stream, char *ip, size_t ip_size, char **phoststart)
+static unsigned short php_fopen_do_pasv(php_stream *stream, php_stream_context *context, char *ip, size_t ip_size, char **phoststart)
 {
 	char tmp_line[512];
 	int result, i;
@@ -391,10 +414,19 @@ static unsigned short php_fopen_do_pasv(php_stream *stream, char *ip, size_t ip_
 			tpath++;
 		}
 		tpath[-1] = '\0';
-		if ((size_t)(tpath - hoststart) > ip_size) {
+
+		/* The address in the reply lets the server make us connect to any host,
+		 * so stay with the one of the control connection unless told otherwise */
+		zval *option;
+		if (context && (option = php_stream_context_get_option(context, "ftp", "use_pasv_address")) != NULL
+				&& zend_is_true(option)) {
+			if ((size_t)(tpath - hoststart) > ip_size) {
+				return 0;
+			}
+			memcpy(ip, hoststart, tpath - hoststart);
+		} else if (!php_ftp_get_peer_ip(stream, ip, ip_size)) {
 			return 0;
 		}
-		memcpy(ip, hoststart, tpath - hoststart);
 		hoststart = ip;
 
 		/* pull out the MSB of the port */
@@ -447,7 +479,7 @@ php_stream * php_stream_url_wrap_ftp(php_stream_wrapper *wrapper, const char *pa
 	php_stream *stream = NULL, *datastream = NULL;
 	php_uri *resource = NULL;
 	char tmp_line[512];
-	char ip[sizeof("123.123.123.123")];
+	char ip[sizeof("[ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255]")];
 	unsigned short portno;
 	char *hoststart = NULL;
 	int result = 0, use_ssl, use_ssl_on_data=0;
@@ -551,7 +583,7 @@ php_stream * php_stream_url_wrap_ftp(php_stream_wrapper *wrapper, const char *pa
 	}
 
 	/* set up the passive connection */
-	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), &hoststart);
+	portno = php_fopen_do_pasv(stream, context, ip, sizeof(ip), &hoststart);
 
 	if (!portno) {
 		goto errexit;
@@ -735,7 +767,7 @@ static php_stream * php_stream_ftp_opendir(php_stream_wrapper *wrapper, const ch
 	php_uri *resource = NULL;
 	int result = 0, use_ssl, use_ssl_on_data = 0;
 	char *hoststart = NULL, tmp_line[512];
-	char ip[sizeof("123.123.123.123")];
+	char ip[sizeof("[ffff:ffff:ffff:ffff:ffff:ffff:255.255.255.255]")];
 	unsigned short portno;
 
 	tmp_line[0] = '\0';
@@ -755,7 +787,7 @@ static php_stream * php_stream_ftp_opendir(php_stream_wrapper *wrapper, const ch
 	tmp_line[0] = '\0';
 
 	/* set up the passive connection */
-	portno = php_fopen_do_pasv(stream, ip, sizeof(ip), &hoststart);
+	portno = php_fopen_do_pasv(stream, context, ip, sizeof(ip), &hoststart);
 
 	if (!portno) {
 		goto opendir_errexit;
