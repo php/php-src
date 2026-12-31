@@ -156,7 +156,7 @@ ZEND_API void ZEND_FASTCALL zend_objects_store_put(zend_object *object)
 	EG(objects_store).object_buckets[handle] = object;
 }
 
-ZEND_API void ZEND_FASTCALL zend_objects_store_del(zend_object *object) /* {{{ */
+static zend_always_inline void zend_objects_store_del_impl(zend_object *object) /* {{{ */
 {
 	ZEND_ASSERT(GC_REFCOUNT(object) == 0);
 
@@ -199,6 +199,26 @@ ZEND_API void ZEND_FASTCALL zend_objects_store_del(zend_object *object) /* {{{ *
 	}
 }
 /* }}} */
+
+ZEND_API void ZEND_FASTCALL zend_objects_store_del(zend_object *object)
+{
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (ZEND_GARBAGE_NEAR_STACK_LIMIT()) {
+		zend_defer_garbage((zend_refcounted*) object);
+		return;
+	}
+#endif
+	zend_objects_store_del_impl(object);
+}
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+/* Destroys the object in the calling frame, without the near-stack-limit deferral.
+ * Only for zend_defer_garbage(). */
+ZEND_ATTRIBUTE_NONNULL void ZEND_FASTCALL zend_objects_store_del_now(zend_object *object)
+{
+	zend_objects_store_del_impl(object);
+}
+#endif
 
 ZEND_API ZEND_COLD zend_property_info *zend_get_property_info_for_slot_slow(zend_object *obj, zval *slot)
 {

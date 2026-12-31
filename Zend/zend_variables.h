@@ -27,6 +27,21 @@
 BEGIN_EXTERN_C()
 
 ZEND_API void ZEND_FASTCALL rc_dtor_func(zend_refcounted *p);
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+/* Destroying a container destroys its children, using one native frame per
+ * nesting level. Within this distance of the stack limit, destruction is
+ * deferred instead: see zend_defer_garbage(). The margin is the stack that
+ * destructors of deferred objects still have available. It has no effect when
+ * the limit is disabled (zend.max_allowed_stack_size=-1). */
+# define ZEND_GARBAGE_STACK_MARGIN (128 * 1024)
+# define ZEND_GARBAGE_NEAR_STACK_LIMIT() \
+	UNEXPECTED((uintptr_t) zend_call_stack_position() <= (uintptr_t) EG(stack_limit) + ZEND_GARBAGE_STACK_MARGIN)
+/* Engine internal. These are not part of the public API, and not exported. */
+ZEND_COLD void ZEND_FASTCALL zend_defer_garbage(zend_refcounted *p);
+ZEND_ATTRIBUTE_NONNULL void ZEND_FASTCALL zend_array_destroy_now(HashTable *ht);
+ZEND_ATTRIBUTE_NONNULL void ZEND_FASTCALL zend_objects_store_del_now(zend_object *object);
+#endif
 ZEND_API void ZEND_FASTCALL zval_copy_ctor_func(zval *zvalue);
 
 static zend_always_inline void zval_ptr_dtor_nogc(zval *zval_ptr)

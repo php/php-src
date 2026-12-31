@@ -322,6 +322,16 @@ struct _zend_executor_globals {
 	zend_call_stack call_stack;
 	zend_long max_allowed_stack_size;
 	zend_ulong reserved_stack_size;
+	/* Arrays and objects whose destruction was deferred near the stack limit,
+	 * see zend_defer_garbage(). */
+	zend_refcounted **deferred_garbage;
+	uint32_t deferred_garbage_count;
+	uint32_t deferred_garbage_size;
+	/* The frame whose release is draining the queue, if deferred_garbage_draining.
+	 * The queue is shared, but these two describe the loops of one native stack,
+	 * so every Fiber saves and restores them, see zend_fiber_vm_state. */
+	bool deferred_garbage_draining;
+	zend_execute_data *deferred_garbage_frame;
 #endif
 
 #ifdef ZEND_MAX_EXECUTION_TIMERS

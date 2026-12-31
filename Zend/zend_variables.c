@@ -25,6 +25,76 @@
 #include "zend_constants.h"
 #include "zend_list.h"
 
+#ifdef ZEND_CHECK_STACK_LIMIT
+/* Called instead of destroying an array or object when the native stack is
+ * nearly exhausted. The value is queued; the caller then destroys the queued
+ * values in a loop, and values queued while it runs join the same queue, so
+ * the rest of the structure is released at a constant stack depth. A queued
+ * object holds one reference, like an object whose destructor is running, so
+ * it can still be resurrected.
+ *
+ * Destroying a value may call destructors, which run user code in frames of
+ * their own. A value released from such a frame is not left to the loop below
+ * but starts a loop of its own, at the stack depth it is at. Otherwise
+ * unbounded recursion through destructors would run forever at a constant
+ * depth, instead of failing when it reaches the stack limit.
+ *
+ * The queue is shared by all Fibers, but the loops are not: each one lives on
+ * a native stack, and loops of different Fibers can end in any order. The
+ * draining state therefore belongs to the native stack, see
+ * zend_fiber_switch_context(). A stack that is not draining takes the values
+ * left in the queue by loops suspended on other stacks, which then end when
+ * they are resumed and find nothing above their base. */
+ZEND_COLD void ZEND_FASTCALL zend_defer_garbage(zend_refcounted *p)
+{
+	if (UNEXPECTED(GC_TYPE(p) == IS_NULL)) {
+		/* GC released this object already. */
+		return;
+	}
+	if (GC_TYPE(p) == IS_OBJECT) {
+		GC_SET_REFCOUNT(p, 1);
+	}
+	GC_REMOVE_FROM_BUFFER(p);
+
+	if (EG(deferred_garbage_count) == EG(deferred_garbage_size)) {
+		EG(deferred_garbage_size) = EG(deferred_garbage_size) ? EG(deferred_garbage_size) * 2 : 64;
+		EG(deferred_garbage) = safe_erealloc(EG(deferred_garbage), EG(deferred_garbage_size), sizeof(zend_refcounted*), 0);
+	}
+	/* Values queued below this index belong to loops further up the stack. If
+	 * there are none, the values left behind by an abandoned loop are released
+	 * as well. */
+	uint32_t base = EG(deferred_garbage_draining) ? EG(deferred_garbage_count) : 0;
+	EG(deferred_garbage)[EG(deferred_garbage_count)++] = p;
+
+	if (EG(deferred_garbage_draining) && EG(deferred_garbage_frame) == EG(current_execute_data)) {
+		return;
+	}
+
+	bool was_draining = EG(deferred_garbage_draining);
+	zend_execute_data *was_frame = EG(deferred_garbage_frame);
+	EG(deferred_garbage_draining) = true;
+	EG(deferred_garbage_frame) = EG(current_execute_data);
+	while (EG(deferred_garbage_count) > base) {
+		p = EG(deferred_garbage)[--EG(deferred_garbage_count)];
+		if (GC_TYPE(p) == IS_ARRAY) {
+			zend_array_destroy_now((zend_array*) p);
+		} else if (GC_DELREF(p) == 0) {
+			zend_objects_store_del_now((zend_object*) p);
+		} else {
+			gc_check_possible_root(p);
+		}
+	}
+	EG(deferred_garbage_draining) = was_draining;
+	EG(deferred_garbage_frame) = was_frame;
+
+	if (!was_draining) {
+		efree(EG(deferred_garbage));
+		EG(deferred_garbage) = NULL;
+		EG(deferred_garbage_size) = 0;
+	}
+}
+#endif
+
 #if ZEND_DEBUG
 static void ZEND_FASTCALL zend_string_destroy(zend_string *str);
 #else

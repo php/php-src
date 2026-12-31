@@ -116,6 +116,8 @@ typedef struct _zend_fiber_vm_state {
 #ifdef ZEND_CHECK_STACK_LIMIT
 	void *stack_base;
 	void *stack_limit;
+	bool deferred_garbage_draining;
+	zend_execute_data *deferred_garbage_frame;
 #endif
 } zend_fiber_vm_state;
 
@@ -133,6 +135,8 @@ static zend_always_inline void zend_fiber_capture_vm_state(zend_fiber_vm_state *
 #ifdef ZEND_CHECK_STACK_LIMIT
 	state->stack_base = EG(stack_base);
 	state->stack_limit = EG(stack_limit);
+	state->deferred_garbage_draining = EG(deferred_garbage_draining);
+	state->deferred_garbage_frame = EG(deferred_garbage_frame);
 #endif
 }
 
@@ -150,6 +154,8 @@ static zend_always_inline void zend_fiber_restore_vm_state(zend_fiber_vm_state *
 #ifdef ZEND_CHECK_STACK_LIMIT
 	EG(stack_base) = state->stack_base;
 	EG(stack_limit) = state->stack_limit;
+	EG(deferred_garbage_draining) = state->deferred_garbage_draining;
+	EG(deferred_garbage_frame) = state->deferred_garbage_frame;
 #endif
 }
 
@@ -495,6 +501,14 @@ ZEND_API void zend_fiber_switch_context(zend_fiber_transfer *transfer)
 	zend_observer_fiber_switch_notify(from, to);
 
 	zend_fiber_capture_vm_state(&state);
+
+#ifdef ZEND_CHECK_STACK_LIMIT
+	if (to->status == ZEND_FIBER_STATUS_INIT) {
+		/* A new native stack starts without a drain loop, see zend_defer_garbage(). */
+		EG(deferred_garbage_draining) = false;
+		EG(deferred_garbage_frame) = NULL;
+	}
+#endif
 
 	to->status = ZEND_FIBER_STATUS_RUNNING;
 
