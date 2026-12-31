@@ -2,6 +2,11 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.5.16
 
+- SPL:
+  . Fixed use-after-free when a destructor of an element of the old array
+    accesses the ArrayObject during ArrayObject::unserialize(). (Roman Ondráček)
+  . Fixed crash when unserializing into an ArrayObject that wraps another
+    ArrayObject. (Roman Ondráček)
 
 14 Jan 2027, PHP 8.5.15
 
@@ -974,8 +979,6 @@ PHP                                                                        NEWS
     shutdown). (CVE-2026-129481) (Arnaud Le Blanc, Jakub Zelenka)
 
 - SPL:
-  . Fixed use-after-free when a destructor of an element of the old array
-    accesses the ArrayObject during ArrayObject::unserialize(). (Roman Ondráček)
   . Fixed bug GH-24264 (Unwind/GracefulExit discarded in spl_iterators.c).
     (Lazizbek Ergashev)
 

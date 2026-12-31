@@ -1293,6 +1293,19 @@ PHP_METHOD(ArrayObject, serialize)
 	RETURN_STR(smart_str_extract(&buf));
 } /* }}} */
 
+/* Make the object its own storage. The old storage is released last, because
+ * destructors may access the object. */
+static void spl_array_set_self(spl_array_object *intern) /* {{{ */
+{
+	zval garbage;
+	ZVAL_COPY_VALUE(&garbage, &intern->array);
+	ZVAL_UNDEF(&intern->array);
+	intern->ar_flags &= ~SPL_ARRAY_USE_OTHER;
+	intern->ar_flags |= SPL_ARRAY_IS_SELF;
+	zval_ptr_dtor(&garbage);
+}
+/* }}} */
+
 /* {{{ unserialize the object */
 PHP_METHOD(ArrayObject, unserialize)
 {
@@ -1349,8 +1362,7 @@ PHP_METHOD(ArrayObject, unserialize)
 		/* If IS_SELF is used, the flags are not followed by an array/object */
 		intern->ar_flags &= ~SPL_ARRAY_CLONE_MASK;
 		intern->ar_flags |= flags & SPL_ARRAY_CLONE_MASK;
-		zval_ptr_dtor(&intern->array);
-		ZVAL_UNDEF(&intern->array);
+		spl_array_set_self(intern);
 	} else {
 		if (*p!='a' && *p!='O' && *p!='C' && *p!='r') {
 			goto outexcept;
@@ -1371,6 +1383,7 @@ PHP_METHOD(ArrayObject, unserialize)
 			ZVAL_COPY_VALUE(&intern->array, array);
 			ZVAL_NULL(array);
 			SEPARATE_ARRAY(&intern->array);
+			intern->ar_flags &= ~SPL_ARRAY_USE_OTHER;
 			zval_ptr_dtor(&garbage);
 		} else {
 			spl_array_set_array(object, intern, array, 0L, 1);
@@ -1478,8 +1491,7 @@ PHP_METHOD(ArrayObject, __unserialize)
 	intern->ar_flags |= flags & SPL_ARRAY_CLONE_MASK;
 
 	if (flags & SPL_ARRAY_IS_SELF) {
-		zval_ptr_dtor(&intern->array);
-		ZVAL_UNDEF(&intern->array);
+		spl_array_set_self(intern);
 	} else {
 		if (Z_TYPE_P(storage_zv) != IS_OBJECT && Z_TYPE_P(storage_zv) != IS_ARRAY) {
 			/* TODO Use UnexpectedValueException instead? And better error message? */
