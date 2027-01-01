@@ -974,6 +974,86 @@ static int php_sqlite3_callback_compare(void *coll, int a_len, const void *a, in
 }
 /* }}} */
 
+static void php_sqlite3_func_dtor(php_sqlite3_func *func)
+{
+	zend_string_release(func->func_name);
+	if (ZEND_FCC_INITIALIZED(func->func)) {
+		zend_fcc_dtor(&func->func);
+	}
+	if (ZEND_FCC_INITIALIZED(func->step)) {
+		zend_fcc_dtor(&func->step);
+	}
+	if (ZEND_FCC_INITIALIZED(func->fini)) {
+		zend_fcc_dtor(&func->fini);
+	}
+	efree(func);
+}
+
+static void php_sqlite3_collation_dtor(php_sqlite3_collation *collation)
+{
+	zend_string_release(collation->collation_name);
+	if (ZEND_FCC_INITIALIZED(collation->cmp_func)) {
+		zend_fcc_dtor(&collation->cmp_func);
+	}
+	efree(collation);
+}
+
+/* SQLite replaces an existing function or collation when it is registered
+ * again under the same (case-insensitive) name, and for functions the same
+ * number of arguments. Free the replaced entries instead of retaining them
+ * until the database is closed. Entries are unlinked before they are freed,
+ * as freeing a callback may run userland destructors that register new
+ * callbacks on the same database. */
+static void php_sqlite3_remove_replaced_funcs(php_sqlite3_db_object *db_obj, php_sqlite3_func *keep)
+{
+	php_sqlite3_func **ptr = &db_obj->funcs;
+	php_sqlite3_func *retired = NULL;
+
+	while (*ptr) {
+		php_sqlite3_func *func = *ptr;
+		if (func != keep && func->argc == keep->argc
+				&& zend_binary_strcasecmp(ZSTR_VAL(func->func_name), ZSTR_LEN(func->func_name),
+					ZSTR_VAL(keep->func_name), ZSTR_LEN(keep->func_name)) == 0) {
+			*ptr = func->next;
+			func->next = retired;
+			retired = func;
+		} else {
+			ptr = &func->next;
+		}
+	}
+
+	while (retired) {
+		php_sqlite3_func *func = retired;
+		retired = func->next;
+		php_sqlite3_func_dtor(func);
+	}
+}
+
+static void php_sqlite3_remove_replaced_collations(php_sqlite3_db_object *db_obj, php_sqlite3_collation *keep)
+{
+	php_sqlite3_collation **ptr = &db_obj->collations;
+	php_sqlite3_collation *retired = NULL;
+
+	while (*ptr) {
+		php_sqlite3_collation *collation = *ptr;
+		if (collation != keep
+				&& zend_binary_strcasecmp(ZSTR_VAL(collation->collation_name), ZSTR_LEN(collation->collation_name),
+					ZSTR_VAL(keep->collation_name), ZSTR_LEN(keep->collation_name)) == 0) {
+			*ptr = collation->next;
+			collation->next = retired;
+			retired = collation;
+		} else {
+			ptr = &collation->next;
+		}
+	}
+
+	while (retired) {
+		php_sqlite3_collation *collation = retired;
+		retired = collation->next;
+		php_sqlite3_collation_dtor(collation);
+	}
+}
+
 /* {{{ Allows registration of a PHP function as a SQLite UDF that can be called within SQL statements. */
 PHP_METHOD(SQLite3, createFunction)
 {
@@ -1010,6 +1090,7 @@ PHP_METHOD(SQLite3, createFunction)
 		func->argc = sql_func_num_args;
 		func->next = db_obj->funcs;
 		db_obj->funcs = func;
+		php_sqlite3_remove_replaced_funcs(db_obj, func);
 
 		RETURN_TRUE;
 	}
@@ -1061,6 +1142,7 @@ PHP_METHOD(SQLite3, createAggregate)
 		func->argc = sql_func_num_args;
 		func->next = db_obj->funcs;
 		db_obj->funcs = func;
+		php_sqlite3_remove_replaced_funcs(db_obj, func);
 
 		RETURN_TRUE;
 	}
@@ -1106,6 +1188,7 @@ PHP_METHOD(SQLite3, createCollation)
 
 		collation->next = db_obj->collations;
 		db_obj->collations = collation;
+		php_sqlite3_remove_replaced_collations(db_obj, collation);
 
 		RETURN_TRUE;
 	}
@@ -2337,18 +2420,7 @@ static void php_sqlite3_object_free_storage(zend_object *object) /* {{{ */
 			sqlite3_create_function(intern->db, ZSTR_VAL(func->func_name), func->argc, SQLITE_UTF8, func, NULL, NULL, NULL);
 		}
 
-		zend_string_release(func->func_name);
-
-		if (ZEND_FCC_INITIALIZED(func->func)) {
-			zend_fcc_dtor(&func->func);
-		}
-		if (ZEND_FCC_INITIALIZED(func->step)) {
-			zend_fcc_dtor(&func->step);
-		}
-		if (ZEND_FCC_INITIALIZED(func->fini)) {
-			zend_fcc_dtor(&func->fini);
-		}
-		efree(func);
+		php_sqlite3_func_dtor(func);
 	}
 
 	while (intern->collations){
@@ -2357,11 +2429,7 @@ static void php_sqlite3_object_free_storage(zend_object *object) /* {{{ */
 		if (intern->initialised && intern->db){
 			sqlite3_create_collation(intern->db, ZSTR_VAL(collation->collation_name), SQLITE_UTF8, NULL, NULL);
 		}
-		zend_string_release(collation->collation_name);
-		if (ZEND_FCC_INITIALIZED(collation->cmp_func)) {
-			zend_fcc_dtor(&collation->cmp_func);
-		}
-		efree(collation);
+		php_sqlite3_collation_dtor(collation);
 	}
 
 	if (intern->initialised && intern->db) {

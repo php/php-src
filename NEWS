@@ -233,6 +233,9 @@ PHP                                                                        NEWS
     columns. (Ilia Alshanetsky)
 
 - PDO_SQLite:
+  . Fixed memory leak when a function, aggregate or collation was
+    re-registered under the same name, retaining the replaced callback
+    until the connection was closed. (Aurélien Pillevesse)
   . Fixed bug GH-24990 (Statement unusable after a failed execute()). (lazerg)
 
 - PGSQL:
@@ -292,6 +295,9 @@ PHP                                                                        NEWS
     __serialize() removes an element). (David Carlier)
 
 - SQLite:
+  . Fixed memory leak when a function, aggregate or collation was
+    re-registered under the same name, retaining the replaced callback
+    until the database was closed. (Aurélien Pillevesse)
   . Fixed a crash when SQLite3::close() is called from a userland callback.
     (Ilia Alshanetsky)
   . Fixed bug GH-22051 (Inconsistent error reporting in SQLite3Result::reset()
