@@ -459,6 +459,7 @@ struct _pdo_dbh_t {
 
 	/* when set, convert int/floats to strings */
 	bool stringify:1;
+	bool is_constructing:1;
 
 	/* bitmap for pdo_param_event(s) to skip in dispatch_param_event */
 	uint8_t skip_param_evt;
