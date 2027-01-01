@@ -1,5 +1,5 @@
 /* This is a generated file, edit php_intl.stub.php instead.
- * Stub hash: e522ed675b89a61b3c5fcea817d326cf0241e6b8 */
+ * Stub hash: 8f01567b7baac63bc5f5f2ba156b82735ecd4039 */
 
 #include "zend_attributes.h"
 #include "zend_constants.h"
@@ -523,6 +523,15 @@ ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_str_pad, 0, 2, MAY_BE_S
 	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, pad_type, IS_LONG, 0, "STR_PAD_RIGHT")
 ZEND_END_ARG_INFO()
 
+ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_trim, 0, 1, MAY_BE_STRING|MAY_BE_FALSE)
+	ZEND_ARG_TYPE_INFO(0, string, IS_STRING, 0)
+	ZEND_ARG_TYPE_INFO_WITH_DEFAULT_VALUE(0, characters, IS_ARRAY, 1, "null")
+ZEND_END_ARG_INFO()
+
+#define arginfo_grapheme_ltrim arginfo_grapheme_trim
+
+#define arginfo_grapheme_rtrim arginfo_grapheme_trim
+
 ZEND_BEGIN_ARG_WITH_RETURN_TYPE_MASK_EX(arginfo_grapheme_extract, 0, 2, MAY_BE_STRING|MAY_BE_FALSE)
 	ZEND_ARG_TYPE_INFO(0, haystack, IS_STRING, 0)
 	ZEND_ARG_TYPE_INFO(0, size, IS_LONG, 0)
@@ -984,6 +993,9 @@ ZEND_FUNCTION(grapheme_str_split);
 ZEND_FUNCTION(grapheme_levenshtein);
 ZEND_FUNCTION(grapheme_strrev);
 ZEND_FUNCTION(grapheme_str_pad);
+ZEND_FUNCTION(grapheme_trim);
+ZEND_FUNCTION(grapheme_ltrim);
+ZEND_FUNCTION(grapheme_rtrim);
 ZEND_FUNCTION(grapheme_extract);
 ZEND_FUNCTION(idn_to_ascii);
 ZEND_FUNCTION(idn_to_utf8);
@@ -1191,6 +1203,9 @@ static const zend_function_entry ext_functions[] = {
 	ZEND_FE(grapheme_levenshtein, arginfo_grapheme_levenshtein)
 	ZEND_FE(grapheme_strrev, arginfo_grapheme_strrev)
 	ZEND_FE(grapheme_str_pad, arginfo_grapheme_str_pad)
+	ZEND_FE(grapheme_trim, arginfo_grapheme_trim)
+	ZEND_FE(grapheme_ltrim, arginfo_grapheme_ltrim)
+	ZEND_FE(grapheme_rtrim, arginfo_grapheme_rtrim)
 	ZEND_FE(grapheme_extract, arginfo_grapheme_extract)
 	ZEND_FE(idn_to_ascii, arginfo_idn_to_ascii)
 	ZEND_FE(idn_to_utf8, arginfo_idn_to_utf8)

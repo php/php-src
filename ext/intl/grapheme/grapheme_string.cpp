@@ -32,6 +32,7 @@
 #include <unicode/ucol.h>
 #include <unicode/ustring.h>
 #include <unicode/ubrk.h>
+#include <unicode/unorm2.h>
 
 /* }}} */
 
@@ -1424,4 +1425,524 @@ close:
 	utext_close(ut);
 }
 
+/* }}} */
+
+enum grapheme_trim_mode {
+	GRAPHEME_LTRIM = 1,
+	GRAPHEME_RTRIM = 2,
+	GRAPHEME_BOTH_TRIM = 3,
+};
+
+/* {{{ Validate that str is well-formed UTF-8 within ICU's int32_t length limit. */
+static bool grapheme_trim_validate_utf8(zend_string *str, uint32_t arg_num, const char *arg_name)
+{
+	if (UNEXPECTED(ZSTR_LEN(str) > INT32_MAX)) {
+		char msg[96];
+		snprintf(msg, sizeof(msg), "Argument #%u ($%s) exceeds maximum length", arg_num, arg_name);
+		intl_error_set(nullptr, U_BUFFER_OVERFLOW_ERROR, msg);
+		return false;
+	}
+
+	if (ZSTR_LEN(str) == 0 || ZSTR_IS_VALID_UTF8(str)) {
+		return true;
+	}
+
+	int32_t dst_len = 0;
+	UErrorCode status = U_ZERO_ERROR;
+	u_strFromUTF8(nullptr, 0, &dst_len, ZSTR_VAL(str), static_cast<int32_t>(ZSTR_LEN(str)), &status);
+
+	if (status != U_BUFFER_OVERFLOW_ERROR && status != U_ZERO_ERROR && status != U_STRING_NOT_TERMINATED_WARNING) {
+		char msg[96];
+		snprintf(msg, sizeof(msg), "Invalid UTF-8 in argument #%u ($%s)", arg_num, arg_name);
+		intl_error_set(nullptr, status, msg);
+		return false;
+	}
+
+	if (!ZSTR_IS_INTERNED(str)) {
+		GC_ADD_FLAGS(str, IS_STR_VALID_UTF8);
+	}
+
+	return true;
+}
+/* }}} */
+
+/* {{{ Check whether a byte slice contains only ASCII bytes (< 0x80). */
+static bool grapheme_trim_is_ascii(const char *s, size_t len)
+{
+	const unsigned char *p = reinterpret_cast<const unsigned char *>(s);
+	for (size_t i = 0; i < len; i++) {
+		if (p[i] >= 0x80) {
+			return false;
+		}
+	}
+	return true;
+}
+/* }}} */
+
+/* {{{ Normalize a single UTF-8 grapheme cluster to NFC UTF-8 for canonical equivalence matching.
+ * If heap_buf is non-null on return, the caller must free it with efree(). */
+static bool grapheme_trim_normalize_cluster_nfc(
+	const UNormalizer2 *nfc,
+	const char *cluster,
+	size_t len,
+	const char **out_ptr,
+	size_t *out_len,
+	char **heap_buf,
+	UErrorCode *status)
+{
+	*heap_buf = nullptr;
+
+	if (grapheme_trim_is_ascii(cluster, len)) {
+		*out_ptr = cluster;
+		*out_len = len;
+		return true;
+	}
+
+	UChar ubuf_stack[64];
+	UChar *ubuf = ubuf_stack;
+	int32_t ulen = 0;
+	UErrorCode st = U_ZERO_ERROR;
+
+	u_strFromUTF8(ubuf_stack, 64, &ulen, cluster, static_cast<int32_t>(len), &st);
+	if (st == U_BUFFER_OVERFLOW_ERROR) {
+		ubuf = static_cast<UChar *>(safe_emalloc(static_cast<size_t>(ulen), sizeof(UChar), 0));
+		st = U_ZERO_ERROR;
+		u_strFromUTF8(ubuf, ulen, nullptr, cluster, static_cast<int32_t>(len), &st);
+	} else if (st == U_STRING_NOT_TERMINATED_WARNING) {
+		st = U_ZERO_ERROR;
+	}
+
+	if (U_FAILURE(st)) {
+		if (ubuf != ubuf_stack) {
+			efree(ubuf);
+		}
+		*status = st;
+		return false;
+	}
+
+	st = U_ZERO_ERROR;
+	UBool already_nfc = unorm2_isNormalized(nfc, ubuf, ulen, &st);
+	if (U_FAILURE(st)) {
+		if (ubuf != ubuf_stack) {
+			efree(ubuf);
+		}
+		*status = st;
+		return false;
+	}
+
+	if (already_nfc) {
+		if (ubuf != ubuf_stack) {
+			efree(ubuf);
+		}
+		*out_ptr = cluster;
+		*out_len = len;
+		return true;
+	}
+
+	UChar nfc_stack[64];
+	UChar *nfc_buf = nfc_stack;
+	st = U_ZERO_ERROR;
+	int32_t nfc_len = unorm2_normalize(nfc, ubuf, ulen, nfc_stack, 64, &st);
+	if (st == U_BUFFER_OVERFLOW_ERROR) {
+		nfc_buf = static_cast<UChar *>(safe_emalloc(static_cast<size_t>(nfc_len), sizeof(UChar), 0));
+		st = U_ZERO_ERROR;
+		unorm2_normalize(nfc, ubuf, ulen, nfc_buf, nfc_len, &st);
+	} else if (st == U_STRING_NOT_TERMINATED_WARNING) {
+		st = U_ZERO_ERROR;
+	}
+
+	if (ubuf != ubuf_stack) {
+		efree(ubuf);
+	}
+
+	if (U_FAILURE(st)) {
+		if (nfc_buf != nfc_stack) {
+			efree(nfc_buf);
+		}
+		*status = st;
+		return false;
+	}
+
+	int32_t utf8_len = 0;
+	st = U_ZERO_ERROR;
+	u_strToUTF8(nullptr, 0, &utf8_len, nfc_buf, nfc_len, &st);
+	if (st != U_BUFFER_OVERFLOW_ERROR && st != U_ZERO_ERROR && st != U_STRING_NOT_TERMINATED_WARNING) {
+		if (nfc_buf != nfc_stack) {
+			efree(nfc_buf);
+		}
+		*status = st;
+		return false;
+	}
+
+	if (UNEXPECTED(utf8_len < 0)) {
+		if (nfc_buf != nfc_stack) {
+			efree(nfc_buf);
+		}
+		*status = U_BUFFER_OVERFLOW_ERROR;
+		return false;
+	}
+
+	char *res = static_cast<char *>(safe_emalloc(static_cast<size_t>(utf8_len), 1, 0));
+	st = U_ZERO_ERROR;
+	u_strToUTF8(res, utf8_len, nullptr, nfc_buf, nfc_len, &st);
+	if (st == U_STRING_NOT_TERMINATED_WARNING) {
+		st = U_ZERO_ERROR;
+	}
+
+	if (nfc_buf != nfc_stack) {
+		efree(nfc_buf);
+	}
+
+	if (U_FAILURE(st)) {
+		efree(res);
+		*status = st;
+		return false;
+	}
+
+	*heap_buf = res;
+	*out_ptr = res;
+	*out_len = static_cast<size_t>(utf8_len);
+	return true;
+}
+/* }}} */
+
+/* {{{ Match a grapheme cluster against the 27-element default trimming set (closed under NFC). */
+static bool grapheme_is_default_trim_cluster(const char *cluster, size_t len)
+{
+	const unsigned char *s = reinterpret_cast<const unsigned char *>(cluster);
+
+	switch (len) {
+		case 1:
+			switch (s[0]) {
+				case 0x00: /* U+0000 NULL */
+				case 0x09: /* U+0009 CHARACTER TABULATION */
+				case 0x0A: /* U+000A LINE FEED */
+				case 0x0B: /* U+000B LINE TABULATION */
+				case 0x0C: /* U+000C FORM FEED */
+				case 0x0D: /* U+000D CARRIAGE RETURN */
+				case 0x20: /* U+0020 SPACE */
+					return true;
+				default:
+					return false;
+			}
+		case 2:
+			/* "\r\n" (CRLF), U+0085 (NEL), U+00A0 (NBSP) */
+			return (s[0] == 0x0D && s[1] == 0x0A)
+				|| (s[0] == 0xC2 && (s[1] == 0x85 || s[1] == 0xA0));
+		case 3:
+			if (s[0] == 0xE1) {
+				/* U+1680 OGHAM SPACE MARK */
+				return s[1] == 0x9A && s[2] == 0x80;
+			}
+			if (s[0] == 0xE2) {
+				if (s[1] == 0x80) {
+					/* U+2000..U+200A, U+2028, U+2029, U+202F */
+					return (s[2] >= 0x80 && s[2] <= 0x8A)
+						|| s[2] == 0xA8
+						|| s[2] == 0xA9
+						|| s[2] == 0xAF;
+				}
+				/* U+205F MEDIUM MATHEMATICAL SPACE */
+				return s[1] == 0x81 && s[2] == 0x9F;
+			}
+			/* U+3000 IDEOGRAPHIC SPACE */
+			return s[0] == 0xE3 && s[1] == 0x80 && s[2] == 0x80;
+		default:
+			return false;
+	}
+}
+/* }}} */
+
+/* {{{ Check whether a grapheme cluster belongs to the active trimming set. */
+static bool grapheme_trim_cluster_matches(
+	const char *cluster,
+	size_t len,
+	const HashTable *trim_set,
+	const UNormalizer2 *nfc,
+	UErrorCode *status)
+{
+	if (trim_set == nullptr) {
+		return grapheme_is_default_trim_cluster(cluster, len);
+	}
+
+	const char *norm_ptr = nullptr;
+	size_t norm_len = 0;
+	char *heap_buf = nullptr;
+
+	if (!grapheme_trim_normalize_cluster_nfc(nfc, cluster, len, &norm_ptr, &norm_len, &heap_buf, status)) {
+		return false;
+	}
+
+	bool matched = zend_hash_str_exists(trim_set, norm_ptr, norm_len);
+	if (heap_buf != nullptr) {
+		efree(heap_buf);
+	}
+	return matched;
+}
+/* }}} */
+
+/* {{{ Validate and build the NFC-normalized trimming set from $characters.
+ * On failure, throws a ValueError or sets an intl error and returns false;
+ * trim_set is only initialized on true return. */
+static bool grapheme_trim_build_set(
+	HashTable *characters,
+	UBreakIterator *bi,
+	const UNormalizer2 **nfc_out,
+	HashTable *trim_set)
+{
+	UErrorCode ustatus = U_ZERO_ERROR;
+	const UNormalizer2 *nfc = unorm2_getNFCInstance(&ustatus);
+	if (U_FAILURE(ustatus) || nfc == nullptr) {
+		intl_error_set(nullptr, U_FAILURE(ustatus) ? ustatus : U_INTERNAL_PROGRAM_ERROR, "Failed to get NFC normalizer");
+		return false;
+	}
+
+	zend_hash_init(trim_set, zend_hash_num_elements(characters), nullptr, nullptr, false);
+
+	zval *entry;
+	ZEND_HASH_FOREACH_VAL(characters, entry) {
+		ZVAL_DEREF(entry);
+		zend_string *elem = Z_STR_P(entry);
+
+		if (!grapheme_trim_validate_utf8(elem, 2, "characters")) {
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		if (ZSTR_LEN(elem) == 0) {
+			zend_argument_value_error(2, "must only contain single extended grapheme clusters");
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		const char *pelem = ZSTR_VAL(elem);
+		ustatus = U_ZERO_ERROR;
+		UText *ut = utext_openUTF8(nullptr, pelem, static_cast<int64_t>(ZSTR_LEN(elem)), &ustatus);
+		if (U_FAILURE(ustatus)) {
+			utext_close(ut);
+			intl_error_set(nullptr, ustatus, "Error opening UTF-8 text for argument #2 ($characters)");
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		ustatus = U_ZERO_ERROR;
+		ubrk_setUText(bi, ut, &ustatus);
+		if (U_FAILURE(ustatus)) {
+			utext_close(ut);
+			intl_error_set(nullptr, ustatus, "Error setting break iterator text for argument #2 ($characters)");
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		int32_t cur = ubrk_first(bi);
+		int32_t next = (cur != UBRK_DONE) ? ubrk_next(bi) : UBRK_DONE;
+		utext_close(ut);
+
+		if (next == UBRK_DONE || static_cast<size_t>(next) != ZSTR_LEN(elem)) {
+			zend_argument_value_error(2, "must only contain single extended grapheme clusters");
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		const char *norm_ptr = nullptr;
+		size_t norm_len = 0;
+		char *heap_buf = nullptr;
+		ustatus = U_ZERO_ERROR;
+		if (!grapheme_trim_normalize_cluster_nfc(nfc, pelem, ZSTR_LEN(elem), &norm_ptr, &norm_len, &heap_buf, &ustatus)) {
+			intl_error_set(nullptr, ustatus, "Error normalizing element in argument #2 ($characters)");
+			zend_hash_destroy(trim_set);
+			return false;
+		}
+
+		zend_hash_str_add_empty_element(trim_set, norm_ptr, norm_len);
+		if (heap_buf != nullptr) {
+			efree(heap_buf);
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	*nfc_out = nfc;
+	return true;
+}
+/* }}} */
+
+/* {{{ Shared implementation for grapheme_trim(), grapheme_ltrim(), and grapheme_rtrim(). */
+static void php_grapheme_trim(INTERNAL_FUNCTION_PARAMETERS, enum grapheme_trim_mode mode)
+{
+	zend_string *string;
+	HashTable *characters = nullptr;
+
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STR(string)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_ARRAY_HT_OR_NULL(characters)
+	ZEND_PARSE_PARAMETERS_END();
+
+	if (characters != nullptr) {
+		zval *entry;
+		ZEND_HASH_FOREACH_VAL(characters, entry) {
+			ZVAL_DEREF(entry);
+			if (Z_TYPE_P(entry) != IS_STRING) {
+				zend_argument_type_error(2, "must only contain string values");
+				RETURN_THROWS();
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+
+	if (!grapheme_trim_validate_utf8(string, 1, "string")) {
+		RETURN_FALSE;
+	}
+
+	if (characters != nullptr && zend_hash_num_elements(characters) == 0) {
+		if (ZSTR_LEN(string) == 0) {
+			RETURN_EMPTY_STRING();
+		}
+		RETURN_STR_COPY(string);
+	}
+
+	if (characters == nullptr && ZSTR_LEN(string) == 0) {
+		RETURN_EMPTY_STRING();
+	}
+
+	UErrorCode ustatus = U_ZERO_ERROR;
+	UBreakIterator *bi = grapheme_get_break_iterator(&ustatus);
+	if (U_FAILURE(ustatus) || bi == nullptr) {
+		intl_error_set(nullptr, U_FAILURE(ustatus) ? ustatus : U_INTERNAL_PROGRAM_ERROR, "Failed to get break iterator");
+		if (bi != nullptr) {
+			ubrk_close(bi);
+		}
+		RETURN_FALSE;
+	}
+
+	const UNormalizer2 *nfc = nullptr;
+	HashTable trim_set;
+	const HashTable *active_set = nullptr;
+
+	if (characters != nullptr) {
+		if (!grapheme_trim_build_set(characters, bi, &nfc, &trim_set)) {
+			ubrk_close(bi);
+			if (EG(exception)) {
+				RETURN_THROWS();
+			}
+			RETURN_FALSE;
+		}
+		active_set = &trim_set;
+	}
+
+	if (ZSTR_LEN(string) == 0) {
+		if (active_set != nullptr) {
+			zend_hash_destroy(&trim_set);
+		}
+		ubrk_close(bi);
+		RETURN_EMPTY_STRING();
+	}
+
+	const char *pstr = ZSTR_VAL(string);
+	ustatus = U_ZERO_ERROR;
+	UText *ut = utext_openUTF8(nullptr, pstr, static_cast<int64_t>(ZSTR_LEN(string)), &ustatus);
+	if (U_FAILURE(ustatus)) {
+		utext_close(ut);
+		intl_error_set(nullptr, ustatus, "Error opening UTF-8 text for argument #1 ($string)");
+		if (active_set != nullptr) {
+			zend_hash_destroy(&trim_set);
+		}
+		ubrk_close(bi);
+		RETURN_FALSE;
+	}
+
+	ustatus = U_ZERO_ERROR;
+	ubrk_setUText(bi, ut, &ustatus);
+	if (U_FAILURE(ustatus)) {
+		intl_error_set(nullptr, ustatus, "Error setting break iterator text for argument #1 ($string)");
+		RETVAL_FALSE;
+		goto cleanup;
+	}
+
+	{
+		int32_t str_len = static_cast<int32_t>(ZSTR_LEN(string));
+		int32_t trim_start = 0;
+		int32_t trim_end = str_len;
+
+		if (mode & GRAPHEME_LTRIM) {
+			int32_t cur = ubrk_first(bi);
+			while (cur != UBRK_DONE) {
+				int32_t next = ubrk_next(bi);
+				if (next == UBRK_DONE) {
+					break;
+				}
+				ustatus = U_ZERO_ERROR;
+				bool matched = grapheme_trim_cluster_matches(pstr + cur, static_cast<size_t>(next - cur), active_set, nfc, &ustatus);
+				if (UNEXPECTED(U_FAILURE(ustatus))) {
+					intl_error_set(nullptr, ustatus, "Error normalizing cluster in argument #1 ($string)");
+					RETVAL_FALSE;
+					goto cleanup;
+				}
+				if (matched) {
+					trim_start = next;
+					cur = next;
+				} else {
+					break;
+				}
+			}
+		}
+
+		if ((mode & GRAPHEME_RTRIM) && trim_start < trim_end) {
+			int32_t cur = ubrk_last(bi);
+			while (cur != UBRK_DONE && cur > trim_start) {
+				int32_t prev = ubrk_previous(bi);
+				if (prev == UBRK_DONE || prev < trim_start) {
+					break;
+				}
+				ustatus = U_ZERO_ERROR;
+				bool matched = grapheme_trim_cluster_matches(pstr + prev, static_cast<size_t>(cur - prev), active_set, nfc, &ustatus);
+				if (UNEXPECTED(U_FAILURE(ustatus))) {
+					intl_error_set(nullptr, ustatus, "Error normalizing cluster in argument #1 ($string)");
+					RETVAL_FALSE;
+					goto cleanup;
+				}
+				if (matched) {
+					trim_end = prev;
+					cur = prev;
+				} else {
+					break;
+				}
+			}
+		}
+
+		if (trim_start == 0 && trim_end == str_len) {
+			RETVAL_STR_COPY(string);
+		} else if (trim_start >= trim_end) {
+			RETVAL_EMPTY_STRING();
+		} else {
+			RETVAL_STRINGL(pstr + trim_start, static_cast<size_t>(trim_end - trim_start));
+		}
+	}
+
+cleanup:
+	utext_close(ut);
+	if (active_set != nullptr) {
+		zend_hash_destroy(&trim_set);
+	}
+	ubrk_close(bi);
+}
+/* }}} */
+
+/* {{{ Strip whitespace (or other grapheme clusters) from the beginning and end of a string */
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_trim)
+{
+	php_grapheme_trim(INTERNAL_FUNCTION_PARAM_PASSTHRU, GRAPHEME_BOTH_TRIM);
+}
+/* }}} */
+
+/* {{{ Strip whitespace (or other grapheme clusters) from the beginning of a string */
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_ltrim)
+{
+	php_grapheme_trim(INTERNAL_FUNCTION_PARAM_PASSTHRU, GRAPHEME_LTRIM);
+}
+/* }}} */
+
+/* {{{ Strip whitespace (or other grapheme clusters) from the end of a string */
+PHP_INTL_FUNCTION_WITH_ERROR_RESET(grapheme_rtrim)
+{
+	php_grapheme_trim(INTERNAL_FUNCTION_PARAM_PASSTHRU, GRAPHEME_RTRIM);
+}
 /* }}} */
