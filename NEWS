@@ -34,6 +34,8 @@ PHP                                                                        NEWS
 - Curl:
   . Fixed curl_setopt() ignoring errors while building multipart POST fields.
     (Ilia Alshanetsky)
+  . Fixed out-of-bounds write of size_delivered in curl_getinfo() where long
+    has 32 bits, such as on Windows. (Ryosuke Ishibashi)
 
 - Date:
   . Fixed bug GH-20967 (DateTime[Immutable]::createFromTimestamp(float) misses
