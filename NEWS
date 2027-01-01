@@ -6,6 +6,9 @@ PHP                                                                        NEWS
   . Fixed use-after-free when the callback of mb_ereg_replace_callback()
     compiles the same pattern with other options. (Anthony14FR)
 
+- SOAP:
+  . Fixed crash and missing autoloading in output callbacks after a compile
+    error in a SoapServer method. (Ilia Alshanetsky)
 
 14 Jan 2027, PHP 8.5.15
 
