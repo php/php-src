@@ -1229,9 +1229,15 @@ ZEND_FUNCTION(class_alias)
 
 	ce = zend_lookup_class_ex(class_name, NULL, !autoload ? ZEND_FETCH_CLASS_NO_AUTOLOAD : 0);
 
+	if (EG(exception)) {
+		RETURN_THROWS();
+	}
+
 	if (ce) {
 		if (zend_register_class_alias_ex(ZSTR_VAL(alias_name), ZSTR_LEN(alias_name), ce, false) == SUCCESS) {
 			RETURN_TRUE;
+		} else if (EG(exception)) {
+			RETURN_THROWS();
 		} else {
 			zend_class_redeclaration_error_ex(E_WARNING, alias_name, ce);
 			RETURN_FALSE;

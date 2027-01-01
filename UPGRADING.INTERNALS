@@ -61,6 +61,7 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     Extensions using positional initializers for fields below globals_id_ptr or
     globals_ptr must add initializers for these new fields or switch to
     designated initializers.
+  . The signature of zend_update_exception_properties() has changed.
 
 - Removed:
   . The ZEND_LOG_XOR() macro was removed.
@@ -136,7 +137,12 @@ PHP 8.7 INTERNALS UPGRADE NOTES
   . Added the zend_suppress_exception() and zend_restore_exception() functions,
     and the zend_suppressed_exception type to temporarily clear an exception
     around a function call.
-  . zend_is_uncatchable() to check if an exception can be caught.
+  . Added zend_is_uncatchable(), zend_is_exception(),
+    zend_exception_is_throwable(), zend_exception_takes_precedence().
+  . The zend_error_unwind() function was added to trigger a fatal error without
+    bailing out.
+  . zend_is_fatal_error() was added. Extensions that special-case on
+    zend_is_unwind_exit() may need to check zend_is_fatal_error() as well.
 
 - Deprecated:
   . ZEND_LONG_INT_OVFL(), ZEND_LONG_INT_UDFL(), ZEND_LONG_EXCEEDS_INT(),

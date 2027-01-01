@@ -963,6 +963,9 @@ static void zend_ffi_callback_trampoline(ffi_cif* cif, void* ret, void** args, v
 	free_alloca(params, use_heap);
 
 	if (EG(exception)) {
+		if (zend_is_fatal_error(EG(exception))) {
+			zend_exception_error(EG(exception), E_ERROR);
+		}
 		zend_error_noreturn(E_ERROR, "Throwing from FFI callbacks is not allowed");
 	}
 

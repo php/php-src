@@ -34,6 +34,7 @@ typedef struct zend_suppressed_exception {
 extern ZEND_API zend_class_entry *zend_ce_throwable;
 extern ZEND_API zend_class_entry *zend_ce_exception;
 extern ZEND_API zend_class_entry *zend_ce_error_exception;
+extern ZEND_API zend_class_entry *zend_ce_fatal_error;
 extern ZEND_API zend_class_entry *zend_ce_error;
 extern ZEND_API zend_class_entry *zend_ce_compile_error;
 extern ZEND_API zend_class_entry *zend_ce_parse_error;
@@ -53,6 +54,7 @@ ZEND_API void zend_exception_set_previous(zend_object *exception, zend_object *a
 ZEND_API ZEND_COLD void zend_throw_exception_internal(zend_object *exception);
 
 void zend_register_default_exception(void);
+void zend_destroy_fatal_error_exception(void);
 
 ZEND_API zend_class_entry *zend_get_exception_base(const zend_object *object);
 
@@ -69,7 +71,7 @@ ZEND_API zend_object *zend_throw_error_exception(zend_class_entry *exception_ce,
 
 extern ZEND_API void (*zend_throw_exception_hook)(zend_object *ex);
 
-ZEND_API zend_result zend_update_exception_properties(zend_execute_data *execute_data, zval *return_value, zend_string *message, zend_long code, zval *previous);
+ZEND_API zend_result zend_update_exception_properties(zend_object *object, zend_string *message, zend_long code, zval *previous);
 
 /* show an exception using zend_error(severity,...), severity should be E_ERROR */
 ZEND_API ZEND_COLD zend_result zend_exception_error(zend_object *exception, int severity);
@@ -80,11 +82,16 @@ ZEND_API zend_string *zend_trace_to_string(const HashTable *trace, bool include_
 
 ZEND_API ZEND_COLD zend_object *zend_create_unwind_exit(void);
 ZEND_API ZEND_COLD zend_object *zend_create_graceful_exit(void);
+ZEND_API ZEND_COLD zend_object *zend_create_fatal_error(int type, zend_string *message);
 ZEND_API ZEND_COLD void zend_throw_unwind_exit(void);
 ZEND_API ZEND_COLD void zend_throw_graceful_exit(void);
 ZEND_API bool zend_is_unwind_exit(const zend_object *ex);
 ZEND_API bool zend_is_graceful_exit(const zend_object *ex);
+ZEND_API bool zend_is_fatal_error(const zend_object *ex);
 ZEND_API bool zend_is_uncatchable(const zend_object *ex);
+ZEND_API bool zend_is_exception(const zend_object *ex);
+ZEND_API bool zend_exception_is_throwable(const zend_object *ex);
+ZEND_API bool zend_exception_takes_precedence(const zend_object *old_ex, const zend_object *new_ex);
 
 #include "zend_globals.h"
 

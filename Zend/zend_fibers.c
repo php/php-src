@@ -485,11 +485,7 @@ ZEND_API void zend_fiber_switch_context(zend_fiber_transfer *transfer)
 	/* Assert that all error transfers hold a Throwable value. */
 	ZEND_ASSERT((
 		!(transfer->flags & ZEND_FIBER_TRANSFER_FLAG_ERROR) ||
-		(Z_TYPE(transfer->value) == IS_OBJECT && (
-			zend_is_unwind_exit(Z_OBJ(transfer->value)) ||
-			zend_is_graceful_exit(Z_OBJ(transfer->value)) ||
-			instanceof_function(Z_OBJCE(transfer->value), zend_ce_throwable)
-		))
+		(Z_TYPE(transfer->value) == IS_OBJECT && zend_is_exception(Z_OBJ(transfer->value)))
 	) && "Error transfer requires a throwable value");
 
 	zend_observer_fiber_switch_notify(from, to);
