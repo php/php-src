@@ -1010,6 +1010,8 @@ PHPDBG_COMMAND(generator) /* {{{ */
 			if (gen->execute_data) {
 				if (zend_generator_get_current(gen)->flags & ZEND_GENERATOR_CURRENTLY_RUNNING) {
 					phpdbg_error("Generator currently running");
+				} else if (gen->flags & ZEND_GENERATOR_NATIVE) {
+					phpdbg_error("Generator is implemented internally");
 				} else {
 					phpdbg_open_generator_frame(gen);
 				}
