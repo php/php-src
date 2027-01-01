@@ -3436,9 +3436,7 @@ static void reflection_method_invoke(INTERNAL_FUNCTION_PARAMETERS, bool variadic
 			/* Check if they are either both fake closures or they both are not. */
 			if ((orig_func->common.fn_flags & ZEND_ACC_FAKE_CLOSURE) == (given_func->common.fn_flags & ZEND_ACC_FAKE_CLOSURE)) {
 				if (orig_func->common.fn_flags & ZEND_ACC_FAKE_CLOSURE) {
-					/* For fake closures, scope and name must match. */
-					same_closure = orig_func->common.scope == given_func->common.scope
-						&& orig_func->common.function_name == given_func->common.function_name;
+					same_closure = zend_fn_closure_equals_ex(NULL, Z_OBJ(intern->obj), NULL, Z_OBJ_P(object));
 				} else {
 					/* Otherwise the opcode structure must be identical. */
 					ZEND_ASSERT(orig_func->type == ZEND_USER_FUNCTION);
