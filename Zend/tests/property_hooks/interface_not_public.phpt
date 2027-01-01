@@ -9,4 +9,4 @@ interface I {
 
 ?>
 --EXPECTF--
-Fatal error: Property in interface cannot be protected or private in %s on line %d
+Fatal error: Property I::$prop must be public in an interface in %s on line %d

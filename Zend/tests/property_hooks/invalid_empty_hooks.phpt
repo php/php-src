@@ -9,4 +9,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Property hook list must not be empty in %s on line %d
+Fatal error: Property Test::$prop must declare at least one hook in %s on line %d

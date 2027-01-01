@@ -21,4 +21,4 @@ class C {
 
 ?>
 --EXPECTF--
-Fatal error: C and T define the same hooked property ($prop) in the composition of C. Conflict resolution between hooked properties is currently not supported. Class was composed in %s on line %d
+Fatal error: Property C::$prop is declared by both C and T, and hooked properties cannot be merged in %s on line %d

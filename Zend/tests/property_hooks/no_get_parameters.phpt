@@ -16,4 +16,4 @@ $test->prop = 42;
 
 ?>
 --EXPECTF--
-Fatal error: get hook of property Test::$prop must not have a parameter list in %s on line %d
+Fatal error: Property Test::$prop has a get hook with a parameter list in %s on line %d

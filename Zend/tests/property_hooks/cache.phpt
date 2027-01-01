@@ -46,10 +46,10 @@ Test::$prop::get
 Test::$prop::set
 Test::$prop::set
 Test::$prop::get
-Error: Indirect modification of Test::$prop is not allowed
+Error: Property Test::$prop cannot be modified indirectly
 Test::$prop::get
 Test::$prop::get
-Error: Cannot unset hooked property Test::$prop
+Error: Property Test::$prop has hooks and cannot be unset
 
 Test::$prop::set
 Test::$prop::get
@@ -58,7 +58,7 @@ Test::$prop::get
 Test::$prop::set
 Test::$prop::set
 Test::$prop::get
-Error: Indirect modification of Test::$prop is not allowed
+Error: Property Test::$prop cannot be modified indirectly
 Test::$prop::get
 Test::$prop::get
-Error: Cannot unset hooked property Test::$prop
+Error: Property Test::$prop has hooks and cannot be unset

@@ -22,4 +22,4 @@ $d->a = 1;
 
 ?>
 --EXPECTF--
-Fatal error: Cannot create Closure for parent property hook call in %s on line %d
+Fatal error: Property parent::$a cannot have its set hook converted to a Closure in %s on line %d

@@ -25,5 +25,5 @@ var_dump($test->prop);
 
 ?>
 --EXPECT--
-Error: Cannot unset hooked property Test::$prop
+Error: Property Test::$prop has hooks and cannot be unset
 int(42)

@@ -11,4 +11,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Parameter $value of set hook Test::$prop must not be pass-by-reference in %s on line %d
+Fatal error: Property Test::$prop has a by-reference set hook parameter $value in %s on line %d

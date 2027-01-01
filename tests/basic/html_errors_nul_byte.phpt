@@ -8,4 +8,4 @@ new class { abstract public $p { get; } };
 ?>
 --EXPECTF--
 <br />
-<b>Fatal error</b>:  Class class@anonymous%0%s must implement 1 abstract method (class@anonymous%0%s::$p::get) in <b>%s</b> on line <b>%d</b><br />
+<b>Fatal error</b>:  Class class@anonymous%0%s must implement 1 abstract property hook (class@anonymous%0%s::$p::get) in <b>%s</b> on line <b>%d</b><br />

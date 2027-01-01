@@ -59,4 +59,4 @@ A::$prop::get
 A::$prop::get
 bool(true)
 A::$prop::set
-Error: Cannot unset hooked property B::$prop
+Error: Property B::$prop has hooks and cannot be unset

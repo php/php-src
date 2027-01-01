@@ -17,4 +17,4 @@ class B extends A {
 
 ?>
 --EXPECTF--
-Fatal error: Get hook of backed property B::prop with set hook may not return by reference in %s on line %d
+Fatal error: Property B::$prop is backed and cannot have both a by-reference get hook and a set hook in %s on line %d

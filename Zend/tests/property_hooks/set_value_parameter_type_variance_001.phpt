@@ -11,4 +11,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Type of parameter $prop of hook Test::$prop::set must be compatible with property type in %s on line %d
+Fatal error: Property Test::$prop is untyped, so its set hook parameter $prop cannot declare a type in %s on line %d

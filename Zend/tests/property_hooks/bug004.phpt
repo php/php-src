@@ -13,4 +13,4 @@ class B {
 
 ?>
 --EXPECTF--
-Fatal error: Parameter $value of set hook B::$x must not have a default value in %s on line %d
+Fatal error: Property B::$x has a set hook parameter $value with a default value in %s on line %d

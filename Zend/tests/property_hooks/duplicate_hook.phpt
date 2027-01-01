@@ -12,4 +12,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Cannot redeclare property hook "get" in %s on line %d
+Fatal error: Property Test::$prop declares the get hook twice in %s on line %d

@@ -28,5 +28,5 @@ try {
 ?>
 --EXPECT--
 int(42)
-Error: Cannot read from set-only virtual property Test::$prop
-Error: Cannot read from set-only virtual property Test::$prop
+Error: Property Test::$prop is virtual and set-only, so it cannot be read
+Error: Property Test::$prop is virtual and set-only, so it cannot be read

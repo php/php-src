@@ -11,4 +11,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Unknown hook "foobar" for property Test::$prop, expected "get" or "set" in %s on line %d
+Fatal error: Property Test::$prop has unknown hook "foobar", expected "get" or "set" in %s on line %d

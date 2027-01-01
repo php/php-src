@@ -329,6 +329,8 @@ ZEND_API HashTable *zend_get_properties_for(zval *obj, zend_prop_purpose purpose
 
 typedef struct _zend_property_info zend_property_info;
 
+#define ZEND_PROPERTY_HOOK_TRAMPOLINE_METHOD_SLOT 1
+
 ZEND_API zend_function *zend_get_property_hook_trampoline(
 	const zend_property_info *prop_info,
 	zend_property_hook_kind kind, zend_string *prop_name);

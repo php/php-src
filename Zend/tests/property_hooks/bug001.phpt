@@ -27,4 +27,4 @@ try {
 ?>
 --EXPECT--
 bool(true)
-Error: Cannot write to get-only virtual property C::$x
+Error: Property C::$x is virtual and get-only, so it cannot be written

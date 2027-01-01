@@ -53,7 +53,7 @@ array(2) {
     string(9) "NoDiscard"
   }
 }
-Error: #[\NoDiscard] is not supported for property hooks
+Error: Property DemoClass::$hooked cannot use #[\NoDiscard] on a hook
 ********************
 Method [ <user> public method $hooked::set ] {
   @@ %s %d - %d
@@ -76,4 +76,4 @@ array(2) {
     string(9) "NoDiscard"
   }
 }
-Error: #[\NoDiscard] is not supported for property hooks
+Error: Property DemoClass::$hooked cannot use #[\NoDiscard] on a hook

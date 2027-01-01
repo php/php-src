@@ -155,10 +155,10 @@ int(43)
 int(42)
 int(43)
 # Accessing Base->virtualProp from scope Base
-Error: Must not write to virtual property Base::$virtualProp
-Error: Must not read from virtual property Base::$virtualProp
-ReflectionException: Cannot use setRawValueWithoutLazyInitialization() on virtual property Base::$virtualProp
-Error: Must not read from virtual property Base::$virtualProp
+Error: Property Base::$virtualProp has no backing value and cannot be used with setRawValue()
+Error: Property Base::$virtualProp has no backing value and cannot be used with getRawValue()
+ReflectionException: Property Base::$virtualProp has no backing value and cannot be used with setRawValueWithoutLazyInitialization()
+Error: Property Base::$virtualProp has no backing value and cannot be used with getRawValue()
 # Accessing Test->dynamicProp from scope Base
 int(42)
 int(43)

@@ -24,7 +24,7 @@ try {
 
 ?>
 --EXPECT--
-Error: Indirect modification of Test::$byVal is not allowed
+Error: Property Test::$byVal cannot be modified indirectly
 array(0) {
 }
 Error: Cannot assign by reference to overloaded object

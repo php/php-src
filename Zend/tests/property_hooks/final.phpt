@@ -17,4 +17,4 @@ class B extends A {
 
 ?>
 --EXPECTF--
-Fatal error: Cannot override final property hook A::$prop::get() in %s on line %d
+Fatal error: Property A::$prop has a final get hook that cannot be overridden in %s on line %d

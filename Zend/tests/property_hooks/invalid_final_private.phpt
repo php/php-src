@@ -9,4 +9,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Property hook cannot be both final and private in %s on line %d
+Fatal error: Property Test::$prop has conflicting modifiers final and private on its get hook in %s on line %d

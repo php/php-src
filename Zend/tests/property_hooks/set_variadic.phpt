@@ -11,4 +11,4 @@ class Test {
 
 ?>
 --EXPECTF--
-Fatal error: Parameter $value of set hook Test::$prop must not be variadic in %s on line %d
+Fatal error: Property Test::$prop has a variadic set hook parameter $value in %s on line %d

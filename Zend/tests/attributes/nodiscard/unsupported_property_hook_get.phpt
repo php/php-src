@@ -17,4 +17,4 @@ $cls->test;
 
 ?>
 --EXPECTF--
-Fatal error: #[\NoDiscard] is not supported for property hooks in %s on line %d
+Fatal error: Property Clazz::$test cannot use #[\NoDiscard] on a hook in %s on line %d
