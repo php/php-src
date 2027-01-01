@@ -233,7 +233,7 @@ static ZEND_FUNCTION(zend_test_serialization_bailout)
 	ZEND_PARSE_PARAMETERS_END();
 
 	if (unserialize) {
-		(void) php_var_unserialize_init();
+		BG(unserialize).data = BG(unserialize).parked = php_var_unserialize_init();
 	} else {
 		(void) php_var_serialize_init();
 	}
@@ -251,8 +251,8 @@ static ZEND_FUNCTION(zend_test_serialization_state)
 	add_assoc_long(return_value, "lock", BG(serialize_lock));
 	add_assoc_long(return_value, "serialize_level", BG(serialize).level);
 	add_assoc_bool(return_value, "serialize_data", BG(serialize).data != NULL);
-	add_assoc_long(return_value, "unserialize_level", BG(unserialize).level);
 	add_assoc_bool(return_value, "unserialize_data", BG(unserialize).data != NULL);
+	add_assoc_bool(return_value, "unserialize_parked", BG(unserialize).parked != NULL);
 }
 
 /* Reallocate a block of old_size bytes to new_size bytes and return its block
