@@ -28,6 +28,12 @@ PHP 8.7 INTERNALS UPGRADE NOTES
     request starts or during an active request. Initialize it with a designated
     initializer such as `.child_init_func = callback` after
     STANDARD_MODULE_PROPERTIES_EX.
+  . Added zend_generator_init_native() to return a Generator whose elements
+    are produced by a C handler (zend_native_generator_funcs). The internal
+    function that returns it must have the ZEND_ACC_GENERATOR flag, which the
+    @generator stub tag sets. Such a generator has ZEND_GENERATOR_NATIVE set
+    and its execute_data is a frame of that internal function: code that reads
+    generator->execute_data->opline or the op_array must check the flag first.
   . Function pointer signature for interface_gets_implemented has been made
     void. Implementations are expected to use zend_error_noreturn upon failure.
   . Redefined ZEND_NORETURN to make use of the [[noreturn]] attribute for C++
