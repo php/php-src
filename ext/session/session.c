@@ -493,11 +493,6 @@ static zend_result php_session_initialize(void)
 		}
 	}
 
-	if (php_session_reset_id() == FAILURE) {
-		php_session_abort();
-		return FAILURE;
-	}
-
 	/* Read data */
 	php_session_track_init();
 	if (PS(mod)->s_read(&PS(mod_data), PS(id), &val, PS(gc_maxlifetime)) == FAILURE) {
@@ -506,6 +501,14 @@ static zend_result php_session_initialize(void)
 		if (!EG(exception)) {
 			php_error_docref(NULL, E_WARNING, "Failed to read session data: %s (path: %pS)", PS(mod)->s_name, PS(save_path));
 		}
+		return FAILURE;
+	}
+
+	if (php_session_reset_id() == FAILURE) {
+		if (val) {
+			zend_string_release_ex(val, false);
+		}
+		php_session_abort();
 		return FAILURE;
 	}
 
