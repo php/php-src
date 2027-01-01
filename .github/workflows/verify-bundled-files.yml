@@ -10,6 +10,9 @@ on:
       - 'ext/hash/xxhash/**'
       - 'ext/pcre/pcre2lib/**'
       - 'ext/uri/uriparser/**'
+      - 'ext/fileinfo/libmagic/**'
+      - 'ext/fileinfo/libmagic.patch'
+      - 'ext/fileinfo/generate_patch.sh'
   pull_request:
     paths: *paths
   schedule:
@@ -18,6 +21,7 @@ on:
 
 permissions:
   contents: read
+  pull-requests: read
 
 jobs:
   VERIFY_BUNDLED_FILES:
@@ -52,6 +56,11 @@ jobs:
             uriparser:
               - '.github/scripts/download-bundled/uriparser.*'
               - 'ext/uri/uriparser/**'
+            libmagic:
+              - '.github/scripts/download-bundled/libmagic.*'
+              - 'ext/fileinfo/libmagic/**'
+              - 'ext/fileinfo/libmagic.patch'
+              - 'ext/fileinfo/generate_patch.sh'
 
       - name: 'boost.context'
         if: ${{ !cancelled() && (steps.changes.outputs.boost-context == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
@@ -106,4 +115,15 @@ jobs:
           echo "::endgroup::"
           echo "::group::Verify files"
           .github/scripts/test-directory-unchanged.sh ext/uri/uriparser
+          echo "::endgroup::"
+      - name: libmagic
+        if: ${{ !cancelled() && (steps.changes.outputs.libmagic == 'true' || github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+        run: |
+          echo "::group::Download"
+          .github/scripts/download-bundled/libmagic.sh
+          echo "::endgroup::"
+          echo "::group::Verify files"
+          .github/scripts/test-directory-unchanged.sh 'ext/fileinfo/libmagic'
+          .github/scripts/test-directory-unchanged.sh 'ext/fileinfo/libmagic.patch'
+          .github/scripts/test-directory-unchanged.sh 'ext/fileinfo/generate_patch.sh'
           echo "::endgroup::"
