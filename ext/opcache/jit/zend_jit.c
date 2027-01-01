@@ -3881,7 +3881,7 @@ int zend_jit_check_support(void)
 	return SUCCESS;
 }
 
-void zend_jit_startup(void *buf, size_t size, bool reattached)
+zend_result zend_jit_startup(void *buf, size_t size, bool reattached)
 {
 	ZEND_ASSERT(((uintptr_t)buf & (zend_get_page_size() - 1)) == 0);
 	zend_jit_halt_op = zend_get_halt_op();
@@ -3904,11 +3904,11 @@ void zend_jit_startup(void *buf, size_t size, bool reattached)
 #endif
 	if (JIT_G(debug) & (ZEND_JIT_DEBUG_GDB|ZEND_JIT_DEBUG_PERF_DUMP)) {
 		if (mprotect(dasm_buf, dasm_size, PROT_READ | PROT_WRITE | PROT_EXEC) != 0) {
-			fprintf(stderr, "mprotect() failed [%d] %s\n", errno, strerror(errno));
+			goto protect_failed;
 		}
 	} else {
 		if (mprotect(dasm_buf, dasm_size, PROT_READ | PROT_EXEC) != 0) {
-			fprintf(stderr, "mprotect() failed [%d] %s\n", errno, strerror(errno));
+			goto protect_failed;
 		}
 	}
 #elif defined(_WIN32)
@@ -3977,6 +3977,20 @@ void zend_jit_startup(void *buf, size_t size, bool reattached)
 	zend_jit_trace_startup(reattached);
 
 	zend_jit_save_restart_point();
+
+	return SUCCESS;
+
+#ifdef HAVE_MPROTECT
+protect_failed:
+	zend_error(E_WARNING, "JIT buffer could not be made executable: mprotect() failed: %s (%d). JIT disabled.", strerror(errno), errno);
+	dasm_ptr = NULL;
+	dasm_buf = NULL;
+	dasm_end = NULL;
+	dasm_size = 0;
+	JIT_G(enabled) = 0;
+	JIT_G(on) = 0;
+	return FAILURE;
+#endif
 }
 
 void zend_jit_shutdown(void)
