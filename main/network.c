@@ -849,6 +849,11 @@ php_socket_t php_network_connect_socket_to_host(const char *host, unsigned short
 		return -1;
 	}
 
+	if (timeout && timeout->tv_sec < 0) {
+		/* a negative timeout means no time limit */
+		timeout = NULL;
+	}
+
 	if (timeout) {
 		memcpy(&working_timeout, timeout, sizeof(working_timeout));
 #ifdef HAVE_GETTIMEOFDAY
