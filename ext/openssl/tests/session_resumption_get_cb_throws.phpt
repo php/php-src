@@ -77,7 +77,7 @@ include 'CertificateGenerator.inc';
 $certificateGenerator = new CertificateGenerator();
 $certificateGenerator->saveNewCertAsFileWithKey('session_get_cb_throws', $certFile);
 
-include 'ServerClientTestCase.inc';
+include dirname(__DIR__, 2) . '/standard/tests/ServerClientTestCase.inc';
 foreach (['Error', 'Exception'] as $mode) {
     echo "$mode mode:\n";
     ServerClientTestCase::getInstance()->run($clientCode, sprintf($serverCode, $certFile, $mode));
