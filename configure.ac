@@ -713,18 +713,33 @@ PHP_TIME_R_TYPE
 
 AC_CACHE_CHECK([for aarch64 CRC32 API], [php_cv_func___crc32d],
 [AC_LINK_IFELSE([AC_LANG_PROGRAM([
+#ifndef __aarch64__
+# error "not aarch64"
+#endif
+#include <stdint.h>
 #include <arm_acle.h>
-# if defined(__GNUC__)
-#  if!defined(__clang__)
-#   pragma GCC push_options
-#   pragma GCC target ("+nothing+crc")
-#  elif defined(__APPLE__)
-#   pragma clang attribute push(__attribute__((target("crc"))), apply_to=function)
-#  else
-#   pragma clang attribute push(__attribute__((target("+nothing+crc"))), apply_to=function)
-#  endif
+#if defined(__GNUC__)
+# if !defined(__clang__)
+#  pragma GCC push_options
+#  pragma GCC target ("+nothing+crc")
+# else
+#  pragma clang attribute push(__attribute__((target("crc"))), apply_to=function)
 # endif
-], [__crc32d(0, 0);])],
+#endif
+static uint32_t test_crc32(uint32_t crc, uint64_t val) {
+  return __crc32d(crc, val);
+}
+#if defined(__GNUC__)
+# if !defined(__clang__)
+#  pragma GCC pop_options
+# else
+#  pragma clang attribute pop
+# endif
+#endif
+], [
+  volatile uint32_t crc = test_crc32(0, 0);
+  (void)crc;
+])],
 [php_cv_func___crc32d=yes],
 [php_cv_func___crc32d=no])])
 AS_VAR_IF([php_cv_func___crc32d], [yes],
