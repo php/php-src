@@ -148,7 +148,11 @@ ZEND_API void zend_free_internal_arg_info(zend_internal_function *function,
 			zend_type_release(arg_info[i].type, persistent);
 		}
 
-		pefree(arg_info, persistent);
+		if (persistent) {
+			zend_internal_free(arg_info);
+		} else {
+			efree(arg_info);
+		}
 	}
 }
 
@@ -181,7 +185,7 @@ ZEND_API void zend_function_dtor(zval *zv)
 		}
 
 		if (!(function->common.fn_flags & ZEND_ACC_ARENA_ALLOCATED)) {
-			pefree(function, 1);
+			zend_internal_free(function);
 		}
 	}
 }
@@ -468,7 +472,7 @@ ZEND_API void destroy_zend_class(zval *zv)
 					zval_internal_ptr_dtor(p);
 					p++;
 				}
-				free(ce->default_static_members_table);
+				zend_internal_free(ce->default_static_members_table);
 			}
 
 			ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, prop_info) {
@@ -478,7 +482,7 @@ ZEND_API void destroy_zend_class(zval *zv)
 					if (prop_info->attributes) {
 						zend_hash_release(prop_info->attributes);
 					}
-					free(prop_info);
+					zend_internal_free(prop_info);
 				}
 			} ZEND_HASH_FOREACH_END();
 			zend_hash_destroy(&ce->properties_info);
@@ -516,7 +520,7 @@ ZEND_API void destroy_zend_class(zval *zv)
 							zend_hash_release(c->attributes);
 						}
 					}
-					free(c);
+					zend_internal_free(c);
 				} ZEND_HASH_FOREACH_END();
 				zend_hash_destroy(&ce->constants_table);
 			}
@@ -542,7 +546,7 @@ ZEND_API void destroy_zend_class(zval *zv)
 				}
 				free(ce->trait_names);
 			}
-			free(ce);
+			zend_internal_free(ce);
 			break;
 	}
 }

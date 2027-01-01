@@ -3185,11 +3185,11 @@ ZEND_API zend_result zend_register_functions(zend_class_entry *scope, const zend
 		}
 		lowercase_name = zend_string_tolower_ex(internal_function->function_name, type == MODULE_PERSISTENT);
 		lowercase_name = zend_new_interned_string(lowercase_name);
-		reg_function = pemalloc(sizeof(zend_internal_function), true);
+		reg_function = zend_internal_alloc(sizeof(zend_internal_function));
 		memcpy(reg_function, &function, sizeof(zend_internal_function));
 		if (zend_hash_add_ptr(target_function_table, lowercase_name, reg_function) == NULL) {
 			unload=1;
-			free(reg_function);
+			zend_internal_free(reg_function);
 			zend_string_release(lowercase_name);
 			break;
 		}
@@ -3250,7 +3250,7 @@ ZEND_API zend_result zend_register_functions(zend_class_entry *scope, const zend
 
 			/* Treat return type as an extra argument */
 			num_args++;
-			new_arg_info = pemalloc(sizeof(zend_arg_info) * num_args, true);
+			new_arg_info = zend_internal_alloc(sizeof(zend_arg_info) * num_args);
 			reg_function->arg_info = new_arg_info + 1;
 			for (i = 0; i < num_args; i++) {
 				zend_convert_internal_arg_info(&new_arg_info[i], &arg_info[i],
@@ -3538,7 +3538,7 @@ ZEND_API int zend_next_free_module(void) /* {{{ */
 
 static zend_class_entry *do_register_internal_class(const zend_class_entry *orig_class_entry, uint32_t ce_flags) /* {{{ */
 {
-	zend_class_entry *class_entry = pemalloc(sizeof(zend_class_entry), true);
+	zend_class_entry *class_entry = zend_internal_alloc(sizeof(zend_class_entry));
 	zend_string *lowercase_name;
 	*class_entry = *orig_class_entry;
 
@@ -4456,6 +4456,37 @@ static zend_always_inline bool is_persistent_class(const zend_class_entry *ce) {
 	return ce->type == ZEND_INTERNAL_CLASS && ce->info.internal.module->type == MODULE_PERSISTENT;
 }
 
+void zend_extend_default_static_members_table(zend_class_entry *ce, uint32_t count, uint32_t offset)
+{
+	zval *table = ce->default_static_members_table;
+	if (ce->type == ZEND_INTERNAL_CLASS) {
+		if (!ZEND_MAP_PTR(ce->static_members_table) && ce->info.internal.module->type == MODULE_PERSISTENT) {
+			ZEND_MAP_PTR_NEW(ce->static_members_table);
+		}
+		/* Grow geometrically because the arena cannot reclaim earlier tables. */
+		size_t capacity = 1;
+		while (capacity < count) {
+			capacity *= 2;
+		}
+		if (ce->default_static_members_count <= capacity / 2) {
+			ce->default_static_members_table = zend_internal_alloc(sizeof(zval) * capacity);
+			if (table) {
+				memcpy(ce->default_static_members_table + offset, table, sizeof(zval) * ce->default_static_members_count);
+				zend_internal_free(table);
+			}
+		} else if (offset) {
+			memmove(table + offset, table, sizeof(zval) * ce->default_static_members_count);
+		}
+	} else if (offset && table) {
+		ce->default_static_members_table = emalloc(sizeof(zval) * count);
+		memcpy(ce->default_static_members_table + offset, table, sizeof(zval) * ce->default_static_members_count);
+		efree(table);
+	} else {
+		ce->default_static_members_table = erealloc(table, sizeof(zval) * count);
+	}
+	ce->default_static_members_count = count;
+}
+
 ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, zend_string *name, zval *property, int access_type, zend_string *doc_comment, zend_type type) /* {{{ */
 {
 	zend_property_info *property_info, *property_info_ptr;
@@ -4469,7 +4500,7 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 	}
 
 	if (ce->type == ZEND_INTERNAL_CLASS) {
-		property_info = pemalloc(sizeof(zend_property_info), 1);
+		property_info = zend_internal_alloc(sizeof(zend_property_info));
 	} else {
 		property_info = zend_arena_alloc(&CG(arena), sizeof(zend_property_info));
 		if (Z_TYPE_P(property) == IS_CONSTANT_AST) {
@@ -4536,16 +4567,10 @@ ZEND_API zend_property_info *zend_declare_typed_property(zend_class_entry *ce, z
 			}
 			zend_hash_del(&ce->properties_info, name);
 		} else {
-			property_info->offset = ce->default_static_members_count++;
-			ce->default_static_members_table = perealloc(ce->default_static_members_table, sizeof(zval) * ce->default_static_members_count, ce->type == ZEND_INTERNAL_CLASS);
+			property_info->offset = ce->default_static_members_count;
+			zend_extend_default_static_members_table(ce, property_info->offset + 1, 0);
 		}
 		ZVAL_COPY_VALUE(&ce->default_static_members_table[property_info->offset], property);
-		if (!ZEND_MAP_PTR(ce->static_members_table)) {
-			if (ce->type == ZEND_INTERNAL_CLASS &&
-					ce->info.internal.module->type == MODULE_PERSISTENT) {
-				ZEND_MAP_PTR_NEW(ce->static_members_table);
-			}
-		}
 	} else {
 		zval *property_default_ptr;
 		if ((property_info_ptr = zend_hash_find_ptr(&ce->properties_info, name)) != NULL) {
@@ -4832,7 +4857,7 @@ ZEND_API zend_class_constant *zend_declare_typed_class_constant(zend_class_entry
 	}
 
 	if (ce->type == ZEND_INTERNAL_CLASS) {
-		c = pemalloc(sizeof(zend_class_constant), 1);
+		c = zend_internal_alloc(sizeof(zend_class_constant));
 		if (ZEND_TYPE_PURE_MASK(type) != MAY_BE_ANY) {
 			ZEND_ASSERT(!ZEND_TYPE_CONTAINS_CODE(type, IS_RESOURCE) && "resource is not allowed in a zend_type");
 		}

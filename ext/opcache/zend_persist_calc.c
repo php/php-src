@@ -362,6 +362,12 @@ static void zend_persist_class_method_calc(zend_op_array *op_array)
 			if (!old_op_array) {
 				ADD_SIZE(sizeof(zend_internal_function));
 				zend_shared_alloc_register_xlat_entry(op_array, op_array);
+				if (op_array->function_name && !IS_ACCEL_INTERNED(op_array->function_name)) {
+					ADD_STRING(op_array->function_name);
+				}
+				if (op_array->doc_comment && !IS_ACCEL_INTERNED(op_array->doc_comment)) {
+					ADD_STRING(op_array->doc_comment);
+				}
 			}
 		}
 		return;

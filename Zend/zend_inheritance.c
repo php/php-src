@@ -100,7 +100,7 @@ static zend_function *zend_duplicate_internal_function(const zend_function *func
 	zend_function *new_function;
 
 	if (UNEXPECTED(ce->type == ZEND_INTERNAL_CLASS)) {
-		new_function = (zend_function *)pemalloc(sizeof(zend_internal_function), 1);
+		new_function = zend_internal_alloc(sizeof(zend_internal_function));
 		memcpy(new_function, func, sizeof(zend_internal_function));
 	} else {
 		new_function = zend_arena_alloc(&CG(arena), sizeof(zend_internal_function));
@@ -1661,7 +1661,7 @@ static void do_inherit_class_constant(zend_string *name, zend_class_constant *pa
 			}
 		}
 		if (ce->type == ZEND_INTERNAL_CLASS) {
-			c = pemalloc(sizeof(zend_class_constant), 1);
+			c = zend_internal_alloc(sizeof(zend_class_constant));
 			memcpy(c, parent_const, sizeof(zend_class_constant));
 			parent_const = c;
 		}
@@ -1927,26 +1927,11 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 
 	if (parent_ce->default_static_members_count) {
 		zval *src, *dst, *end;
-
-		if (ce->default_static_members_count) {
-			zval *table = pemalloc(sizeof(zval) * (ce->default_static_members_count + parent_ce->default_static_members_count), ce->type == ZEND_INTERNAL_CLASS);
-			src = ce->default_static_members_table + ce->default_static_members_count;
-			end = table + parent_ce->default_static_members_count;
-			dst = end + ce->default_static_members_count;
-			ce->default_static_members_table = table;
-			do {
-				dst--;
-				src--;
-				ZVAL_COPY_VALUE(dst, src);
-			} while (dst != end);
-			pefree(src, ce->type == ZEND_INTERNAL_CLASS);
-			end = ce->default_static_members_table;
-		} else {
-			end = pemalloc(sizeof(zval) * parent_ce->default_static_members_count, ce->type == ZEND_INTERNAL_CLASS);
-			dst = end + parent_ce->default_static_members_count;
-			ce->default_static_members_table = end;
-		}
-		src = parent_ce->default_static_members_table + parent_ce->default_static_members_count;
+		uint32_t parent_count = parent_ce->default_static_members_count;
+		zend_extend_default_static_members_table(ce, ce->default_static_members_count + parent_count, parent_count);
+		end = ce->default_static_members_table;
+		dst = end + parent_count;
+		src = parent_ce->default_static_members_table + parent_count;
 		do {
 			dst--;
 			src--;
@@ -1960,13 +1945,6 @@ ZEND_API void zend_do_inheritance_ex(zend_class_entry *ce, zend_class_entry *par
 				ce->ce_flags |= ZEND_ACC_HAS_AST_STATICS;
 			}
 		} while (dst != end);
-		ce->default_static_members_count += parent_ce->default_static_members_count;
-		if (!ZEND_MAP_PTR(ce->static_members_table)) {
-			if (ce->type == ZEND_INTERNAL_CLASS &&
-					ce->info.internal.module->type == MODULE_PERSISTENT) {
-				ZEND_MAP_PTR_NEW(ce->static_members_table);
-			}
-		}
 	}
 
 	ZEND_HASH_MAP_FOREACH_PTR(&ce->properties_info, property_info) {
@@ -2149,7 +2127,7 @@ static void do_inherit_iface_constant(zend_string *name, zend_class_constant *c,
 			}
 		}
 		if (ce->type == ZEND_INTERNAL_CLASS) {
-			ct = pemalloc(sizeof(zend_class_constant), 1);
+			ct = zend_internal_alloc(sizeof(zend_class_constant));
 			memcpy(ct, c, sizeof(zend_class_constant));
 			c = ct;
 		}
@@ -2405,7 +2383,7 @@ static void zend_add_trait_method(zend_class_entry *ce, zend_string *name, zend_
 
 	if (ce->type == ZEND_INTERNAL_CLASS) {
 		ZEND_ASSERT(fn->type == ZEND_INTERNAL_FUNCTION);
-		new_fn = (zend_function*)(uintptr_t)malloc(sizeof(zend_internal_function));
+		new_fn = zend_internal_alloc(sizeof(zend_internal_function));
 		memcpy(new_fn, fn, sizeof(zend_internal_function));
 	} else if (UNEXPECTED(fn->type == ZEND_INTERNAL_FUNCTION)) {
 		new_fn = zend_arena_alloc(&CG(arena), sizeof(zend_internal_function));
@@ -2838,7 +2816,7 @@ static void zend_do_traits_constant_binding(zend_class_entry *ce, zend_class_ent
 				zend_class_constant *ct = NULL;
 
 				if (ce->type == ZEND_INTERNAL_CLASS) {
-					ct = malloc(sizeof(zend_class_constant));
+					ct = zend_internal_alloc(sizeof(zend_class_constant));
 				} else {
 					ct = zend_arena_alloc(&CG(arena),sizeof(zend_class_constant));
 				}

@@ -801,6 +801,15 @@ static zend_op_array *zend_persist_class_method(zend_op_array *op_array, const z
 				return old_op_array;
 			} else {
 				op_array = zend_shared_memdup_put(op_array, sizeof(zend_internal_function));
+				/* The original internal function still owns these strings. */
+				if (op_array->function_name) {
+					zend_accel_memdup_interned_string(op_array->function_name);
+					ZEND_ASSERT(!zend_accel_in_shm(op_array) || zend_accel_in_shm(op_array->function_name));
+				}
+				if (op_array->doc_comment) {
+					zend_accel_memdup_interned_string(op_array->doc_comment);
+					ZEND_ASSERT(!zend_accel_in_shm(op_array) || zend_accel_in_shm(op_array->doc_comment));
+				}
 				if (op_array->scope) {
 					void *persist_ptr;
 

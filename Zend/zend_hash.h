@@ -423,7 +423,11 @@ ZEND_ATTRIBUTE_NONNULL static zend_always_inline void zend_hash_release(zend_arr
 	if (!(GC_FLAGS(array) & IS_ARRAY_IMMUTABLE)) {
 		if (GC_DELREF(array) == 0) {
 			zend_hash_destroy(array);
-			pefree(array, GC_FLAGS(array) & IS_ARRAY_PERSISTENT);
+			if (GC_FLAGS(array) & IS_ARRAY_PERSISTENT) {
+				zend_internal_free(array);
+			} else {
+				efree(array);
+			}
 		}
 	}
 }

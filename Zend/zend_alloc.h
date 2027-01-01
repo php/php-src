@@ -77,6 +77,9 @@ typedef struct _zend_mm_debug_info {
 
 BEGIN_EXTERN_C()
 
+void *zend_internal_alloc(size_t size);
+ZEND_API void zend_internal_free(void *ptr);
+
 ZEND_API ZEND_ATTRIBUTE_MALLOC char*  ZEND_FASTCALL zend_strndup(const char *s, size_t length);
 
 ZEND_API ZEND_ATTRIBUTE_MALLOC void*  ZEND_FASTCALL _emalloc(size_t size ZEND_FILE_LINE_DC ZEND_FILE_LINE_ORIG_DC) ZEND_ATTRIBUTE_ALLOC_SIZE(1);

@@ -49,6 +49,10 @@
 static size_t global_map_ptr_last = 0;
 static bool startup_done = false;
 
+/* keep internal structures at predictable offsets across processes */
+alignas(ZEND_MM_ALIGNMENT) static char internal_arena[4 * 1024 * 1024] ZEND_ATTRIBUTE_UNUSED;
+static size_t internal_used;
+
 #ifdef ZTS
 ZEND_API int compiler_globals_id;
 ZEND_API int executor_globals_id;
@@ -1098,6 +1102,31 @@ void zend_register_standard_ini_entries(void) /* {{{ */
 }
 /* }}} */
 
+void *zend_internal_alloc(size_t size)
+{
+#if !defined(ZEND_TRACK_ARENA_ALLOC) || defined(ZEND_WIN32)
+	/* arena is only for internal structures before shm init */
+	if (!startup_done) {
+		if (UNEXPECTED(size > sizeof(internal_arena) - internal_used)) {
+			zend_error_noreturn(E_CORE_ERROR, "Internal metadata arena exhausted (%zu bytes)", sizeof(internal_arena));
+		}
+		void *ptr = internal_arena + internal_used;
+		internal_used += ZEND_MM_ALIGNED_SIZE(size);
+		return ptr;
+	}
+#endif
+	return pemalloc(size, true);
+}
+
+ZEND_API void zend_internal_free(void *ptr)
+{
+#if !defined(ZEND_TRACK_ARENA_ALLOC) || defined(ZEND_WIN32)
+	if ((uintptr_t) ptr - (uintptr_t) internal_arena < sizeof(internal_arena)) {
+		return;
+	}
+#endif
+	free(ptr);
+}
 
 /* Unlink the global (r/o) copies of the class, function and constant tables,
  * and use a fresh r/w copy for the startup thread
@@ -1240,6 +1269,7 @@ void zend_shutdown(void) /* {{{ */
 	zend_unload_modules();
 
 	zend_optimizer_shutdown();
+	internal_used = 0;
 	startup_done = false;
 }
 /* }}} */
