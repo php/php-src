@@ -2,6 +2,10 @@ PHP                                                                        NEWS
 |||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||||
 ?? ??? ????, PHP 8.6.3
 
+- Core:
+  . Fixed bug GH-26663 (Default expressions can overwrite or consume parameter
+    doc comments). (Mikhail Savin)
+
 - GD:
   . Fixed imagepng(), imagewebp(), imageavif() and imagejpeg() truncating the
     target file when the quality or speed argument is invalid.
