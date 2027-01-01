@@ -42,9 +42,7 @@
 #include "ext/standard/html.h"
 #include "ext/random/php_random.h"
 
-#ifdef __SSE2__
 #include "Zend/zend_bitset.h"
-#endif
 
 #include "zend_simd.h"
 
@@ -3052,148 +3050,210 @@ static zend_string *php_strtr_ex(zend_string *str, const char *str_from, const c
 }
 /* }}} */
 
+#ifdef XSSE2
+static zend_always_inline uint32_t php_strtr_scan_simd(const char *str, size_t *pos, size_t end,
+	const __m128i *vecs, bool four)
+{
+	while (end - *pos >= sizeof(__m128i)) {
+		__m128i chunk = _mm_loadu_si128((const __m128i *) (str + *pos));
+		__m128i cmp = _mm_or_si128(_mm_cmpeq_epi8(chunk, vecs[0]), _mm_cmpeq_epi8(chunk, vecs[1]));
+		if (four) {
+			cmp = _mm_or_si128(cmp, _mm_or_si128(
+				_mm_cmpeq_epi8(chunk, vecs[2]), _mm_cmpeq_epi8(chunk, vecs[3])));
+		}
+		uint32_t mask = (uint32_t) _mm_movemask_epi8(cmp);
+		if (mask) {
+			return mask;
+		}
+		*pos += sizeof(__m128i);
+	}
+	return 0;
+}
+#endif
+
 static void php_strtr_array_ex(zval *return_value, zend_string *input, HashTable *pats)
 {
 	const char *str = ZSTR_VAL(input);
 	size_t slen = ZSTR_LEN(input);
-	zend_ulong num_key;
-	zend_string *str_key;
-	size_t len, pos, old_pos;
+	size_t minlen = SIZE_MAX, maxlen = 0;
+	size_t pos = 0, old_pos = 0;
 	bool has_num_keys = false;
-	size_t minlen = 128*1024;
-	size_t maxlen = 0;
 	HashTable str_hash;
-	zval *entry;
-	const char *key;
+	zend_string *str_key;
 	smart_str result = {0};
-	zend_ulong bitset[256/sizeof(zend_ulong)];
-	zend_ulong *num_bitset;
-
-	/* we will collect all possible key lengths */
-	num_bitset = ecalloc((slen + sizeof(zend_ulong)) / sizeof(zend_ulong), sizeof(zend_ulong));
-	memset(bitset, 0, sizeof(bitset));
+	uint8_t byte_flags[256] = {0};
+	zend_ulong stack_num_bitset[256 / (ZEND_BITSET_ELM_SIZE * 8)] = {0};
+	zend_ulong *num_bitset = stack_num_bitset;
+	unsigned char first_bytes[4];
+	size_t first_byte_count = 0;
 
 	/* check if original array has numeric keys */
 	ZEND_HASH_FOREACH_STR_KEY(pats, str_key) {
 		if (UNEXPECTED(!str_key)) {
 			has_num_keys = true;
-		} else {
-			len = ZSTR_LEN(str_key);
-			if (UNEXPECTED(len == 0)) {
-				php_error_docref(NULL, E_WARNING, "Ignoring replacement of empty string");
-				continue;
-			} else if (UNEXPECTED(len > slen)) {
-				/* skip long patterns */
-				continue;
-			}
-			if (len > maxlen) {
-				maxlen = len;
-			}
-			if (len < minlen) {
-				minlen = len;
-			}
-			/* remember possible key length */
-			num_bitset[len / sizeof(zend_ulong)] |= Z_UL(1) << (len % sizeof(zend_ulong));
-			bitset[((unsigned char)ZSTR_VAL(str_key)[0]) / sizeof(zend_ulong)] |= Z_UL(1) << (((unsigned char)ZSTR_VAL(str_key)[0]) % sizeof(zend_ulong));
+		} else if (UNEXPECTED(ZSTR_LEN(str_key) == 0)) {
+			php_error_docref(NULL, E_WARNING, "Ignoring replacement of empty string");
 		}
 	} ZEND_HASH_FOREACH_END();
 
 	if (UNEXPECTED(has_num_keys)) {
-		zend_string *key_used;
+		zend_ulong num_key;
+		zval *entry;
 		/* we have to rebuild HashTable with numeric keys */
 		zend_hash_init(&str_hash, zend_hash_num_elements(pats), NULL, NULL, 0);
 		ZEND_HASH_FOREACH_KEY_VAL(pats, num_key, str_key, entry) {
-			if (UNEXPECTED(!str_key)) {
-				key_used = zend_long_to_str(num_key);
-				len = ZSTR_LEN(key_used);
-				if (UNEXPECTED(len > slen)) {
-					/* skip long patterns */
-					zend_string_release_ex(key_used, false);
-					continue;
-				}
-				if (len > maxlen) {
-					maxlen = len;
-				}
-				if (len < minlen) {
-					minlen = len;
-				}
-				/* remember possible key length */
-				num_bitset[len / sizeof(zend_ulong)] |= Z_UL(1) << (len % sizeof(zend_ulong));
-				bitset[((unsigned char)ZSTR_VAL(key_used)[0]) / sizeof(zend_ulong)] |= Z_UL(1) << (((unsigned char)ZSTR_VAL(key_used)[0]) % sizeof(zend_ulong));
-			} else {
-				key_used = str_key;
-				len = ZSTR_LEN(key_used);
-				if (UNEXPECTED(len > slen)) {
-					/* skip long patterns */
-					continue;
-				}
+			zend_string *key = str_key ? str_key : zend_long_to_str(num_key);
+			if (EXPECTED(ZSTR_LEN(key) <= slen)) {
+				zend_hash_add(&str_hash, key, entry);
 			}
-			zend_hash_add(&str_hash, key_used, entry);
 			if (UNEXPECTED(!str_key)) {
-				zend_string_release_ex(key_used, 0);
+				zend_string_release_ex(key, false);
 			}
 		} ZEND_HASH_FOREACH_END();
 		pats = &str_hash;
 	}
 
-	if (UNEXPECTED(minlen > maxlen)) {
-		/* return the original string */
-		if (pats == &str_hash) {
-			zend_hash_destroy(&str_hash);
+	ZEND_HASH_FOREACH_STR_KEY(pats, str_key) {
+		size_t len = ZSTR_LEN(str_key);
+		if (UNEXPECTED(len == 0 || len > slen)) {
+			continue;
 		}
-		efree(num_bitset);
-		RETURN_STR_COPY(input);
+		minlen = MIN(minlen, len);
+		maxlen = MAX(maxlen, len);
+		if (EXPECTED(len < 256)) {
+			zend_bitset_incl(num_bitset, len);
+		}
+		unsigned char first = (unsigned char) ZSTR_VAL(str_key)[0];
+		if (!(byte_flags[first] & 1)) {
+			byte_flags[first] |= 1;
+			if (first_byte_count < sizeof(first_bytes)) {
+				first_bytes[first_byte_count] = first;
+			}
+			first_byte_count++;
+		}
+		if (len >= 2) {
+			byte_flags[(unsigned char) ZSTR_VAL(str_key)[1]] |= 2;
+		}
+	} ZEND_HASH_FOREACH_END();
+
+	if (UNEXPECTED(maxlen >= 256)) {
+		num_bitset = ecalloc(ZEND_BITSET_ELM_NUM(maxlen) + 1, ZEND_BITSET_ELM_SIZE);
+		memcpy(num_bitset, stack_num_bitset, sizeof(stack_num_bitset));
+		ZEND_HASH_FOREACH_STR_KEY(pats, str_key) {
+			size_t len = ZSTR_LEN(str_key);
+			if (len >= 256 && len <= maxlen) {
+				num_bitset[ZEND_BITSET_ELM_NUM(len)] |= Z_UL(1) << ZEND_BITSET_BIT_NUM(len);
+			}
+		} ZEND_HASH_FOREACH_END();
+	}
+	if (UNEXPECTED(maxlen == 0) || ZEND_HAS_OOM()) {
+		goto cleanup;
 	}
 
-	old_pos = pos = 0;
-	while (pos <= slen - minlen) {
-		/* One replacement is appended per match, so stop once over the limit. */
-		if (ZEND_HAS_OOM()) {
-			smart_str_free(&result);
-			if (pats == &str_hash) {
-				zend_hash_destroy(&str_hash);
-			}
-			efree(num_bitset);
-			RETURN_OOM();
+	const size_t end = slen - minlen + 1;
+	uint32_t simd_mask = 0;
+#ifdef XSSE2
+	size_t simd_base = 0;
+	__m128i simd_vecs[4] = {0};
+	if (first_byte_count >= 2 && first_byte_count <= sizeof(first_bytes)) {
+		for (size_t i = 0; i < first_byte_count; i++) {
+			simd_vecs[i] = _mm_set1_epi8((char) first_bytes[i]);
 		}
-		key = str + pos;
-		if (bitset[((unsigned char)key[0]) / sizeof(zend_ulong)] & (Z_UL(1) << (((unsigned char)key[0]) % sizeof(zend_ulong)))) {
-			len = maxlen;
-			if (len > slen - pos) {
-				len = slen - pos;
+		if (first_byte_count == 3) {
+			simd_vecs[3] = simd_vecs[0];
+		}
+	}
+#endif
+
+	while (pos < end) {
+		if (!simd_mask && !(byte_flags[(unsigned char) str[pos]] & 1)) {
+			pos++;
+			if (first_byte_count == 1) {
+				if (!(byte_flags[(unsigned char) str[pos]] & 1)) {
+					const char *match = memchr(str + pos, first_bytes[0], end - pos);
+					pos = match ? (size_t) (match - str) : end;
+				}
+			} else {
+#ifdef XSSE2
+				if (first_byte_count <= sizeof(first_bytes) && end - pos >= sizeof(__m128i)
+						&& !(byte_flags[(unsigned char) str[pos]] & 1)) {
+					simd_mask = first_byte_count == 2
+						? php_strtr_scan_simd(str, &pos, end, simd_vecs, false)
+						: php_strtr_scan_simd(str, &pos, end, simd_vecs, true);
+					simd_base = pos;
+					if (simd_mask) {
+						pos += zend_ulong_ntz(simd_mask);
+					}
+				}
+#endif
+				while (!simd_mask && pos < end && !(byte_flags[(unsigned char) str[pos]] & 1)) {
+					pos++;
+				}
 			}
-			while (len >= minlen) {
-				if ((num_bitset[len / sizeof(zend_ulong)] & (Z_UL(1) << (len % sizeof(zend_ulong))))) {
-					entry = zend_hash_str_find(pats, key, len);
-					if (entry != NULL) {
-						zend_string *tmp;
-						zend_string *s = zval_get_tmp_string(entry, &tmp);
-						smart_str_appendl(&result, str + old_pos, pos - old_pos);
-						smart_str_append(&result, s);
-						old_pos = pos + len;
-						pos = old_pos - 1;
-						zend_tmp_string_release(tmp);
+			if (pos == end) {
+				break;
+			}
+		}
+
+		zval *entry = NULL;
+		size_t len = MIN(maxlen, slen - pos);
+		if (minlen < 2 || (byte_flags[(unsigned char) str[pos + 1]] & 2)) {
+			if (minlen == maxlen) {
+				entry = zend_hash_str_find(pats, str + pos, len);
+			} else {
+				for (; len >= minlen; len--) {
+					if (ZEND_BIT_TEST(num_bitset, len)
+							&& (entry = zend_hash_str_find(pats, str + pos, len))) {
 						break;
 					}
 				}
-				len--;
 			}
 		}
-		pos++;
+		if (entry) {
+			zend_string *tmp;
+			zend_string *s = zval_get_tmp_string(entry, &tmp);
+			if (pos > old_pos) {
+				smart_str_appendl(&result, str + old_pos, pos - old_pos);
+			}
+			smart_str_append(&result, s);
+			zend_tmp_string_release(tmp);
+			old_pos = pos += len;
+			if (ZEND_HAS_OOM()) {
+				break;
+			}
+		} else {
+			pos++;
+		}
+#ifdef XSSE2
+		if (simd_mask) {
+			size_t advance = pos - simd_base;
+			if (advance < sizeof(__m128i)) {
+				simd_mask &= ~0u << advance;
+				pos = simd_base + (simd_mask ? zend_ulong_ntz(simd_mask) : sizeof(__m128i));
+			} else {
+				simd_mask = 0;
+			}
+		}
+#endif
 	}
 
+cleanup:
+	if (pats == &str_hash) {
+		zend_hash_destroy(&str_hash);
+	}
+	if (num_bitset != stack_num_bitset) {
+		efree(num_bitset);
+	}
+	if (ZEND_HAS_OOM()) {
+		smart_str_free(&result);
+		RETURN_OOM();
+	}
 	if (result.s) {
 		smart_str_appendl(&result, str + old_pos, slen - old_pos);
 		RETVAL_STR(smart_str_extract(&result));
 	} else {
-		smart_str_free(&result);
 		RETVAL_STR_COPY(input);
 	}
-
-	if (pats == &str_hash) {
-		zend_hash_destroy(&str_hash);
-	}
-	efree(num_bitset);
 }
 
 /* {{{ count_chars */
