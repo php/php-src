@@ -978,7 +978,13 @@ static php_conv_err_t php_conv_qprint_decode_convert(php_conv_qprint_decode *ins
 				if (icnt == 0) {
 					goto out;
 				}
-				if (lb_cnt < inst->lbchars_len &&
+				if (!inst->lbchars && *ps == '\r') {
+					/* auto-detect line endings, see state 1 */
+					lb_cnt++;
+					scan_stat = 5;
+				} else if (!inst->lbchars && *ps == '\n') {
+					scan_stat = 0;
+				} else if (lb_cnt < inst->lbchars_len &&
 					*ps == (unsigned char)inst->lbchars[lb_cnt]) {
 					lb_cnt++;
 					scan_stat = 5;
