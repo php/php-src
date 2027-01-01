@@ -1111,6 +1111,18 @@ exit:
 	return variable_ptr;
 }
 
+static zend_always_inline bool zend_property_type_matches(zend_type type, const zval *value)
+{
+	if (ZEND_TYPE_CONTAINS_CODE(type, Z_TYPE_P(value))) {
+		return true;
+	}
+	if (Z_TYPE_P(value) == IS_OBJECT && ZEND_TYPE_HAS_NAME(type)) {
+		zend_string *name = ZEND_TYPE_NAME(type);
+		return ZSTR_HAS_CE_CACHE(name) && ZSTR_GET_CE_CACHE(name) == Z_OBJCE_P(value);
+	}
+	return false;
+}
+
 ZEND_API zval *zend_std_write_property(zend_object *zobj, zend_string *name, zval *value, void **cache_slot) /* {{{ */
 {
 	zval *variable_ptr, tmp;
@@ -1160,20 +1172,22 @@ try_again:
 			if (prop_info) {
 typed_property:
 				ZVAL_COPY_VALUE(&tmp, value);
-				// Increase refcount to prevent object from being released in __toString()
-				GC_ADDREF(zobj);
-				bool type_matched = zend_verify_property_type(prop_info, &tmp, property_uses_strict_types());
-				if (UNEXPECTED(GC_DELREF(zobj) == 0)) {
-					zend_object_released_while_assigning_to_property_error(prop_info);
-					zend_objects_store_del(zobj);
-					zval_ptr_dtor(&tmp);
-					variable_ptr = &EG(error_zval);
-					goto exit;
-				}
-				if (UNEXPECTED(!type_matched)) {
-					zval_ptr_dtor(&tmp);
-					variable_ptr = &EG(error_zval);
-					goto exit;
+				if (UNEXPECTED(!zend_property_type_matches(prop_info->type, &tmp))) {
+					/* Type coercion may release the object through __toString(). */
+					GC_ADDREF(zobj);
+					bool type_matched = zend_verify_property_type(prop_info, &tmp, property_uses_strict_types());
+					if (UNEXPECTED(GC_DELREF(zobj) == 0)) {
+						zend_object_released_while_assigning_to_property_error(prop_info);
+						zend_objects_store_del(zobj);
+						zval_ptr_dtor(&tmp);
+						variable_ptr = &EG(error_zval);
+						goto exit;
+					}
+					if (UNEXPECTED(!type_matched)) {
+						zval_ptr_dtor(&tmp);
+						variable_ptr = &EG(error_zval);
+						goto exit;
+					}
 				}
 				Z_PROP_FLAG_P(variable_ptr) &= ~(IS_PROP_UNINIT|IS_PROP_REINITABLE);
 				value = &tmp;
