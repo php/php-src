@@ -305,6 +305,8 @@ PHP                                                                        NEWS
     rmdir(), touch(), chmod() or stat(). (Ilia Alshanetsky)
 
 - Standard:
+  . Fixed bug GH-20221 (min()/max() with two arguments did not keep the
+    first argument on ties and with NAN).
   . Fixed proc_open() pipe handling when extensions store non-stream
     resources in proc->pipes. (Levi Morrison)
   . Made extension names in ini_get_all() case-insensitive. (Weilin Du)
