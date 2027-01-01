@@ -1267,7 +1267,7 @@ class VersionFlags {
             if ($index === false) {
                 throw new Exception("Missing version dependent flags for PHP version ID \"$phpVersionIdMaxCompatibility\"");
             }
-            $flagsByPhpVersions = array_slice($flagsByPhpVersions, 0, $index, true);
+            $flagsByPhpVersions = array_slice($flagsByPhpVersions, 0, $index + 1, true);
         }
 
         // Remove version-specific flags which don't differ from the previous one
