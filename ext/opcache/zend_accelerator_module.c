@@ -1004,14 +1004,22 @@ ZEND_FUNCTION(opcache_compile_file)
 	zend_op_array *op_array = NULL;
 	zend_execute_data *orig_execute_data = NULL;
 	uint32_t orig_compiler_options;
+	bool declare = true;
 
-	if (zend_parse_parameters(ZEND_NUM_ARGS(), "S", &script_name) == FAILURE) {
-		RETURN_THROWS();
-	}
+	ZEND_PARSE_PARAMETERS_START(1, 2)
+		Z_PARAM_STR(script_name)
+		Z_PARAM_OPTIONAL
+		Z_PARAM_BOOL(declare)
+	ZEND_PARSE_PARAMETERS_END();
 
 	if (!accel_startup_ok) {
 		zend_error(E_NOTICE, ACCELERATOR_PRODUCT_NAME " has not been properly started, can't compile file");
 		RETURN_FALSE;
+	}
+
+	if (!declare && (CG(compiler_options) & ZEND_COMPILE_PRELOAD)) {
+		zend_argument_value_error(2, "must be true during preloading");
+		RETURN_THROWS();
 	}
 
 	zend_stream_init_filename_ex(&handle, script_name);
@@ -1024,10 +1032,10 @@ ZEND_FUNCTION(opcache_compile_file)
 		/* During preloading, a failure in opcache_compile_file() should result in an overall
 		 * preloading failure. Otherwise we may include partially compiled files in the preload
 		 * state. */
-		op_array = persistent_compile_file(&handle, ZEND_INCLUDE);
+		op_array = accel_compile_file(&handle, ZEND_INCLUDE, declare);
 	} else {
 		zend_try {
-			op_array = persistent_compile_file(&handle, ZEND_INCLUDE);
+			op_array = accel_compile_file(&handle, ZEND_INCLUDE, declare);
 		} zend_catch {
 			EG(current_execute_data) = orig_execute_data;
 			zend_error(E_WARNING, ACCELERATOR_PRODUCT_NAME " could not compile file %s", ZSTR_VAL(handle.filename));

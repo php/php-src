@@ -194,6 +194,8 @@ PHP                                                                        NEWS
     (Tomasz Kowalczyk)
 
 - Opcache:
+  . Added the $declare parameter to opcache_compile_file() (GH-16668, GH-18714).
+    (Ilia Alshanetsky)
   . Fixed range inference of assignments through typed references.
     (Ilia Alshanetsky)
   . Fixed bug GH-23693 (Tracing JIT produces wrong results for a guard on a
