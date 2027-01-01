@@ -3455,8 +3455,6 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 		_free_function(intern->ptr);
 		zval_ptr_dtor(reflection_prop_name(object));
 		zval_ptr_dtor(reflection_prop_class(object));
-		zval_ptr_dtor(&intern->obj);
-		ZVAL_UNDEF(&intern->obj);
 	}
 
 	ZVAL_STR_COPY(reflection_prop_name(object), mptr->common.function_name);
@@ -3464,9 +3462,15 @@ static void instantiate_reflection_method(INTERNAL_FUNCTION_PARAMETERS, bool is_
 	intern->ptr = mptr;
 	intern->ref_type = REF_TYPE_FUNCTION;
 	intern->ce = ce;
+
+	zval old_obj;
+	ZVAL_COPY_VALUE(&old_obj, &intern->obj);
 	if (is_closure_invoke_method) {
 		ZVAL_OBJ_COPY(&intern->obj, orig_obj);
+	} else {
+		ZVAL_UNDEF(&intern->obj);
 	}
+	zval_ptr_dtor(&old_obj);
 }
 
 /* {{{ Constructor. Throws an Exception in case the given method does not exist */
