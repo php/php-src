@@ -69,6 +69,4 @@ ZEND_BEGIN_MODULE_GLOBALS(array)
 	bool compare_deprecation_thrown;
 ZEND_END_MODULE_GLOBALS(array)
 
-#define ARRAYG(v) ZEND_MODULE_GLOBALS_ACCESSOR(array, v)
-
 #endif /* PHP_ARRAY_H */

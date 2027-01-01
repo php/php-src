@@ -196,6 +196,11 @@ ZEND_END_MODULE_GLOBALS(random)
 
 PHPAPI ZEND_EXTERN_MODULE_GLOBALS(random)
 
-# define RANDOM_G(v)	ZEND_MODULE_GLOBALS_ACCESSOR(random, v)
+#ifdef ZEND_TLS_DIRECT
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_random_globals random_globals;
+# define RANDOM_G(v) (random_globals.v)
+#else
+# define RANDOM_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(random, v)
+#endif
 
 #endif	/* PHP_RANDOM_H */

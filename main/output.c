@@ -30,6 +30,10 @@
 #include "php_output.h"
 
 PHPAPI ZEND_DECLARE_MODULE_GLOBALS(output)
+#ifdef ZTS
+ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_output_globals output_globals;
+static void *output_globals_tls_addr(void) { return &output_globals; }
+#endif
 
 const char php_output_default_handler_name[sizeof("default output handler")] = "default output handler";
 const char php_output_devnull_handler_name[sizeof("null output handler")] = "null output handler";
@@ -68,14 +72,6 @@ static int php_output_stack_apply_status(void *h, void *z);
 static zend_result php_output_handler_compat_func(void **handler_context, php_output_context *output_context);
 static zend_result php_output_handler_default_func(void **handler_context, php_output_context *output_context);
 static zend_result php_output_handler_devnull_func(void **handler_context, php_output_context *output_context);
-/* }}} */
-
-/* {{{ static void php_output_init_globals(zend_output_globals *G)
- * Initialize the module globals on MINIT */
-static inline void php_output_init_globals(zend_output_globals *G)
-{
-	memset(G, 0, sizeof(*G));
-}
 /* }}} */
 
 /* {{{ stderr/stdout writer if not PHP_OUTPUT_ACTIVATED */
@@ -133,7 +129,11 @@ static void reverse_conflict_dtor(zval *zv)
  * Set up module globals and initialize the conflict and reverse conflict hash tables */
 PHPAPI void php_output_startup(void)
 {
-	ZEND_INIT_MODULE_GLOBALS(output, php_output_init_globals, NULL);
+#ifdef ZTS
+	ts_allocate_tls_id(&output_globals_id, output_globals_tls_addr, sizeof(zend_output_globals), NULL, NULL);
+#else
+	memset(&output_globals, 0, sizeof(zend_output_globals));
+#endif
 	zend_hash_init(&php_output_handler_aliases, 8, NULL, NULL, 1);
 	zend_hash_init(&php_output_handler_conflicts, 8, NULL, NULL, 1);
 	zend_hash_init(&php_output_handler_reverse_conflicts, 8, NULL, reverse_conflict_dtor, 1);
@@ -156,11 +156,7 @@ PHPAPI void php_output_shutdown(void)
  * Reset output globals and set up the output handler stack */
 PHPAPI int php_output_activate(void)
 {
-#ifdef ZTS
-	memset(TSRMG_BULK_STATIC(output_globals_id, zend_output_globals*), 0, sizeof(zend_output_globals));
-#else
 	memset(&output_globals, 0, sizeof(zend_output_globals));
-#endif
 
 	zend_stack_init(&OG(handlers), sizeof(php_output_handler *));
 	OG(flags) |= PHP_OUTPUT_ACTIVATED;

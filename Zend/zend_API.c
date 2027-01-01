@@ -2466,7 +2466,15 @@ ZEND_API zend_result zend_startup_module_ex(zend_module_entry *module) /* {{{ */
 	/* Initialize module globals */
 	if (module->globals_size) {
 #ifdef ZTS
-		ts_allocate_id(module->globals_id_ptr, module->globals_size, (ts_allocate_ctor) module->globals_ctor, (ts_allocate_dtor) module->globals_dtor);
+		if (module->globals_tls_addr) {
+			if (module->handle) {
+				zend_error_noreturn(E_CORE_ERROR, "Module \"%s\" cannot use native TLS globals when built as a shared extension", module->name);
+			}
+			ts_allocate_tls_id(module->globals_id_ptr, module->globals_tls_addr, module->globals_size,
+				(ts_allocate_ctor) module->globals_ctor, (ts_allocate_dtor) module->globals_dtor);
+		} else {
+			ts_allocate_id(module->globals_id_ptr, module->globals_size, (ts_allocate_ctor) module->globals_ctor, (ts_allocate_dtor) module->globals_dtor);
+		}
 #else
 		/* In case of a second startup */
 		memset(module->globals_ptr, 0, module->globals_size);

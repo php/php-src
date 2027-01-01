@@ -128,7 +128,12 @@ ZEND_END_MODULE_GLOBALS(date)
 
 PHPAPI ZEND_EXTERN_MODULE_GLOBALS(date)
 
-#define DATEG(v) ZEND_MODULE_GLOBALS_ACCESSOR(date, v)
+#ifdef ZEND_TLS_DIRECT
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_date_globals date_globals;
+# define DATEG(v) (date_globals.v)
+#else
+# define DATEG(v) ZEND_MODULE_GLOBALS_ACCESSOR(date, v)
+#endif
 
 PHPAPI time_t php_time(void);
 

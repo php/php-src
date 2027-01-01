@@ -110,7 +110,7 @@ if test "$PHP_INTL" != "no"; then
       [$PHP_INTL_CXX_FLAGS])],
     [PHP_ADD_SOURCES_X([$ext_dir],
       [$PHP_INTL_CXX_SOURCES],
-      [$PHP_INTL_CXX_FLAGS],
+      [$PHP_INTL_CXX_FLAGS -DZEND_COMPILE_DL_EXT=1],
       [shared_objects_intl],
       [yes])])
 

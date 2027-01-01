@@ -99,7 +99,12 @@ ZEND_BEGIN_MODULE_GLOBALS(json)
 ZEND_END_MODULE_GLOBALS(json)
 
 PHP_JSON_API ZEND_EXTERN_MODULE_GLOBALS(json)
-#define JSON_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(json, v)
+#ifdef ZEND_TLS_DIRECT
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_json_globals json_globals;
+# define JSON_G(v) (json_globals.v)
+#else
+# define JSON_G(v) ZEND_MODULE_GLOBALS_ACCESSOR(json, v)
+#endif
 
 #if defined(ZTS) && defined(COMPILE_DL_JSON)
 ZEND_TSRMLS_CACHE_EXTERN()

@@ -274,6 +274,10 @@ typedef struct _zend_fcall_info_cache {
 
 #define ZEND_DECLARE_MODULE_GLOBALS(module_name)							\
 	ts_rsrc_id module_name##_globals_id;
+#define ZEND_DECLARE_STATIC_MODULE_GLOBALS(module_name) \
+	ZEND_DECLARE_MODULE_GLOBALS(module_name) \
+	ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_##module_name##_globals module_name##_globals; \
+	static void *module_name##_globals_tls_addr(void) { return &module_name##_globals; }
 #define ZEND_EXTERN_MODULE_GLOBALS(module_name)								\
 	extern ts_rsrc_id module_name##_globals_id;
 #define ZEND_INIT_MODULE_GLOBALS(module_name, globals_ctor, globals_dtor)	\
@@ -289,6 +293,7 @@ typedef struct _zend_fcall_info_cache {
 
 #define ZEND_DECLARE_MODULE_GLOBALS(module_name)							\
 	zend_##module_name##_globals module_name##_globals;
+#define ZEND_DECLARE_STATIC_MODULE_GLOBALS ZEND_DECLARE_MODULE_GLOBALS
 #define ZEND_EXTERN_MODULE_GLOBALS(module_name)								\
 	extern zend_##module_name##_globals module_name##_globals;
 #define ZEND_INIT_MODULE_GLOBALS(module_name, globals_ctor, globals_dtor) do { \

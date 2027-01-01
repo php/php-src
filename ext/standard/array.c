@@ -57,19 +57,22 @@
 #define INTERSECT_COMP_KEY_USER      1
 /* }}} */
 
-ZEND_DECLARE_MODULE_GLOBALS(array)
-PHPAPI zend_class_entry *sort_direction_ce;
+static ZEND_DECLARE_MODULE_GLOBALS(array)
+#ifdef ZTS
+static TSRM_TLS TSRM_TLS_MODEL_ATTR zend_array_globals array_globals;
+static void *array_globals_tls_addr(void) { return &array_globals; }
+#endif
+#define ARRAYG(v) (array_globals.v)
 
-/* {{{ php_array_init_globals */
-static void php_array_init_globals(zend_array_globals *array_globals)
-{
-	memset(array_globals, 0, sizeof(zend_array_globals));
-}
-/* }}} */
+PHPAPI zend_class_entry *sort_direction_ce;
 
 PHP_MINIT_FUNCTION(array) /* {{{ */
 {
-	ZEND_INIT_MODULE_GLOBALS(array, php_array_init_globals, NULL);
+#ifdef ZTS
+	ts_allocate_tls_id(&array_globals_id, array_globals_tls_addr, sizeof(zend_array_globals), NULL, NULL);
+#else
+	memset(&array_globals, 0, sizeof(zend_array_globals));
+#endif
 
 	return SUCCESS;
 }
@@ -6366,12 +6369,13 @@ PHPAPI int php_multisort_compare(const void *a, const void *b) /* {{{ */
 {
 	Bucket *ab = *(Bucket **)a;
 	Bucket *bb = *(Bucket **)b;
+	bucket_compare_func_t *func = ARRAYG(multisort_func);
 	int r;
 	zend_long result;
 
 	r = 0;
 	do {
-		result = ARRAYG(multisort_func)[r](&ab[r], &bb[r]);
+		result = func[r](&ab[r], &bb[r]);
 		if (result != 0) {
 			return result > 0 ? 1 : -1;
 		}

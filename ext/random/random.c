@@ -45,7 +45,7 @@
 
 #include "random_arginfo.h"
 
-PHPAPI ZEND_DECLARE_MODULE_GLOBALS(random)
+PHPAPI ZEND_DECLARE_STATIC_MODULE_GLOBALS(random)
 
 PHPAPI zend_class_entry *random_ce_Random_Engine;
 PHPAPI zend_class_entry *random_ce_Random_CryptoSafeEngine;
@@ -456,10 +456,10 @@ PHPAPI zend_long php_mt_rand_common(zend_long min, zend_long max)
 	php_random_status_state_mt19937 *s = php_random_default_status();
 
 	if (s->mode == MT_RAND_MT19937) {
-		return php_mt_rand_range(min, max);
+		return php_random_algo_mt19937.range(s, min, max);
 	}
 
-	uint64_t r = php_random_algo_mt19937.generate(php_random_default_status()).result >> 1;
+	uint64_t r = php_random_algo_mt19937.generate(s).result >> 1;
 
 	/* This is an inlined version of the RAND_RANGE_BADSCALING macro that does not invoke UB when encountering
 	 * (max - min) > ZEND_LONG_MAX.
@@ -818,10 +818,10 @@ zend_module_entry random_module_entry = {
 	NULL,						/* PHP_RSHUTDOWN - Request shutdown */
 	NULL,						/* PHP_MINFO - Module info */
 	PHP_VERSION,				/* Version */
-	PHP_MODULE_GLOBALS(random),	/* ZTS Module globals */
+	PHP_STATIC_MODULE_GLOBALS(random), /* Module globals */
 	PHP_GINIT(random),			/* PHP_GINIT - Global initialization */
 	NULL,						/* PHP_GSHUTDOWN - Global shutdown */
 	NULL,						/* Post deactivate */
-	STANDARD_MODULE_PROPERTIES_EX
+	STANDARD_MODULE_PROPERTIES_EX,
 };
 /* }}} */

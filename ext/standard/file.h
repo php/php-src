@@ -103,8 +103,13 @@ typedef struct {
 } php_file_globals;
 
 #ifdef ZTS
-#define FG(v) ZEND_TSRMG(file_globals_id, php_file_globals *, v)
 extern PHPAPI int file_globals_id;
+# ifdef ZEND_TLS_DIRECT
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR php_file_globals file_globals;
+#  define FG(v) (file_globals.v)
+# else
+#  define FG(v) ZEND_TSRMG(file_globals_id, php_file_globals *, v)
+# endif
 #else
 #define FG(v) (file_globals.v)
 extern PHPAPI php_file_globals file_globals;

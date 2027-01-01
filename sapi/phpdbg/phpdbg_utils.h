@@ -101,7 +101,7 @@ static zend_always_inline zend_execute_data *phpdbg_user_execute_data(zend_execu
 	return ex;
 }
 
-#ifdef ZTS
+#if defined(ZTS) && !defined(ZEND_TLS_DIRECT)
 #define PHPDBG_OUTPUT_BACKUP_DEFINES() \
 	zend_output_globals *output_globals_ptr; \
 	zend_output_globals original_output_globals; \

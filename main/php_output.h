@@ -140,10 +140,11 @@ ZEND_END_MODULE_GLOBALS(output)
 PHPAPI ZEND_EXTERN_MODULE_GLOBALS(output)
 
 /* there should not be a need to use OG() from outside of output.c */
-#ifdef ZTS
-# define OG(v) ZEND_TSRMG(output_globals_id, zend_output_globals *, v)
-#else
+#ifdef ZEND_TLS_DIRECT
+extern ZEND_TLS_API TSRM_TLS TSRM_TLS_MODEL_ATTR zend_output_globals output_globals;
 # define OG(v) (output_globals.v)
+#else
+# define OG(v) ZEND_MODULE_GLOBALS_ACCESSOR(output, v)
 #endif
 
 /* convenience macros */
