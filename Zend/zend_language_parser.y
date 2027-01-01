@@ -272,7 +272,7 @@ static YYSIZE_T zend_yytnamerr(char*, const char*);
 %type <ast> alt_if_stmt for_cond_exprs for_exprs switch_case_list global_var_list static_var_list
 %type <ast> echo_expr_list unset_variables catch_name_list catch_list optional_variable parameter_list class_statement_list
 %type <ast> implements_list case_list if_stmt_without_else
-%type <ast> non_empty_parameter_list argument_list non_empty_argument_list property_list
+%type <ast> non_empty_parameter_list optional_parameter_default argument_list non_empty_argument_list property_list
 %type <ast> class_const_list class_const_decl class_name_list trait_adaptations method_body non_empty_for_exprs
 %type <ast> ctor_arguments alt_if_stmt_without_else trait_adaptation_list lexical_vars
 %type <ast> lexical_var_list encaps_list
@@ -816,13 +816,27 @@ optional_cpp_modifiers:
 
 parameter:
 		optional_cpp_modifiers optional_type_without_static
-		is_reference is_variadic T_VARIABLE backup_doc_comment optional_property_hook_list
-			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1 | $3 | $4, $2, $5, NULL,
-					NULL, $6 ? zend_ast_create_zval_from_str($6) : NULL, $7); }
-	|	optional_cpp_modifiers optional_type_without_static
-		is_reference is_variadic T_VARIABLE '=' expr backup_doc_comment optional_property_hook_list
-			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1 | $3 | $4, $2, $5, $7,
-					NULL, $8 ? zend_ast_create_zval_from_str($8) : NULL, $9); }
+		is_reference is_variadic T_VARIABLE optional_parameter_default backup_doc_comment optional_property_hook_list
+			{ $$ = zend_ast_create_ex(ZEND_AST_PARAM, $1 | $3 | $4, $2, $5, $6,
+					NULL, $7 ? zend_ast_create_zval_from_str($7) : NULL, $8); }
+;
+
+optional_parameter_default:
+		%empty { $$ = NULL; }
+	|	'=' backup_doc_comment expr
+			{
+				/* Only a doc comment scanned with the following delimiter belongs
+				 * to the parameter. Discard any left inside the default expression. */
+				if (CG(doc_comment_before_token) && CG(doc_comment)) {
+					if ($2) {
+						zend_string_release_ex($2, 0);
+					}
+				} else {
+					RESET_DOC_COMMENT();
+					CG(doc_comment) = $2;
+				}
+				$$ = $3;
+			}
 ;
 
 optional_type_without_static:

@@ -1394,6 +1394,7 @@ int offset;
 uint32_t start_line = CG(zend_lineno);
 
 	ZVAL_UNDEF(zendlval);
+	CG(doc_comment_before_token) = false;
 restart:
 	SCNG(yy_text) = YYCURSOR;
 
@@ -2540,6 +2541,7 @@ inline_char_handler:
 
 	if (doc_com) {
 		CG(doc_comment) = zend_string_init(yytext, yyleng, 0);
+		CG(doc_comment_before_token) = true;
 		RETURN_OR_SKIP_TOKEN(T_DOC_COMMENT);
 	}
 

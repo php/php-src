@@ -175,7 +175,9 @@ struct _zend_compiler_globals {
 	 * to the top-level struct. */
 	union {
 		uint64_t padding[8];
-		// struct { Add here. };
+		struct {
+			bool doc_comment_before_token;
+		};
 	};
 };
 
