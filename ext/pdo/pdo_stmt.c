@@ -629,11 +629,8 @@ static bool do_fetch_common(pdo_stmt_t *stmt, enum pdo_fetch_orientation ori, ze
 }
 /* }}} */
 
-static bool pdo_do_key_pair_fetch(pdo_stmt_t *stmt, enum pdo_fetch_orientation ori, zend_long offset, HashTable *container)
+static bool pdo_do_key_pair_fetch(pdo_stmt_t *stmt, HashTable *container)
 {
-	if (!do_fetch_common(stmt, ori, offset)) {
-		return false;
-	}
 	if (stmt->column_count != 2) {
 		pdo_raise_impl_error(stmt->dbh, stmt, "HY000", "PDO::FETCH_KEY_PAIR fetch mode requires the result set to contain exactly 2 columns.");
 		return false;
@@ -705,6 +702,16 @@ static bool do_fetch(pdo_stmt_t *stmt, zval *return_value, enum pdo_fetch_type h
 
 	if (how == PDO_FETCH_LAZY) {
 		pdo_get_lazy_object(stmt, return_value);
+		return true;
+	}
+
+	if (how == PDO_FETCH_KEY_PAIR) {
+		array_init_size(return_value, 1);
+		if (!pdo_do_key_pair_fetch(stmt, Z_ARRVAL_P(return_value))) {
+			zval_ptr_dtor_nogc(return_value);
+			ZVAL_UNDEF(return_value);
+			return false;
+		}
 		return true;
 	}
 
@@ -1066,17 +1073,6 @@ PHP_METHOD(PDOStatement, fetch)
 		RETURN_THROWS();
 	}
 
-	int fetch_mode = how & ~PDO_FETCH_FLAGS;
-	if (fetch_mode == PDO_FETCH_KEY_PAIR) {
-		array_init_size(return_value, 1);
-		bool success = pdo_do_key_pair_fetch(stmt, ori, off, Z_ARRVAL_P(return_value));
-		if (!success) {
-			zval_dtor(return_value);
-			PDO_HANDLE_STMT_ERR();
-			RETURN_FALSE;
-		}
-		return;
-	}
 	if (!do_fetch(stmt, return_value, how, ori, off, NULL)) {
 		PDO_HANDLE_STMT_ERR();
 		RETURN_FALSE;
@@ -1286,7 +1282,8 @@ PHP_METHOD(PDOStatement, fetchAll)
 	array_init(return_value);
 
 	if (fetch_mode == PDO_FETCH_KEY_PAIR) {
-		while (pdo_do_key_pair_fetch(stmt, PDO_FETCH_ORI_NEXT, /* offset */ 0, Z_ARRVAL_P(return_value)));
+		while (do_fetch_common(stmt, PDO_FETCH_ORI_NEXT, /* offset */ 0)
+				&& pdo_do_key_pair_fetch(stmt, Z_ARRVAL_P(return_value)));
 		PDO_HANDLE_STMT_ERR();
 		return;
 	}
