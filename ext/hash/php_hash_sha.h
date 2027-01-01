@@ -65,6 +65,18 @@ void SHA256_Transform_sse2(uint32_t state[PHP_STATIC_RESTRICT 8], const uint8_t 
 void SHA256_Transform_shani(uint32_t state[PHP_STATIC_RESTRICT 8], const uint8_t block[PHP_STATIC_RESTRICT 64]);
 #endif
 
+#if defined(__aarch64__) && !defined(WORDS_BIGENDIAN) && defined(HAVE_AARCH64_SHA256)
+# if defined(__ARM_FEATURE_SHA2) || defined(__ARM_FEATURE_CRYPTO)
+#  define PHP_HASH_INTRIN_SHA256_ARM_NATIVE 1
+# else
+#  define PHP_HASH_INTRIN_SHA256_ARM_RESOLVER 1
+# endif
+#endif
+
+#if defined(PHP_HASH_INTRIN_SHA256_ARM_NATIVE) || defined(PHP_HASH_INTRIN_SHA256_ARM_RESOLVER)
+void SHA256_Transform_arm(uint32_t state[PHP_STATIC_RESTRICT 8], const uint8_t *blocks, size_t num_blocks);
+#endif
+
 PHP_HASH_API void PHP_SHA256Final(unsigned char[32], PHP_SHA256_CTX *);
 
 /* SHA384 context */
@@ -91,6 +103,19 @@ typedef struct {
 #define PHP_SHA512Init(ctx) PHP_SHA512InitArgs(ctx, NULL)
 PHP_HASH_API void PHP_SHA512InitArgs(PHP_SHA512_CTX *, ZEND_ATTRIBUTE_UNUSED HashTable *);
 PHP_HASH_API void PHP_SHA512Update(PHP_SHA512_CTX *, const unsigned char *, size_t);
+
+#if defined(__aarch64__) && !defined(WORDS_BIGENDIAN) && defined(HAVE_AARCH64_SHA512)
+# if defined(__ARM_FEATURE_SHA512)
+#  define PHP_HASH_INTRIN_SHA512_ARM_NATIVE 1
+# else
+#  define PHP_HASH_INTRIN_SHA512_ARM_RESOLVER 1
+# endif
+#endif
+
+#if defined(PHP_HASH_INTRIN_SHA512_ARM_NATIVE) || defined(PHP_HASH_INTRIN_SHA512_ARM_RESOLVER)
+void SHA512_Transform_arm(uint64_t state[PHP_STATIC_RESTRICT 8], const uint8_t *blocks, size_t num_blocks);
+#endif
+
 PHP_HASH_API void PHP_SHA512Final(unsigned char[64], PHP_SHA512_CTX *);
 
 #define PHP_SHA512_256Init(ctx) PHP_SHA512_256InitArgs(ctx, NULL)

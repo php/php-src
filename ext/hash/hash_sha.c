@@ -17,6 +17,81 @@
 #include "php_hash_sha.h"
 #include "Zend/zend_cpuinfo.h"
 
+#if defined(PHP_HASH_INTRIN_SHA256_ARM_RESOLVER) || defined(PHP_HASH_INTRIN_SHA512_ARM_RESOLVER)
+# if defined(__linux__)
+#  include <sys/auxv.h>
+#  include <asm/hwcap.h>
+# elif defined(__APPLE__)
+#  include <sys/sysctl.h>
+
+static int arm_sysctl_feature(const char *name)
+{
+	int val = 0;
+	size_t len = sizeof(val);
+	if (sysctlbyname(name, &val, &len, NULL, 0) == 0) {
+		return val != 0;
+	}
+	return -1;
+}
+# elif defined(HAVE_ELF_AUX_INFO)
+#  include <sys/auxv.h>
+# endif
+
+# ifdef PHP_HASH_INTRIN_SHA256_ARM_RESOLVER
+static inline bool has_sha256_arm_insn(void)
+{
+	static atomic_int res = -1;
+	int supported = atomic_load_explicit(&res, memory_order_relaxed);
+	if (EXPECTED(supported != -1)) {
+		return supported != 0;
+	}
+#  if defined(__linux__) && defined(HWCAP_SHA2)
+	supported = (getauxval(AT_HWCAP) & HWCAP_SHA2) != 0;
+#  elif defined(HAVE_ELF_AUX_INFO) && defined(HWCAP_SHA2)
+	unsigned long hwcap = 0;
+	supported = (elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap)) == 0 && (hwcap & HWCAP_SHA2) != 0);
+#  elif defined(__APPLE__)
+	supported = (arm_sysctl_feature("hw.optional.arm.FEAT_SHA256") > 0);
+#  elif defined(_WIN32) && defined(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE)
+	supported = IsProcessorFeaturePresent(PF_ARM_V8_CRYPTO_INSTRUCTIONS_AVAILABLE) != 0;
+#  else
+	supported = 0;
+#  endif
+	atomic_store_explicit(&res, supported, memory_order_relaxed);
+	return supported != 0;
+}
+# endif
+
+# ifdef PHP_HASH_INTRIN_SHA512_ARM_RESOLVER
+static inline bool has_sha512_arm_insn(void)
+{
+	static atomic_int res = -1;
+	int supported = atomic_load_explicit(&res, memory_order_relaxed);
+	if (EXPECTED(supported != -1)) {
+		return supported != 0;
+	}
+#  if defined(__linux__) && defined(HWCAP_SHA512)
+	supported = (getauxval(AT_HWCAP) & HWCAP_SHA512) != 0;
+#  elif defined(HAVE_ELF_AUX_INFO) && defined(HWCAP_SHA512)
+	unsigned long hwcap = 0;
+	supported = (elf_aux_info(AT_HWCAP, &hwcap, sizeof(hwcap)) == 0 && (hwcap & HWCAP_SHA512) != 0);
+#  elif defined(__APPLE__)
+	int val = arm_sysctl_feature("hw.optional.arm.FEAT_SHA512");
+	if (val < 0) {
+		val = arm_sysctl_feature("hw.optional.armv8_2_sha512");
+	}
+	supported = (val > 0);
+#  elif defined(_WIN32) && defined(PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE)
+	supported = IsProcessorFeaturePresent(PF_ARM_SHA512_INSTRUCTIONS_AVAILABLE) != 0;
+#  else
+	supported = 0;
+#  endif
+	atomic_store_explicit(&res, supported, memory_order_relaxed);
+	return supported != 0;
+}
+# endif
+#endif
+
 static const unsigned char PADDING[128] =
 {
 	0x80, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -47,6 +122,7 @@ static void SHAEncode32(unsigned char *output, uint32_t *input, unsigned int len
 /* }}} */
 
 
+#if !defined(PHP_HASH_INTRIN_SHA256_ARM_NATIVE)
 /* {{{ SHADecode32
    Decodes input (unsigned char) into output (uint32_t). Assumes len is
    a multiple of 4.
@@ -60,6 +136,7 @@ static void SHADecode32(uint32_t *output, const unsigned char *input, unsigned i
 			(((uint32_t) input[j + 1]) << 16) | (((uint32_t) input[j]) << 24);
 }
 /* }}} */
+#endif
 
 const php_hash_ops php_hash_sha1_ops = {
 	"sha1",
@@ -128,6 +205,7 @@ const php_hash_ops php_hash_sha224_ops = {
 /* OM1 */
 #define SHA256_F5(x)		(ROTR32(17,(x)) ^ ROTR32(19,(x)) ^ SHR(10,(x)))
 
+#if !defined(PHP_HASH_INTRIN_SHA256_ARM_NATIVE)
 static const uint32_t SHA256_K[64] = {
 	0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
 	0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
@@ -137,6 +215,7 @@ static const uint32_t SHA256_K[64] = {
 	0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
 	0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
 	0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2 };
+#endif
 
 /* {{{ PHP_SHA256InitArgs
  * SHA256 initialization. Begins an SHA256 operation, writing a new context.
@@ -157,6 +236,7 @@ PHP_HASH_API void PHP_SHA256InitArgs(PHP_SHA256_CTX * context, ZEND_ATTRIBUTE_UN
 }
 /* }}} */
 
+#if !defined(PHP_HASH_INTRIN_SHA256_ARM_NATIVE)
 /* {{{ SHA256Transform
  * SHA256 basic transformation. Transforms state based on block.
  */
@@ -215,6 +295,26 @@ static void SHA256Transform(uint32_t state[8], const unsigned char block[64])
 	ZEND_SECURE_ZERO((unsigned char*) x, sizeof(x));
 }
 /* }}} */
+#endif
+
+static void SHA256TransformBlocks(uint32_t state[8], const unsigned char *blocks, size_t num_blocks)
+{
+#if defined(PHP_HASH_INTRIN_SHA256_ARM_NATIVE)
+	SHA256_Transform_arm(state, blocks, num_blocks);
+#else
+# if defined(PHP_HASH_INTRIN_SHA256_ARM_RESOLVER)
+	if (has_sha256_arm_insn()) {
+		SHA256_Transform_arm(state, blocks, num_blocks);
+		return;
+	}
+# endif
+
+	do {
+		SHA256Transform(state, blocks);
+		blocks += 64;
+	} while (--num_blocks);
+#endif
+}
 
 /* {{{ PHP_SHA224InitArgs
  * SHA224 initialization. Begins an SHA224 operation, writing a new context.
@@ -258,21 +358,25 @@ PHP_HASH_API void PHP_SHA224Update(PHP_SHA224_CTX * context, const unsigned char
 
 	/* Transform as many times as possible.
 	 */
-	if (inputLen >= partLen) {
-		memcpy((unsigned char*) & context->buffer[index], (unsigned char*) input, partLen);
-		SHA256Transform(context->state, context->buffer);
-
-		for (i = partLen; i + 63 < inputLen; i += 64) {
-			SHA256Transform(context->state, &input[i]);
-		}
-
+	if (index > 0 && inputLen >= partLen) {
+		memcpy(&context->buffer[index], input, partLen);
+		SHA256TransformBlocks(context->state, context->buffer, 1);
+		i = partLen;
 		index = 0;
 	} else {
 		i = 0;
 	}
 
+	if (inputLen - i >= 64) {
+		size_t num_blocks = (inputLen - i) >> 6;
+		SHA256TransformBlocks(context->state, &input[i], num_blocks);
+		i += num_blocks << 6;
+	}
+
 	/* Buffer remaining input */
-	memcpy((unsigned char*) & context->buffer[index], (unsigned char*) & input[i], inputLen - i);
+	if (inputLen > i) {
+		memcpy(&context->buffer[index], &input[i], inputLen - i);
+	}
 }
 /* }}} */
 
@@ -336,21 +440,25 @@ PHP_HASH_API void PHP_SHA256Update(PHP_SHA256_CTX * context, const unsigned char
 
 	/* Transform as many times as possible.
 	 */
-	if (inputLen >= partLen) {
-		memcpy((unsigned char*) & context->buffer[index], (unsigned char*) input, partLen);
-		SHA256Transform(context->state, context->buffer);
-
-		for (i = partLen; i + 63 < inputLen; i += 64) {
-			SHA256Transform(context->state, &input[i]);
-		}
-
+	if (index > 0 && inputLen >= partLen) {
+		memcpy(&context->buffer[index], input, partLen);
+		SHA256TransformBlocks(context->state, context->buffer, 1);
+		i = partLen;
 		index = 0;
 	} else {
 		i = 0;
 	}
 
+	if (inputLen - i >= 64) {
+		size_t num_blocks = (inputLen - i) >> 6;
+		SHA256TransformBlocks(context->state, &input[i], num_blocks);
+		i += num_blocks << 6;
+	}
+
 	/* Buffer remaining input */
-	memcpy((unsigned char*) & context->buffer[index], (unsigned char*) & input[i], inputLen - i);
+	if (inputLen > i) {
+		memcpy(&context->buffer[index], &input[i], inputLen - i);
+	}
 }
 /* }}} */
 
@@ -406,6 +514,7 @@ PHP_HASH_API void PHP_SHA256Final(unsigned char digest[32], PHP_SHA256_CTX * con
 /* OM1 */
 #define SHA512_F5(x)			(ROTR64(19, x) ^ ROTR64(61, x) ^ SHR(6, x))
 
+#if !defined(PHP_HASH_INTRIN_SHA512_ARM_NATIVE)
 static const uint64_t SHA512_K[128] = {
 	L64(0x428a2f98d728ae22), L64(0x7137449123ef65cd), L64(0xb5c0fbcfec4d3b2f), L64(0xe9b5dba58189dbbc),
 	L64(0x3956c25bf348b538), L64(0x59f111f1b605d019), L64(0x923f82a4af194f9b), L64(0xab1c5ed5da6d8118),
@@ -427,6 +536,7 @@ static const uint64_t SHA512_K[128] = {
 	L64(0x06f067aa72176fba), L64(0x0a637dc5a2c898a6), L64(0x113f9804bef90dae), L64(0x1b710b35131c471b),
 	L64(0x28db77f523047d84), L64(0x32caab7b40c72493), L64(0x3c9ebe0a15c9bebc), L64(0x431d67c49c100d4c),
 	L64(0x4cc5d4becb3e42b6), L64(0x597f299cfc657e2a), L64(0x5fcb6fab3ad6faec), L64(0x6c44198c4a475817) };
+#endif
 
 /* {{{ SHAEncode64
    Encodes input (uint64_t) into output (unsigned char). Assumes len is
@@ -450,6 +560,7 @@ static void SHAEncode64(unsigned char *output, uint64_t *input, unsigned int len
 /* }}} */
 
 
+#if !defined(PHP_HASH_INTRIN_SHA512_ARM_NATIVE)
 /* {{{ SHADecode64
    Decodes input (unsigned char) into output (uint64_t). Assumes len is
    a multiple of 8.
@@ -466,6 +577,7 @@ static void SHADecode64(uint64_t *output, const unsigned char *input, unsigned i
 			(((uint64_t) input[j + 1]) << 48) | (((uint64_t) input[j]) << 56);
 }
 /* }}} */
+#endif
 
 /* {{{ PHP_SHA384InitArgs
  * SHA384 initialization. Begins an SHA384 operation, writing a new context.
@@ -486,6 +598,7 @@ PHP_HASH_API void PHP_SHA384InitArgs(PHP_SHA384_CTX * context, ZEND_ATTRIBUTE_UN
 }
 /* }}} */
 
+#if !defined(PHP_HASH_INTRIN_SHA512_ARM_NATIVE)
 /* {{{ SHA512Transform
  * SHA512 basic transformation. Transforms state based on block.
  * SHA384 uses the exact same algorithm
@@ -527,6 +640,26 @@ static void SHA512Transform(uint64_t state[8], const unsigned char block[128])
 	ZEND_SECURE_ZERO((unsigned char*) x, sizeof(x));
 }
 /* }}} */
+#endif
+
+static void SHA512TransformBlocks(uint64_t state[8], const unsigned char *blocks, size_t num_blocks)
+{
+#if defined(PHP_HASH_INTRIN_SHA512_ARM_NATIVE)
+	SHA512_Transform_arm(state, blocks, num_blocks);
+#else
+# if defined(PHP_HASH_INTRIN_SHA512_ARM_RESOLVER)
+	if (has_sha512_arm_insn()) {
+		SHA512_Transform_arm(state, blocks, num_blocks);
+		return;
+	}
+# endif
+
+	do {
+		SHA512Transform(state, blocks);
+		blocks += 128;
+	} while (--num_blocks);
+#endif
+}
 
 /* {{{ PHP_SHA384Update
    SHA384 block update operation. Continues an SHA384 message-digest
@@ -552,19 +685,23 @@ PHP_HASH_API void PHP_SHA384Update(PHP_SHA384_CTX * context, const unsigned char
 
 	/* Transform as many times as possible.
 	 */
-	if (inputLen >= partLen) {
-		memcpy((unsigned char*) & context->buffer[index], (unsigned char*) input, partLen);
-		SHA512Transform(context->state, context->buffer);
-
-		for (i = partLen; i + 127 < inputLen; i += 128) {
-			SHA512Transform(context->state, &input[i]);
-		}
-
+	if (index > 0 && inputLen >= partLen) {
+		memcpy(&context->buffer[index], input, partLen);
+		SHA512TransformBlocks(context->state, context->buffer, 1);
+		i = partLen;
 		index = 0;
 	}
 
+	if (inputLen - i >= 128) {
+		size_t num_blocks = (inputLen - i) >> 7;
+		SHA512TransformBlocks(context->state, &input[i], num_blocks);
+		i += num_blocks << 7;
+	}
+
 	/* Buffer remaining input */
-	memcpy((unsigned char*) & context->buffer[index], (unsigned char*) & input[i], inputLen - i);
+	if (inputLen > i) {
+		memcpy(&context->buffer[index], &input[i], inputLen - i);
+	}
 }
 /* }}} */
 
@@ -708,21 +845,25 @@ PHP_HASH_API void PHP_SHA512Update(PHP_SHA512_CTX * context, const unsigned char
 
 	/* Transform as many times as possible.
 	 */
-	if (inputLen >= partLen) {
-		memcpy((unsigned char*) & context->buffer[index], (unsigned char*) input, partLen);
-		SHA512Transform(context->state, context->buffer);
-
-		for (i = partLen; i + 127 < inputLen; i += 128) {
-			SHA512Transform(context->state, &input[i]);
-		}
-
+	if (index > 0 && inputLen >= partLen) {
+		memcpy(&context->buffer[index], input, partLen);
+		SHA512TransformBlocks(context->state, context->buffer, 1);
+		i = partLen;
 		index = 0;
 	} else {
 		i = 0;
 	}
 
+	if (inputLen - i >= 128) {
+		size_t num_blocks = (inputLen - i) >> 7;
+		SHA512TransformBlocks(context->state, &input[i], num_blocks);
+		i += num_blocks << 7;
+	}
+
 	/* Buffer remaining input */
-	memcpy((unsigned char*) & context->buffer[index], (unsigned char*) & input[i], inputLen - i);
+	if (inputLen > i) {
+		memcpy(&context->buffer[index], &input[i], inputLen - i);
+	}
 }
 /* }}} */
 
