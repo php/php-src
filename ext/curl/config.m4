@@ -77,5 +77,6 @@ if test "$PHP_CURL" != "no"; then
     [interface.c multi.c share.c curl_file.c],
     [$ext_shared])
   PHP_INSTALL_HEADERS([ext/curl], [php_curl.h])
+  PHP_ADD_EXTENSION_DEP(curl, uri)
   PHP_SUBST([CURL_SHARED_LIBADD])
 fi
