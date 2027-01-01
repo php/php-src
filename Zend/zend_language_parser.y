@@ -791,8 +791,8 @@ alt_if_stmt:
 ;
 
 parameter_list:
-		non_empty_parameter_list possible_comma { $$ = $1; }
-	|	%empty	{ $$ = zend_ast_create_list(0, ZEND_AST_PARAM_LIST); }
+		non_empty_parameter_list possible_comma { RESET_DOC_COMMENT(); $$ = $1; }
+	|	%empty	{ RESET_DOC_COMMENT(); $$ = zend_ast_create_list(0, ZEND_AST_PARAM_LIST); }
 ;
 
 
