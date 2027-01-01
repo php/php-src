@@ -270,6 +270,17 @@ static bool zend_mm_max_allocs_reached = false;
  *               2 for 5-8, 3 for 9-16 etc) see zend_alloc_sizes.h
  */
 
+#if defined(__linux__) && UINTPTR_MAX == UINT64_MAX
+# define ZEND_MM_REUSE_GUARDS 1
+# define ZEND_MM_GUARD_PAIRS 4
+typedef struct {
+	uintptr_t start, end;
+	uintptr_t start_shadow, end_shadow;
+} zend_mm_guard_pair;
+#else
+# define ZEND_MM_REUSE_GUARDS 0
+#endif
+
 struct _zend_mm_heap {
 #if ZEND_MM_CUSTOM
 	int                use_custom_heap;
@@ -330,6 +341,9 @@ struct _zend_mm_heap {
 #endif
 #if ZEND_DEBUG
 	pid_t pid;
+#endif
+#if ZEND_MM_REUSE_GUARDS
+	zend_mm_guard_pair guards[ZEND_MM_GUARD_PAIRS];
 #endif
 	zend_random_bytes_insecure_state rand_state;
 };
@@ -996,6 +1010,199 @@ static void zend_mm_chunk_free(zend_mm_heap *heap, void *addr, size_t size)
 	zend_mm_munmap(addr, size);
 }
 
+#ifndef _WIN32
+static void zend_mm_huge_init(void *ptr, size_t size)
+{
+	zend_mmap_set_name(ptr, size, "zend_alloc");
+	if (zend_mm_use_huge_pages) {
+		zend_mm_hugepage(ptr, size);
+	}
+#ifdef __SANITIZE_ADDRESS__
+	ASAN_UNPOISON_MEMORY_REGION(ptr, size);
+#endif
+}
+#endif
+
+static zend_always_inline uintptr_t zend_mm_encode_address(const zend_mm_heap *heap, const void *holder, uintptr_t addr)
+{
+#ifndef WORDS_BIGENDIAN
+	addr = BSWAPPTR(addr);
+#endif
+	return addr ^ heap->shadow_key ^ (uintptr_t) holder;
+}
+
+#if ZEND_MM_REUSE_GUARDS
+/* Linux can align whole chunks without a retry. For these sizes keep a
+ * bounded number of guard pairs to avoid trimming padding on every mmap.
+ * The interval between the guards is never kept mapped by the allocator. */
+static void zend_mm_check_guard_pair(const zend_mm_heap *heap, const zend_mm_guard_pair *pair)
+{
+	ZEND_MM_CHECK(pair->start >= REAL_PAGE_SIZE && pair->start < pair->end
+		&& pair->end <= UINTPTR_MAX - REAL_PAGE_SIZE
+		&& ZEND_MM_ALIGNED_OFFSET(pair->start | pair->end, ZEND_MM_CHUNK_SIZE) == 0
+		&& pair->start_shadow == zend_mm_encode_address(heap, &pair->start_shadow, pair->start)
+		&& pair->end_shadow == zend_mm_encode_address(heap, &pair->end_shadow, pair->end),
+		"zend_mm_heap corrupted");
+}
+
+static void zend_mm_release_guard_pair(zend_mm_guard_pair *pair)
+{
+	/* A different mapping may now occupy the gap. */
+	zend_mm_munmap((void *) (pair->start - REAL_PAGE_SIZE), REAL_PAGE_SIZE);
+	zend_mm_munmap((void *) pair->end, REAL_PAGE_SIZE);
+	pair->start = 0;
+}
+
+static size_t zend_mm_flush_guards(zend_mm_heap *heap)
+{
+	size_t released = 0;
+	for (size_t i = 0; i < ZEND_MM_GUARD_PAIRS; i++) {
+		zend_mm_guard_pair *pair = &heap->guards[i];
+		if (pair->start) {
+			zend_mm_check_guard_pair(heap, pair);
+			zend_mm_release_guard_pair(pair);
+			released += 2 * REAL_PAGE_SIZE;
+		}
+	}
+	return released;
+}
+
+static bool zend_mm_keep_guards(zend_mm_heap *heap, void *ptr, size_t size)
+{
+#if ZEND_MM_CUSTOM
+	if (UNEXPECTED(heap->use_custom_heap)) {
+		return false;
+	}
+#endif
+	zend_mm_guard_pair *slot = NULL;
+	for (size_t i = 0; i < ZEND_MM_GUARD_PAIRS; i++) {
+		zend_mm_guard_pair *pair = &heap->guards[i];
+		if (!pair->start) {
+			slot = pair;
+			break;
+		}
+		if (pair->end - pair->start != size) {
+			slot = pair;
+		}
+	}
+	uintptr_t start = (uintptr_t) ptr;
+	if (!slot || munmap(ptr, size) != 0) {
+		return false;
+	}
+	if (slot->start) {
+		zend_mm_check_guard_pair(heap, slot);
+		zend_mm_release_guard_pair(slot);
+	}
+	slot->start = start;
+	slot->end = start + size;
+	slot->start_shadow = zend_mm_encode_address(heap, &slot->start_shadow, slot->start);
+	slot->end_shadow = zend_mm_encode_address(heap, &slot->end_shadow, slot->end);
+	return true;
+}
+
+static void *zend_mm_reuse_guards(zend_mm_heap *heap, size_t size)
+{
+	for (size_t i = 0; i < ZEND_MM_GUARD_PAIRS; i++) {
+		zend_mm_guard_pair *pair = &heap->guards[i];
+		if (!pair->start || pair->end - pair->start != size) {
+			continue;
+		}
+		zend_mm_check_guard_pair(heap, pair);
+		/* This is a hint. Never use MAP_FIXED to replace an occupied range. */
+		void *ptr = mmap((void *) pair->start, size, PROT_READ | PROT_WRITE,
+			MAP_PRIVATE | MAP_ANON, ZEND_MM_FD, 0);
+		if ((uintptr_t) ptr == pair->start) {
+			pair->start = 0;
+			return ptr;
+		}
+		if (ptr != MAP_FAILED) {
+			zend_mm_munmap(ptr, size);
+		}
+		zend_mm_release_guard_pair(pair);
+	}
+	return NULL;
+}
+#endif
+
+/* Only individually mapped huge blocks have guard pages. Custom storage
+ * owns its mappings and must receive the original address and size. */
+static void *zend_mm_huge_map(zend_mm_heap *heap, size_t size)
+{
+#ifndef _WIN32
+#if ZEND_MM_STORAGE
+	if (UNEXPECTED(heap->storage)) {
+		return zend_mm_chunk_alloc(heap, size, ZEND_MM_CHUNK_SIZE);
+	}
+#endif
+#if ZEND_MM_REUSE_GUARDS
+	if (ZEND_MM_ALIGNED_OFFSET(size, ZEND_MM_CHUNK_SIZE) == 0) {
+		void *cached = zend_mm_reuse_guards(heap, size);
+		if (cached) {
+			zend_mm_huge_init(cached, size);
+			return cached;
+		}
+	}
+#endif
+	const size_t page = REAL_PAGE_SIZE;
+	const size_t alignment = MAX(page, ZEND_MM_CHUNK_SIZE);
+	if (UNEXPECTED(size > SIZE_MAX - alignment - page)) {
+		return NULL;
+	}
+
+	/* Reserve up to alignment - page bytes of padding in addition to
+	 * the two guards. Only the aligned payload becomes writable. */
+	size_t total = size + alignment + page;
+	char *base = mmap(NULL, total, PROT_NONE, MAP_PRIVATE | MAP_ANON, ZEND_MM_FD, 0);
+	if (UNEXPECTED(base == MAP_FAILED)) {
+#if ZEND_MM_ERROR
+		fprintf(stderr, "\nmmap() failed: [%d] %s\n", errno, strerror(errno));
+#endif
+		return NULL;
+	}
+	size_t offset = alignment - ZEND_MM_ALIGNED_OFFSET(base, alignment);
+	char *ptr = base + offset;
+	if (UNEXPECTED(mprotect(ptr, size, PROT_READ | PROT_WRITE) != 0)) {
+#if ZEND_MM_ERROR
+		fprintf(stderr, "\nmprotect() failed: [%d] %s\n", errno, strerror(errno));
+#endif
+		zend_mm_munmap(base, total);
+		return NULL;
+	}
+	if (offset > page) {
+		zend_mm_munmap(base, offset - page);
+	}
+	if (offset < alignment) {
+		zend_mm_munmap(ptr + size + page, alignment - offset);
+	}
+	zend_mm_huge_init(ptr, size);
+	return ptr;
+#else
+	return zend_mm_chunk_alloc(heap, size, ZEND_MM_CHUNK_SIZE);
+#endif
+}
+
+static void zend_mm_huge_unmap(zend_mm_heap *heap, void *ptr, size_t size, bool keep_guards)
+{
+#ifndef _WIN32
+#if ZEND_MM_STORAGE
+	if (UNEXPECTED(heap->storage)) {
+		zend_mm_chunk_free(heap, ptr, size);
+		return;
+	}
+#endif
+	ZEND_MM_CHECK(size <= SIZE_MAX - 2 * REAL_PAGE_SIZE, "zend_mm_heap corrupted");
+#if ZEND_MM_REUSE_GUARDS
+	if (keep_guards && ZEND_MM_ALIGNED_OFFSET(size, ZEND_MM_CHUNK_SIZE) == 0
+			&& zend_mm_keep_guards(heap, ptr, size)) {
+		return;
+	}
+#endif
+	zend_mm_munmap((char *) ptr - REAL_PAGE_SIZE, size + 2 * REAL_PAGE_SIZE);
+#else
+	zend_mm_chunk_free(heap, ptr, size);
+#endif
+}
+
 static int zend_mm_chunk_truncate(zend_mm_heap *heap, void *addr, size_t old_size, size_t new_size)
 {
 #if ZEND_MM_STORAGE
@@ -1008,7 +1215,11 @@ static int zend_mm_chunk_truncate(zend_mm_heap *heap, void *addr, size_t old_siz
 	}
 #endif
 #ifndef _WIN32
-	zend_mm_munmap((char*)addr + new_size, old_size - new_size);
+	char *guard = (char *) addr + new_size;
+	if (UNEXPECTED(mprotect(guard, REAL_PAGE_SIZE, PROT_NONE) != 0)) {
+		return 0;
+	}
+	zend_mm_munmap(guard + REAL_PAGE_SIZE, old_size - new_size);
 	return 1;
 #else
 	return 0;
@@ -1026,17 +1237,35 @@ static int zend_mm_chunk_extend(zend_mm_heap *heap, void *addr, size_t old_size,
 		}
 	}
 #endif
+#ifndef _WIN32
+	/* Reserve the extension without replacing existing mappings. Keep
+	 * the old guard until we own the new one, even for one-page growth. */
+	char *guard = (char *) addr + old_size;
+	char *tail = guard + REAL_PAGE_SIZE;
+	size_t delta = new_size - old_size;
 #ifdef HAVE_MREMAP
-	/* We don't use MREMAP_MAYMOVE due to alignment requirements. */
-	void *ptr = mremap(addr, old_size, new_size, 0);
-	if (ptr == MAP_FAILED) {
+	/* Grow the inaccessible range in place, then expose just the payload. */
+	if (mremap(guard, REAL_PAGE_SIZE, REAL_PAGE_SIZE + delta, 0) == MAP_FAILED) {
 		return 0;
 	}
-	/* Sanity check: The mapping shouldn't have moved. */
-	ZEND_ASSERT(ptr == addr);
+	if (mprotect(guard, delta, PROT_READ | PROT_WRITE) != 0) {
+		zend_mm_munmap(tail, delta);
+		return 0;
+	}
+#else
+	/* Change the old guard last. A single mprotect() spanning both
+	 * mappings could partially succeed on failure. */
+	if (!zend_mm_mmap_fixed(tail, delta)) {
+		return 0;
+	}
+	if (mprotect(guard + delta, REAL_PAGE_SIZE, PROT_NONE) != 0
+			|| mprotect(guard, REAL_PAGE_SIZE, PROT_READ | PROT_WRITE) != 0) {
+		zend_mm_munmap(tail, delta);
+		return 0;
+	}
+#endif
+	zend_mm_huge_init(guard, delta);
 	return 1;
-#elif !defined(_WIN32)
-	return (zend_mm_mmap_fixed((char*)addr + old_size, new_size - old_size) != NULL);
 #else
 	return 0;
 #endif
@@ -1066,11 +1295,7 @@ static zend_always_inline void zend_mm_chunk_init(zend_mm_heap *heap, zend_mm_ch
  * that a valid (link, shadow) pair cannot be replayed into another chunk. */
 static zend_always_inline zend_mm_chunk *zend_mm_encode_cached_chunk(const zend_mm_heap *heap, const void *holder, const zend_mm_chunk *next)
 {
-#ifdef WORDS_BIGENDIAN
-	return (zend_mm_chunk*)((uintptr_t)next ^ heap->shadow_key ^ (uintptr_t)holder);
-#else
-	return (zend_mm_chunk*)(BSWAPPTR((uintptr_t)next) ^ heap->shadow_key ^ (uintptr_t)holder);
-#endif
+	return (zend_mm_chunk *) zend_mm_encode_address(heap, holder, (uintptr_t) next);
 }
 
 static zend_always_inline zend_mm_chunk *zend_mm_decode_cached_chunk_key(uintptr_t key, const void *holder, const zend_mm_chunk *encoded)
@@ -1887,7 +2112,7 @@ static zend_never_inline void *zend_mm_realloc_huge(zend_mm_heap *heap, void *pt
 #endif
 			return ptr;
 		} else if (new_size < old_size) {
-			/* unmup tail */
+			/* Truncate the mapping. */
 			if (zend_mm_chunk_truncate(heap, ptr, old_size, new_size)) {
 #if ZEND_MM_STAT || ZEND_MM_LIMIT
 				heap->real_size -= old_size - new_size;
@@ -2242,11 +2467,11 @@ static void *zend_mm_alloc_huge(zend_mm_heap *heap, size_t size ZEND_FILE_LINE_D
 		return NULL;
 	}
 
-	ptr = zend_mm_chunk_alloc(heap, new_size, ZEND_MM_CHUNK_SIZE);
+	ptr = zend_mm_huge_map(heap, new_size);
 	if (UNEXPECTED(ptr == NULL)) {
 		/* insufficient memory */
 		if (zend_mm_gc(heap) &&
-		    (ptr = zend_mm_chunk_alloc(heap, new_size, ZEND_MM_CHUNK_SIZE)) != NULL) {
+		    (ptr = zend_mm_huge_map(heap, new_size)) != NULL) {
 			/* pass */
 		} else {
 			zend_out_of_memory();
@@ -2284,7 +2509,7 @@ static void zend_mm_free_huge(zend_mm_heap *heap, void *ptr ZEND_FILE_LINE_DC ZE
 	ZEND_MM_CHECK(ZEND_MM_ALIGNED_OFFSET(ptr, ZEND_MM_CHUNK_SIZE) == 0, "zend_mm_heap corrupted");
 	size = zend_mm_del_huge_block(heap, ptr ZEND_FILE_LINE_RELAY_CC ZEND_FILE_LINE_ORIG_RELAY_CC);
 	zend_mm_check_huge_block_size(heap, size);
-	zend_mm_chunk_free(heap, ptr, size);
+	zend_mm_huge_unmap(heap, ptr, size, true);
 #if ZEND_MM_STAT || ZEND_MM_LIMIT
 	heap->real_size -= size;
 #endif
@@ -2311,7 +2536,9 @@ static void zend_mm_init_key(zend_mm_heap *heap)
 ZEND_API void zend_mm_refresh_key_child(zend_mm_heap *heap)
 {
 	uintptr_t old_key = heap->shadow_key;
-
+#if ZEND_MM_REUSE_GUARDS
+	zend_mm_flush_guards(heap);
+#endif
 	zend_mm_init_key(heap);
 
 	/* Update shadow pointers with new key */
@@ -2375,6 +2602,9 @@ static zend_mm_heap *zend_mm_init(void)
 	heap->peak = 0;
 #endif
 	zend_mm_init_key(heap);
+#if ZEND_MM_REUSE_GUARDS
+	memset(heap->guards, 0, sizeof(heap->guards));
+#endif
 #if ZEND_MM_LIMIT
 	heap->limit = ZEND_MM_LIMIT_MAX;
 	heap->hard_limit = ZEND_MM_LIMIT_MAX;
@@ -2522,7 +2752,11 @@ ZEND_API size_t zend_mm_gc(zend_mm_heap *heap)
 		}
 	} while (chunk != heap->main_chunk);
 
+#if ZEND_MM_REUSE_GUARDS
+	return collected * ZEND_MM_PAGE_SIZE + zend_mm_flush_guards(heap);
+#else
 	return collected * ZEND_MM_PAGE_SIZE;
+#endif
 }
 
 #if ZEND_DEBUG
@@ -2600,7 +2834,7 @@ static zend_long zend_mm_find_leaks_huge(zend_mm_heap *heap, zend_mm_huge_list *
 			if (p->next) {
 				p->next->prev = prev;
 			}
-			zend_mm_chunk_free(heap, p->ptr, p->size);
+			zend_mm_huge_unmap(heap, p->ptr, p->size, false);
 			zend_mm_free_heap(heap, p, NULL, 0, NULL, 0);
 			count++;
 		} else {
@@ -2645,7 +2879,7 @@ static void zend_mm_check_leaks(zend_mm_heap *heap)
 		if (list) {
 			list->prev = NULL;
 		}
-		zend_mm_chunk_free(heap, q->ptr, q->size);
+		zend_mm_huge_unmap(heap, q->ptr, q->size, false);
 		zend_mm_free_heap(heap, q, NULL, 0, NULL, 0);
 	}
 
@@ -2786,6 +3020,9 @@ ZEND_API void zend_mm_shutdown(zend_mm_heap *heap, bool full, bool silent)
 	}
 #endif
 
+#if ZEND_MM_REUSE_GUARDS
+	zend_mm_flush_guards(heap);
+#endif
 	/* free huge blocks */
 	list = heap->huge_list;
 	heap->huge_list = NULL;
@@ -2793,7 +3030,7 @@ ZEND_API void zend_mm_shutdown(zend_mm_heap *heap, bool full, bool silent)
 		zend_mm_huge_list *q = list;
 		list = list->next;
 		zend_mm_check_huge_block_size(heap, q->size);
-		zend_mm_chunk_free(heap, q->ptr, q->size);
+		zend_mm_huge_unmap(heap, q->ptr, q->size, false);
 	}
 
 	/* move all chunks except of the first one into the cache */
@@ -3912,6 +4149,9 @@ ZEND_API void zend_mm_set_custom_handlers_ex(zend_mm_heap *heap,
 	if (!_malloc && !_free && !_realloc) {
 		_heap->use_custom_heap = ZEND_MM_CUSTOM_HEAP_NONE;
 	} else {
+#if ZEND_MM_REUSE_GUARDS
+		zend_mm_flush_guards(heap);
+#endif
 		_heap->use_custom_heap = ZEND_MM_CUSTOM_HEAP_STD;
 		_heap->custom_heap._malloc = _malloc;
 		_heap->custom_heap._free = _free;
@@ -4030,6 +4270,9 @@ ZEND_API zend_mm_heap *zend_mm_startup_ex(const zend_mm_handlers *handlers, void
 	heap->peak = 0;
 #endif
 	zend_mm_init_key(heap);
+#if ZEND_MM_REUSE_GUARDS
+	memset(heap->guards, 0, sizeof(heap->guards));
+#endif
 #if ZEND_MM_LIMIT
 	heap->limit = ZEND_MM_LIMIT_MAX;
 	heap->overflow = 0;
