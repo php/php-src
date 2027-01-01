@@ -351,7 +351,7 @@ STATUS:              Working
 EXTENSION:           intl
 PRIMARY MAINTAINER:  Stanislav Malyshev <stas@php.net> (2008 - 2019)
                      Anatol Belski <ab@php.net> (2017 - 2018)
-                     Weilin Du <weilindu@php.net> (2026 - 2026)
+                     Weilin Du <weilindu@php.net> (2026 - 2027)
 MAINTENANCE:         Maintained
 STATUS:              Working
 SINCE:               5.3
@@ -410,7 +410,7 @@ PRIMARY MAINTAINER:  Greg Beaver <cellog@php.net> (2008 - 2009)
                      Marcus Börger <helly@php.net> (2008 - 2008)
                      Steph Fox <sfox@php.net> (2008 - 2008)
                      Bishop Bettini <bishop@php.net> (2018 - 2019)
-                     Weilin Du <weilindu@php.net> (2026 - 2026)
+                     Weilin Du <weilindu@php.net> (2026 - 2027)
 MAINTENANCE:         Maintained
 STATUS:              Working
 SINCE:               5.3
@@ -428,7 +428,7 @@ STATUS:              Working
 SINCE:               8.2.0
 -------------------------------------------------------------------------------
 EXTENSION:           readline
-PRIMARY MAINTAINER:  Weilin Du <weilindu@php.net> (2026 - 2026)
+PRIMARY MAINTAINER:  Weilin Du <weilindu@php.net> (2026 - 2027)
 MAINTENANCE:         Maintained
 STATUS:              Working
 -------------------------------------------------------------------------------
@@ -517,7 +517,7 @@ SINCE:               8.5.0
 EXTENSION:           zip
 PRIMARY MAINTAINER:  Pierre-Alain Joye <pajoye@php.net> (2006 - 2011)
                      Remi Collet <remi@php.net> (2013 - 2020)
-                     Weilin Du <weilindu@php.net> (2026 - 2026)
+                     Weilin Du <weilindu@php.net> (2026 - 2027)
 MAINTENANCE:         Maintained
 STATUS:              Working
 -------------------------------------------------------------------------------
