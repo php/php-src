@@ -1517,7 +1517,7 @@ static unsigned int maxthreads = 0;
 Bigint {
 	struct Bigint *next;
 	int k, maxwds, sign, wds;
-	ULong x[1];
+	ULong x[1] ZEND_ATTRIBUTE_FLEX_ARRAY;
 	};
 
  typedef struct Bigint Bigint;
