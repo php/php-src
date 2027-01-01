@@ -161,7 +161,7 @@ void zend_jit_init(void);
 int  zend_jit_config(zend_string *jit_options, int stage);
 int  zend_jit_debug_config(zend_long old_val, zend_long new_val, int stage);
 int  zend_jit_check_support(void);
-void zend_jit_startup(void *jit_buffer, size_t size, bool reattached);
+zend_result zend_jit_startup(void *jit_buffer, size_t size, bool reattached);
 void zend_jit_shutdown(void);
 void zend_jit_activate(void);
 void zend_jit_deactivate(void);
