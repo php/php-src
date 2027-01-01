@@ -172,7 +172,8 @@ void init_executor(void) /* {{{ */
 	zend_objects_store_init(&EG(objects_store), 1024);
 
 	EG(full_tables_cleanup) = 0;
-	ZEND_ATOMIC_BOOL_INIT(&EG(vm_interrupt), false);
+	/* An allocation may already have failed during request startup. */
+	ZEND_ATOMIC_BOOL_INIT(&EG(vm_interrupt), ZEND_HAS_OOM());
 	ZEND_ATOMIC_BOOL_INIT(&EG(timed_out), false);
 
 	EG(exception) = NULL;
