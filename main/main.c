@@ -1783,6 +1783,25 @@ static void sigchld_handler(int apar)
 /* }}} */
 #endif
 
+/* ZEND_MM_MAX_ALLOCS=n makes the n-th allocation of every request fail. By
+ * default, allocations are counted from the end of php_request_startup(). With
+ * ZEND_MM_MAX_ALLOCS_FROM_STARTUP=1, they are counted from the point where the
+ * heap was last reset, which includes the work that SAPIs do before they call
+ * php_request_startup(), such as applying per-directory INI settings. In ZTS
+ * builds, this leaves out the first request of each additional thread. */
+static void php_arm_max_allocs(bool from_startup)
+{
+	const char *max = getenv("ZEND_MM_MAX_ALLOCS");
+	if (!max) {
+		return;
+	}
+
+	const char *env = getenv("ZEND_MM_MAX_ALLOCS_FROM_STARTUP");
+	if (from_startup == (env && ZEND_ATOL(env))) {
+		zend_mm_set_max_allocs(ZEND_ATOL(max));
+	}
+}
+
 /* {{{ php_request_startup */
 zend_result php_request_startup(void)
 {
@@ -1872,10 +1891,7 @@ zend_result php_request_startup(void)
 
 	SG(sapi_started) = 1;
 
-	char *max = getenv("ZEND_MM_MAX_ALLOCS");
-	if (max) {
-		zend_mm_set_max_allocs(ZEND_ATOL(max));
-	}
+	php_arm_max_allocs(/* from_startup */ false);
 
 	return retval;
 }
@@ -1983,6 +1999,10 @@ void php_request_shutdown(void *dummy)
 		shutdown_memory_manager(CG(unclean_shutdown) || !report_memleaks, 0);
 	} zend_end_try();
 	EG(delayed_oom).state = ZEND_OOM_STATE_NONE;
+	if (!module_startup) {
+		/* Not for the request that preloading runs during module startup. */
+		php_arm_max_allocs(/* from_startup */ true);
+	}
 
 	/* Reset memory limit, as the reset during INI_STAGE_DEACTIVATE may have failed.
 	 * At this point, no memory beyond a single chunk should be in use. */
@@ -2403,6 +2423,7 @@ zend_result php_module_startup(sapi_module_struct *sf, zend_module_entry *additi
 	/* Don't leak errors from startup into the per-request phase. */
 	clear_last_error();
 	shutdown_memory_manager(1, 0);
+	php_arm_max_allocs(/* from_startup */ true);
 	virtual_cwd_activate();
 
 	zend_interned_strings_switch_storage(1);
