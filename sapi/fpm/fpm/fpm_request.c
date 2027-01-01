@@ -202,6 +202,11 @@ void fpm_request_end(void)
 	fpm_scoreboard_proc_release(proc);
 
 	/* memory_peak */
+	/* Take the scoreboard writer lock around the shared-counter update.
+	 * fpm_scoreboard_update_commit() ends by releasing writer_active, so without a
+	 * matching fpm_scoreboard_update_begin() this unlocked a lock never acquired and
+	 * mutated the shared scoreboard while a concurrent writer could hold it. */
+	fpm_scoreboard_update_begin(NULL);
 	fpm_scoreboard_update_commit(-1, -1, -1, -1, -1, -1, -1, proc->memory, FPM_SCOREBOARD_ACTION_SET, NULL);
 }
 
