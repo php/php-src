@@ -23,7 +23,7 @@ Warning: require(): Failed to open stream: No such file or directory in <?php
 require("sumfile.php");
 ?> on line %d
 
-Fatal error: Uncaught Error: Failed opening required 'sumfile.php' (include_path='.%s') in <?php
+Fatal error: Uncaught Error: Failed opening required 'sumfile.php' (include_path='%s') in <?php
 require("sumfile.php");
 ?>:%d
 Stack trace:
