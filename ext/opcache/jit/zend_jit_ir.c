@@ -306,6 +306,9 @@ typedef struct _zend_jit_ctx {
 	bool                 use_last_valid_opline;
 	bool                 track_last_valid_opline;
 	bool                 reuse_ip;
+#ifdef ZTS
+	bool                 tls_in_entry; /* jit->tls dominates all code */
+#endif
 	uint32_t             delayed_call_level;
 	int                  b;           /* current basic block number or -1 */
 #ifdef ZTS
@@ -525,6 +528,10 @@ static ir_ref jit_TLS_ADDR(zend_jit_ctx *jit, size_t offset)
 	ZEND_ASSERT(jit->ctx.control);
 	if (tsrm_ls_cache_tcb_offset) {
 		return ir_TLS_ADDR(-1, tsrm_ls_cache_tcb_offset + offset);
+	}
+
+	if (jit->tls_in_entry) {
+		return ir_ADD_OFFSET(jit->tls, offset);
 	}
 
 	if (jit->tls) {
@@ -2842,6 +2849,7 @@ static void zend_jit_init_ctx(zend_jit_ctx *jit, uint32_t flags)
 	jit->b = -1;
 #ifdef ZTS
 	jit->tls = IR_UNUSED;
+	jit->tls_in_entry = false;
 #endif
 	jit->fp = IR_UNUSED;
 	jit->poly_func_ref = IR_UNUSED;
@@ -17748,6 +17756,14 @@ static int zend_jit_trace_start(zend_jit_ctx        *jit,
 	}
 
 	zend_jit_preserve_parent_regs(jit, ssa, parent, exit_num);
+
+#ifdef ZTS
+	if (!tsrm_ls_cache_tcb_offset) {
+		/* The entry block dominates the whole trace, so its TLS lookup can be reused everywhere. */
+		(void) jit_TLS_ADDR(jit, 0);
+		jit->tls_in_entry = true;
+	}
+#endif
 
 #ifdef ZREG_TRACE_NUM
 	jit->ctx.fixed_regset |= 1u << ZREG_TRACE_NUM;
