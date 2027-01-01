@@ -418,6 +418,12 @@ namespace ZendTestNS2 {
      * @alias zend_test_void_return
      */
     function namespaced_deprecated_aliased_func(): void {}
+
+    #[\NoDiscard(message: "custom message")]
+    function namespaced_nodiscard_func(
+        #[\ZendTestParameterAttribute("value")]
+        string $parameter
+    ): int {}
 }
 
 namespace ZendTestNS2\ZendSubNS {

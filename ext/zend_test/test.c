@@ -713,6 +713,17 @@ static ZEND_FUNCTION(ZendTestNS2_namespaced_deprecated_func)
 	ZEND_PARSE_PARAMETERS_NONE();
 }
 
+static ZEND_FUNCTION(ZendTestNS2_namespaced_nodiscard_func)
+{
+	zend_string *parameter;
+
+	ZEND_PARSE_PARAMETERS_START(1, 1)
+		Z_PARAM_STR(parameter)
+	ZEND_PARSE_PARAMETERS_END();
+
+	RETURN_LONG(ZSTR_LEN(parameter));
+}
+
 static ZEND_FUNCTION(ZendTestNS2_ZendSubNS_namespaced_func)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
