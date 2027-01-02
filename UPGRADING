@@ -96,6 +96,12 @@ PHP 8.7 UPGRADE NOTES
     read-only one, such as $mysqli->errno++, a reference to it or
     $mysqli->error_list[] = ..., now throw an Error.
 
+- MBString:
+  . mb_encode_mimeheader() now throws a ValueError when $charset is BASE64,
+    UUENCODE, HTML-ENTITIES, 7bit or 8bit. Previously, only Quoted-Printable
+    was rejected, and the others produced encoded words with a charset that
+    mail readers cannot decode.
+
 - PDO:
   . PDOStatement::bindColumn() now throws a ValueError when the column name is
     not present in the result set. It previously reported the condition
