@@ -32,7 +32,7 @@
 #include "file.h"
 
 #ifndef lint
-FILE_RCSID("@(#)$File: is_json.c,v 1.30 2022/09/27 19:12:40 christos Exp $")
+FILE_RCSID("@(#)$File: is_json.c,v 1.31 2026/12/10 22:32:29 christos Exp $")
 #endif
 
 #include "magic.h"
@@ -329,9 +329,12 @@ json_parse_const(const unsigned char **ucp, const unsigned char *ue,
 	const unsigned char *uc = *ucp;
 
 	DPRINTF("Parse const: ", uc, *ucp);
-	*ucp += --len - 1;
-	if (*ucp > ue)
-		*ucp = ue;
+	--len;
+	/*
+	 * Clamp before advancing: uc + len - 1 can be past ue, and a
+	 * pointer past the end of the buffer is not ours to form.
+	 */
+	*ucp = CAST(size_t, ue - uc) < len - 1 ? ue : uc + (len - 1);
 	for (; uc < ue && --len;) {
 		if (*uc++ != *++str) {
 			DPRINTF("Bad const: ", uc, *ucp);

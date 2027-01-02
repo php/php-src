@@ -360,6 +360,10 @@ magic_setparam(struct magic_set *ms, int param, const void *val)
 		return -1;
 	}
 	const size_t v = *CAST(const size_t *, val);
+	if (v > SIZE_MAX / 2) {
+		errno = EINVAL;
+		return -1;
+	}
 	switch (param) {
 	case MAGIC_PARAM_INDIR_MAX:
 		ms->indir_max = CAST(uint16_t, v);

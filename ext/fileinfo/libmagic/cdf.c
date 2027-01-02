@@ -34,7 +34,7 @@
 #include "file.h"
 
 #ifndef lint
-FILE_RCSID("@(#)$File: cdf.c,v 1.129 2026/06/02 17:57:22 christos Exp $")
+FILE_RCSID("@(#)$File: cdf.c,v 1.137 2026/11/26 14:39:31 christos Exp $")
 #endif
 
 #include <assert.h>
@@ -570,8 +570,12 @@ size_t
 cdf_count_chain(const cdf_sat_t *sat, cdf_secid_t sid, size_t size)
 {
 	size_t i, j;
-	cdf_secid_t maxsector = CAST(cdf_secid_t, (sat->sat_len * size)
-	    / sizeof(maxsector));
+	cdf_secid_t maxsector;
+
+	if (size == 0 || sat->sat_len > SIZE_MAX / size)
+		goto out;
+	maxsector = CAST(cdf_secid_t, (sat->sat_len * size) /
+	    sizeof(maxsector));
 
 	DPRINTF(("Chain:"));
 	if (sid == CDF_SECID_END_OF_CHAIN) {
@@ -584,6 +588,10 @@ cdf_count_chain(const cdf_sat_t *sat, cdf_secid_t sid, size_t size)
 		DPRINTF((" %d", sid));
 		if (j >= CDF_LOOP_LIMIT) {
 			DPRINTF(("Counting chain loop limit"));
+			goto out;
+		}
+		if (i >= CDF_MEMORY_LIMIT / size) {
+			DPRINTF(("Counting chain size limit"));
 			goto out;
 		}
 		if (sid >= maxsector) {
@@ -722,6 +730,11 @@ cdf_read_dir(const cdf_info_t *info, const cdf_header_t *h,
 		return -1;
 
 	nd = ss / CDF_DIRECTORY_SIZE;
+	if (nd != 0 && ns > CDF_MEMORY_LIMIT / nd / sizeof(dir->dir_tab[0])) {
+		DPRINTF(("Directory size limit"));
+		errno = EFTYPE;
+		return -1;
+	}
 
 	dir->dir_len = ns * nd;
 	dir->dir_tab = CAST(cdf_directory_t *,
@@ -1002,7 +1015,7 @@ file_protected int
 cdf_read_property_info(const cdf_stream_t *sst, const cdf_header_t *h,
     uint32_t offs, cdf_property_info_t **info, size_t *count, size_t *maxcount)
 {
-	const cdf_section_header_t *shp;
+	const uint8_t *shp;
 	cdf_section_header_t sh;
 	const uint8_t *p, *q, *e;
 	size_t i, o4, nelements, j, slen, left;
@@ -1012,11 +1025,11 @@ cdf_read_property_info(const cdf_stream_t *sst, const cdf_header_t *h,
 		errno = EFTYPE;
 		goto out;
 	}
-	shp = CAST(const cdf_section_header_t *,
-	    cdf_offset(sst->sst_tab, offs));
-	if (cdf_check_stream_offset(sst, h, shp, sizeof(*shp), __LINE__) == -1)
+	shp = CAST(const uint8_t *, cdf_offset(sst->sst_tab, offs));
+	if (cdf_check_stream_offset(sst, h, shp, sizeof(sh), __LINE__) == -1)
 		goto out;
-	sh.sh_len = CDF_TOLE4(shp->sh_len);
+	memcpy(&sh, shp, sizeof(sh));
+	sh.sh_len = CDF_TOLE4(sh.sh_len);
 	if (sh.sh_len > CDF_SHLEN_LIMIT) {
 		errno = EFTYPE;
 		goto out;
@@ -1025,7 +1038,7 @@ cdf_read_property_info(const cdf_stream_t *sst, const cdf_header_t *h,
 	if (cdf_check_stream_offset(sst, h, shp, sh.sh_len, __LINE__) == -1)
 		goto out;
 
-	sh.sh_properties = CDF_TOLE4(shp->sh_properties);
+	sh.sh_properties = CDF_TOLE4(sh.sh_properties);
 	DPRINTF(("section len: %u properties %u\n", sh.sh_len,
 	    sh.sh_properties));
 	if (sh.sh_properties > CDF_PROP_LIMIT)
@@ -1201,10 +1214,10 @@ cdf_unpack_catalog(const cdf_header_t *h, const cdf_stream_t *sst,
 	size_t ss = cdf_check_stream(sst, h);
 	const char *b = CAST(const char *, sst->sst_tab);
 	const char *nb, *eb = b + ss * sst->sst_len;
-	size_t nr, i, j, k;
+	size_t nr, i, j;
 	cdf_catalog_entry_t *ce;
 	uint16_t reclen;
-	const uint16_t *np;
+	const char *np;
 
 	for (nr = 0;; nr++) {
 		if (b + sizeof(reclen) > eb)
@@ -1236,6 +1249,9 @@ cdf_unpack_catalog(const cdf_header_t *h, const cdf_stream_t *sst,
 		extract_catalog_field(uint64_t, ce_timestamp, 8);
 		reclen = cep->ce_namlen;
 
+		if (reclen == 0)
+			break;
+
 		if (reclen < 14) {
 			cep->ce_namlen = 0;
 			continue;
@@ -1246,16 +1262,16 @@ cdf_unpack_catalog(const cdf_header_t *h, const cdf_stream_t *sst,
 		if (cep->ce_namlen > rlen)
 			cep->ce_namlen = rlen;
 
-		np = CAST(const uint16_t *, CAST(const void *, (b + 16)));
-		nb = CAST(const char *, CAST(const void *,
-		    (np + cep->ce_namlen)));
+		np = b + 16;
+		nb = np + cep->ce_namlen * sizeof(cep->ce_name[0]);
 		if (nb > eb) {
 			cep->ce_namlen = 0;
 			break;
 		}
 
-		for (k = 0; k < cep->ce_namlen; k++)
-			cep->ce_name[k] = np[k]; /* XXX: CDF_TOLE2? */
+		/* XXX: CDF_TOLE2? */
+		(void)memcpy(cep->ce_name, np,
+		    cep->ce_namlen * sizeof(cep->ce_name[0]));
 		cep->ce_name[cep->ce_namlen] = 0;
 		j = i;
 		i++;
@@ -1451,6 +1467,7 @@ cdf_dump_dir(const cdf_info_t *info, const cdf_header_t *h,
 		d = &dir->dir_tab[i];
 		for (j = 0; j < sizeof(name); j++)
 			name[j] = (char)CDF_TOLE2(d->d_name[j]);
+		name[sizeof(name) - 1] = '\0';
 		(void)fprintf(stderr, "Directory %" SIZE_T_FORMAT "u: %s\n",
 		    i, name);
 		if (d->d_type < __arraycount(types))

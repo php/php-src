@@ -9,6 +9,9 @@ fileinfo
  * a 10,000-entry mini-FAT chain even though the file has only three sectors.
  * cdf_read_ssat() consequently attempts to allocate 10,000 * 32 KiB before
  * validating that the chain data is present in the input.
+ *
+ * Since the libmagic security backport, the cdf parser rejects oversized
+ * chains up front, so parsing fails cleanly instead of exhausting memory.
  */
 $sectorSize = 32 * 1024;
 $header =
@@ -66,11 +69,6 @@ run('mime_content_type(' . $exportedPath . ');');
 @unlink(__DIR__ . '/oom_cdf_sector_chain.cdf');
 ?>
 --EXPECTF--
-Fatal error: Allowed memory size of 134217728 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
-exit_status=255
-
-Fatal error: Allowed memory size of 134217728 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
-exit_status=255
-
-Fatal error: Allowed memory size of 134217728 bytes exhausted %S(tried to allocate %d bytes) in %s on line %d
-exit_status=255
+exit_status=0
+exit_status=0
+exit_status=0
