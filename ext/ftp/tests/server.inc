@@ -359,6 +359,11 @@ if ($pid) {
                         }
                     });
                     break;
+                case "/pasvaddress":
+                    with_data_connection(function ($fs) {
+                        fputs($fs, "sent by $GLOBALS[pasv_listen_address]");
+                    });
+                    break;
                 case "/bug73457":
                 case "no_data_connection":
                     fputs($s, "150 File status okay; about to open data connection.\r\n");
@@ -408,7 +413,8 @@ if ($pid) {
                 if (!empty($ssl)) {
                     $pasv_listener = stream_socket_server("tcp://127.0.0.1:0", $errno, $errstr, STREAM_SERVER_BIND|STREAM_SERVER_LISTEN, $context);
                 } else {
-                    $pasv_listener = stream_socket_server("tcp://127.0.0.1:0");
+                    $pasv_listen_address ??= "127.0.0.1";
+                    $pasv_listener = stream_socket_server("tcp://$pasv_listen_address:0");
                 }
                 if (!$pasv_listener) {
                     echo "$errstr ($errno)\n";
@@ -423,7 +429,8 @@ if ($pid) {
 
             $p2 = $pasv_port % ((int) 1 << 8);
             $p1 = ($pasv_port-$p2)/((int) 1 << 8);
-            fputs($s, "227 Entering Passive Mode. (127,0,0,1,{$p1},{$p2})\r\n");
+            $pasv_address ??= "127,0,0,1";
+            fputs($s, "227 Entering Passive Mode. ({$pasv_address},{$p1},{$p2})\r\n");
 
         } elseif (preg_match('/^EPSV/', $buf, $matches)) {
             fputs($s, "550 Extended passive mode not supported.\r\n");
@@ -514,6 +521,8 @@ if ($pid) {
             });
         }elseif (preg_match('/^SIZE \/bug73457/', $buf)) {
             fputs($s, "213 10\r\n");
+        }elseif (preg_match('/^SIZE \/pasvaddress/', $buf)) {
+            fputs($s, "213 17\r\n");
         }elseif (preg_match('/^SIZE \/pasvbufferend/', $buf)) {
             fputs($s, "213 10\r\n");
         }elseif (preg_match('/^SIZE \/mdtmnodigits/', $buf)) {
