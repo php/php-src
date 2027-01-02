@@ -451,6 +451,16 @@ tag.
 In the example below we define the ``BAR`` global constant to ``UNKNOWN``, with the value linked
 with ``@cvalue M_PI`` to the C-level constant ``M_PI`` (define by PHP's internals).
 
+A backed enum case can also use ``UNKNOWN`` with ``@cvalue``. The generator uses the backing type
+declared on the enum.
+
+.. code:: php
+
+   enum Status: int {
+       /** @cvalue LIB_STATUS_READY */
+       case Ready = UNKNOWN;
+   }
+
 Constants can take the following extra meta information passed via PHPDoc tags:
 
 -  ``@deprecated``: Triggers a deprecation notice when the constant is used. As of PHP 8.5 the
