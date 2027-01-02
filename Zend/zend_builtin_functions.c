@@ -1401,15 +1401,19 @@ ZEND_FUNCTION(restore_exception_handler)
 {
 	ZEND_PARSE_PARAMETERS_NONE();
 
-	if (Z_TYPE(EG(user_exception_handler)) != IS_UNDEF) {
-		zval_ptr_dtor(&EG(user_exception_handler));
-	}
+	zval orig_user_exception_handler;
+	ZVAL_COPY_VALUE(&orig_user_exception_handler, &EG(user_exception_handler));
+
 	if (zend_stack_is_empty(&EG(user_exception_handlers))) {
 		ZVAL_UNDEF(&EG(user_exception_handler));
 	} else {
 		zval *tmp = zend_stack_top(&EG(user_exception_handlers));
 		ZVAL_COPY_VALUE(&EG(user_exception_handler), tmp);
 		zend_stack_del_top(&EG(user_exception_handlers));
+	}
+
+	if (Z_TYPE(orig_user_exception_handler) != IS_UNDEF) {
+		zval_ptr_dtor(&orig_user_exception_handler);
 	}
 
 	// TODO Change to void
