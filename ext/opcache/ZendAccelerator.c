@@ -83,6 +83,9 @@ typedef int gid_t;
 # include <unistd.h>
 #endif
 #include <fcntl.h>
+#if defined(ZTS) && !defined(ZEND_WIN32)
+# include <sched.h>
+#endif
 #include <signal.h>
 #include <time.h>
 
@@ -274,146 +277,136 @@ static ZEND_INI_MH(accel_include_path_on_modify)
 	return ret;
 }
 
-static inline void accel_restart_enter(void)
+#ifndef ZEND_WIN32
+/* Byte 0 belongs to the allocator. Readers and restarts share byte 1. */
+static int accel_reader_fcntl(int cmd, int type, struct flock *lock)
 {
-#ifdef ZEND_WIN32
-	INCREMENT(restart_in);
-#else
-	struct flock restart_in_progress;
-
-	restart_in_progress.l_type = F_WRLCK;
-	restart_in_progress.l_whence = SEEK_SET;
-	restart_in_progress.l_start = 2;
-	restart_in_progress.l_len = 1;
-
-	if (fcntl(lock_file, F_SETLK, &restart_in_progress) == -1) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "RestartC(+1):  %s (%d)", strerror(errno), errno);
-	}
-#endif
-	ZCSG(restart_in_progress) = true;
+	*lock = (struct flock) {.l_type = type, .l_whence = SEEK_SET, .l_start = 1, .l_len = 1};
+	return fcntl(lock_file, cmd, lock);
 }
 
-static inline void accel_restart_leave(void)
+static bool accel_get_locker(struct flock *lock, int type)
 {
-#ifdef ZEND_WIN32
-	ZCSG(restart_in_progress) = false;
-	DECREMENT(restart_in);
-#else
-	struct flock restart_finished;
-
-	restart_finished.l_type = F_UNLCK;
-	restart_finished.l_whence = SEEK_SET;
-	restart_finished.l_start = 2;
-	restart_finished.l_len = 1;
-
-	ZCSG(restart_in_progress) = false;
-	if (fcntl(lock_file, F_SETLK, &restart_finished) == -1) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "RestartC(-1):  %s (%d)", strerror(errno), errno);
+	if (accel_reader_fcntl(F_GETLK, type, lock) == -1) {
+		zend_accel_error(ACCEL_LOG_DEBUG, "F_GETLK: %s (%d)", strerror(errno), errno);
+		return false;
 	}
-#endif
+	return true;
 }
+#endif
 
 static inline bool accel_restart_is_active(void)
 {
-	if (ZCSG(restart_in_progress)) {
-#ifndef ZEND_WIN32
-		struct flock restart_check;
-
-		restart_check.l_type = F_WRLCK;
-		restart_check.l_whence = SEEK_SET;
-		restart_check.l_start = 2;
-		restart_check.l_len = 1;
-
-		if (fcntl(lock_file, F_GETLK, &restart_check) == -1) {
-			zend_accel_error(ACCEL_LOG_DEBUG, "RestartC:  %s (%d)", strerror(errno), errno);
-			return true;
-		}
-		if (restart_check.l_type == F_UNLCK) {
-			ZCSG(restart_in_progress) = false;
-			return false;
-		} else {
-			return true;
-		}
-#else
-		return LOCKVAL(restart_in) != 0;
-#endif
-	}
-	return false;
-}
-
-#ifndef ZEND_WIN32
-/* A request becomes a reader of SHM only in RINIT, holding the reader lock (byte 1)
- * until accel_post_deactivate(). A restart takes the write lock on byte 1, so it waits
- * for the readers, and requests wait in RINIT while the restart runs. */
-static bool accel_lock_reader_byte(int cmd, int type)
-{
-	struct flock lock;
-
-	lock.l_type = type;
-	lock.l_whence = SEEK_SET;
-	lock.l_start = 1;
-	lock.l_len = 1;
-
-	return fcntl(lock_file, cmd, &lock) != -1;
-}
-#endif
-
-#if defined(ZTS) && !defined(ZEND_WIN32)
-/* fcntl() locks belong to the process, so under ZTS they cannot tell which threads
- * use SHM (GH-8739). The threads of this process that use SHM are counted here, and
- * the process holds the reader lock (byte 1) whenever the count is not zero, so other
- * processes still see it. A restart needs a zero count and a write lock on byte 1.
- * The 0 <-> 1 transitions and the restart are serialized by accel_zts_readers_mutex,
- * other changes of the count are lock-free. */
-static MUTEX_T accel_zts_readers_mutex = NULL;
-static atomic_int accel_zts_readers;
-static time_t accel_zts_next_warning;
-
-/* Adds (+1, only from RINIT) or releases (-1) a reference of the calling thread.
- * Does not use ZCG() as it is also called from accel_globals_dtor(). */
-static bool accel_zts_readers_add(int delta)
-{
-	int count;
-
-	count = atomic_load(&accel_zts_readers);
-	while (count > 0 && count + delta > 0) {
-		if (atomic_compare_exchange_strong(&accel_zts_readers, &count, count + delta)) {
-			return true;
-		}
-	}
-
-	tsrm_mutex_lock(accel_zts_readers_mutex);
-	count = atomic_load(&accel_zts_readers);
-	/* waits while another process restarts the cache (it holds the write lock) */
-	if (count == 0 && !accel_lock_reader_byte(F_SETLKW, F_RDLCK)) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "UpdateC(+1):  %s (%d)", strerror(errno), errno);
-		tsrm_mutex_unlock(accel_zts_readers_mutex);
+	if (!ZCSG(restart_in_progress)) {
 		return false;
 	}
-	while (!atomic_compare_exchange_strong(&accel_zts_readers, &count, count + delta));
-	if (count + delta == 0) {
-		/* the last reader of this process; unlock before another thread may relock */
-		accel_lock_reader_byte(F_SETLK, F_UNLCK);
+#ifdef ZEND_WIN32
+	return LOCKVAL(restart_in) != 0;
+#else
+	struct flock lock;
+	if (!accel_get_locker(&lock, F_RDLCK) || lock.l_type != F_UNLCK) {
+		return true;
 	}
-	tsrm_mutex_unlock(accel_zts_readers_mutex);
-	return true;
+	ZCSG(restart_in_progress) = false;
+	return false;
+#endif
+}
+
+#ifndef ZEND_WIN32
+#ifdef ZTS
+enum { ACCEL_READERS_WAITING = -2, ACCEL_READERS_IDLE = -1, ACCEL_READERS_BUSY = 0 };
+static atomic_int accel_zts_readers;
+static pthread_mutex_t accel_reader_mutex = PTHREAD_MUTEX_INITIALIZER;
+static pthread_cond_t accel_reader_cond = PTHREAD_COND_INITIALIZER;
+static time_t accel_zts_next_warning;
+
+static void accel_unlock_reader_mutex(void *mutex)
+{
+	pthread_mutex_unlock(mutex);
+}
+
+static void accel_wait_for_reader_lock(int count)
+{
+	if (count == ACCEL_READERS_BUSY) {
+		/* Most transitions take only one fcntl(). */
+		sched_yield();
+		if (!atomic_compare_exchange_strong(&accel_zts_readers, &count, ACCEL_READERS_WAITING)) {
+			return;
+		}
+	}
+
+	/* pthread_cond_wait() reacquires the mutex even on cancellation. */
+	pthread_mutex_lock(&accel_reader_mutex);
+	pthread_cleanup_push(accel_unlock_reader_mutex, &accel_reader_mutex);
+	while (atomic_load(&accel_zts_readers) == ACCEL_READERS_WAITING) {
+		pthread_cond_wait(&accel_reader_cond, &accel_reader_mutex);
+	}
+	pthread_cleanup_pop(1);
+}
+
+static void accel_set_readers(int count)
+{
+	if (atomic_exchange_explicit(&accel_zts_readers, count, memory_order_release) == ACCEL_READERS_WAITING) {
+		pthread_mutex_lock(&accel_reader_mutex);
+		pthread_mutex_unlock(&accel_reader_mutex);
+		pthread_cond_broadcast(&accel_reader_cond);
+	}
 }
 #endif
 
-#ifndef ZEND_WIN32
-/* Makes the request a reader of SHM; called only from RINIT */
+static bool accel_lock_reader(int type)
+{
+	struct flock lock;
+	bool success = accel_reader_fcntl(type == F_RDLCK ? F_SETLKW : F_SETLK, type, &lock) != -1;
+#ifdef ZTS
+	/* A successful restart keeps the reservation until it unlocks. */
+	if (!success || type == F_UNLCK) {
+		accel_set_readers(ACCEL_READERS_IDLE);
+	} else if (type == F_RDLCK) {
+		accel_set_readers(1);
+	}
+#endif
+	return success;
+}
+
+/* ts_free_id() can release another thread's reference from accel_globals_dtor(). */
+static void accel_reader_leave(zend_accel_globals *globals)
+{
+	if (!globals->counted) {
+		return;
+	}
+	globals->counted = false;
+#ifdef ZTS
+	if (atomic_fetch_sub(&accel_zts_readers, 1) != 1) {
+		return;
+	}
+#endif
+	if (!accel_lock_reader(F_UNLCK)) {
+		zend_accel_error(ACCEL_LOG_DEBUG, "UpdateC(-1):  %s (%d)", strerror(errno), errno);
+	}
+}
+
+/* Only RINIT can admit a request to SHM. */
 static bool accel_reader_enter(void)
 {
 #ifdef ZTS
-	return accel_zts_readers_add(1);
-#else
-	/* waits while another process restarts the cache (it holds the write lock) */
-	if (!accel_lock_reader_byte(F_SETLKW, F_RDLCK)) {
+	for (;;) {
+		int count = atomic_load_explicit(&accel_zts_readers, memory_order_relaxed);
+		if (UNEXPECTED(count == ACCEL_READERS_BUSY || count == ACCEL_READERS_WAITING)) {
+			accel_wait_for_reader_lock(count);
+		} else if (atomic_compare_exchange_weak(&accel_zts_readers, &count, count + 1)) {
+			if (count > 0) {
+				return true;
+			}
+			break;
+		}
+	}
+#endif
+	if (!accel_lock_reader(F_RDLCK)) {
 		zend_accel_error(ACCEL_LOG_DEBUG, "UpdateC(+1):  %s (%d)", strerror(errno), errno);
 		return false;
 	}
 	return true;
-#endif
 }
 #endif
 
@@ -442,47 +435,8 @@ static inline void accel_deactivate_sub(void)
 		ZCG(counted) = false;
 		SHM_PROTECT();
 	}
-#elif defined(ZTS)
-	/* releases the reference taken in RINIT (accel_activate_add() never succeeds under ZTS) */
-	if (ZCG(counted)) {
-		accel_zts_readers_add(-1);
-		ZCG(counted) = false;
-	}
 #else
-	struct flock mem_usage_unlock;
-
-	mem_usage_unlock.l_type = F_UNLCK;
-	mem_usage_unlock.l_whence = SEEK_SET;
-	mem_usage_unlock.l_start = 1;
-	mem_usage_unlock.l_len = 1;
-
-	if (fcntl(lock_file, F_SETLK, &mem_usage_unlock) == -1) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "UpdateC(-1):  %s (%d)", strerror(errno), errno);
-	}
-#endif
-}
-
-static inline void accel_unlock_all(void)
-{
-#if defined(ZEND_WIN32) || defined(ZTS)
-	/* Under ZTS never unlock the whole file: fcntl() locks belong to the process, and the
-	 * SHM write lock (byte 0) and the restart lock (byte 2) may be held by other threads. */
-	accel_deactivate_sub();
-#else
-	if (lock_file == -1) {
-		return;
-	}
-
-	struct flock mem_usage_unlock_all;
-
-	mem_usage_unlock_all.l_type = F_UNLCK;
-	mem_usage_unlock_all.l_whence = SEEK_SET;
-	mem_usage_unlock_all.l_start = 0;
-	mem_usage_unlock_all.l_len = 0;
-
-	if (fcntl(lock_file, F_SETLK, &mem_usage_unlock_all) == -1) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "UnlockAll:  %s (%d)", strerror(errno), errno);
-	}
+	accel_reader_leave(&accel_globals);
 #endif
 }
 
@@ -1003,117 +957,66 @@ static inline void kill_all_lockers(struct flock *mem_usage_check)
 			zend_accel_error_noreturn(ACCEL_LOG_ERROR, "Cannot kill process %d!", mem_usage_check->l_pid);
 		}
 
-		mem_usage_check->l_type = F_WRLCK;
-		mem_usage_check->l_whence = SEEK_SET;
-		mem_usage_check->l_start = 1;
-		mem_usage_check->l_len = 1;
-		mem_usage_check->l_pid = -1;
-		if (fcntl(lock_file, F_GETLK, mem_usage_check) == -1) {
-			zend_accel_error(ACCEL_LOG_DEBUG, "KLockers:  %s (%d)", strerror(errno), errno);
-			break;
-		}
-
-		if (mem_usage_check->l_type == F_UNLCK || mem_usage_check->l_pid <= 0) {
+		if (!accel_get_locker(mem_usage_check, F_WRLCK) || mem_usage_check->l_type == F_UNLCK) {
 			break;
 		}
 	}
 }
 #endif
 
-static inline bool accel_is_inactive(void)
-{
-#ifdef ZEND_WIN32
-	/* on Windows, we don't need kill_all_lockers() because SAPIs
-	   that work on Windows don't manage child processes (and we
-	   can't do anything about hanging threads anyway); therefore
-	   on Windows, we can simply manage this counter with atomics
-	   instead of flocks (atomics are much faster but they don't
-	   provide us with the PID of locker processes) */
-
-	if (LOCKVAL(mem_usage) == 0) {
-		return true;
-	}
-#else
-	struct flock mem_usage_check;
-
-	mem_usage_check.l_type = F_WRLCK;
-	mem_usage_check.l_whence = SEEK_SET;
-	mem_usage_check.l_start = 1;
-	mem_usage_check.l_len = 1;
-	mem_usage_check.l_pid = -1;
-	if (fcntl(lock_file, F_GETLK, &mem_usage_check) == -1) {
-		zend_accel_error(ACCEL_LOG_DEBUG, "UpdateC:  %s (%d)", strerror(errno), errno);
-		return false;
-	}
-	if (mem_usage_check.l_type == F_UNLCK) {
-		return true;
-	}
-
-	if (ZCG(accel_directives).force_restart_timeout
-		&& ZCSG(force_restart_time)
-		&& time(NULL) >= ZCSG(force_restart_time)) {
-		zend_accel_error(ACCEL_LOG_WARNING, "Forced restart at %ld (after " ZEND_LONG_FMT " seconds), locked by %d", (long)time(NULL), ZCG(accel_directives).force_restart_timeout, mem_usage_check.l_pid);
-		kill_all_lockers(&mem_usage_check);
-
-		return false; /* next request should be able to restart it */
-	}
-#endif
-
-	return false;
-}
-
-#ifndef ZEND_WIN32
-/* Replaces accel_is_inactive(); called under zend_shared_alloc_lock(). On success the
- * write lock on byte 1 is held until accel_restart_end(): no process can hold the
- * reader lock or take it. Under ZTS the readers mutex is held as well: no thread of
- * this process can become a reader (the count is zero and may only grow from zero
- * under the mutex). */
 static bool accel_restart_begin(void)
 {
-#ifndef ZTS
-	if (accel_lock_reader_byte(F_SETLK, F_WRLCK)) {
-		return true;
+#ifdef ZEND_WIN32
+	/* Windows SAPIs don't manage child processes. */
+	if (LOCKVAL(mem_usage) != 0) {
+		return false;
 	}
-	/* force_restart_timeout kills the readers */
-	(void) accel_is_inactive();
-	return false;
+	INCREMENT(restart_in);
+	return true;
 #else
-	int readers;
-	time_t now;
-
-	tsrm_mutex_lock(accel_zts_readers_mutex);
-	readers = atomic_load(&accel_zts_readers);
-	if (readers == 0 && accel_lock_reader_byte(F_SETLK, F_WRLCK)) {
+#ifdef ZTS
+	/* Never wait for a reader transition while holding the allocator lock. */
+	int readers = ACCEL_READERS_IDLE;
+	if (!atomic_compare_exchange_strong(&accel_zts_readers, &readers, ACCEL_READERS_BUSY)) {
+		time_t now = time(NULL);
+		if (readers > 0 && ZCG(accel_directives).force_restart_timeout && ZCSG(force_restart_time)
+				&& now >= ZCSG(force_restart_time) && now >= accel_zts_next_warning) {
+			/* Threads cannot be killed and this process must not kill itself. */
+			zend_accel_error(ACCEL_LOG_WARNING, "Restart delayed for %ld seconds by %d threads of process %d still using the cache",
+				(long)(now - ZCSG(force_restart_time) + ZCG(accel_directives).force_restart_timeout), readers, getpid());
+			accel_zts_next_warning = now + ZCG(accel_directives).force_restart_timeout;
+		}
+		return false;
+	}
+#endif
+	if (accel_lock_reader(F_WRLCK)) {
 		return true;
 	}
-	tsrm_mutex_unlock(accel_zts_readers_mutex);
 
-	now = time(NULL);
-	if (readers == 0) {
-		/* readers in other processes: as without ZTS, force_restart_timeout kills them,
-		 * here with all their threads */
-		(void) accel_is_inactive();
-	} else if (ZCG(accel_directives).force_restart_timeout && ZCSG(force_restart_time)
-			&& now >= ZCSG(force_restart_time) && now >= accel_zts_next_warning) {
-		/* Threads cannot be killed and this process must not kill itself: the restart
-		 * waits for the running requests, new ones run uncached meanwhile */
-		zend_accel_error(ACCEL_LOG_WARNING, "Restart delayed for %ld seconds by %d threads of process %d still using the cache",
-			(long)(now - ZCSG(force_restart_time) + ZCG(accel_directives).force_restart_timeout), readers, getpid());
-		accel_zts_next_warning = now + ZCG(accel_directives).force_restart_timeout;
+	/* force_restart_timeout kills readers in other processes */
+	struct flock lock;
+	if (ZCG(accel_directives).force_restart_timeout
+		&& ZCSG(force_restart_time)
+		&& time(NULL) >= ZCSG(force_restart_time)
+		&& accel_get_locker(&lock, F_WRLCK) && lock.l_type != F_UNLCK) {
+		zend_accel_error(ACCEL_LOG_WARNING, "Forced restart at %ld (after " ZEND_LONG_FMT " seconds), locked by %d", (long)time(NULL), ZCG(accel_directives).force_restart_timeout, lock.l_pid);
+		kill_all_lockers(&lock);
 	}
-	return false;
+	return false; /* The next request can retry. */
 #endif
 }
 
 static void accel_restart_end(void)
 {
-	accel_lock_reader_byte(F_SETLK, F_UNLCK);
+#ifdef ZEND_WIN32
+	DECREMENT(restart_in);
+#else
 #ifdef ZTS
 	accel_zts_next_warning = 0;
-	tsrm_mutex_unlock(accel_zts_readers_mutex);
+#endif
+	accel_lock_reader(F_UNLCK);
 #endif
 }
-#endif
 
 static zend_result zend_get_stream_timestamp(const char *filename, zend_stat_t *statbuf)
 {
@@ -2284,7 +2187,7 @@ zend_op_array *zend_accel_compile_pfa(zend_ast *ast,
 			|| file_cache_only
 			|| !cacheable_in_shm /* declaring op_array is not in SHM */
 			|| (called_function->type == ZEND_USER_FUNCTION && called_function->op_array.refcount)
-			|| (ZCSG(restart_in_progress) && accel_restart_is_active())
+			|| accel_restart_is_active()
 			|| (!ZCG(counted) && accel_activate_add() == FAILURE)) {
 		zend_op_array *script_op_array = op_array;
 		zend_op_array *op_array = script_op_array->dynamic_func_defs[0];
@@ -2414,7 +2317,7 @@ zend_op_array *persistent_compile_file(zend_file_handle *file_handle, int type)
 		ZCG(cache_opline) = NULL;
 		ZCG(cache_persistent_script) = NULL;
 		return file_cache_compile_file(file_handle, type);
-	} else if ((ZCSG(restart_in_progress) && accel_restart_is_active())) {
+	} else if (accel_restart_is_active()) {
 		if (ZCG(accel_directives).file_cache) {
 			return file_cache_compile_file(file_handle, type);
 		}
@@ -2758,8 +2661,7 @@ static zend_class_entry* zend_accel_inheritance_cache_add(zend_class_entry *ce, 
 	ZEND_ASSERT(!(ce->ce_flags & ZEND_ACC_IMMUTABLE));
 	ZEND_ASSERT(ce->ce_flags & ZEND_ACC_LINKED);
 
-	if (!ZCG(accelerator_enabled) ||
-	    (ZCSG(restart_in_progress) && accel_restart_is_active())) {
+	if (!ZCG(accelerator_enabled) || accel_restart_is_active()) {
 		return NULL;
 	}
 
@@ -3101,8 +3003,8 @@ ZEND_RINIT_FUNCTION(zend_accelerator)
 #else
 		zend_accel_error(ACCEL_LOG_WARNING, "Stuck count for pid %d", getpid());
 #endif
-		accel_unlock_all();
-		ZCG(counted) = false;
+		zend_shared_alloc_safe_unlock();
+		accel_deactivate_sub();
 	}
 
 	bool restarted = false;
@@ -3111,13 +3013,9 @@ ZEND_RINIT_FUNCTION(zend_accelerator)
 	if (ZCSG(restart_pending)) {
 		zend_shared_alloc_lock();
 		if (ZCSG(restart_pending)) { /* check again, to ensure that the cache wasn't already cleaned by another process */
-#ifndef ZEND_WIN32
 			if (accel_restart_begin()) {
-#else
-			if (accel_is_inactive()) {
-#endif
 				zend_accel_error(ACCEL_LOG_DEBUG, "Restarting!");
-				accel_restart_enter();
+				ZCSG(restart_in_progress) = true;
 
 				zend_map_ptr_reset();
 				zend_reset_cache_vars();
@@ -3158,14 +3056,12 @@ ZEND_RINIT_FUNCTION(zend_accelerator)
 				/* Clear last, so the next request redoes a restart that was killed midway */
 				atomic_thread_fence(memory_order_release);
 				ZCSG(restart_pending) = false;
-				accel_restart_leave();
+				ZCSG(restart_in_progress) = false;
 
 				restarted = true;
 				restart_reason = ZCSG(restart_reason);
 
-#ifndef ZEND_WIN32
 				accel_restart_end();
-#endif
 			}
 		}
 		zend_shared_alloc_unlock();
@@ -3179,16 +3075,12 @@ ZEND_RINIT_FUNCTION(zend_accelerator)
 #ifndef ZEND_WIN32
 	/* This is the only place where a request starts to use SHM */
 	if (ZCG(accelerator_enabled)) {
-		if (!accel_reader_enter()) {
-			ZCG(accelerator_enabled) = false;
-		} else if (ZCSG(restart_pending)) {
-			/* A restart may have been killed while this request waited for the reader lock */
-			ZCG(counted) = true;
+		ZCG(counted) = accel_reader_enter();
+		if (!ZCG(counted) || ZCSG(restart_pending)) {
+			/* A restart may have been scheduled while acquiring the reader lock. */
 			accel_deactivate_sub();
-			ZCG(counted) = false;
 			ZCG(accelerator_enabled) = false;
 		} else {
-			ZCG(counted) = true;
 			/* SHM-backed keys may be added to the PCRE cache again */
 			ZCG(pcre_reseted) = false;
 		}
@@ -3252,8 +3144,7 @@ zend_result accel_post_deactivate(void)
 	}
 
 	zend_shared_alloc_safe_unlock(); /* be sure we didn't leave cache locked */
-	accel_unlock_all();
-	ZCG(counted) = false;
+	accel_deactivate_sub();
 	/* the reference is released: do not use SHM until the next RINIT */
 	ZCG(accelerator_enabled) = false;
 
@@ -3401,14 +3292,8 @@ static void accel_globals_ctor(zend_accel_globals *accel_globals)
 static void accel_globals_dtor(zend_accel_globals *accel_globals)
 {
 #if defined(ZTS) && !defined(ZEND_WIN32)
-	/* The thread is retired without its request cleanup (e.g. another extension
-	 * bailed out in post_deactivate): release its reference, otherwise restarts would
-	 * wait for it forever. Uses only the given globals: ts_free_id() calls this for
-	 * all threads from the current one. */
-	if (accel_globals->counted && accel_zts_readers_mutex) {
-		accel_globals->counted = false;
-		accel_zts_readers_add(-1);
-	}
+	/* Request cleanup may have been skipped after a bailout in post_deactivate. */
+	accel_reader_leave(accel_globals);
 #endif
 	zend_string_free(accel_globals->key);
 	if (accel_globals->preloaded_internal_run_time_cache) {
@@ -3765,12 +3650,9 @@ static zend_result accel_post_startup(void)
 #endif
 		}
 
-		/* from this point further, shared memory is supposed to be OK */
-
 #if defined(ZTS) && !defined(ZEND_WIN32)
-		/* before preloading runs its request and before SAPIs fork their children */
-		accel_zts_readers_mutex = tsrm_mutex_alloc();
-		atomic_init(&accel_zts_readers, 0);
+		/* Initialize before preloading runs its request and before SAPIs fork. */
+		atomic_init(&accel_zts_readers, ACCEL_READERS_IDLE);
 		accel_zts_next_warning = 0;
 #endif
 
@@ -3936,12 +3818,6 @@ static void accel_post_shutdown(void)
 	}
 
 	zend_shared_alloc_shutdown();
-#if defined(ZTS) && !defined(ZEND_WIN32)
-	if (accel_zts_readers_mutex) {
-		tsrm_mutex_free(accel_zts_readers_mutex);
-		accel_zts_readers_mutex = NULL;
-	}
-#endif
 }
 
 void accel_shutdown(void)
