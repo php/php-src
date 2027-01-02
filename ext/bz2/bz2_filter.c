@@ -478,8 +478,10 @@ static php_stream_filter *php_bz2_compress_filter_create(zval *filter_params, bo
 		}
 
 		const HashTable *filter_params_ht = HASH_OF(filter_params);
+		zend_object *instance = Z_TYPE_P(filter_params) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(filter_params)) : NULL;
 		/* TODO: convert php_stream_filter_parse_write_seek_mode() to take HashTable */
 		if (php_stream_filter_parse_write_seek_mode(filter_params, &write_seekable) == FAILURE) {
+			zend_lazy_object_release_instance(instance);
 			return NULL;
 		}
 
@@ -491,9 +493,11 @@ static php_stream_filter *php_bz2_compress_filter_create(zval *filter_params, bo
 			zend_long blocks = zval_try_get_long(blocks_zv, &failed);
 			if (UNEXPECTED(failed)) {
 				php_error_docref("filters.compression", E_WARNING, "Number of blocks parameter must be of type int, %s given", zend_zval_type_name(blocks_zv));
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else if (blocks < 1 || blocks > 9) {
 				php_error_docref("filters.compression", E_WARNING, "Number of blocks to allocate must be between 1 and 9, " ZEND_LONG_FMT " given", blocks);
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else {
 				blockSize100k = (int) blocks;
@@ -508,14 +512,17 @@ static php_stream_filter *php_bz2_compress_filter_create(zval *filter_params, bo
 			zend_long work = zval_try_get_long(work_zv, &failed);
 			if (UNEXPECTED(failed)) {
 				php_error_docref("filters.compression", E_WARNING, "Work factor parameter must be of type int, %s given", zend_zval_type_name(work_zv));
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else if (work < 0 || work > 250) {
 				php_error_docref("filters.compression", E_WARNING, "Work factor must be between 0 and 250, " ZEND_LONG_FMT " given", work);
+				zend_lazy_object_release_instance(instance);
 				return NULL;
 			} else {
 				workFactor = (int) work;
 			}
 		}
+		zend_lazy_object_release_instance(instance);
 	}
 
 	php_bz2_filter_data *data = php_bz2_filter_data_new(persistent);

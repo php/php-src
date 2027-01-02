@@ -872,3 +872,17 @@ zend_property_info *zend_lazy_object_get_property_info_for_slot(zend_object *obj
 	obj = zend_lazy_object_get_instance(obj);
 	return zend_get_property_info_for_slot(obj, slot);
 }
+
+ZEND_API zend_object *zend_lazy_object_addref_instance(zend_object *obj)
+{
+	ZEND_ASSERT(zend_object_is_lazy_proxy(obj) && zend_lazy_object_initialized(obj));
+
+	zend_object *instance = zend_lazy_object_get_instance(obj);
+	while (zend_object_is_lazy_proxy(instance) && zend_lazy_object_initialized(instance)) {
+		instance = zend_lazy_object_get_instance(instance);
+	}
+
+	GC_ADDREF(instance);
+
+	return instance;
+}

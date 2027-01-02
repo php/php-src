@@ -637,9 +637,11 @@ again:
 			}
 			ZEND_GUARD_OR_GC_PROTECT_RECURSION(guard, EXPORT, zobj);
 			myht = zend_get_properties_for(struc, ZEND_PROP_PURPOSE_VAR_EXPORT);
+			zend_object *instance = zend_lazy_object_hold_instance(zobj);
 			if (UNEXPECTED(EG(exception))) {
 				ZEND_GUARD_OR_GC_UNPROTECT_RECURSION(guard, EXPORT, zobj);
 				zend_release_properties(myht);
+				zend_lazy_object_release_instance(instance);
 				return FAILURE;
 			}
 			if (level > 1) {
@@ -683,6 +685,7 @@ again:
 							if (EG(exception)) {
 								ZEND_GUARD_OR_GC_UNPROTECT_RECURSION(guard, EXPORT, zobj);
 								zend_release_properties(myht);
+								zend_lazy_object_release_instance(instance);
 								return FAILURE;
 							}
 						}
@@ -693,6 +696,7 @@ again:
 						if (UNEXPECTED(result == FAILURE)) {
 							ZEND_GUARD_OR_GC_UNPROTECT_RECURSION(guard, EXPORT, zobj);
 							zend_release_properties(myht);
+							zend_lazy_object_release_instance(instance);
 							return FAILURE;
 						}
 					} ZEND_HASH_FOREACH_END();
@@ -700,6 +704,7 @@ again:
 				zend_release_properties(myht);
 			}
 			ZEND_GUARD_OR_GC_UNPROTECT_RECURSION(guard, EXPORT, zobj);
+			zend_lazy_object_release_instance(instance);
 			if (level > 1 && !is_enum) {
 				buffer_append_spaces(buf, level - 1);
 			}
@@ -999,6 +1004,7 @@ static int php_var_serialize_get_sleep_props(
 {
 	zend_class_entry *ce = Z_OBJCE_P(struc);
 	HashTable *props = zend_get_properties_for(struc, ZEND_PROP_PURPOSE_SERIALIZE);
+	zend_object *instance = zend_lazy_object_hold_instance(Z_OBJ_P(struc));
 	zval *name_val;
 	int retval = SUCCESS;
 
@@ -1064,6 +1070,7 @@ static int php_var_serialize_get_sleep_props(
 	} ZEND_HASH_FOREACH_END();
 
 	zend_release_properties(props);
+	zend_lazy_object_release_instance(instance);
 	return retval;
 }
 /* }}} */
@@ -1387,6 +1394,7 @@ again:
 					return;
 				}
 				myht = zend_get_properties_for(struc, ZEND_PROP_PURPOSE_SERIALIZE);
+				zend_object *instance = zend_lazy_object_hold_instance(Z_OBJ_P(struc));
 				/* count after serializing name, since php_var_serialize_class_name
 				 * changes the count if the variable is incomplete class */
 				count = zend_array_count(myht);
@@ -1395,6 +1403,7 @@ again:
 				}
 				php_var_serialize_nested_data(buf, struc, myht, count, incomplete_class, var_hash, GC_REFCOUNT(myht) > 1);
 				zend_release_properties(myht);
+				zend_lazy_object_release_instance(instance);
 				return;
 			}
 		case IS_ARRAY: {

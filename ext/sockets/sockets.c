@@ -2118,6 +2118,7 @@ PHP_FUNCTION(socket_set_option)
 	zend_long					level, optname;
 	void 					*opt_ptr;
 	HashTable		 		*opt_ht, *opt_props = NULL;
+	zend_object *instance = NULL;
 
 	ZEND_PARSE_PARAMETERS_START(4, 4)
 		Z_PARAM_OBJECT_OF_CLASS(arg1, socket_ce)
@@ -2246,6 +2247,7 @@ PHP_FUNCTION(socket_set_option)
 				} else {
 					opt_props = zend_get_properties_for(arg4, ZEND_PROP_PURPOSE_ARRAY_CAST);
 					opt_ht = opt_props ? opt_props : (HashTable *) &zend_empty_array;
+					instance = zend_lazy_object_hold_instance(Z_OBJ_P(arg4));
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
@@ -2253,11 +2255,13 @@ PHP_FUNCTION(socket_set_option)
 
 			if ((l_onoff = zend_hash_str_find_ind(opt_ht, l_onoff_key, sizeof(l_onoff_key) - 1)) == NULL) {
 				zend_release_properties(opt_props);
+				zend_lazy_object_release_instance(instance);
 				zend_argument_value_error(4, "must have key \"%s\"", l_onoff_key);
 				RETURN_THROWS();
 			}
 			if ((l_linger = zend_hash_str_find_ind(opt_ht, l_linger_key, sizeof(l_linger_key) - 1)) == NULL) {
 				zend_release_properties(opt_props);
+				zend_lazy_object_release_instance(instance);
 				zend_argument_value_error(4, "must have key \"%s\"", l_linger_key);
 				RETURN_THROWS();
 			}
@@ -2265,6 +2269,7 @@ PHP_FUNCTION(socket_set_option)
 			zend_long val_lonoff = zval_get_long(l_onoff);
 			zend_long val_linger = zval_get_long(l_linger);
 			zend_release_properties(opt_props);
+			zend_lazy_object_release_instance(instance);
 
 			if (!ZEND_IN_RANGE_OF(val_lonoff, unsigned short)) {
 				zend_argument_value_error(4, "\"%s\" must be between 0 and %u", l_onoff_key, USHRT_MAX);
@@ -2299,6 +2304,7 @@ PHP_FUNCTION(socket_set_option)
 				} else {
 					opt_props = zend_get_properties_for(arg4, ZEND_PROP_PURPOSE_ARRAY_CAST);
 					opt_ht = opt_props ? opt_props : (HashTable *) &zend_empty_array;
+					instance = zend_lazy_object_hold_instance(Z_OBJ_P(arg4));
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
@@ -2306,11 +2312,13 @@ PHP_FUNCTION(socket_set_option)
 
 			if ((sec = zend_hash_str_find_ind(opt_ht, sec_key, sizeof(sec_key) - 1)) == NULL) {
 				zend_release_properties(opt_props);
+				zend_lazy_object_release_instance(instance);
 				zend_argument_value_error(4, "must have key \"%s\"", sec_key);
 				RETURN_THROWS();
 			}
 			if ((usec = zend_hash_str_find_ind(opt_ht, usec_key, sizeof(usec_key) - 1)) == NULL) {
 				zend_release_properties(opt_props);
+				zend_lazy_object_release_instance(instance);
 				zend_argument_value_error(4, "must have key \"%s\"", usec_key);
 				RETURN_THROWS();
 			}
@@ -2318,6 +2326,7 @@ PHP_FUNCTION(socket_set_option)
 			zend_long valsec = zval_get_long(sec);
 			zend_long valusec = zval_get_long(usec);
 			zend_release_properties(opt_props);
+			zend_lazy_object_release_instance(instance);
 #ifndef PHP_WIN32
 			tv.tv_sec = valsec;
 			tv.tv_usec = valusec;

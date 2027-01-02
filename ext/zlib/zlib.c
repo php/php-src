@@ -907,6 +907,7 @@ PHP_FUNCTION(inflate_init)
 	size_t dictlen = 0;
 	zval *options_zv = NULL;
 	HashTable *options = (HashTable *) &zend_empty_array;
+	zend_object *instance = NULL;
 
 	if (SUCCESS != zend_parse_parameters(ZEND_NUM_ARGS(), "l|A", &encoding, &options_zv)) {
 		RETURN_THROWS();
@@ -921,13 +922,18 @@ PHP_FUNCTION(inflate_init)
 			}
 		}
 		options = HASH_OF(options_zv);
+		if (Z_TYPE_P(options_zv) == IS_OBJECT) {
+			instance = zend_lazy_object_hold_instance(Z_OBJ_P(options_zv));
+		}
 	}
 
 	if (!zlib_get_long_option(options, ZEND_STRL("window"), &window)) {
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 	if (window < 8 || window > 15) {
 		zend_value_error("zlib window size (logarithm) (" ZEND_LONG_FMT ") must be within 8..15", window);
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 
@@ -938,10 +944,13 @@ PHP_FUNCTION(inflate_init)
 			break;
 		default:
 			zend_argument_value_error(1, "must be one of ZLIB_ENCODING_RAW, ZLIB_ENCODING_GZIP, or ZLIB_ENCODING_DEFLATE");
+			zend_lazy_object_release_instance(instance);
 			RETURN_THROWS();
 	}
 
-	if (!zlib_create_dictionary_string(options, &dict, &dictlen)) {
+	bool dict_ok = zlib_create_dictionary_string(options, &dict, &dictlen);
+	zend_lazy_object_release_instance(instance);
+	if (!dict_ok) {
 		RETURN_THROWS();
 	}
 
@@ -1155,6 +1164,7 @@ PHP_FUNCTION(deflate_init)
 	size_t dictlen = 0;
 	zval *options_zv = NULL;
 	HashTable *options = (HashTable*)&zend_empty_array;
+	zend_object *instance = NULL;
 
 	if (SUCCESS != zend_parse_parameters(ZEND_NUM_ARGS(), "l|A", &encoding, &options_zv)) {
 		RETURN_THROWS();
@@ -1169,33 +1179,43 @@ PHP_FUNCTION(deflate_init)
 			}
 		}
 		options = HASH_OF(options_zv);
+		if (Z_TYPE_P(options_zv) == IS_OBJECT) {
+			instance = zend_lazy_object_hold_instance(Z_OBJ_P(options_zv));
+		}
 	}
 
 	if (!zlib_get_long_option(options, ZEND_STRL("level"), &level)) {
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 	if (level < -1 || level > 9) {
 		zend_value_error("deflate_init(): \"level\" option must be between -1 and 9");
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 
 	if (!zlib_get_long_option(options, ZEND_STRL("memory"), &memory)) {
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 	if (memory < 1 || memory > 9) {
 		zend_value_error("deflate_init(): \"memory\" option must be between 1 and 9");
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 
 	if (!zlib_get_long_option(options, ZEND_STRL("window"), &window)) {
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 	if (window < 8 || window > 15) {
 		zend_value_error("deflate_init(): \"window\" option must be between 8 and 15");
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 
 	if (!zlib_get_long_option(options, ZEND_STRL("strategy"), &strategy)) {
+		zend_lazy_object_release_instance(instance);
 		RETURN_THROWS();
 	}
 	switch (strategy) {
@@ -1207,6 +1227,7 @@ PHP_FUNCTION(deflate_init)
 			break;
 		default:
 			zend_value_error("deflate_init(): \"strategy\" option must be one of ZLIB_FILTERED, ZLIB_HUFFMAN_ONLY, ZLIB_RLE, ZLIB_FIXED, or ZLIB_DEFAULT_STRATEGY");
+			zend_lazy_object_release_instance(instance);
 			RETURN_THROWS();
 	}
 
@@ -1217,10 +1238,13 @@ PHP_FUNCTION(deflate_init)
 			break;
 		default:
 			zend_argument_value_error(1, "must be one of ZLIB_ENCODING_RAW, ZLIB_ENCODING_GZIP, or ZLIB_ENCODING_DEFLATE");
+			zend_lazy_object_release_instance(instance);
 			RETURN_THROWS();
 	}
 
-	if (!zlib_create_dictionary_string(options, &dict, &dictlen)) {
+	bool dict_ok = zlib_create_dictionary_string(options, &dict, &dictlen);
+	zend_lazy_object_release_instance(instance);
+	if (!dict_ok) {
 		RETURN_THROWS();
 	}
 

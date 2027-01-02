@@ -3846,12 +3846,14 @@ static uint64_t mb_recursive_count_strings(zval *var)
 		}
 
 		HashTable *ht = HASH_OF(var);
+		zend_object *instance = Z_TYPE_P(var) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(var)) : NULL;
 		if (ht != NULL) {
 			zval *entry;
 			ZEND_HASH_FOREACH_VAL_IND(ht, entry) {
 				count += mb_recursive_count_strings(entry);
 			} ZEND_HASH_FOREACH_END();
 		}
+		zend_lazy_object_release_instance(instance);
 
 		if (Z_REFCOUNTED_P(var)) {
 			Z_UNPROTECT_RECURSION_P(var);
@@ -3882,17 +3884,20 @@ static bool mb_recursive_find_strings(zval *var, const unsigned char **val_list,
 		}
 
 		HashTable *ht = HASH_OF(var);
+		zend_object *instance = Z_TYPE_P(var) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(var)) : NULL;
 		if (ht != NULL) {
 			zval *entry;
 			ZEND_HASH_FOREACH_VAL_IND(ht, entry) {
 				if (mb_recursive_find_strings(entry, val_list, len_list, count)) {
 					if (Z_REFCOUNTED_P(var)) {
 						Z_UNPROTECT_RECURSION_P(var);
+						zend_lazy_object_release_instance(instance);
 						return true;
 					}
 				}
 			} ZEND_HASH_FOREACH_END();
 		}
+		zend_lazy_object_release_instance(instance);
 
 		if (Z_REFCOUNTED_P(var)) {
 			Z_UNPROTECT_RECURSION_P(var);
@@ -3940,6 +3945,7 @@ static bool mb_recursive_convert_variable(uint32_t arg_num, zval *var, const mbf
 
 			GC_TRY_PROTECT_RECURSION(ht);
 		}
+		zend_object *instance = Z_TYPE_P(var) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(var)) : NULL;
 
 		if (Z_TYPE_P(var) == IS_ARRAY) {
 			SEPARATE_ARRAY(var);
@@ -3973,6 +3979,7 @@ static bool mb_recursive_convert_variable(uint32_t arg_num, zval *var, const mbf
 					if (orig_ht) {
 						GC_TRY_UNPROTECT_RECURSION(orig_ht);
 					}
+					zend_lazy_object_release_instance(instance);
 					return true;
 				}
 			} ZEND_HASH_FOREACH_END();
@@ -3984,6 +3991,7 @@ static bool mb_recursive_convert_variable(uint32_t arg_num, zval *var, const mbf
 		if (orig_ht) {
 			GC_TRY_UNPROTECT_RECURSION(orig_ht);
 		}
+		zend_lazy_object_release_instance(instance);
 	} else if (Z_TYPE_P(var) != IS_UNDEF) { /* Ignore unset properties */
 		php_error_docref(NULL, E_WARNING,
 			"Argument #%" PRIu32 " must be of type string|array|object or only contain entries of type string|array|object, %s given",

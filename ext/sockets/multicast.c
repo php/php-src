@@ -165,6 +165,7 @@ static const char *php_mcast_option_name(int optname)
 static zend_result php_do_mcast_opt(php_socket *php_sock, int level, int optname, zval *arg4)
 {
 	HashTable		 		*opt_ht;
+	zend_object				*instance = NULL;
 	unsigned int			if_index;
 	int						retval;
 	int (*mcast_req_fun)(php_socket *, int, struct sockaddr *, socklen_t,
@@ -191,6 +192,7 @@ mcast_req_fun: ;
 					return FAILURE;
 				} else {
 					opt_ht = Z_OBJPROP_P(arg4);
+					instance = zend_lazy_object_hold_instance(Z_OBJ_P(arg4));
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
@@ -198,12 +200,15 @@ mcast_req_fun: ;
 
 			if (php_get_address_from_array(opt_ht, "group", php_sock, &group,
 				&glen) == FAILURE) {
+					zend_lazy_object_release_instance(instance);
 					return FAILURE;
 			}
 			if (php_get_if_index_from_array(opt_ht, "interface", php_sock,
 				&if_index) == FAILURE) {
+					zend_lazy_object_release_instance(instance);
 					return FAILURE;
 			}
+			zend_lazy_object_release_instance(instance);
 
 			retval = mcast_req_fun(php_sock, level, (struct sockaddr*)&group,
 				glen, if_index);
@@ -234,6 +239,7 @@ mcast_req_fun: ;
 					return FAILURE;
 				} else {
 					opt_ht = Z_OBJPROP_P(arg4);
+					instance = zend_lazy_object_hold_instance(Z_OBJ_P(arg4));
 				}
 			} else {
 				opt_ht = Z_ARRVAL_P(arg4);
@@ -241,16 +247,20 @@ mcast_req_fun: ;
 
 			if (php_get_address_from_array(opt_ht, "group", php_sock, &group,
 					&glen) == FAILURE) {
+				zend_lazy_object_release_instance(instance);
 				return FAILURE;
 			}
 			if (php_get_address_from_array(opt_ht, "source", php_sock, &source,
 					&slen) == FAILURE) {
+				zend_lazy_object_release_instance(instance);
 				return FAILURE;
 			}
 			if (php_get_if_index_from_array(opt_ht, "interface", php_sock,
 					&if_index) == FAILURE) {
+				zend_lazy_object_release_instance(instance);
 				return FAILURE;
 			}
+			zend_lazy_object_release_instance(instance);
 
 			retval = mcast_sreq_fun(php_sock, level, (struct sockaddr*)&group,
 					glen, (struct sockaddr*)&source, slen, if_index);

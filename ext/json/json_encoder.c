@@ -110,6 +110,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 	bool encode_as_object = options & PHP_JSON_FORCE_OBJECT;
 	HashTable *myht, *prop_ht;
 	zend_refcounted *recursion_rc;
+	zend_object *instance = NULL;
 
 	if (php_json_check_stack_limit()) {
 		encoder->error_code = PHP_JSON_ERROR_DEPTH;
@@ -211,6 +212,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 	} else {
 		zend_object *obj = Z_OBJ_P(val);
 		prop_ht = myht = zend_get_properties_for(val, ZEND_PROP_PURPOSE_JSON);
+		instance = zend_lazy_object_hold_instance(obj);
 		if (obj->ce->num_hooked_props == 0) {
 			recursion_rc = (zend_refcounted *)prop_ht;
 		} else {
@@ -225,6 +227,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 		encoder->error_code = PHP_JSON_ERROR_RECURSION;
 		smart_str_appendl(buf, "null", 4);
 		zend_release_properties(prop_ht);
+		zend_lazy_object_release_instance(instance);
 		return FAILURE;
 	}
 
@@ -274,6 +277,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 						if (EG(exception)) {
 							PHP_JSON_HASH_UNPROTECT_RECURSION(recursion_rc);
 							zend_release_properties(prop_ht);
+							zend_lazy_object_release_instance(instance);
 							zval_ptr_dtor(&tmp);
 							return FAILURE;
 						}
@@ -288,6 +292,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 						if (ZEND_HAS_OOM() || !(options & PHP_JSON_PARTIAL_OUTPUT_ON_ERROR)) {
 							PHP_JSON_HASH_UNPROTECT_RECURSION(recursion_rc);
 							zend_release_properties(prop_ht);
+							zend_lazy_object_release_instance(instance);
 							zval_ptr_dtor(&tmp);
 							return FAILURE;
 						}
@@ -314,6 +319,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 					!(options & PHP_JSON_PARTIAL_OUTPUT_ON_ERROR)) {
 				PHP_JSON_HASH_UNPROTECT_RECURSION(recursion_rc);
 				zend_release_properties(prop_ht);
+				zend_lazy_object_release_instance(instance);
 				zval_ptr_dtor(&tmp);
 				return FAILURE;
 			}
@@ -337,6 +343,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 		encoder->error_code = PHP_JSON_ERROR_DEPTH;
 		if (!(options & PHP_JSON_PARTIAL_OUTPUT_ON_ERROR)) {
 			zend_release_properties(prop_ht);
+			zend_lazy_object_release_instance(instance);
 			return FAILURE;
 		}
 	}
@@ -355,6 +362,7 @@ static zend_result php_json_encode_array(smart_str *buf, zval *val, int options,
 	}
 
 	zend_release_properties(prop_ht);
+	zend_lazy_object_release_instance(instance);
 	return SUCCESS;
 }
 /* }}} */

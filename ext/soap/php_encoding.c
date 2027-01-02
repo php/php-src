@@ -1847,6 +1847,7 @@ static xmlNodePtr to_xml_object(encodeTypePtr type, zval *data, int style, xmlNo
 	} else if (Z_TYPE_P(data) == IS_ARRAY) {
 		prop = Z_ARRVAL_P(data);
 	}
+	zend_object *instance = Z_TYPE_P(data) == IS_OBJECT ? zend_lazy_object_hold_instance(Z_OBJ_P(data)) : NULL;
 
 	if (sdlType) {
 		if (sdlType->kind == XSD_TYPEKIND_RESTRICTION &&
@@ -1904,6 +1905,7 @@ static xmlNodePtr to_xml_object(encodeTypePtr type, zval *data, int style, xmlNo
 		}
 
 		if (soap_check_zval_ref(data, xmlParam)) {
+			zend_lazy_object_release_instance(instance);
 			return xmlParam;
 		}
 		if (prop != NULL) {
@@ -1987,6 +1989,7 @@ static xmlNodePtr to_xml_object(encodeTypePtr type, zval *data, int style, xmlNo
 		xmlAddChild(parent, xmlParam);
 
 		if (soap_check_zval_ref(data, xmlParam)) {
+			zend_lazy_object_release_instance(instance);
 			return xmlParam;
 		}
 		if (prop != NULL) {
@@ -2018,6 +2021,7 @@ static xmlNodePtr to_xml_object(encodeTypePtr type, zval *data, int style, xmlNo
 			set_ns_and_type(xmlParam, type);
 		}
 	}
+	zend_lazy_object_release_instance(instance);
 	return xmlParam;
 }
 
