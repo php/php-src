@@ -1900,9 +1900,13 @@ static ZEND_FUNCTION(zend_parent_hook_get_trampoline)
 	}
 
 clean:
-	zend_string_release(EX(func)->common.function_name);
-	zend_free_trampoline(EX(func));
-	EX(func) = NULL;
+	{
+		zend_function *func = EX(func);
+		zend_string *name = func->common.function_name;
+		EX(func) = NULL;
+		zend_free_trampoline(func);
+		zend_string_release(name);
+	}
 }
 
 static ZEND_FUNCTION(zend_parent_hook_set_trampoline)
@@ -1919,9 +1923,13 @@ static ZEND_FUNCTION(zend_parent_hook_set_trampoline)
 	RETVAL_COPY(obj->handlers->write_property(obj, prop_name, value, NULL));
 
 clean:
-	zend_string_release(EX(func)->common.function_name);
-	zend_free_trampoline(EX(func));
-	EX(func) = NULL;
+	{
+		zend_function *func = EX(func);
+		zend_string *name = func->common.function_name;
+		EX(func) = NULL;
+		zend_free_trampoline(func);
+		zend_string_release(name);
+	}
 }
 
 ZEND_API zend_function *zend_get_property_hook_trampoline(

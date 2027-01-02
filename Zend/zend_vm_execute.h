@@ -1217,17 +1217,13 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV 
 		LOAD_NEXT_OPLINE();
 		ZEND_VM_LEAVE();
 	} else if (EXPECTED((call_info & ZEND_CALL_TOP) == 0)) {
-		if (EX(func)->op_array.last_var > 0) {
+		zend_op_array *old_op_array = &EX(func)->op_array;
+		if (old_op_array->last_var > 0) {
 			zend_detach_symbol_table(execute_data);
 			call_info |= ZEND_CALL_NEEDS_REATTACH;
 		}
-		zend_destroy_static_vars(&EX(func)->op_array);
-		destroy_op_array(&EX(func)->op_array);
-		efree_size(EX(func), sizeof(zend_op_array));
 		old_execute_data = execute_data;
 		execute_data = EG(current_execute_data) = EX(prev_execute_data);
-		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
-
 		if (call_info & ZEND_CALL_NEEDS_REATTACH) {
 			if (EX(func)->op_array.last_var > 0) {
 				zend_attach_symbol_table(execute_data);
@@ -1235,6 +1231,11 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_FUNC_CCONV 
 				ZEND_ADD_CALL_FLAG(execute_data, ZEND_CALL_NEEDS_REATTACH);
 			}
 		}
+		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
+
+		zend_destroy_static_vars(old_op_array);
+		destroy_op_array(old_op_array);
+		efree_size(old_op_array, sizeof(zend_op_array));
 		if (UNEXPECTED(EG(exception) != NULL)) {
 			zend_rethrow_exception(execute_data);
 			HANDLE_EXCEPTION_LEAVE();
@@ -54245,17 +54246,13 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV  zend
 		LOAD_NEXT_OPLINE();
 		ZEND_VM_LEAVE();
 	} else if (EXPECTED((call_info & ZEND_CALL_TOP) == 0)) {
-		if (EX(func)->op_array.last_var > 0) {
+		zend_op_array *old_op_array = &EX(func)->op_array;
+		if (old_op_array->last_var > 0) {
 			zend_detach_symbol_table(execute_data);
 			call_info |= ZEND_CALL_NEEDS_REATTACH;
 		}
-		zend_destroy_static_vars(&EX(func)->op_array);
-		destroy_op_array(&EX(func)->op_array);
-		efree_size(EX(func), sizeof(zend_op_array));
 		old_execute_data = execute_data;
 		execute_data = EG(current_execute_data) = EX(prev_execute_data);
-		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
-
 		if (call_info & ZEND_CALL_NEEDS_REATTACH) {
 			if (EX(func)->op_array.last_var > 0) {
 				zend_attach_symbol_table(execute_data);
@@ -54263,6 +54260,11 @@ static zend_never_inline ZEND_OPCODE_HANDLER_RET ZEND_OPCODE_HANDLER_CCONV  zend
 				ZEND_ADD_CALL_FLAG(execute_data, ZEND_CALL_NEEDS_REATTACH);
 			}
 		}
+		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
+
+		zend_destroy_static_vars(old_op_array);
+		destroy_op_array(old_op_array);
+		efree_size(old_op_array, sizeof(zend_op_array));
 		if (UNEXPECTED(EG(exception) != NULL)) {
 			zend_rethrow_exception(execute_data);
 			HANDLE_EXCEPTION_LEAVE();
@@ -110818,17 +110820,13 @@ zend_leave_helper_SPEC_LABEL:
 		LOAD_NEXT_OPLINE();
 		ZEND_VM_LEAVE();
 	} else if (EXPECTED((call_info & ZEND_CALL_TOP) == 0)) {
-		if (EX(func)->op_array.last_var > 0) {
+		zend_op_array *old_op_array = &EX(func)->op_array;
+		if (old_op_array->last_var > 0) {
 			zend_detach_symbol_table(execute_data);
 			call_info |= ZEND_CALL_NEEDS_REATTACH;
 		}
-		zend_destroy_static_vars(&EX(func)->op_array);
-		destroy_op_array(&EX(func)->op_array);
-		efree_size(EX(func), sizeof(zend_op_array));
 		old_execute_data = execute_data;
 		execute_data = EG(current_execute_data) = EX(prev_execute_data);
-		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
-
 		if (call_info & ZEND_CALL_NEEDS_REATTACH) {
 			if (EX(func)->op_array.last_var > 0) {
 				zend_attach_symbol_table(execute_data);
@@ -110836,6 +110834,11 @@ zend_leave_helper_SPEC_LABEL:
 				ZEND_ADD_CALL_FLAG(execute_data, ZEND_CALL_NEEDS_REATTACH);
 			}
 		}
+		zend_vm_stack_free_call_frame_ex(call_info, old_execute_data);
+
+		zend_destroy_static_vars(old_op_array);
+		destroy_op_array(old_op_array);
+		efree_size(old_op_array, sizeof(zend_op_array));
 		if (UNEXPECTED(EG(exception) != NULL)) {
 			zend_rethrow_exception(execute_data);
 			HANDLE_EXCEPTION_LEAVE();
